@@ -736,7 +736,7 @@ static SCM parse_ureal(string s, int radix, int exactness, bool negative) {
             if (p[k] != '#') return false;
         }
         local_hash = true;
-        string replaced(p);
+        string replaced = copy(p);  // (a copy: changed, p is the caller's)
         for (size_t k = hash_pos; k < static_cast<size_t>(N(replaced)); ++k) replaced[k] = '0';
         return BigInt::from_string_unsigned(str_data(replaced), N(replaced), radix, out);
     };

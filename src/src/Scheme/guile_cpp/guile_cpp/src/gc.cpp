@@ -11,7 +11,7 @@ uint64_t gc_poison_bits = 0;
 // the callback which marks an object for the hooks of the collector
 struct MarkCtx {
     Heap* heap;
-    array<Obj*>* worklist;
+    array<Obj*>* worklist;  // (not a root: inside the collector)
 };
 
 static void mark_into(void* data, SCM x) {
@@ -544,7 +544,7 @@ void Heap::process_guardians(array<Obj*>& worklist) {
     }
 
     // Mark filename SCM strings for live entries in compact native src_pos_map
-    hashmap<SCM, VM::SrcPosEntry>& spm = vm().src_pos_map;
+    hashmap<SCM, VM::SrcPosEntry>& spm = vm().src_pos_map;  // (not a root: weak, pruned by the collector)
     if (N(spm) > 0) {
         iterator<SCM> it = iterate(spm);
         while (it->busy()) {
@@ -640,7 +640,7 @@ void Heap::clear_weak_refs() {
 void Heap::sweep() {
     // Prune dead entries from native src_pos_map BEFORE pair_pool_.sweep() clears gc_mark!
     {
-        hashmap<SCM, VM::SrcPosEntry>& spm = vm().src_pos_map;
+        hashmap<SCM, VM::SrcPosEntry>& spm = vm().src_pos_map;  // (not a root: weak, pruned by the collector)
         if (N(spm) > 0) {
             array<SCM> dead;  // (not a root: inside the collector, which allocates nothing)
             iterator<SCM> it = iterate(spm);

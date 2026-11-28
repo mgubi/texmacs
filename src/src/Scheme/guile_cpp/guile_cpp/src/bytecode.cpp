@@ -171,7 +171,7 @@ struct FnCompiler {
     FnCompiler* parent = nullptr;
     BytecodeObj* bc = nullptr;
     SCM eval_closure = SCM_BOOL_F;
-    array<OuterCekBinding>* cek_outer = nullptr;
+    array<OuterCekBinding>* cek_outer = nullptr;  // (not a root: points to the rooted_array of bytecode_compile_closure)
 
     rooted_array<LocalVar> locals;
     rooted_array<UpvalInfo> upvals;
@@ -1480,7 +1480,7 @@ struct FnCompiler {
 
     static BytecodeObj* compile_lambda_proto(SCM formals, SCM body, FnCompiler* parent_c,
                                              SCM eval_clo = SCM_BOOL_F,
-                                             array<OuterCekBinding>* cek_outer = nullptr,
+                                             array<OuterCekBinding>* cek_outer = nullptr,  // (not a root: points to the rooted_array of bytecode_compile_closure)
                                              BytecodeObj* prealloc_bc = nullptr) {
         auto* bc = prealloc_bc ? prealloc_bc : vm().heap().alloc<BytecodeObj>();
         bc->eval_closure = parent_c ? parent_c->eval_closure : eval_clo;

@@ -774,7 +774,7 @@ void VM::init_arrays() {
             }
             int64_t len = dd[d].ubnd - dd[d].lbnd + 1;
             for (int64_t i = 0; i < len; ++i) {
-                array<int64_t> saved = offsets;
+                array<int64_t> saved = copy(offsets);  // (a snapshot: offsets is changed)
                 for (size_t s = 0; s < static_cast<size_t>(N(srcs)); ++s) offsets[s] += i * srcs[s].dims[d].inc;
                 go(go, d + 1, dpos + i * dd[d].inc);
                 offsets = saved;
@@ -807,7 +807,7 @@ void VM::init_arrays() {
             }
             int64_t len = dd[d].ubnd - dd[d].lbnd + 1;
             for (int64_t i = 0; i < len; ++i) {
-                array<int64_t> saved = offsets;
+                array<int64_t> saved = copy(offsets);  // (a snapshot: offsets is changed)
                 for (size_t s = 0; s < static_cast<size_t>(N(srcs)); ++s) offsets[s] += i * srcs[s].dims[d].inc;
                 go(go, d + 1);
                 offsets = saved;

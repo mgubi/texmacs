@@ -109,6 +109,29 @@ copy () added (the value is changed later, or must be owned):
 * the binding: string_to_tmscm and tmscm_to_string copy once (as before),
   tmscm_to_symbol copies the name (the caller may change its string).
 
+* array-for-each / array-map! (arrays.cpp, found by an audit): the
+  snapshot of the offsets before a dimension (`saved = offsets`, then
+  offsets changed and restored) is a copy.
+* numbers.cpp, the digits of a number with # (`replaced`, changed): a
+  copy of the parameter, the string of the caller.
+* rooted_array: a copy between rooted_arrays (constructor and
+  assignment) is a value, as std::vector; from a plain array<T> it takes
+  that array (an array just built, or the one it roots).
+
+A second pass (after the audit which found arrays.cpp) checked with a
+script every copy of a value (T x = y; T x (y); x = y; assignments into
+members, x->m = y, as_obj<...>(...)->m) followed within 80 lines by a
+change in place of either side (<<, [i] =, ->resize, gcpp_resize,
+str_append, writes through gcpp_data, std::sort/reverse...): about 1800
+pairs; apart from the two above, all were scalars, pointers, shift
+operators, values replaced and not changed, or copies whose source is no
+longer used. The parameters which are strings or arrays (none is changed
+in place), the copies of the structures holding arrays (SmallScmVec has a
+copy which copies; DecPow10Entry, FFTPlan, NamedLoopInfo, SrcInfo are
+built in place or read through references) and the lambdas capturing
+strings by value (only read: the names of the builtins) were checked by
+reading.
+
 No copy (checked):
 * make_string_owned (no copy) only for strings built locally and not
   kept (string-append, string-join, string-pad, make-string, reader

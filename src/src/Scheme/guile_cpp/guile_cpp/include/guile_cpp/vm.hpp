@@ -285,7 +285,7 @@ public:
 
     // For iterating non-slab live objects (ports, structs, hash tables, etc.)
     Obj* all_objects() const noexcept { return head_; }
-    array<PortObj*> open_ports() const noexcept { return ports_; }
+    array<PortObj*> open_ports() const noexcept { return ports_; }  // (not a root: a copy of a weak list, read at once)
 
     // Custom mark callback for VM internal tables
     // (TeXmacs: function pointers, called with the VM)
@@ -329,11 +329,11 @@ private:
     SlabPool<SymbolObj, 1024> symbol_pool_;
 
     array<uintptr_t> non_slab_ptrs_;
-    array<Obj*> weak_containers_;
-    array<GuardianObj*> guardians_;
-    array<PortObj*> ports_;
-    array<SCM*> explicit_roots_;
-    array<SCM> permanent_roots_;
+    array<Obj*> weak_containers_;  // (not a root: weak, by design)
+    array<GuardianObj*> guardians_;  // (not a root: weak, by design (guardians))
+    array<PortObj*> ports_;  // (not a root: weak, the open ports)
+    array<SCM*> explicit_roots_;  // (not a root: the roots are what they point to, marked by collect)
+    array<SCM> permanent_roots_;  // (not a root: marked by collect)
     GcRootSpan* root_spans_ = nullptr;
     void* stack_base_ = nullptr;
 
@@ -350,7 +350,7 @@ private:
 
 // RAII guard to root a array<SCM> across GC
 struct ScmRootVec {
-    array<SCM> vec;
+    array<SCM> vec;  // (not a root: rooted by its span)
     GcRootSpan span;
     Heap* heap;
 
@@ -642,7 +642,7 @@ public:
         int32_t line;
         int32_t col;
     };
-    hashmap<SCM, SrcPosEntry> src_pos_map;  // (key: the pair)
+    hashmap<SCM, SrcPosEntry> src_pos_map;  // (key: the pair) (not a root: weak, pruned by the collector)
     SCM struct_table = SCM_BOOL_F;
     SCM required_vtable_fields = SCM_BOOL_F;
     SCM vtable_vtable_no_extra = SCM_BOOL_F;
@@ -848,17 +848,17 @@ public:
     }
 
     // Fast builtin VariableObj handles (populated after subsystem init)
-    hashmap<SCM, int> fast_builtin_vars{-1}; // VariableObj -> FastOp tag (-1: none)
-    hashmap<SCM, SCM> goops_cmethod_closures{SCM_BOOL_F}; // cmethod -> ClosureObj (cleared on GC)
+    hashmap<SCM, int> fast_builtin_vars{-1}; // VariableObj -> FastOp tag (-1: none) (not a root: variables of modules, which keep them)
+    hashmap<SCM, SCM> goops_cmethod_closures{SCM_BOOL_F}; // cmethod -> ClosureObj (cleared on GC) (not a root: a cache cleared at each collection)
     void init_bytecode_builtins();
 
-    array<SCM> permanent_roots;
+    array<SCM> permanent_roots;  // (not a root: marked by mark_roots)
     SCM permanent_object(SCM x) { (permanent_roots << x); return x; }
 
-    hashmap<string, SCM> symbol_table{SCM_BOOL_F};
-    array<SCM> interned_symbols;  // the values of symbol_table, for the collector
+    hashmap<string, SCM> symbol_table{SCM_BOOL_F};  // (not a root: its values are marked from interned_symbols)
+    array<SCM> interned_symbols;  // the values of symbol_table, for the collector (not a root: marked by mark_roots)
     hashmap<string, pointer> extensions{(pointer) nullptr};  // (void (*)())
-    array<SmobTypeInfo> smob_types_;
+    array<SmobTypeInfo> smob_types_;  // (not a root: no Scheme value (function pointers))
 
     // Subsystem initializers
     void init_symbols();
@@ -930,9 +930,13 @@ public:
     rooted_array() { reg(); }
     explicit rooted_array(int n) : a(n) { reg(); }
     rooted_array(array<T> x) : a(x) { reg(); }
+    // (copies: between rooted_arrays a copy is a value, as std::vector,
+    // its own elements; from a plain array<T>, the rooted_array takes that
+    // array, shared as array<T> itself is: an array just built, or the one
+    // which it is to root)
     rooted_array(const rooted_array& o) : a(copy(o.a)) { reg(); }
     ~rooted_array() { vm().heap().remove_root_array(&node_); }
-    rooted_array& operator=(const rooted_array& o) { a = o.a; return *this; }
+    rooted_array& operator=(const rooted_array& o) { if (this != &o) a = copy(o.a); return *this; }
     rooted_array& operator=(array<T> x) { a = x; return *this; }
     operator array<T>&() const noexcept { return const_cast<array<T>&>(a); }
     template <typename I> T& operator[](I i) const { return const_cast<array<T>&>(a)[static_cast<int>(i)]; }

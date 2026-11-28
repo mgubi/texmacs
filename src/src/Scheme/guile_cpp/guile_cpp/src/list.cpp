@@ -215,7 +215,7 @@ static SCM copy_tree_rec(SCM obj, hashset<SCM>& visiting, int depth) {
 static SCM copy_tree_fast(SCM obj, int depth) {
     if (is_pair(obj)) {
         if (depth > 32) {
-            hashset<SCM> visiting;
+            hashset<SCM> visiting;  // (not a root: its objects are in the tree being copied)
             return copy_tree_rec(obj, visiting, depth);
         }
         SCM head = SCM_EOL;
@@ -243,7 +243,7 @@ static SCM copy_tree_fast(SCM obj, int depth) {
         return head;
     }
     if (is_vector(obj)) {
-        hashset<SCM> visiting;
+        hashset<SCM> visiting;  // (not a root: its objects are in the tree being copied)
         return copy_tree_rec(obj, visiting, depth);
     }
     return obj;

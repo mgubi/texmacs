@@ -17,6 +17,8 @@
 #include <limits.h>
 #include <math.h>
 #include <pthread.h>
+#include <signal.h>
+#include <unistd.h>
 #include <stdlib.h>
 
 #include "blackbox.hpp"
@@ -179,6 +181,8 @@ handle_cpp_exception (SCM dynwind, const char* what) {
 // Every call from C++ into Scheme catches every exception (guile_cpp's
 // errors and escapes are exceptions of C++), so that none of them reaches
 // the event loop of the interface; called in a handler of catch (...)
+static void exit_on_segfault (const string& msg);
+
 static tmscm
 handle_exception (SCM dynwind) {
   try {
@@ -196,7 +200,8 @@ handle_exception (SCM dynwind) {
     return handle_cpp_exception (dynwind,
                                  "continuation invoked out of its extent");
   }
-  catch (const string&) {
+  catch (const string& e) {
+    exit_on_segfault (e);
     return handle_cpp_exception (dynwind, "exception of TeXmacs");
   }
   catch (const std::exception& e) {
@@ -215,8 +220,20 @@ current_dynwind () {
 // An exception of TeXmacs (tm_throw) in a routine of the glue becomes an
 // error of Scheme, as with the other interpreters: guile_cpp unwinds its
 // own frames for it
+// A segmentation fault reaches the binding as the exception of TeXmacs
+// "segmentation fault" (clean_exit_on_segfault, texmacs.cpp, after the
+// crash report): it must not become an error of Scheme, after which TeXmacs
+// went on in a corrupted state and hung; the process exits
+static void
+exit_on_segfault (const string& msg) {
+  if (msg != "segmentation fault") return;
+  try { guile::flush_all_ports (); } catch (...) {}
+  _exit (128 + SIGSEGV);
+}
+
 void
 tmscm_raise_error (string msg) {
+  exit_on_segfault (msg);
   // (the message is an argument: a ~ in it is not a directive)
   guile::vm ().misc_error ("glue", "~A",
                            guile::vm ().list1 (guile::vm ().make_string (msg)));

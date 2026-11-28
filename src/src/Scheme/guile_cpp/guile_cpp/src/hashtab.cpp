@@ -202,7 +202,7 @@ static uint64_t key_hash(SCM k, size_t n, int mode) {
     return scm_ihash(k, n);
 }
 
-static array<SCM>* get_table_buckets(SCM table, const char* subr) {
+static array<SCM>* get_table_buckets(SCM table, const char* subr) {  // (not a root: the buckets of a table, traced with it)
     if (is_hashtable(table)) return &as_obj<HashTableObj>(table)->buckets;
     if (is_weak_vector(table)) return &as_obj<WeakVectorObj>(table)->elts;
     if (is_vector(table)) return &as_obj<VectorObj>(table)->elts;

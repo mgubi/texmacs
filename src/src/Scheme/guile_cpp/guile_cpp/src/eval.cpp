@@ -662,33 +662,24 @@ SCM run_cek(VM& v, CekState& st) {
     v.check_c_stack();
     SCM base_dw = v.current_dynwind;
     int my_depth = ++v.trampoline_depth;
-    // Root st.args across GC!
-    GcRootSpan args_span{gcpp_data(st.args), static_cast<size_t>(N(st.args)), nullptr};
-    v.heap().push_root_span(&args_span);
-    auto sync_args = [&]() {
-        args_span.data = gcpp_data(st.args);
-        args_span.count = static_cast<size_t>(N(st.args));
-    };
+    // (TeXmacs: st.args is a rooted_array, a root by itself)
 
     struct DepthGuard {
         VM& vm_ref;
         SCM saved_cont;
         ~DepthGuard() {
             vm_ref.current_cont = saved_cont;
-            vm_ref.heap().pop_root_span();
             --vm_ref.trampoline_depth;
         }
     } dguard{v, v.current_cont};
 
     while (true) {
         v.current_cont = st.cont;
-        sync_args();
         try {
             if (GCPP_UNLIKELY(v.after_gc_pending)) {
-                // (TeXmacs: a safe point, args_span synchronized; inside the
-                // try, so that an error of the hook goes to the catches)
+                // (TeXmacs: a safe point; inside the try, so that an error
+                // of the hook goes to the catches)
                 v.run_pending_after_gc();
-                sync_args();
             }
             if (st.mode == StepMode::Eval) {
                 SCM expr = st.expr;
@@ -1666,7 +1657,6 @@ SCM run_cek(VM& v, CekState& st) {
                         // Pad missing optional args with SCM_UNDEFINED
                         if (static_cast<int>(nargs) < req + opt) {
                             gcpp_resize(st.args, static_cast<size_t>(req + opt), SCM_UNDEFINED);
-                            sync_args();
                         }
                         st.val = sub->raw_fn ? sub->raw_fn(gcpp_data(st.args), nargs) : sub->fn(gcpp_data(st.args), nargs);
                     } else {
