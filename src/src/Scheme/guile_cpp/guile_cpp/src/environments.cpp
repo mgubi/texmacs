@@ -191,7 +191,7 @@ struct EnvBinding {
     SCM val;
 };
 
-void env_collect_bindings(SCM env_scm, array<EnvBinding>& out, array<SCM>& seen) {
+void env_collect_bindings(SCM env_scm, array<EnvBinding>& out, array<SCM>& seen) {  // (not a root: a parameter, the container of the caller)
     auto* en = as_obj<EnvironmentObj>(env_scm);
     auto has_seen = [&](SCM sym) {
         for (SCM s : seen) if (s == sym) return true;

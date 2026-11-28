@@ -164,6 +164,17 @@ of copying the whole string.
 Other fixes of guile_cpp
 ------------------------
 
+* Exceptions of TeXmacs (tm_throw strings: an assertion, a segmentation
+  fault caught by clean_exit_on_segfault) cross the frames of Scheme to
+  the C++ caller, as with Guile 1.8 and s7: the binding unwinds the frames
+  of dynamic-wind and rethrows, and the interface reports them, TeXmacs
+  goes on. Only such a fault inside the collector (Heap::in_gc) ends the
+  process, after saving the crash report as tm_failure, without Scheme.
+* hashx-ref / hashx-set! accept a plain vector of buckets, as Guile 1.8.
+* tools/check-roots.py lists the containers of objects which are not
+  rooted (python3 tools/check-roots.py; --self-test runs it on the cases
+  of tools/selftest/, planted by an audit).
+
 * Roots (the rule of this version). The collector scans the C stack and
   the registers, not the heap of C++, where the TeXmacs arrays keep their
   elements: an array of SCM, or of structures holding SCM or pointers to
@@ -171,7 +182,7 @@ Other fixes of guile_cpp
   across an allocation or a call into Scheme must be a rooted_array
   (vm.hpp: registered with the collector while it exists, its bytes
   scanned conservatively). All such locals and the members of the
-  compiler (FnCompiler) are rooted_array; tools/check-roots.sh lists the
+  compiler (FnCompiler) are rooted_array; tools/check-roots.py lists the
   plain ones left, each of which must say on its line why it is safe
   ("not a root: ..."; only the collector's own lists, which allocate
   nothing). The arguments of the VM on its stack are roots only below the

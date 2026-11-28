@@ -256,6 +256,7 @@ public:
     void collect();
     void set_enabled(bool e) noexcept { gc_enabled_ = e; }
     bool is_enabled() const noexcept { return gc_enabled_; }
+    bool in_gc() const noexcept { return in_gc_; }
 
     size_t live_count() const noexcept { return live_count_; }
     size_t total_allocated() const noexcept { return total_allocated_; }
@@ -294,21 +295,21 @@ public:
     void* callback_data = nullptr;
 
     // (public for the callbacks of the collector, see gc.cpp)
-    void mark_scm(SCM x, array<Obj*>& worklist);
+    void mark_scm(SCM x, array<Obj*>& worklist);  // (not a root: inside the collector)
     // (TeXmacs: the worklist of the marking is a stack in an array which
     // never shrinks during a collection: wl_top_ elements, wl_cap_ in the
     // array; resizing the array at each push and pop reallocated it)
     int wl_top_ = 0;
     int wl_cap_ = 0;
-    inline void wl_push(array<Obj*>& w, Obj* o) {
+    inline void wl_push(array<Obj*>& w, Obj* o) {  // (not a root: inside the collector)
         if (wl_top_ == wl_cap_) { w << o; wl_cap_++; }
         else w[wl_top_] = o;
         wl_top_++;
     }
 private:
-    void trace_obj(Obj* obj, array<Obj*>& worklist);
-    void drain_worklist(array<Obj*>& worklist);
-    void process_guardians(array<Obj*>& worklist);
+    void trace_obj(Obj* obj, array<Obj*>& worklist);  // (not a root: inside the collector)
+    void drain_worklist(array<Obj*>& worklist);  // (not a root: inside the collector)
+    void process_guardians(array<Obj*>& worklist);  // (not a root: inside the collector)
     void clear_weak_refs();
     void sweep();
     static void destroy_obj(Obj* cur);
@@ -911,7 +912,7 @@ inline VM& vm() {
 // rule of the TeXmacs version: an array of SCM, or of structures holding SCM
 // or pointers to objects, which the C++ code keeps across an allocation or
 // a call into Scheme is a rooted_array (a TeXmacs array is on the heap of
-// C++, which the collector does not scan; tools/check-roots.sh lists the
+// C++, which the collector does not scan; tools/check-roots.py lists the
 // plain array<SCM> which remain, each with the reason why it is safe).
 template <typename T>
 class rooted_array {
@@ -931,13 +932,20 @@ public:
     explicit rooted_array(int n) : a(n) { reg(); }
     rooted_array(array<T> x) : a(x) { reg(); }
     // (copies: between rooted_arrays a copy is a value, as std::vector,
-    // its own elements; from a plain array<T>, the rooted_array takes that
-    // array, shared as array<T> itself is: an array just built, or the one
-    // which it is to root)
+    // its own elements, and a move takes them; from a plain array<T>, the
+    // rooted_array takes that array, shared as array<T> itself is: an array
+    // just built, or the one which it is to root)
     rooted_array(const rooted_array& o) : a(copy(o.a)) { reg(); }
     ~rooted_array() { vm().heap().remove_root_array(&node_); }
     rooted_array& operator=(const rooted_array& o) { if (this != &o) a = copy(o.a); return *this; }
     rooted_array& operator=(array<T> x) { a = x; return *this; }
+    // (a move takes the elements, without copying: each rooted_array keeps
+    // its own registration)
+    rooted_array(rooted_array&& o) : a(o.a) { reg(); o.a = array<T>(); }
+    rooted_array& operator=(rooted_array&& o) {
+        if (this != &o) { a = o.a; o.a = array<T>(); }
+        return *this;
+    }
     operator array<T>&() const noexcept { return const_cast<array<T>&>(a); }
     template <typename I> T& operator[](I i) const { return const_cast<array<T>&>(a)[static_cast<int>(i)]; }
     array_rep<T>* operator->() { return a.operator->(); }

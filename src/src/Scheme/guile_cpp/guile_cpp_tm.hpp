@@ -111,12 +111,10 @@ typedef tmscm (*tmscm_raw_proc) (const tmscm* args, size_t nargs);
 void tmscm_install_raw_procedure (const char* name, int req, int opt, int rst,
                                   tmscm_raw_proc fn);
 
-// an exception of TeXmacs (tm_throw) in a glue routine becomes an error of
-// Scheme (the errors of guile_cpp are exceptions of C++, which pass)
-[[noreturn]] void tmscm_raise_error (string msg);
-#define TMSCM_GLUE_CALL(call) \
-  try { return call; } \
-  catch (const string& e) { tmscm_raise_error (e); }
+// an exception of TeXmacs (tm_throw, a string) in a glue routine crosses
+// the frames of Scheme to the C++ caller of Scheme, as with Guile 1.8 and
+// s7 (the binding unwinds the frames of dynamic-wind on its way)
+#define TMSCM_GLUE_CALL(call) return call
 
 template<tmscm (*PROC) ()> tmscm
 tmscm_proc (const tmscm*, size_t) {

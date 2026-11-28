@@ -382,14 +382,34 @@ void VM::init_hashtab() {
     });
     define_proc("hashx-ref", 4, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
         SCM dflt = (nargs >= 5 && !a[4].is_undefined()) ? a[4] : SCM_BOOL_F;
-        if (!is_hashtable(a[2])) wrong_type_arg("hashx-ref", 3, a[2], "hash table");
-        auto* ht = as_obj<HashTableObj>(a[2]);
-        SCM idx_scm = call2(a[0], a[3], make_uinteger(static_cast<size_t>(N(ht->buckets))));
-        size_t idx = static_cast<size_t>(scm_to_uint64(idx_scm, "hashx-ref", 1) % static_cast<size_t>(N(ht->buckets)));
-        SCM h = call2(a[1], a[3], ht->buckets[idx]);
+        // (TeXmacs: a table or a plain vector of buckets, as in Guile 1.8)
+        if (!is_hashtable(a[2]) && !is_vector(a[2]) && !is_weak_vector(a[2]))
+            wrong_type_arg("hashx-ref", 3, a[2], "hash table");
+        array<SCM>* buckets = get_table_buckets(a[2], "hashx-ref");  // (not a root: the buckets of a[2])
+        size_t nb = static_cast<size_t>(N(*buckets));
+        if (nb == 0) return dflt;
+        SCM idx_scm = call2(a[0], a[3], make_uinteger(nb));
+        size_t idx = static_cast<size_t>(scm_to_uint64(idx_scm, "hashx-ref", 1) % nb);
+        SCM h = call2(a[1], a[3], (*get_table_buckets(a[2], "hashx-ref"))[static_cast<int>(idx)]);
         return is_pair(h) ? cdr(h) : dflt;
     });
     define_proc("hashx-set!", 5, 0, false, [this](const SCM* a, size_t) -> SCM {
+        if (is_vector(a[2]) || is_weak_vector(a[2])) {
+            // (TeXmacs: a plain vector of buckets, as in Guile 1.8: no count,
+            // no resizing)
+            array<SCM>* buckets = get_table_buckets(a[2], "hashx-set!");  // (not a root: the buckets of a[2])
+            size_t nb = static_cast<size_t>(N(*buckets));
+            if (nb == 0) out_of_range("hashx-set!", a[2]);
+            SCM idx_scm = call2(a[0], a[3], make_uinteger(nb));
+            int idx = static_cast<int>(scm_to_uint64(idx_scm, "hashx-set!", 1) % nb);
+            SCM h = call2(a[1], a[3], (*get_table_buckets(a[2], "hashx-set!"))[idx]);
+            if (is_pair(h)) { set_cdr(h, a[4]); return a[4]; }
+            if (!h.is_false()) wrong_type_arg("hashx-set!", 2, h, "pair or #f");
+            SCM entry = cons(a[3], a[4]);
+            array<SCM>& b = *get_table_buckets(a[2], "hashx-set!");  // (not a root: the buckets of a[2])
+            b[idx] = cons(entry, b[idx]);
+            return a[4];
+        }
         if (!is_hashtable(a[2])) wrong_type_arg("hashx-set!", 3, a[2], "hash table");
         auto* ht = as_obj<HashTableObj>(a[2]);
         SCM idx_scm = call2(a[0], a[3], make_uinteger(static_cast<size_t>(N(ht->buckets))));

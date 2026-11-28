@@ -98,7 +98,7 @@ void Heap::add_permanent(SCM val) {
     (permanent_roots_ << val);
 }
 
-void Heap::mark_scm(SCM x, array<Obj*>& worklist) {
+void Heap::mark_scm(SCM x, array<Obj*>& worklist) {  // (not a root: inside the collector)
     if (!x.is_heap()) return;
     Obj* obj = x.to_obj();
     if (!obj || obj->gc_mark) return;
@@ -106,7 +106,7 @@ void Heap::mark_scm(SCM x, array<Obj*>& worklist) {
     wl_push(worklist, obj);
 }
 
-void Heap::trace_obj(Obj* obj, array<Obj*>& worklist) {
+void Heap::trace_obj(Obj* obj, array<Obj*>& worklist) {  // (not a root: inside the collector)
     switch (obj->tag) {
     case ObjTag::Pair: {
         auto* p = static_cast<PairObj*>(obj);
@@ -440,7 +440,7 @@ void Heap::trace_obj(Obj* obj, array<Obj*>& worklist) {
     }
 }
 
-void Heap::drain_worklist(array<Obj*>& worklist) {
+void Heap::drain_worklist(array<Obj*>& worklist) {  // (not a root: inside the collector)
     while (wl_top_ > 0) {
         Obj* obj = worklist[--wl_top_];
         // Fast inline cdr-chaining for PairObj (~85% of live heap objects): zero worklist push/pop on spine!
@@ -471,11 +471,11 @@ static bool is_alive(SCM x) noexcept {
     return x.to_obj()->gc_mark != 0;
 }
 
-void Heap::process_guardians(array<Obj*>& worklist) {
+void Heap::process_guardians(array<Obj*>& worklist) {  // (not a root: inside the collector)
     // Ephemeron fixed-point over ONLY weak_containers_ (typically <10 objects instead of 150k+!)
     if (!(N(weak_containers_) == 0)) {
         bool changed = true;
-        auto process_weak_buckets = [&](array<SCM>& buckets, WeakKind wk) {
+        auto process_weak_buckets = [&](array<SCM>& buckets, WeakKind wk) {  // (not a root: inside the collector)
             if (wk == WeakKind::KeyAlist) {
                 for (SCM b : buckets) {
                     SCM p = b;

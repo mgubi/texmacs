@@ -475,7 +475,7 @@ struct SmallScmVec {
     static constexpr size_t INLINE_CAP = 6;
     SCM inline_buf[INLINE_CAP];
     uint32_t inline_sz = 0;
-    array<SCM> heap_buf;
+    array<SCM> heap_buf;  // (not a root: the values of a ContFrameObj, traced with it)
 
     // (TeXmacs: a copy owns its elements, as with std::vector: the frames
     // of the evaluator copy their values, cf->vals, and then add to them)

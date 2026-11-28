@@ -155,7 +155,7 @@ SCM scm_memq(SCM key, SCM lst) {
     return SCM_BOOL_F;
 }
 
-static SCM copy_tree_rec(SCM obj, hashset<SCM>& visiting, int depth) {
+static SCM copy_tree_rec(SCM obj, hashset<SCM>& visiting, int depth) {  // (not a root: a parameter, the container of the caller)
     if (depth > 4096) {
         vm().error(vm().make_symbol("stack-overflow"), "copy-tree", "Stack overflow");
     }
@@ -230,7 +230,7 @@ static SCM copy_tree_fast(SCM obj, int depth) {
             if ((step & 1) == 0 && is_pair(slow)) slow = cdr(slow);
             SCM ca = car(cur);
             SCM a = is_pair(ca) ? copy_tree_fast(ca, depth + 1)
-                  : is_vector(ca) ? ([&]() { hashset<SCM> v; return copy_tree_rec(ca, v, depth + 1); })()
+                  : is_vector(ca) ? ([&]() { hashset<SCM> v; return copy_tree_rec(ca, v, depth + 1); })()  // (not a root: its objects are in the tree being copied)
                   : ca;
             SCM cell = vm().cons(a, SCM_EOL);
             if (head.is_null()) head = tail = cell;

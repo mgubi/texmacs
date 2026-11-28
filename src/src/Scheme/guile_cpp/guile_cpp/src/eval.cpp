@@ -1784,7 +1784,7 @@ SCM run_cek(VM& v, CekState& st) {
                             (void) 0;
                             (new_args << proc);
                             array_append(new_args.a, A(st.args), N(st.args));
-                            st.args = new_args;
+                            st.args = std::move(new_args);
                             st.proc = target;
                             continue;
                         }

@@ -24,6 +24,7 @@
 #include "blackbox.hpp"
 #include "file.hpp"
 #include "sys_utils.hpp"
+#include "tm_link.hpp"
 #include "stack_guard.hpp"
 #include "../Scheme/glue.hpp"
 #include "convert.hpp" // tree_to_texmacs
@@ -181,7 +182,7 @@ handle_cpp_exception (SCM dynwind, const char* what) {
 // Every call from C++ into Scheme catches every exception (guile_cpp's
 // errors and escapes are exceptions of C++), so that none of them reaches
 // the event loop of the interface; called in a handler of catch (...)
-static void exit_on_segfault (const string& msg);
+static void exit_if_heap_broken (const string& msg);
 
 static tmscm
 handle_exception (SCM dynwind) {
@@ -201,8 +202,9 @@ handle_exception (SCM dynwind) {
                                  "continuation invoked out of its extent");
   }
   catch (const string& e) {
-    exit_on_segfault (e);
-    return handle_cpp_exception (dynwind, "exception of TeXmacs");
+    exit_if_heap_broken (e);
+    unwind_to (dynwind);
+    throw;  // (to the C++ caller, see exit_if_heap_broken)
   }
   catch (const std::exception& e) {
     return handle_cpp_exception (dynwind, e.what ());
@@ -220,23 +222,27 @@ current_dynwind () {
 // An exception of TeXmacs (tm_throw) in a routine of the glue becomes an
 // error of Scheme, as with the other interpreters: guile_cpp unwinds its
 // own frames for it
-// A segmentation fault reaches the binding as the exception of TeXmacs
-// "segmentation fault" (clean_exit_on_segfault, texmacs.cpp, after the
-// crash report): it must not become an error of Scheme, after which TeXmacs
-// went on in a corrupted state and hung; the process exits
-static void
-exit_on_segfault (const string& msg) {
-  if (msg != "segmentation fault") return;
-  try { guile::flush_all_ports (); } catch (...) {}
-  _exit (128 + SIGSEGV);
-}
+// An exception of TeXmacs (a string, from tm_throw: an assertion, or a
+// segmentation fault caught by clean_exit_on_segfault) goes on to the C++
+// caller of Scheme, as with Guile 1.8 and s7, where the interface reports
+// it and TeXmacs goes on (the user can save). Only a fault inside the
+// collector of guile_cpp, whose heap is then inconsistent, ends the
+// process: the crash report is saved as by tm_failure, without Scheme
+string get_crash_report (const char* msg);
 
-void
-tmscm_raise_error (string msg) {
-  exit_on_segfault (msg);
-  // (the message is an argument: a ~ in it is not a directive)
-  guile::vm ().misc_error ("glue", "~A",
-                           guile::vm ().list1 (guile::vm ().make_string (msg)));
+static void
+exit_if_heap_broken (const string& msg) {
+  if (!guile::vm ().heap ().in_gc ()) return;
+  c_string cmsg (msg);
+  fprintf (stderr, "\nTeXmacs] Fatal error in the collector of guile_cpp, %s\n",
+           (char*) cmsg);
+  string report= get_crash_report (cmsg);
+  url err= url_numbered (url ("$TEXMACS_HOME_PATH/system/crash"),
+                         "crash_report_", "");
+  if (!save_string (err, report))
+    cerr << "TeXmacs] Crash report saved in " << err << "\n";
+  close_all_pipes ();
+  _exit (128 + SIGSEGV);
 }
 
 void
@@ -560,7 +566,13 @@ call_scheme (tmscm fun, array<tmscm> a) {
     r= guile::vm ().apply (fun, args, (size_t) n);
   }
   catch (...) {
-    r= handle_exception (dw);
+    try {
+      r= handle_exception (dw);
+    }
+    catch (...) {
+      STACK_DELETE_ARRAY (args);
+      throw;
+    }
   }
   STACK_DELETE_ARRAY (args);
   return r;

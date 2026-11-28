@@ -838,7 +838,7 @@ void VM::init_arrays() {
             cur = cdr(cur);
         }
 
-        auto eval_pos = [&](array<SCM> idxs, bool check_low, bool check_high) -> int64_t {
+        auto eval_pos = [&](array<SCM> idxs, bool check_low, bool check_high) -> int64_t {  // (not a root: a parameter, the container of the caller)
             SCM mapped = apply(mapfunc, gcpp_data(idxs), static_cast<size_t>(N(idxs)));
             int64_t pos = old_off;
             size_t d = 0;

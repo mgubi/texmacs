@@ -182,11 +182,11 @@ struct FnCompiler {
     uint16_t max_slot = 0;
     bool failed = false;
 
-    static bool vec_has(array<SCM> vec, SCM s) noexcept {
+    static bool vec_has(array<SCM> vec, SCM s) noexcept {  // (not a root: a parameter, the container of the caller)
         for (SCM x : vec) if (x == s) return true;
         return false;
     }
-    static void vec_add(array<SCM>& vec, SCM s) {
+    static void vec_add(array<SCM>& vec, SCM s) {  // (not a root: a parameter, the container of the caller)
         for (SCM x : vec) if (x == s) return;
         (vec << s);
     }
