@@ -3546,13 +3546,22 @@
 ;; goes to the picture in focus.
 
 (define (pdf-alt-images pdf)
-  ;; the files of the pictures described as "Image f.png" in @pdf
+  ;; the files of the pictures described as "Image f.png" in @pdf (MuPDF
+  ;; writes "/Alt(Image ...)", Hummus, of the Qt builds, "/Alt (Image ...)")
   (with s (if (url-exists? pdf) (string-load pdf) "")
     (let loop ((i 0) (r '()))
-      (with j (string-search-forwards "/Alt(Image " i s)
+      (with j (string-search-forwards "/Alt" i s)
         (if (< j 0) (reverse r)
-            (with k (string-search-forwards ")" j s)
-              (loop k (cons (substring s (+ j 11) k) r))))))))
+            (let* ((n (string-length s))
+                   (b (let skip ((b (+ j 4)))
+                        (if (and (< b n) (char-whitespace? (string-ref s b)))
+                            (skip (+ b 1)) b)))
+                   (h "(Image ")
+                   (e (+ b (string-length h))))
+              (if (and (<= e n) (== (substring s b e) h))
+                  (with k (string-search-forwards ")" e s)
+                    (loop k (cons (substring s e k) r)))
+                  (loop b r))))))))
 
 (define (picture-files l)
   ;; the files of the images at the places @l
