@@ -228,7 +228,7 @@ static void init_srfi_1_extension() {
     // Fold / Reduce / Map / Filter-map
     v.define_proc("fold", 3, 0, true, [&v, check_proc_arity](const SCM* a, size_t nargs) -> SCM {
         SCM kons = a[0], acc = a[1];
-        array<SCM> ls;
+        rooted_array<SCM> ls;
         (ls << a[2]);
         SCM rest = nargs > 3 ? a[3] : SCM_EOL;
         while (is_pair(rest)) { (ls << car(rest)); rest = cdr(rest); }
@@ -240,7 +240,7 @@ static void init_srfi_1_extension() {
                 else if (!is_pair(ls[i])) v.wrong_type_arg("fold", static_cast<int>(3 + i), ls[i], "proper list");
             }
             if (done) return acc;
-            array<SCM> cargs;
+            rooted_array<SCM> cargs;
             for (auto& l : ls) {
                 (cargs << car(l));
                 l = cdr(l);
@@ -277,7 +277,7 @@ static void init_srfi_1_extension() {
 
     v.define_proc("filter-map", 2, 0, true, [&v](const SCM* a, size_t nargs) -> SCM {
         SCM proc = a[0];
-        array<SCM> ls;
+        rooted_array<SCM> ls;
         (ls << a[1]);
         SCM rest = nargs > 2 ? a[2] : SCM_EOL;
         while (is_pair(rest)) { (ls << car(rest)); rest = cdr(rest); }
@@ -289,7 +289,7 @@ static void init_srfi_1_extension() {
                 else if (!is_pair(ls[i])) v.wrong_type_arg("filter-map", static_cast<int>(2 + i), ls[i], "proper list");
             }
             if (done) return head;
-            array<SCM> cargs;
+            rooted_array<SCM> cargs;
             for (auto& l : ls) {
                 (cargs << car(l));
                 l = cdr(l);
@@ -376,7 +376,7 @@ static void init_srfi_1_extension() {
     });
     v.define_proc("list-index", 2, 0, true, [&v, check_proc_arity](const SCM* a, size_t nargs) -> SCM {
         SCM pred = a[0];
-        array<SCM> ls;
+        rooted_array<SCM> ls;
         (ls << a[1]);
         SCM rest = nargs > 2 ? a[2] : SCM_EOL;
         while (is_pair(rest)) { (ls << car(rest)); rest = cdr(rest); }
@@ -389,7 +389,7 @@ static void init_srfi_1_extension() {
                 else if (!is_pair(ls[i])) v.wrong_type_arg("list-index", static_cast<int>(2 + i), ls[i], "proper list");
             }
             if (done) return SCM_BOOL_F;
-            array<SCM> cargs;
+            rooted_array<SCM> cargs;
             for (auto& l : ls) {
                 (cargs << car(l)); l = cdr(l);
             }
@@ -439,7 +439,7 @@ static void init_srfi_1_extension() {
     });
     v.define_proc("count", 2, 0, true, [&v, check_proc_arity](const SCM* a, size_t nargs) -> SCM {
         SCM pred = a[0];
-        array<SCM> ls;
+        rooted_array<SCM> ls;
         (ls << a[1]);
         SCM rest = nargs > 2 ? a[2] : SCM_EOL;
         while (is_pair(rest)) { (ls << car(rest)); rest = cdr(rest); }
@@ -452,7 +452,7 @@ static void init_srfi_1_extension() {
                 else if (!is_pair(ls[i])) v.wrong_type_arg("count", static_cast<int>(2 + i), ls[i], "proper list");
             }
             if (done) return v.make_integer(cnt);
-            array<SCM> cargs;
+            rooted_array<SCM> cargs;
             for (auto& l : ls) {
                 (cargs << car(l));
                 l = cdr(l);
@@ -638,13 +638,13 @@ static void init_srfi_1_extension() {
     });
     auto srfi1_map = [&v](const SCM* a, size_t nargs) -> SCM {
         SCM proc = a[0];
-        array<SCM> ls;
+        rooted_array<SCM> ls;
         (ls << a[1]);
         SCM rest = nargs > 2 ? a[2] : SCM_EOL;
         while (is_pair(rest)) { (ls << car(rest)); rest = cdr(rest); }
         SCM head = SCM_EOL, tail = SCM_EOL;
         while (true) {
-            array<SCM> cargs;
+            rooted_array<SCM> cargs;
             for (auto& l : ls) {
                 if (!is_pair(l)) return head;
                 (cargs << car(l)); l = cdr(l);
@@ -657,12 +657,12 @@ static void init_srfi_1_extension() {
     v.define_proc("map-in-order", 2, 0, true, srfi1_map);
     v.define_proc("for-each", 2, 0, true, [&v](const SCM* a, size_t nargs) -> SCM {
         SCM proc = a[0];
-        array<SCM> ls;
+        rooted_array<SCM> ls;
         (ls << a[1]);
         SCM rest = nargs > 2 ? a[2] : SCM_EOL;
         while (is_pair(rest)) { (ls << car(rest)); rest = cdr(rest); }
         while (true) {
-            array<SCM> cargs;
+            rooted_array<SCM> cargs;
             for (auto& l : ls) {
                 if (!is_pair(l)) return SCM_UNSPECIFIED;
                 (cargs << car(l)); l = cdr(l);

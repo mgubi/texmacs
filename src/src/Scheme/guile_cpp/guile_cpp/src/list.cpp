@@ -165,7 +165,7 @@ static SCM copy_tree_rec(SCM obj, hashset<SCM>& visiting, int depth) {
         SCM cur = obj;
         SCM slow = obj;
         size_t step = 0;
-        array<SCM> spine_visited;
+        rooted_array<SCM> spine_visited;
         bool track_set = (depth > 32);
         while (is_pair(cur)) {
             if (track_set) {

@@ -6,6 +6,8 @@
 
 namespace guile {
 
+uint64_t gc_poison_bits = 0;
+
 // the callback which marks an object for the hooks of the collector
 struct MarkCtx {
     Heap* heap;
@@ -518,10 +520,10 @@ void Heap::process_guardians(array<Obj*>& worklist) {
 
     // Now process live guardians (typically 0 objects!)
     if (!(N(guardians_) == 0)) {
-        array<SCM> new_zombies;
+        array<SCM> new_zombies;  // (not a root: inside the collector, which allocates nothing)
         for (GuardianObj* g : guardians_) {
             if (!g->gc_mark || g->destroyed) continue;
-            array<SCM> still_live;
+            array<SCM> still_live;  // (not a root: inside the collector, which allocates nothing)
             (void) 0;
             for (SCM item : g->live) {
                 if (!is_alive(item)) {
@@ -597,7 +599,7 @@ void Heap::clear_weak_refs() {
         } else if (cur->tag == ObjTag::Environment) {
             auto* en = static_cast<EnvironmentObj*>(cur);
             if (!(N(en->weak_observers) == 0)) {
-                array<SCM> kept;
+                array<SCM> kept;  // (not a root: inside the collector, which allocates nothing)
                 (void) 0;
                 for (SCM o : en->weak_observers) {
                     if (is_alive(o)) (kept << o);
@@ -640,7 +642,7 @@ void Heap::sweep() {
     {
         hashmap<SCM, VM::SrcPosEntry>& spm = vm().src_pos_map;
         if (N(spm) > 0) {
-            array<SCM> dead;
+            array<SCM> dead;  // (not a root: inside the collector, which allocates nothing)
             iterator<SCM> it = iterate(spm);
             while (it->busy()) {
                 SCM key = it->next();
@@ -718,7 +720,7 @@ void Heap::collect() {
     ++vm().mod_cache_epoch;
     auto t0 = std::chrono::steady_clock::now();
 
-    array<Obj*> worklist;
+    array<Obj*> worklist;  // (not a root: inside the collector, which allocates nothing)
     wl_top_ = 0;
     wl_cap_ = 0;
     (void) 0;
@@ -795,6 +797,12 @@ void Heap::collect() {
             mark_scm(sp->data[i], worklist);
         }
     }
+    for (GcRootArray* r = root_arrays_; r; r = r->next) {
+        size_t bytes = 0;
+        const char* d = r->get(r->self, bytes);
+        if (d) scan_range(reinterpret_cast<const uintptr_t*>(d),
+                          reinterpret_cast<const uintptr_t*>(d + (bytes & ~size_t(7))));
+    }
 
     // 3. VM internal roots
     if (vm_marker) {
@@ -818,6 +826,7 @@ void Heap::collect() {
     // 8. Adjust threshold dynamically (2x live count, minimum min_gc_threshold_)
     alloc_since_gc_ = 0;
     gc_threshold_ = std::max<size_t>(min_gc_threshold_, live_count_ * 2);
+    if (GCPP_UNLIKELY(stress_n_ != 0)) gc_threshold_ = stress_n_;
     ++gc_times_;
 
     auto t1 = std::chrono::steady_clock::now();

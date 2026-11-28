@@ -265,7 +265,7 @@ SCM read_sharp(PortObj* p, SCM port_scm) {
     case '(': {
         long sl = p->line, sc = p->column;
         SCM lst = read_list(p, port_scm, ')', sl, sc);
-        array<SCM> elts;
+        rooted_array<SCM> elts;
         while (is_pair(lst)) { (elts << car(lst)); lst = cdr(lst); }
         return vm().heap().alloc_scm<VectorObj>(std::move(elts));
     }

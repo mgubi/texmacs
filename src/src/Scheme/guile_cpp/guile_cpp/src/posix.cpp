@@ -764,7 +764,7 @@ void VM::init_posix() {
         if (rc < 0) syserror("select", errno);
 
         auto collect = [&](SCM col, const fd_set* fds, int pos) -> SCM {
-            array<SCM> out;
+            rooted_array<SCM> out;
             if (is_vector(col)) {
                 for (SCM item : as_obj<VectorObj>(col)->elts) {
                     int fd = item_fd(item, pos);

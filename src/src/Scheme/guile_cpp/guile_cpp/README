@@ -141,6 +141,26 @@ of copying the whole string.
 Other fixes of guile_cpp
 ------------------------
 
+* Roots (the rule of this version). The collector scans the C stack and
+  the registers, not the heap of C++, where the TeXmacs arrays keep their
+  elements: an array of SCM, or of structures holding SCM or pointers to
+  objects (LocalVar, UpvalInfo, BytecodeObj*...), which the code keeps
+  across an allocation or a call into Scheme must be a rooted_array
+  (vm.hpp: registered with the collector while it exists, its bytes
+  scanned conservatively). All such locals and the members of the
+  compiler (FnCompiler) are rooted_array; tools/check-roots.sh lists the
+  plain ones left, each of which must say on its line why it is safe
+  ("not a root: ..."; only the collector's own lists, which allocate
+  nothing). The arguments of the VM on its stack are roots only below the
+  synchronized depth: an allocation which reads them (list_n of the
+  arguments of a continuation call) synchronizes first (sync_gc).
+* Stress mode: GUILE_CPP_GC_STRESS=N makes a collection every N
+  allocations and poisons the freed cells of the slabs with the address
+  of an inaccessible page (a use after free faults at once); off, it
+  costs nothing on the paths of allocation (one test in each collection
+  and in each sweep of a freed cell). With MallocScribble=1 (macOS), the
+  freed objects outside the slabs are scribbled too.
+
 * The value stack and the frame stack of the bytecode VM never move: they
   are reserved once with mmap (MAP_NORESERVE: only the pages touched count
   in the memory of the process) at a fixed capacity, 32 million values and

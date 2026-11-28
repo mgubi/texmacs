@@ -163,7 +163,7 @@ SCM VM::make_hashtable(size_t nbuckets, WeakKind weak) {
 
 static void rehash_table(HashTableObj* ht, int mode) {
     size_t new_n = next_prime_bucket_size(static_cast<size_t>(N(ht->buckets)) + 1);
-    array<SCM> nb = array_fill<SCM>(new_n, SCM_EOL);
+    rooted_array<SCM> nb = array_fill<SCM>(new_n, SCM_EOL);
     for (SCM b : ht->buckets) {
         SCM cur = b;
         while (is_pair(cur)) {

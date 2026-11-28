@@ -722,7 +722,7 @@ void VM::init_arrays() {
     define_proc("array-index-map!", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         SCM base; int64_t off; array<ArrayDim> dims;
         get_array_info(a[0], base, off, dims);
-        array<SCM> idxs(static_cast<size_t>(N(dims)));
+        rooted_array<SCM> idxs(static_cast<size_t>(N(dims)));
         auto go = [&](auto& go, size_t d, int64_t pos) -> void {
             if (d == static_cast<size_t>(N(dims))) {
                 SCM v = apply(a[1], gcpp_data(idxs), static_cast<size_t>(N(idxs)));
@@ -744,7 +744,7 @@ void VM::init_arrays() {
         SCM db; int64_t doff; array<ArrayDim> dd;
         get_array_info(dst, db, doff, dd);
         struct SrcInfo { SCM base; int64_t off; array<ArrayDim> dims; };
-        array<SrcInfo> srcs;
+        rooted_array<SrcInfo> srcs;
         while (is_pair(srcs_lst)) {
             SrcInfo si;
             get_array_info(car(srcs_lst), si.base, si.off, si.dims);
@@ -766,7 +766,7 @@ void VM::init_arrays() {
         for (size_t s = 0; s < static_cast<size_t>(N(srcs)); ++s) offsets[s] = srcs[s].off;
         auto go = [&](auto& go, size_t d, int64_t dpos) -> void {
             if (d == static_cast<size_t>(N(dd))) {
-                array<SCM> cargs(static_cast<size_t>(N(srcs)));
+                rooted_array<SCM> cargs(static_cast<size_t>(N(srcs)));
                 for (size_t s = 0; s < static_cast<size_t>(N(srcs)); ++s) cargs[s] = base_vec_ref(srcs[s].base, static_cast<size_t>(offsets[s]));
                 SCM v = dsubr_1arg ? call1(proc, cargs[0]) : apply(proc, gcpp_data(cargs), static_cast<size_t>(N(cargs)));
                 base_vec_set(db, static_cast<size_t>(dpos), v);
@@ -789,7 +789,7 @@ void VM::init_arrays() {
         SCM first = a[1];
         SCM rest = nargs > 2 ? a[2] : SCM_EOL;
         struct SrcInfo { SCM base; int64_t off; array<ArrayDim> dims; };
-        array<SrcInfo> srcs;
+        rooted_array<SrcInfo> srcs;
         { SrcInfo si; get_array_info(first, si.base, si.off, si.dims); (srcs << std::move(si)); }
         while (is_pair(rest)) {
             SrcInfo si; get_array_info(car(rest), si.base, si.off, si.dims); (srcs << std::move(si));
@@ -800,7 +800,7 @@ void VM::init_arrays() {
         auto dd = srcs[0].dims;
         auto go = [&](auto& go, size_t d) -> void {
             if (d == static_cast<size_t>(N(dd))) {
-                array<SCM> cargs(static_cast<size_t>(N(srcs)));
+                rooted_array<SCM> cargs(static_cast<size_t>(N(srcs)));
                 for (size_t s = 0; s < static_cast<size_t>(N(srcs)); ++s) cargs[s] = base_vec_ref(srcs[s].base, static_cast<size_t>(offsets[s]));
                 apply(proc, gcpp_data(cargs), static_cast<size_t>(N(cargs)));
                 return;
@@ -862,11 +862,11 @@ void VM::init_arrays() {
         for (const auto& nd : new_dims) {
             if (nd.ubnd < nd.lbnd) { non_empty = false; break; }
         }
-        array<SCM> zero_idx(static_cast<size_t>(N(new_dims)));
+        rooted_array<SCM> zero_idx(static_cast<size_t>(N(new_dims)));
         for (size_t d = 0; d < static_cast<size_t>(N(new_dims)); ++d) zero_idx[d] = make_integer(new_dims[d].lbnd);
         int64_t new_off = non_empty ? eval_pos(zero_idx, true, false) : 0;
         if (non_empty) {
-            array<SCM> hi_idx(static_cast<size_t>(N(new_dims)));
+            rooted_array<SCM> hi_idx(static_cast<size_t>(N(new_dims)));
             for (size_t d = 0; d < static_cast<size_t>(N(new_dims)); ++d) hi_idx[d] = make_integer(new_dims[d].ubnd);
             (void)eval_pos(hi_idx, false, true);
         }

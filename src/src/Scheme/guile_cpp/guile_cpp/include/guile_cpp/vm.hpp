@@ -17,6 +17,12 @@ inline constexpr uint8_t OBJ_FLAG_FREE = 0x80;
 inline constexpr uint8_t OBJ_FLAG_JIT_CLOSURE = 0x02;
 inline constexpr uint8_t OBJ_FLAG_JIT_NURSERY = 0x04;
 
+// TeXmacs: the stress mode of the collector (GUILE_CPP_GC_STRESS=N: a
+// collection every N allocations); the words of the freed cells of the
+// slabs then hold gc_poison_bits, the address of an inaccessible page,
+// so that a use after free faults at once (0 when the mode is off)
+extern uint64_t gc_poison_bits;
+
 template <typename T, size_t SlabCount>
 class SlabPool {
 public:
@@ -120,6 +126,10 @@ public:
                     if constexpr (!std::is_trivially_destructible_v<T>) {
                         slot->~T();
                     }
+                    if (GCPP_UNLIKELY(gc_poison_bits != 0)) {
+                        uint64_t* w = reinterpret_cast<uint64_t*>(reinterpret_cast<char*>(slot) + sizeof(Obj));
+                        for (size_t k = 0; k < (sizeof(T) - sizeof(Obj)) / 8; ++k) w[k] = gc_poison_bits;
+                    }
                     slot->flags = OBJ_FLAG_FREE;
                     slot->gc_mark = 0;
                     slot->gc_next = free_list_;
@@ -141,6 +151,14 @@ private:
     uintptr_t min_addr_ = UINTPTR_MAX;
     uintptr_t max_addr_ = 0;
     array<Range> ranges_;
+};
+
+// TeXmacs: a container of the C++ code registered as a root (rooted_array):
+// the collector scans its bytes conservatively, as the C stack
+struct GcRootArray {
+    const char* (*get)(const void* self, size_t& bytes);
+    const void* self;
+    GcRootArray* next;
 };
 
 struct GcRootSpan {
@@ -224,6 +242,16 @@ public:
     void pop_root_span() noexcept {
         if (root_spans_) root_spans_ = root_spans_->prev;
     }
+    void push_root_array(GcRootArray* r) noexcept {
+        r->next = root_arrays_;
+        root_arrays_ = r;
+    }
+    void remove_root_array(GcRootArray* r) noexcept {
+        GcRootArray** p = &root_arrays_;
+        while (*p && *p != r) p = &(*p)->next;
+        if (*p) *p = r->next;
+    }
+    GcRootArray* root_arrays_ = nullptr;
 
     void collect();
     void set_enabled(bool e) noexcept { gc_enabled_ = e; }
@@ -234,11 +262,19 @@ public:
     size_t gc_times() const noexcept { return gc_times_; }
     double gc_time_sec() const noexcept { return gc_time_sec_; }
     size_t gc_threshold() const noexcept { return gc_threshold_; }
+    // (the stress mode: a collection every n allocations, whatever the
+    // thresholds set later)
+    size_t stress_n_ = 0;
+    void set_gc_stress(size_t n) noexcept {
+        stress_n_ = n; min_gc_threshold_ = n; gc_threshold_ = n;
+    }
     void set_min_gc_threshold(size_t n) noexcept {
+        if (stress_n_) return;
         min_gc_threshold_ = n;
         if (gc_threshold_ < n) gc_threshold_ = n;
     }
     void set_initial_gc_threshold(size_t n) noexcept {
+        if (stress_n_) return;
         if (gc_times_ == 0 && gc_threshold_ < n) gc_threshold_ = n;
     }
 
@@ -870,6 +906,48 @@ inline VM& vm() {
     if (GCPP_UNLIKELY(g_vm == nullptr)) return vm_create();
     return *g_vm;
 }
+
+// TeXmacs: an array which is a root of the collector while it exists. The
+// rule of the TeXmacs version: an array of SCM, or of structures holding SCM
+// or pointers to objects, which the C++ code keeps across an allocation or
+// a call into Scheme is a rooted_array (a TeXmacs array is on the heap of
+// C++, which the collector does not scan; tools/check-roots.sh lists the
+// plain array<SCM> which remain, each with the reason why it is safe).
+template <typename T>
+class rooted_array {
+public:
+    array<T> a;
+private:
+    GcRootArray node_;
+    static const char* get(const void* self, size_t& bytes) {
+        array<T>& x = const_cast<rooted_array*>(static_cast<const rooted_array*>(self))->a;
+        int n = N(x);
+        bytes = static_cast<size_t>(n) * sizeof(T);
+        return n ? reinterpret_cast<const char*>(&x[0]) : nullptr;
+    }
+    void reg() { node_.get = &get; node_.self = this; node_.next = nullptr; vm().heap().push_root_array(&node_); }
+public:
+    rooted_array() { reg(); }
+    explicit rooted_array(int n) : a(n) { reg(); }
+    rooted_array(array<T> x) : a(x) { reg(); }
+    rooted_array(const rooted_array& o) : a(copy(o.a)) { reg(); }
+    ~rooted_array() { vm().heap().remove_root_array(&node_); }
+    rooted_array& operator=(const rooted_array& o) { a = o.a; return *this; }
+    rooted_array& operator=(array<T> x) { a = x; return *this; }
+    operator array<T>&() const noexcept { return const_cast<array<T>&>(a); }
+    template <typename I> T& operator[](I i) const { return const_cast<array<T>&>(a)[static_cast<int>(i)]; }
+    array_rep<T>* operator->() { return a.operator->(); }
+};
+template <typename T> inline int N(const rooted_array<T>& r) { return N(r.a); }
+template <typename T> inline T* A(const rooted_array<T>& r) { return A(r.a); }
+template <typename T> inline T* gcpp_data(rooted_array<T>& r) { return gcpp_data(r.a); }
+template <typename T> inline T* gcpp_data(const rooted_array<T>& r) { return gcpp_data(r.a); }
+template <typename T> inline T* begin(const rooted_array<T>& r) { return begin(r.a); }
+template <typename T> inline T* end(const rooted_array<T>& r) { return end(r.a); }
+template <typename T> inline rooted_array<T>& operator<<(rooted_array<T>& r, T x) { r.a << x; return r; }
+template <typename T> inline void gcpp_clear(rooted_array<T>& r) { r.a = array<T>(); }
+template <typename T> inline void gcpp_resize(rooted_array<T>& r, size_t n) { gcpp_resize(r.a, n); }
+template <typename T, typename U> inline void gcpp_resize(rooted_array<T>& r, size_t n, U v) { gcpp_resize(r.a, n, v); }
 
 // ============================================================================
 // Shared cross-module helper declarations

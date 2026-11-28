@@ -891,7 +891,7 @@ void VM::init_srfi13_14() {
         return call1(as_obj<VariableObj>(lookup("string-concatenate"))->value, a[0]);
     });
     define_proc("string-concatenate-reverse/shared", 1, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
-        array<SCM> v = array_from<SCM>(a, nargs);
+        rooted_array<SCM> v = array_from<SCM>(a, nargs);
         return apply(as_obj<VariableObj>(lookup("string-concatenate-reverse"))->value, gcpp_data(v), static_cast<size_t>(N(v)));
     });
 
@@ -1031,7 +1031,7 @@ void VM::init_srfi13_14() {
         // (string-xcopy! target tstart s sfrom [sto [start [end]]])
         if (!is_string(a[0]) || !is_string(a[2])) wrong_type_arg("string-xcopy!", 1, a[0], "string");
         int64_t tstart = scm_to_int64(a[1], "string-xcopy!", 2);
-        array<SCM> xs_args;
+        rooted_array<SCM> xs_args;
         (xs_args << a[2]);
         (xs_args << a[3]);
         for (size_t i = 4; i < nargs; ++i) (xs_args << a[i]);

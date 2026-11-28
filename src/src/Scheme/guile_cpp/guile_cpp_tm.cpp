@@ -383,10 +383,11 @@ start_scheme (int argc, char** argv, void (*call_back) (int, char**)) {
     else if (env_is (val, "1", "on", "true", "yes")) v.jit_enabled= true;
   }
 
-  // a large first threshold, so that the boot is done without collections,
-  // then collections from 1.5 million cells on
+  // collections from 1.5 million cells on, also during the boot (a first
+  // threshold of 4.5 millions avoided them, but its garbage stayed in the
+  // slabs: 390 MB at startup against 295 with this one, as s7)
   v.heap ().set_min_gc_threshold (1500000);
-  v.heap ().set_initial_gc_threshold (4500000);
+  v.heap ().set_initial_gc_threshold (1500000);
 
   try {
     v.init ((int*) &stack_anchor, true);

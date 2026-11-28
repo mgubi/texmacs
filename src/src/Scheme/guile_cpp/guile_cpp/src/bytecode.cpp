@@ -173,11 +173,11 @@ struct FnCompiler {
     SCM eval_closure = SCM_BOOL_F;
     array<OuterCekBinding>* cek_outer = nullptr;
 
-    array<LocalVar> locals;
-    array<UpvalInfo> upvals;
-    array<NamedLoopInfo> loops;
-    array<SCM> mutated_syms;  // any sym targeted by set! anywhere in subtree
-    array<SCM> captured_syms; // any sym referenced inside an inner lambda
+    rooted_array<LocalVar> locals;
+    rooted_array<UpvalInfo> upvals;
+    rooted_array<NamedLoopInfo> loops;
+    rooted_array<SCM> mutated_syms;  // any sym targeted by set! anywhere in subtree
+    rooted_array<SCM> captured_syms; // any sym referenced inside an inner lambda
     uint16_t next_slot = 0;
     uint16_t max_slot = 0;
     bool failed = false;
@@ -992,8 +992,8 @@ struct FnCompiler {
                             if (!is_pair(body) || !is_pair(cdr(body))) { failed = true; return false; }
                             SCM bindings = car(body);
                             body = cdr(body);
-                            array<SCM> names;
-                            array<SCM> inits;
+                            rooted_array<SCM> names;
+                            rooted_array<SCM> inits;
                             SCM b = bindings;
                             while (is_pair(b)) {
                                 SCM e = car(b);
@@ -1052,7 +1052,7 @@ struct FnCompiler {
                             return compile_expr(call_form, tail);
                         }
                         // Regular let
-                        array<SCM> names, inits;
+                        rooted_array<SCM> names, inits;
                         SCM b = first;
                         while (is_pair(b)) {
                             SCM e = car(b);
@@ -1125,7 +1125,7 @@ struct FnCompiler {
                         if (!is_pair(arg_exprs) || !is_pair(cdr(arg_exprs))) { failed = true; return false; }
                         SCM bindings = car(arg_exprs);
                         SCM body = cdr(arg_exprs);
-                        array<SCM> names, inits;
+                        rooted_array<SCM> names, inits;
                         SCM b = bindings;
                         while (is_pair(b)) {
                             SCM e = car(b);
@@ -1151,7 +1151,7 @@ struct FnCompiler {
                         size_t saved_locals = static_cast<size_t>(N(locals));
                         uint16_t saved_slot = next_slot;
                         array<uint16_t> slots;
-                        array<BytecodeObj*> prealloc_bcs = array_fill<BytecodeObj*>(static_cast<size_t>(N(names)), nullptr);
+                        rooted_array<BytecodeObj*> prealloc_bcs = array_fill<BytecodeObj*>(static_cast<size_t>(N(names)), nullptr);
                         for (size_t i = 0; i < static_cast<size_t>(N(names)); ++i) {
                             SCM nm = names[i];
                             uint16_t sl = alloc_slot();
@@ -1259,7 +1259,7 @@ struct FnCompiler {
                         SCM test_clause = car(cdr(arg_exprs));
                         SCM cmds = cdr(cdr(arg_exprs));
                         if (!is_pair(test_clause)) { failed = true; return false; }
-                        array<SCM> names, inits, steps;
+                        rooted_array<SCM> names, inits, steps;
                         SCM vs = var_specs;
                         while (is_pair(vs)) {
                             SCM sp = car(vs);
@@ -1356,7 +1356,7 @@ struct FnCompiler {
                 if (!tail) { failed = true; return false; }
                 size_t loop_id = static_cast<size_t>(locals[static_cast<size_t>(li)].loop_id);
                 // Collect args
-                array<SCM> cargs;
+                rooted_array<SCM> cargs;
                 SCM a = arg_exprs;
                 while (is_pair(a)) { (cargs << car(a)); a = cdr(a); }
                 if (!a.is_null() || static_cast<size_t>(N(cargs)) != static_cast<size_t>(N(loops[loop_id].param_slots))) { failed = true; return false; }
@@ -1389,7 +1389,7 @@ struct FnCompiler {
             // Check fast inlined builtin calls!
             FastBuiltinId fb = resolve_fast_builtin(op_expr);
             if (fb != FB_NONE) {
-                array<SCM> cargs;
+                rooted_array<SCM> cargs;
                 SCM a = arg_exprs;
                 while (is_pair(a)) { (cargs << car(a)); a = cdr(a); }
                 if (!a.is_null()) { failed = true; return false; }
@@ -1465,7 +1465,7 @@ struct FnCompiler {
         }
 
         // General procedure call
-        array<SCM> cargs;
+        rooted_array<SCM> cargs;
         SCM a = arg_exprs;
         while (is_pair(a)) { (cargs << car(a)); a = cdr(a); }
         if (!a.is_null() || static_cast<size_t>(N(cargs)) > 250) { failed = true; return false; }
@@ -1495,7 +1495,7 @@ struct FnCompiler {
         fc.cek_outer = parent_c ? parent_c->cek_outer : cek_outer;
 
         // Parse formals
-        array<SCM> params;
+        rooted_array<SCM> params;
         SCM f = formals;
         while (is_pair(f)) {
             if (!is_symbol(car(f))) return nullptr;
@@ -2439,6 +2439,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 }
             } else if (is_continuation(callee)) {
                 auto* k = as_obj<ContinuationObj>(callee);
+                sync_gc();  // (the arguments on the stack are roots while list_n allocates)
                 SCM rval = (nargs == 0) ? v.make_values(SCM_EOL)
                          : (nargs == 1 ? stk[fn_slot + 1] : v.make_values(v.list_n(stk + fn_slot + 1, nargs)));
                 if (GCPP_LIKELY(k->has_vm_snap && k->vm_depth == my_vm_depth)) {
@@ -2545,7 +2546,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         DISPATCH();
                     }
                     {
-                        array<SCM> tmp_args = array_from<SCM>(stk + fn_slot + 1, nargs);
+                        rooted_array<SCM> tmp_args = array_from<SCM>(stk + fn_slot + 1, nargs);
                         setup_closure_args(tcl, tbc, base_off, gcpp_data(tmp_args), nargs);
                     }
                     RELOAD_STK();
@@ -2559,7 +2560,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (bytecode_compile_closure(tcl)) {
                         auto* tbc = as_obj<BytecodeObj>(tcl->bytecode);
                         {
-                            array<SCM> tmp_args = array_from<SCM>(stk + fn_slot + 1, nargs);
+                            rooted_array<SCM> tmp_args = array_from<SCM>(stk + fn_slot + 1, nargs);
                             setup_closure_args(tcl, tbc, base_off, gcpp_data(tmp_args), nargs);
                         }
                         RELOAD_STK();
@@ -2696,6 +2697,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 }
             } else if (is_continuation(callee)) {
                 auto* k = as_obj<ContinuationObj>(callee);
+                sync_gc();  // (the arguments on the stack are roots while list_n allocates)
                 SCM rval = (nargs == 0) ? v.make_values(SCM_EOL)
                          : (nargs == 1 ? stk[fn_slot + 1] : v.make_values(v.list_n(stk + fn_slot + 1, nargs)));
                 if (GCPP_LIKELY(k->has_vm_snap && k->vm_depth == my_vm_depth)) {
@@ -3575,7 +3577,7 @@ bool bytecode_should_compile(ClosureObj* cl) noexcept {
 struct MemoMacroExpander {
     SCM eval_clo;
     SCM macro_env;
-    array<SCM> bound; // only SymbolObjs (always rooted in intern table)
+    rooted_array<SCM> bound; // only SymbolObjs (always rooted in intern table)
     int budget = 512;
     bool ok = true;
 
@@ -3726,7 +3728,7 @@ struct MemoMacroExpander {
                 SCM nb_head = SCM_EOL, nb_tail = SCM_EOL;
                 bool b_changed = false;
                 size_t saved = static_cast<size_t>(N(bound));
-                array<SCM> new_vars;
+                rooted_array<SCM> new_vars;
                 SCM b = bindings;
                 while (is_pair(b)) {
                     SCM e = car(b);
@@ -3932,7 +3934,7 @@ struct MemoMacroExpander {
                 SCM body = cdr(cdr(args));
                 // First expand inits in outer scope, collect var names
                 size_t saved = static_cast<size_t>(N(bound));
-                array<SCM> names;
+                rooted_array<SCM> names;
                 SCM vcur = vars;
                 while (is_pair(vcur)) {
                     if (is_pair(car(vcur)) && is_symbol(car(car(vcur)))) (names << car(car(vcur)));
@@ -4059,7 +4061,7 @@ bool bytecode_compile_closure(ClosureObj* cl) {
     }
 
     // Extract any outer CEK lexical bindings from cl->env (after macro expansion, so GC-safe!)
-    array<OuterCekBinding> cek_outer;
+    rooted_array<OuterCekBinding> cek_outer;
     SCM e = cl->env;
     while (is_pair(e)) {
         SCM frame = car(e);
@@ -4083,7 +4085,7 @@ bool bytecode_compile_closure(ClosureObj* cl) {
         e = cdr(e);
     }
 
-    auto* bc = FnCompiler::compile_lambda_proto(cl->formals, expanded_body, nullptr, eval_clo, &cek_outer);
+    auto* bc = FnCompiler::compile_lambda_proto(cl->formals, expanded_body, nullptr, eval_clo, &cek_outer.a);
     if (!bc) {
         cl->bytecode = SCM_BOOL_T; // mark uncompilable -> CEK fallback
         return false;

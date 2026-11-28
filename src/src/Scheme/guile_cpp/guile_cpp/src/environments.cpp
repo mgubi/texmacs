@@ -228,8 +228,8 @@ void env_collect_bindings(SCM env_scm, array<EnvBinding>& out, array<SCM>& seen)
         break;
     }
     case EnvKind::Export: {
-        array<EnvBinding> sub_out;
-        array<SCM> sub_seen;
+        rooted_array<EnvBinding> sub_out;
+        rooted_array<SCM> sub_seen;
         env_collect_bindings(en->local, sub_out, sub_seen);
         for (auto& [sym, val] : sub_out) {
             if (!has_seen(sym) && export_allows(en->imported, sym)) {
@@ -243,8 +243,8 @@ void env_collect_bindings(SCM env_scm, array<EnvBinding>& out, array<SCM>& seen)
 }
 
 SCM env_fold_op(SCM env_scm, SCM proc, SCM init) {
-    array<EnvBinding> bindings;
-    array<SCM> seen;
+    rooted_array<EnvBinding> bindings;
+    rooted_array<SCM> seen;
     env_collect_bindings(env_scm, bindings, seen);
     SCM acc = init;
     for (auto& [sym, val] : bindings) {

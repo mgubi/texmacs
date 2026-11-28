@@ -282,7 +282,7 @@ bool transform_internal_defines(SCM body, SCM env, SCM& out_expr) {
     SCM bindings_rev = SCM_EOL;
     SCM cur = body;
     // Flatten leading (define ...), (begin (define ...) ...), and macros expanding to them
-    array<SCM> queue;
+    rooted_array<SCM> queue;
     while (is_pair(cur)) {
         (queue << car(cur));
         cur = cdr(cur);
@@ -298,10 +298,10 @@ bool transform_internal_defines(SCM body, SCM env, SCM& out_expr) {
         } else if (is_pair(form) && is_syntax_sym(car(form), BuiltinSyntax::Begin, env)) {
             SCM sub = cdr(form);
             if (sub.is_null()) { ++idx; continue; }
-            array<SCM> spliced;
+            rooted_array<SCM> spliced;
             while (is_pair(sub)) { (spliced << car(sub)); sub = cdr(sub); }
             if (!(N(spliced) == 0) && starts_with_def(spliced[0])) {
-                queue = array_splice(queue, idx, 1, spliced);
+                queue = array_splice(queue.a, idx, 1, spliced.a);
             } else {
                 break;
             }
@@ -524,7 +524,7 @@ struct CekState {
     SCM env = SCM_EOL;
     SCM val = SCM_UNSPECIFIED;
     SCM proc = SCM_BOOL_F;
-    array<SCM> args;
+    rooted_array<SCM> args;
     SCM cont = SCM_EOL;
 };
 
@@ -553,7 +553,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
                     v.current_dynwind = fr;
                     SCM stk = build_stack_from_cont(st.cont);
                     v.fluid_set(v.the_last_stack_fluid, stk);
-                    array<SCM> hargs;
+                    rooted_array<SCM> hargs;
                     (hargs << key);
                     SCM a = throw_args;
                     while (is_pair(a)) { (hargs << car(a)); a = cdr(a); }
@@ -683,9 +683,13 @@ SCM run_cek(VM& v, CekState& st) {
     while (true) {
         v.current_cont = st.cont;
         sync_args();
-        v.run_pending_after_gc();  // (TeXmacs: a safe point, args_span synchronized)
-        sync_args();
         try {
+            if (GCPP_UNLIKELY(v.after_gc_pending)) {
+                // (TeXmacs: a safe point, args_span synchronized; inside the
+                // try, so that an error of the hook goes to the catches)
+                v.run_pending_after_gc();
+                sync_args();
+            }
             if (st.mode == StepMode::Eval) {
                 SCM expr = st.expr;
                 SCM env = st.env;
@@ -761,7 +765,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     if (!is_pair(formals)) {
                                         v.error(v.sym_syntax_error, "lambda", "Bad formals in ~S", v.list1(expr));
                                     }
-                                    array<SCM> seen;
+                                    rooted_array<SCM> seen;
                                     SCM f = formals;
                                     while (is_pair(f)) {
                                         SCM sym = car(f);
@@ -909,7 +913,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 }
                                 // Validate all bindings & check duplicates up front
                                 {
-                                    array<SCM> seen;
+                                    rooted_array<SCM> seen;
                                     SCM b = bindings;
                                     while (is_pair(b)) {
                                         SCM entry = car(b);
@@ -1038,7 +1042,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 // Pre-allocate frame with SCM_UNDEFINED slots & validate bindings
                                 SCM names_h = SCM_EOL, names_t = SCM_EOL;
                                 SCM vals_h = SCM_EOL, vals_t = SCM_EOL;
-                                array<SCM> seen;
+                                rooted_array<SCM> seen;
                                 SCM b = bindings;
                                 while (is_pair(b)) {
                                     SCM entry = car(b);
@@ -1398,7 +1402,7 @@ SCM run_cek(VM& v, CekState& st) {
                             SCM target = st.args[0];
                             SCM last = st.args[nargs - 1];
                             if (scm_ilength(last) < 0) v.wrong_type_arg("apply", static_cast<int>(nargs), last, "proper list");
-                            array<SCM> flat;
+                            rooted_array<SCM> flat;
                             for (size_t i = 1; i + 1 < nargs; ++i) (flat << st.args[i]);
                             while (is_pair(last)) { (flat << car(last)); last = cdr(last); }
                             st.proc = target;
@@ -1602,7 +1606,7 @@ SCM run_cek(VM& v, CekState& st) {
                             // Validate all list args: for core map/for-each (mode 0/1), all must have equal length!
                             bool any_empty = false;
                             bool any_nonempty = false;
-                            array<SCM> call_args;
+                            rooted_array<SCM> call_args;
                             SCM next_lists_h = SCM_EOL, next_lists_t = SCM_EOL;
                             for (size_t i = 1; i < nargs; ++i) {
                                 SCM l = st.args[i];
@@ -1671,7 +1675,7 @@ SCM run_cek(VM& v, CekState& st) {
                         for (size_t i = nargs; i > static_cast<size_t>(req + opt); --i) {
                             rest_list = v.cons(st.args[i - 1], rest_list);
                         }
-                        array<SCM> packed = array_fill<SCM>(static_cast<size_t>(req + opt + 1), SCM_UNDEFINED);
+                        rooted_array<SCM> packed = array_fill<SCM>(static_cast<size_t>(req + opt + 1), SCM_UNDEFINED);
                         for (size_t i = 0; i < std::min<size_t>(nargs, static_cast<size_t>(req + opt)); ++i) {
                             packed[i] = st.args[i];
                         }
@@ -1786,10 +1790,10 @@ SCM run_cek(VM& v, CekState& st) {
                         }
                         if (target.is_true() && v.is_procedure(target)) {
                             // Guile 1.8: entity/operator procedure receives (self arg1 ...)
-                            array<SCM> new_args;
+                            rooted_array<SCM> new_args;
                             (void) 0;
                             (new_args << proc);
-                            array_append(new_args, A(st.args), N(st.args));
+                            array_append(new_args.a, A(st.args), N(st.args));
                             st.args = new_args;
                             st.proc = target;
                             continue;
@@ -1802,9 +1806,9 @@ SCM run_cek(VM& v, CekState& st) {
                     auto* sm = as_obj<SmobObj>(proc);
                     auto& info = v.smob_info(sm->smob_type);
                     if (info.apply) {
-                        array<SCM> full;
+                        rooted_array<SCM> full;
                         (full << proc);
-                        array_append(full, A(st.args), N(st.args));
+                        array_append(full.a, A(st.args), N(st.args));
                         st.val = info.apply(gcpp_data(full), static_cast<size_t>(N(full)));
                         st.mode = StepMode::ApplyVal;
                         continue;
@@ -2574,7 +2578,7 @@ SCM run_cek(VM& v, CekState& st) {
                 SCM rem = cf->aux2;
                 bool any_empty = false;
                 bool any_nonempty = false;
-                array<SCM> call_args;
+                rooted_array<SCM> call_args;
                 SCM next_h = SCM_EOL, next_t = SCM_EOL;
                 while (is_pair(rem)) {
                     SCM l = car(rem);
@@ -2713,7 +2717,7 @@ SCM VM::apply(SCM proc, const SCM* args, size_t nargs) {
 }
 
 SCM VM::apply_list(SCM proc, SCM arg_list) {
-    array<SCM> v;
+    rooted_array<SCM> v;
     SCM cur = arg_list;
     while (is_pair(cur)) { (v << car(cur)); cur = cdr(cur); }
     return apply(proc, gcpp_data(v), static_cast<size_t>(N(v)));
@@ -3058,7 +3062,7 @@ void VM::init_eval() {
                 auto* st = as_obj<StackObj>(stk_scm);
                 const VmFrameSnap* fd = k->snap_frames_data();
                 size_t fn = k->snap_frames_size();
-                array<SCM> combined;
+                rooted_array<SCM> combined;
                 (void) 0;
                 for (size_t i = fn; i > 0; --i) {
                     auto* fr = heap_.alloc<FrameObj>();
@@ -3159,7 +3163,7 @@ void VM::init_eval() {
             }
             SCM bindings = car(cdr(form));
             SCM body = cdr(cdr(form));
-            array<SCM> vars, vals, tmps, olds;
+            rooted_array<SCM> vars, vals, tmps, olds;
             SCM cur = bindings;
             while (is_pair(cur)) {
                 SCM b = car(cur);

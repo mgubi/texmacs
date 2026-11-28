@@ -20,7 +20,7 @@ void VM::init_vectors() {
 
     define_proc("vector", 0, 0, true, [this](const SCM* args, size_t nargs) -> SCM {
         SCM lst = nargs > 0 ? args[0] : SCM_EOL;
-        array<SCM> elts;
+        rooted_array<SCM> elts;
         while (is_pair(lst)) {
             (elts << car(lst));
             lst = cdr(lst);
@@ -97,7 +97,7 @@ void VM::init_vectors() {
     define_proc("list->vector", 1, 0, false, [this](const SCM* args, size_t) -> SCM {
         int64_t n = scm_ilength(args[0]);
         if (n < 0) wrong_type_arg("list->vector", 1, args[0], "proper list");
-        array<SCM> elts;
+        rooted_array<SCM> elts;
         (void) 0;
         SCM cur = args[0];
         while (is_pair(cur)) {

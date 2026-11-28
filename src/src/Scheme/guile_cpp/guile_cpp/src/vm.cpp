@@ -1,4 +1,6 @@
 #include "guile_cpp/vm.hpp"
+#include <sys/mman.h>
+#include <cstdlib>
 
 namespace guile {
 
@@ -16,6 +18,16 @@ void VM::init(void* stack_base, bool load_boot) {
     if (initialized_) return;
     g_vm = this;
     heap_.set_stack_base(stack_base);
+    // TeXmacs: GUILE_CPP_GC_STRESS=N, a collection every N allocations and
+    // the freed cells poisoned (see gc_poison_bits)
+    if (const char* st = std::getenv("GUILE_CPP_GC_STRESS")) {
+        long n = std::strtol(st, nullptr, 10);
+        if (n > 0) {
+            heap_.set_gc_stress(static_cast<size_t>(n));
+            void* page = ::mmap(nullptr, 65536, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+            if (page != MAP_FAILED) gc_poison_bits = reinterpret_cast<uint64_t>(page) + 4096;
+        }
+    }
 
     // Disable GC during initial bootstrap before root marker is wired up
     heap_.set_enabled(false);

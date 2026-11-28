@@ -32,7 +32,7 @@ SCM ipv6_bytes_to_scm(const uint8_t in[16]) {
 // Convert either a socket-address vector OR (fam arg1 [arg2 ...]) into sockaddr_storage
 socklen_t fill_sockaddr(const SCM* args, size_t nargs, struct sockaddr_storage* ss, const char* subr) {
     std::memset(ss, 0, sizeof(*ss));
-    array<SCM> fields;
+    rooted_array<SCM> fields;
     if (nargs == 1 && is_vector(args[0])) {
         auto* vec = as_obj<VectorObj>(args[0]);
         fields = vec->elts;
@@ -218,7 +218,7 @@ void VM::init_socket() {
 
     // Socket address constructors & accessors
     define_proc("make-socket-address", 1, 0, true, [](const SCM* a, size_t nargs) -> SCM {
-        array<SCM> all;
+        rooted_array<SCM> all;
         (all << a[0]);
         SCM rest = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(rest)) { (all << car(rest)); rest = cdr(rest); }
@@ -270,7 +270,7 @@ void VM::init_socket() {
     });
     define_proc("bind", 2, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         int fd = port_or_fd(a[0], "bind", 1);
-        array<SCM> addr_args;
+        rooted_array<SCM> addr_args;
         (addr_args << a[1]);
         SCM rest = nargs > 2 ? a[2] : SCM_EOL;
         while (is_pair(rest)) { (addr_args << car(rest)); rest = cdr(rest); }
@@ -296,7 +296,7 @@ void VM::init_socket() {
     });
     define_proc("connect", 2, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         int fd = port_or_fd(a[0], "connect", 1);
-        array<SCM> addr_args;
+        rooted_array<SCM> addr_args;
         (addr_args << a[1]);
         SCM rest = nargs > 2 ? a[2] : SCM_EOL;
         while (is_pair(rest)) { (addr_args << car(rest)); rest = cdr(rest); }
@@ -309,7 +309,7 @@ void VM::init_socket() {
         int fd = port_or_fd(a[0], "sendto", 1);
         if (!is_string(a[1])) wrong_type_arg("sendto", 2, a[1], "string");
         auto sv = as_obj<StringObj>(a[1])->str();
-        array<SCM> addr_args;
+        rooted_array<SCM> addr_args;
         (addr_args << a[2]);
         SCM rest = nargs > 3 ? a[3] : SCM_EOL;
         while (is_pair(rest)) { (addr_args << car(rest)); rest = cdr(rest); }

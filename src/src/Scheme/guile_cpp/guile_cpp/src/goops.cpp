@@ -718,13 +718,13 @@ bool more_specific_p(SCM m1, SCM m2, const SCM* targs) {
 }
 
 SCM compute_applicable_methods_impl(SCM gf, SCM args, int64_t len, bool find_method_p) {
-    array<SCM> types;
+    rooted_array<SCM> types;
     (void) 0;
     for (SCM p = args; is_pair(p); p = cdr(p)) {
         (types << goops_class_of(car(p)));
     }
 
-    array<SCM> applicable;
+    rooted_array<SCM> applicable;
     for (SCM l = goops_gf_methods(gf); is_pair(l); l = cdr(l)) {
         SCM m = car(l);
         SCM fl = raw_slot(m, SI_M_SPECIALIZERS);
@@ -900,7 +900,7 @@ SCM build_class_class_slots() {
     SCM kw_class = v.make_keyword("class");
     auto s1 = [&](const char* nm) { return v.list1(v.make_symbol(nm)); };
     auto s3 = [&](const char* nm, SCM c) { return v.list3(v.make_symbol(nm), kw_class, c); };
-    array<SCM> items = array_list<SCM>({
+    rooted_array<SCM> items = array_list<SCM>({
         s3("layout", v.goops_class_protected_read_only),
         s3("vtable", v.goops_class_self),
         s1("print"),
@@ -1691,7 +1691,7 @@ static SCM init_goops_builtins_impl() {
         if (len < 0 || (len < m1_s && len < m2_s)) {
             vm().wrong_type_arg("%method-more-specific?", 3, a[2], "list of classes");
         }
-        array<SCM> targs;
+        rooted_array<SCM> targs;
         (void) 0;
         for (SCM p = a[2]; is_pair(p); p = cdr(p)) {
             if (!is_goops_class(car(p))) {
