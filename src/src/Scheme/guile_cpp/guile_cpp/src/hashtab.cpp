@@ -402,8 +402,11 @@ void VM::init_hashtab() {
         ++ht->count;
         if (ht->count > static_cast<size_t>(N(ht->buckets)) * 9 / 10) {
             size_t new_n = next_prime_bucket_size(static_cast<size_t>(N(ht->buckets)) + 1);
-            array<SCM> old_buckets;
-            old_buckets = ht->buckets;
+            // (TeXmacs: the old buckets are a root while the hash function,
+            // Scheme, runs: they are no longer reachable from the table)
+            ScmRootVec old_buckets(heap_);
+            old_buckets.vec = ht->buckets;
+            old_buckets.sync();
             gcpp_assign(ht->buckets, new_n, SCM_EOL);
             for (SCM b : old_buckets) {
                 for (SCM p = b; is_pair(p); p = cdr(p)) {

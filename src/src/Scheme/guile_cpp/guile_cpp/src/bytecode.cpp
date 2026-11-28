@@ -1,5 +1,6 @@
 #include "guile_cpp/vm.hpp"
 #include <sys/mman.h>
+#include <unistd.h>
 #include <cstdio>
 #include <cstdlib>
 #include "guile_cpp/bytecode_ops.hpp"
@@ -1529,6 +1530,12 @@ struct FnCompiler {
         }
 
         bc->max_locals = fc.max_slot;
+        // (TeXmacs: the operands pushed beyond the locals are bounded by the
+        // number of instructions, each pushes at most one value, twice for
+        // safety; the variable counts, apply and continuations, are checked
+        // where they are pushed)
+        bc->max_stack = static_cast<uint32_t>(2 * N(bc->code) + 16);
+        bc->frame_need = bc->max_locals + bc->max_stack + 64;
         bc->num_upvals = static_cast<uint16_t>(static_cast<size_t>(N(fc.upvals)));
         return bc;
     }
@@ -1558,25 +1565,45 @@ struct VmFrame {
 static const size_t VM_STACK_CAPACITY = size_t(1) << 25;   // values (256 MB)
 static const size_t VM_FRAMES_CAPACITY = size_t(1) << 23;  // frames (256 MB)
 
+// (with a guard region after it, PROT_NONE: an overrun faults instead of
+// writing into the neighbouring memory)
+static const size_t VM_GUARD_BYTES = size_t(1) << 20;
 static void* reserve_vm_memory(size_t bytes) {
-    void* p = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE,
+    void* p = ::mmap(nullptr, bytes + VM_GUARD_BYTES, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
-    if (p == MAP_FAILED) {
+    if (p == MAP_FAILED ||
+        ::mprotect(static_cast<char*>(p) + bytes, VM_GUARD_BYTES, PROT_NONE) != 0) {
         std::fprintf(stderr, "guile_cpp: cannot reserve the VM stack\n");
         std::abort();
     }
     return p;
 }
 
+static bool vm_stack_overflowed = false;  // (see trim_vm_stacks)
 [[noreturn, gnu::noinline]] static void vm_stack_overflow() {
+    vm_stack_overflowed = true;
     auto& v = vm();
     v.error(v.make_symbol("stack-overflow"), nullptr, "Stack overflow", SCM_EOL, SCM_BOOL_F);
+}
+
+// the stack which the restored frames of a continuation can use, from
+// entry_sp: the values saved, and for each frame its locals and operands
+static size_t snap_stack_need(ContinuationObj* k, size_t entry_sp) {
+    size_t need = entry_sp + k->snap_stack_size() + 64;
+    const VmFrameSnap* fd = k->snap_frames_data();
+    for (size_t i = 0; i < k->snap_frames_size(); ++i) {
+        auto* fbc = as_obj<BytecodeObj>(fd[i].bytecode);
+        size_t n = entry_sp + fd[i].base_off + fbc->frame_need;
+        if (n > need) need = n;
+    }
+    return need;
 }
 
 struct BytecodeEngine {
     SCM* stack_data = nullptr;
     VmFrame* frame_data = nullptr;
     size_t stack_n = 0, frames_n = 0;  // the capacities
+
     size_t active_sp = 0;
     size_t active_fp = 0;
     SCM foreach1_helper = SCM_BOOL_F;
@@ -1598,6 +1625,8 @@ struct BytecodeEngine {
         dbc->arity_req = 3;
         dbc->has_rest = false;
         dbc->max_locals = 5; // 0=before, 1=thunk, 2=after, 3=dw, 4=res
+        dbc->max_stack = 64;
+        dbc->frame_need = dbc->max_locals + dbc->max_stack + 64;
         dbc->num_upvals = 0;
         // (begin (before) (push-dw) (let ((res (thunk))) (pop-dw) (after) res))
         dbc->code = array_list<uint32_t>({
@@ -1689,6 +1718,39 @@ struct BytecodeEngine {
 static BytecodeEngine& bc_engine() {
     static BytecodeEngine eng;
     return eng;
+}
+
+
+// give back the pages of a stack from the byte offset from to its end
+// (capacity bytes), if the first of them is in memory (a deep excursion
+// touched it): mapped again, they are fresh pages of zeros, not counted in
+// the memory of the process until touched
+static void release_vm_pages(void* base, size_t from, size_t capacity) {
+    const size_t page = static_cast<size_t>(::getpagesize());
+    from = (from + page - 1) & ~(page - 1);
+    if (from >= capacity) return;
+    char* p = static_cast<char*>(base) + from;
+#ifdef __APPLE__
+    char resident = 0;
+#else
+    unsigned char resident = 0;
+#endif
+    if (::mincore(p, page, &resident) != 0 || (resident & 1) == 0) return;
+    ::mmap(p, capacity - from, PROT_READ | PROT_WRITE,
+           MAP_FIXED | MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+}
+
+// at the first collection after an overflow of the stacks: the pages well
+// above the current depths (done at every collection, it made the typeset
+// suite take more memory)
+static void trim_vm_stacks(BytecodeEngine& eng) {
+    if (!vm_stack_overflowed) return;
+    vm_stack_overflowed = false;
+    const size_t slop_values = size_t(1) << 20, slop_frames = size_t(1) << 18;
+    release_vm_pages(eng.stack_data, (eng.active_sp + slop_values) * sizeof(SCM),
+                     eng.stack_n * sizeof(SCM));
+    release_vm_pages(eng.frame_data, (eng.active_fp + slop_frames) * sizeof(VmFrame),
+                     eng.frames_n * sizeof(VmFrame));
 }
 
 // Fast inline hashv/hashq helpers for VM opcodes (MUST match scm_ihashq/scm_ihashv in hashtab.cpp!)
@@ -1868,7 +1930,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         size_t req = target_bc->arity_req;
         if (!target_bc->has_rest) {
             if (na != req) { sync_gc(); v.wrong_num_args(nullptr, SCM::from_obj(target_cl)); }
-            eng.ensure_stack(target_base + target_bc->max_locals + 64);
+            eng.ensure_stack(target_base + target_bc->frame_need);
             SCM* dst = eng.stack_data + target_base;
             for (size_t i = 0; i < na; ++i) dst[i] = a[i];
             for (size_t i = na; i < target_bc->max_locals; ++i) dst[i] = SCM_UNSPECIFIED;
@@ -1876,7 +1938,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             if (na < req) { sync_gc(); v.wrong_num_args(nullptr, SCM::from_obj(target_cl)); }
             sync_gc();
             SCM rest_lst = v.list_n(a + req, na - req);
-            eng.ensure_stack(target_base + target_bc->max_locals + 64);
+            eng.ensure_stack(target_base + target_bc->frame_need);
             SCM* dst = eng.stack_data + target_base;
             for (size_t i = 0; i < req; ++i) dst[i] = a[i];
             dst[req] = rest_lst;
@@ -1890,7 +1952,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         if (fn == 0) {
             return resume_val;
         }
-        eng.ensure_stack(entry_sp + sn + 64);
+        eng.ensure_stack(snap_stack_need(resume_k, entry_sp));
         eng.ensure_frames(entry_fp + fn + 16);
         std::memcpy(eng.stack_data + entry_sp, resume_k->snap_stack_data(), sn * sizeof(SCM));
         const VmFrameSnap* fd = resume_k->snap_frames_data();
@@ -2212,7 +2274,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         eng.ensure_frames(fp_idx + 2);
                         eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
                         uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
-                        eng.ensure_stack(new_base + tbc->max_locals + 64);
+                        eng.ensure_stack(new_base + tbc->frame_need);
                         RELOAD_STK();
                         for (size_t i = nargs; i < tbc->max_locals; ++i) stk[new_base + i] = SCM_UNSPECIFIED;
                         load_frame_regs(tcl, tbc);
@@ -2387,7 +2449,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (fn == 0) {
                         return rval;
                     }
-                    eng.ensure_stack(entry_sp + sn + 64);
+                    eng.ensure_stack(snap_stack_need(k, entry_sp));
                     eng.ensure_frames(entry_fp + fn + 16);
                     RELOAD_STK();
                     std::memcpy(stk + entry_sp, k->snap_stack_data(), sn * sizeof(SCM));
@@ -2473,7 +2535,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                             }
                         }
 #endif
-                        eng.ensure_stack(base_off + tbc->max_locals + 64);
+                        eng.ensure_stack(base_off + tbc->frame_need);
                         RELOAD_STK();
                         std::memmove(stk + base_off, stk + fn_slot + 1, nargs * sizeof(SCM));
                         for (size_t i = nargs; i < tbc->max_locals; ++i) stk[base_off + i] = SCM_UNSPECIFIED;
@@ -2644,7 +2706,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (fn == 0) {
                         return rval;
                     }
-                    eng.ensure_stack(entry_sp + sn + 64);
+                    eng.ensure_stack(snap_stack_need(k, entry_sp));
                     eng.ensure_frames(entry_fp + fn + 16);
                     RELOAD_STK();
                     std::memcpy(stk + entry_sp, k->snap_stack_data(), sn * sizeof(SCM));
@@ -3311,7 +3373,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         eng.ensure_frames(fp_idx + 2);
                         eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
                         uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
-                        eng.ensure_stack(new_base + tbc->max_locals + 64);
+                        eng.ensure_stack(new_base + tbc->frame_need);
                         RELOAD_STK();
                         stk[new_base] = k_scm;
                         for (size_t i = 1; i < tbc->max_locals; ++i) stk[new_base + i] = SCM_UNSPECIFIED;
@@ -3421,7 +3483,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 if (fn == 0) {
                     return esc.return_val;
                 }
-                eng.ensure_stack(entry_sp + sn + 64);
+                eng.ensure_stack(snap_stack_need(k, entry_sp));
                 eng.ensure_frames(entry_fp + fn + 16);
                 RELOAD_STK();
                 std::memcpy(stk + entry_sp, k->snap_stack_data(), sn * sizeof(SCM));
@@ -4074,6 +4136,7 @@ SCM bytecode_resume_continuation(ContinuationObj* k, SCM ret_val) {
 
 void bytecode_mark_roots(const Marker& mark) {
     auto& eng = bc_engine();
+    trim_vm_stacks(eng);
     mark(eng.foreach1_helper);
     mark(eng.map1_helper);
     mark(eng.dynwind_helper);

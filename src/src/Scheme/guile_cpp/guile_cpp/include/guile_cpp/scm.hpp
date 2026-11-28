@@ -242,6 +242,8 @@ struct BytecodeObj : Obj {
     bool has_rest = false;
     bool has_loop = false;
     uint16_t max_locals = 0;
+    uint32_t max_stack = 0;  // (TeXmacs: a bound of the operand depth, beyond max_locals)
+    uint32_t frame_need = 64;  // max_locals + max_stack + 64, checked at each call
     uint16_t num_upvals = 0;
     SCM eval_closure = SCM_BOOL_F;
     SCM cached_env = SCM_EOL;     // pre-consed (eval_closure) or EOL to avoid PairObj alloc per OP_MAKE_CLOSURE

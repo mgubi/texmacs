@@ -403,9 +403,11 @@ public:
     void mark_roots(const Marker& mark);
     void run_after_gc_hook();
     bool after_gc_pending = false;
+    bool in_after_gc_hook = false;  // (the collections of the hook do not re-arm it)
     inline void run_pending_after_gc() {
-        if (GCPP_UNLIKELY(after_gc_pending)) { after_gc_pending = false; run_after_gc_hook(); }
+        if (GCPP_UNLIKELY(after_gc_pending)) run_after_gc_hook_now();
     }
+    void run_after_gc_hook_now();
     bool is_initialized() const noexcept { return initialized_; }
 
     Heap& heap() noexcept { return heap_; }

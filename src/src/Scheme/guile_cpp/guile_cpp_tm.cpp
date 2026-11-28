@@ -111,7 +111,13 @@ handle_scheme_throw (SCM key, SCM args) {
   guile::port_flush (guile::as_obj<PortObj> (errp));
   }
   catch (...) {
-    // (an error while printing the error: it is not printed)
+    // (an error while printing the error: the line is ended)
+    try {
+      SCM errp= v.current_error_port ();
+      port_write (errp, " [error while printing the error]\n");
+      guile::port_flush (guile::as_obj<PortObj> (errp));
+    }
+    catch (...) {}
   }
   return v.cons (key, args);
 }
@@ -141,6 +147,14 @@ unwind_to (SCM dynwind) {
       catch (...) {}
     }
     catch (...) {
+      // (an escape or an exception of C++ in an after-thunk: reported)
+      scheme_errors++;
+      try {
+        SCM errp= v.current_error_port ();
+        port_write (errp, "ERROR: exception of C++ or escape in an after-thunk\n");
+        guile::port_flush (guile::as_obj<PortObj> (errp));
+      }
+      catch (...) {}
     }
   }
   v.current_dynwind= dynwind;

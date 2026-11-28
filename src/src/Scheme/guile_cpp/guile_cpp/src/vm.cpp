@@ -125,7 +125,8 @@ void VM::init(void* stack_base, bool load_boot) {
     // of Guile 1.8: Scheme run there would overwrite the live slots of the
     // VM, which are only synchronized at its calls)
     heap_.after_gc_callback = [](void* data) {
-        static_cast<VM*>(data)->after_gc_pending = true;
+        VM* v = static_cast<VM*>(data);
+        if (!v->in_after_gc_hook) v->after_gc_pending = true;
     };
     heap_.set_enabled(true);
     initialized_ = true;
@@ -238,6 +239,16 @@ void VM::mark_roots(const Marker& mark) {
 
     // Symbol intern table
     for (int i = 0; i < N(interned_symbols); i++) mark(interned_symbols[i]);
+}
+
+void VM::run_after_gc_hook_now() {
+    after_gc_pending = false;
+    struct Reset {
+        VM& vm_ref;
+        ~Reset() { vm_ref.in_after_gc_hook = false; }
+    } reset{*this};
+    in_after_gc_hook = true;
+    run_after_gc_hook();
 }
 
 void VM::run_after_gc_hook() {

@@ -384,7 +384,8 @@ void switch_dynwind(SCM target_dw) {
     }
 
     // Collect ancestors of target_dw
-    array<SCM> target_path;
+    // (TeXmacs: roots, while the before and after thunks run)
+    ScmRootVec target_path(vm().heap());
     SCM t = target_dw;
     while (is_a<DynWindObj>(t, ObjTag::DynWind)) {
         (target_path << t);
@@ -394,12 +395,13 @@ void switch_dynwind(SCM target_dw) {
     // Find LCA by walking cur up
     SCM lca = SCM_EOL;
     SCM c = cur;
-    array<SCM> unwind_list;
+    ScmRootVec unwind_list(vm().heap());
     while (is_a<DynWindObj>(c, ObjTag::DynWind)) {
         auto it = std::find(begin(target_path), end(target_path), c);
         if (it != end(target_path)) {
             lca = c;
-            target_path->resize(static_cast<int>(it - begin(target_path)));  // (local)
+            target_path.vec->resize(static_cast<int>(it - begin(target_path)));  // (local)
+            target_path.sync();
             break;
         }
         (unwind_list << c);
@@ -679,8 +681,9 @@ SCM run_cek(VM& v, CekState& st) {
     } dguard{v, v.current_cont};
 
     while (true) {
-        v.run_pending_after_gc();  // (TeXmacs: a safe point of the evaluator)
         v.current_cont = st.cont;
+        sync_args();
+        v.run_pending_after_gc();  // (TeXmacs: a safe point, args_span synchronized)
         sync_args();
         try {
             if (st.mode == StepMode::Eval) {
@@ -2141,7 +2144,7 @@ SCM run_cek(VM& v, CekState& st) {
                 // Check SRFI-61: (generator guard => receiver)
                 if (arrow_unbound && is_pair(body) && is_pair(cdr(body)) &&
                     car(cdr(body)) == v.sym_arrow && is_pair(cdr(cdr(body)))) {
-                    array<SCM> gvals;
+                    ScmRootVec gvals(v.heap());  // (a root while the guard runs)
                     if (is_values(st.val)) {
                         SCM cur = as_obj<ValuesObj>(st.val)->values;
                         while (is_pair(cur)) { (gvals << car(cur)); cur = cdr(cur); }
@@ -2154,7 +2157,7 @@ SCM run_cek(VM& v, CekState& st) {
                         SCM recv_fn = v.eval(car(cdr(cdr(body))), cf->env);
                         st.mode = StepMode::ApplyProc;
                         st.proc = recv_fn;
-                        st.args = std::move(gvals);
+                        st.args = gvals.vec;
                         continue;
                     }
                     // Guard failed: fall through to rem_clauses
