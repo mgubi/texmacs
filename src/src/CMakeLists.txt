@@ -5,6 +5,39 @@
 # Shared body of TeXmacs object files
 add_library (texmacs_body OBJECT ${TeXmacs_All_SRCS})
 
+# ---------------------------------------------------------------------------
+# The two defines which a few files need, and which only those files get
+#
+# Each one is a difference between the sources of TeXmacs and what MSVC
+# provides; force_include.h has the other side of each (the comment of the
+# block there says what it does).
+#
+# Two others which the port needed at first are gone with the older packages
+# of the dependencies: the const names of FreeType 2.8 (a wrapper in
+# force_include.h) and the two CID functions which that library no longer
+# exported (Plugins/msvc_compat/msvc_freetype_cid_stub.cpp).  FreeType 2.15,
+# which is the one of vcpkg, has both.
+# ----------------------------------------------------------------------------
+
+if (MSVC)
+  # this one includes windows.h inside a namespace of its own (wlog): the
+  # include guard of <windows.h> would leave that namespace empty, because
+  # force_include.h has already read it
+  set_source_files_properties (${CMAKE_CURRENT_SOURCE_DIR}/Plugins/Windows64/windows64_server_log.cpp
+    PROPERTIES COMPILE_DEFINITIONS TEXMACS_MSVC_NO_EARLY_WINDOWS)
+
+  # the sources of the plugin write __stdcall before the return type (a form
+  # which cl takes only as unsigned __stdcall f()), and on a build of 64 bits
+  # the calling convention is the one of the platform: force_include.h removes
+  # the keyword
+  set_source_files_properties (
+    ${CMAKE_CURRENT_SOURCE_DIR}/Plugins/Windows64/windows64_encoding.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Plugins/Windows64/windows64_spawn.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Plugins/Windows64/windows64_stacktrace.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Plugins/Windows64/windows64_system.cpp
+    PROPERTIES COMPILE_DEFINITIONS TEXMACS_MSVC_DROP_STDCALL)
+endif ()
+
 add_dependencies (texmacs_body git_revision)
 
 target_include_directories (texmacs_body PUBLIC
@@ -20,8 +53,8 @@ set_source_files_properties (
   "${TEXMACS_SOURCE_DIR}/src/Plugins/TreeSitter/tree-sitter/include;${TEXMACS_SOURCE_DIR}/src/Plugins/TreeSitter/tree-sitter/src")
 
 target_compile_options (texmacs_body PRIVATE
-  $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-include>
-  $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${CMAKE_BINARY_DIR}/src/System/config.h>
+  ${TEXMACS_PREINCLUDE_CONFIG}
+  ${TEXMACS_PREINCLUDE_COMPAT}
 )
 
 target_link_libraries (texmacs_body PUBLIC
@@ -39,7 +72,7 @@ if (TeXmacs_CXX20_SRCS)
   add_library (texmacs_cxx20 OBJECT ${TeXmacs_CXX20_SRCS})
   target_include_directories (texmacs_cxx20 PUBLIC ${TeXmacs_Include_Dirs})
   target_compile_options (texmacs_cxx20 PRIVATE
-    -include ${CMAKE_BINARY_DIR}/src/System/config.h)
+    ${TEXMACS_PREINCLUDE_CONFIG} ${TEXMACS_PREINCLUDE_COMPAT})
   set_target_properties (texmacs_cxx20 PROPERTIES CXX_STANDARD 20)
   list (APPEND TEXMACS_OBJECTS $<TARGET_OBJECTS:texmacs_cxx20>)
 endif ()
@@ -67,8 +100,8 @@ if (WIN32)
 
   target_include_directories (texmacs PRIVATE ${TeXmacs_Include_Dirs})
   target_compile_options (texmacs PRIVATE
-    $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-include>
-    $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${CMAKE_BINARY_DIR}/src/System/config.h>
+    ${TEXMACS_PREINCLUDE_CONFIG}
+    ${TEXMACS_PREINCLUDE_COMPAT}
     -UQT_NEEDS_QMAIN
   )
   target_link_libraries (texmacs PRIVATE ${TeXmacs_Libraries})
@@ -83,8 +116,8 @@ if (WIN32)
 
   target_include_directories (texmacs-open PRIVATE ${TeXmacs_Include_Dirs})
   target_compile_options (texmacs-open PRIVATE
-    $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-include>
-    $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${CMAKE_BINARY_DIR}/src/System/config.h>
+    ${TEXMACS_PREINCLUDE_CONFIG}
+    ${TEXMACS_PREINCLUDE_COMPAT}
     -UQT_NEEDS_QMAIN
   )
   target_link_libraries (texmacs-open PRIVATE ${TeXmacs_Libraries})
@@ -153,8 +186,8 @@ elseif (APPLE AND QTTEXMACS)
   )
   target_include_directories (${TeXmacs_binary_name} PRIVATE ${TeXmacs_Include_Dirs})
   target_compile_options (${TeXmacs_binary_name} PRIVATE
-    $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-include>
-    $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${CMAKE_BINARY_DIR}/src/System/config.h>
+    ${TEXMACS_PREINCLUDE_CONFIG}
+    ${TEXMACS_PREINCLUDE_COMPAT}
   )
   target_link_libraries (${TeXmacs_binary_name} PRIVATE ${TeXmacs_Libraries})
   set_target_properties (${TeXmacs_binary_name} PROPERTIES
@@ -180,8 +213,8 @@ else ()
   )
   target_include_directories (${TeXmacs_binary_name} PRIVATE ${TeXmacs_Include_Dirs})
   target_compile_options (${TeXmacs_binary_name} PRIVATE
-    $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-include>
-    $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${CMAKE_BINARY_DIR}/src/System/config.h>
+    ${TEXMACS_PREINCLUDE_CONFIG}
+    ${TEXMACS_PREINCLUDE_COMPAT}
   )
   target_link_libraries (${TeXmacs_binary_name} PRIVATE ${TeXmacs_Libraries})
   set_target_properties (${TeXmacs_binary_name} PROPERTIES

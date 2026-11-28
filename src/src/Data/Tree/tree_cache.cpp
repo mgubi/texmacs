@@ -202,7 +202,7 @@ tree_cache::tree_cache (string dir, int dd, int me, size_t ms)
   : base_dir (concretize (url (dir))),
     index_file (concretize (url (dir) * "index.scm")),
     dir_depth (dd),
-    cache (cache_entry{.t=UNINIT}), size (0),
+    cache (cache_entry{UNINIT}), size (0),
     policy (new disk_lru (this, me, ms)) {}
 
 tree_cache::~tree_cache () {
@@ -224,7 +224,7 @@ tree_cache::entry_path (string h) {
 
 void
 tree_cache::insert_entry (string key, tree t, int sz) {
-  cache_entry e{.t= t, .size= sz, .hit_count= 0, .last_access= 0};
+  cache_entry e{t, sz, 0, 0};
   policy->on_insert (key, e);
 }
 
