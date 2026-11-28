@@ -538,6 +538,9 @@ void ns_tm_widget_rep::updateVisibility()
 
 void
 ns_tm_widget_rep::send (slot s, blackbox val) {
+  // what AppKit autoreleases here is given back at once, also in a script,
+  // which the event loop does not interrupt (#993)
+  ns_autorelease_scope pool;
   switch (s) {
   // NOTE: as in the Qt interface, the canvas handles these messages
   case SLOT_INVALIDATE:
@@ -988,6 +991,9 @@ keep_former_tools (NSView* old, widget former) {
 
 void
 ns_tm_widget_rep::write (slot s, blackbox index, widget w) {
+  // the views, buttons and constraints dropped here (a new view, the icon
+  // bars made again) are given back at once, also in a script (#993)
+  ns_autorelease_scope pool;
   switch (s) {
   case SLOT_SIDE_TOOLS:
   case SLOT_LEFT_TOOLS:

@@ -504,6 +504,19 @@ start_update_timer (time_t delay) {
 static int keyboard_events = 0;
 static int keyboard_special= 0;
 
+// The widget of a queued event, if it was not deleted since (the events name
+// it by its serial number: they do not keep it alive, see ns_simple_widget.h)
+static widget
+queued_widget (int serial) {
+  ns_simple_widget_rep* w= ns_simple_widget_rep::by_serial (serial);
+  return w == NULL? widget (): widget (w);
+}
+
+static int
+serial_of (ns_simple_widget_rep* w) {
+  return w == NULL? 0: w->serial; // 0: no widget
+}
+
 void
 ns_gui_rep::process_queued_events (int max) {
   int count = 0;
@@ -515,10 +528,11 @@ ns_gui_rep::process_queued_events (int max) {
         break;
       case qp_type::QP_KEYPRESS :
       {
-        typedef triple<widget, string, time_t > T;
+        typedef triple<int, string, time_t > T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1)) {
-          ((ns_simple_widget_rep*) x.x1.rep)->handle_keypress (x.x2, x.x3);
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w)) {
+          ((ns_simple_widget_rep*) w.rep)->handle_keypress (x.x2, x.x3);
           keyboard_events++;
           if (N(x.x2) > 1) keyboard_special++;
         }
@@ -526,29 +540,32 @@ ns_gui_rep::process_queued_events (int max) {
         break;
       case qp_type::QP_KEYBOARD_FOCUS :
       {
-        typedef triple<widget, bool, time_t > T;
+        typedef triple<int, bool, time_t > T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1))
-          ((ns_simple_widget_rep*) x.x1.rep)->handle_keyboard_focus (x.x2, x.x3);
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w))
+          ((ns_simple_widget_rep*) w.rep)->handle_keyboard_focus (x.x2, x.x3);
       }
         break;
       case qp_type::QP_MOUSE :
       {
         typedef sextuple<string, SI, SI, int, time_t, array<double> > T1;
-        typedef pair<widget, T1> T;
+        typedef pair<int, T1> T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1))
-          ((ns_simple_widget_rep*) x.x1.rep)->handle_mouse (x.x2.x1, x.x2.x2,
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w))
+          ((ns_simple_widget_rep*) w.rep)->handle_mouse (x.x2.x1, x.x2.x2,
                                                             x.x2.x3, x.x2.x4,
                                                             x.x2.x5, x.x2.x6);
       }
         break;
       case qp_type::QP_RESIZE :
       {
-        typedef triple<widget, SI, SI > T;
+        typedef triple<int, SI, SI > T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1))
-          ((ns_simple_widget_rep*) x.x1.rep)->handle_notify_resize (x.x2, x.x3);
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w))
+          ((ns_simple_widget_rep*) w.rep)->handle_notify_resize (x.x2, x.x3);
       }
         break;
       case qp_type::QP_COMMAND :
@@ -585,32 +602,34 @@ ns_gui_rep::process_queued_events (int max) {
 
 void
 ns_gui_rep::process_keypress (ns_simple_widget_rep *wid, string key, time_t t) {
-  typedef triple<widget, string, time_t > T;
+  typedef triple<int, string, time_t > T;
   add_event (queued_event (qp_type::QP_KEYPRESS,
-                           close_box<T> (T (wid, key, t))));
+                           close_box<T> (T (serial_of (wid), key, t))));
 }
 
 void
 ns_gui_rep::process_keyboard_focus (ns_simple_widget_rep *wid, bool has_focus,
                                     time_t t) {
-  typedef triple<widget, bool, time_t > T;
+  typedef triple<int, bool, time_t > T;
   add_event (queued_event (qp_type::QP_KEYBOARD_FOCUS,
-                           close_box<T> (T (wid, has_focus, t))));
+                           close_box<T> (T (serial_of (wid), has_focus, t))));
 }
 
 void
 ns_gui_rep::process_mouse (ns_simple_widget_rep *wid, string kind, SI x, SI y,
                            int mods, time_t t, array<double> data) {
   typedef sextuple<string, SI, SI, int, time_t, array<double> > T1;
-  typedef pair<widget, T1> T;
+  typedef pair<int, T1> T;
   add_event (queued_event (qp_type::QP_MOUSE,
-                           close_box<T> (T (wid, T1 (kind, x, y, mods, t, data)))));
+                           close_box<T> (T (serial_of (wid),
+                                            T1 (kind, x, y, mods, t, data)))));
 }
 
 void
 ns_gui_rep::process_resize (ns_simple_widget_rep *wid, SI x, SI y) {
-  typedef triple<widget, SI, SI > T;
-  add_event (queued_event (qp_type::QP_RESIZE, close_box<T> (T (wid, x, y))));
+  typedef triple<int, SI, SI > T;
+  add_event (queued_event (qp_type::QP_RESIZE,
+                           close_box<T> (T (serial_of (wid), x, y))));
 }
 
 void
