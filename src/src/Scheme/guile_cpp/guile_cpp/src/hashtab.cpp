@@ -439,7 +439,7 @@ void VM::init_hashtab() {
     });
     define_proc("hashx-remove!", 4, 0, false, [this](const SCM* a, size_t) -> SCM {
         int idx = hashx_index(a[0], a[3], a[2], "hashx-remove!", false);
-        if (idx < 0) return SCM_BOOL_F;
+        if (idx < 0) return SCM_EOL;  // (as Guile 1.8)
         SCM h = call2(a[1], a[3], hashx_bucket(a[2], idx));
         if (h.is_false()) return SCM_BOOL_F;
         SCM prev = SCM_EOL, cur = hashx_bucket(a[2], idx);

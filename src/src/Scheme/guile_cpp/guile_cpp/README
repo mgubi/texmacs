@@ -177,9 +177,14 @@ Other fixes of guile_cpp
   remove!) accept a plain vector of buckets, with the errors of Guile
   1.8: an index out of the buckets is out-of-range, a void vector a
   misc-error where an entry would be created.
-* Errors of a port's flush (a soft port's thunk, a TeXmacs exception)
-  reach the caller of close-port and of the flushes of system, fork...;
-  they are swallowed only by the flush at exit, as in Guile 1.8.
+* Flushes as in Guile 1.8: system and primitive-fork flush no port;
+  the flush thunk of a soft port is never called (its writes go through
+  its procedures at once); an error of a flush (a write, a TeXmacs
+  exception) reaches the caller of force-output, flush-all-ports and
+  close-port, and is swallowed only by the flush at exit. Unlike Guile
+  1.8, which keeps the unwritten data (and raises again at every flush),
+  the data of a failed flush are dropped and close-port closes the port
+  before raising, so the error is raised once.
 * tools/check-roots.py lists the containers of objects which are not
   rooted (python3 tools/check-roots.py; --self-test runs it on the cases
   of tools/selftest/, planted by an audit, and compares the lines found

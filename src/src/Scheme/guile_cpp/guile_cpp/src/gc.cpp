@@ -727,9 +727,14 @@ void Heap::collect() {
         collect_now();
     }
     catch (...) {
-        if (fatal_hook) fatal_hook("an exception in the collector of guile_cpp");
+        // (the heap stays half swept: the process ends here, whatever the
+        // hook does or throws)
+        if (fatal_hook) {
+            try { fatal_hook("an exception in the collector of guile_cpp"); }
+            catch (...) {}
+        }
         std::fprintf(stderr, "guile_cpp: fatal: an exception in the collector\n");
-        std::abort();
+        std::_Exit(128 + 11);
     }
     in_gc_ = false;
 

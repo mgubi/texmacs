@@ -415,11 +415,11 @@ void VM::init_posix() {
     define_proc("system", 0, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
         if (nargs == 0 || a[0].is_undefined()) return SCM::from_bool(std::system(nullptr) != 0);
         if (!is_string(a[0])) wrong_type_arg("system", 1, a[0], "string");
-        flush_all_ports();
+        // (TeXmacs: no flush of the ports, as in Guile 1.8)
         return make_integer(std::system(((char*) c_string(as_obj<StringObj>(a[0])->str()))));
     });
     define_proc("primitive-fork", 0, 0, false, [this](const SCM*, size_t) -> SCM {
-        flush_all_ports();
+        // (TeXmacs: no flush of the ports, as in Guile 1.8)
         pid_t pid = ::fork();
         if (pid < 0) syserror("primitive-fork", errno);
         return make_integer(pid);

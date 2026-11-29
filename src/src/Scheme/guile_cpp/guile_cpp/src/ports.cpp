@@ -37,7 +37,11 @@ void port_flush(PortObj* p) {
                 ssize_t n = ::write(p->fd, gcpp_data(p->write_buf) + off, static_cast<size_t>(N(p->write_buf)) - off);
                 if (n < 0) {
                     if (errno == EINTR) continue;
-                    vm().syserror("force-output", errno);
+                    // (TeXmacs: the data are dropped, so that the error is
+                    // raised once, not at every later flush)
+                    int err = errno;
+                    gcpp_clear(p->write_buf);
+                    vm().syserror("force-output", err);
                 }
                 off += static_cast<size_t>(n);
             }
@@ -51,14 +55,9 @@ void port_flush(PortObj* p) {
             }
             std::fflush(p->pipe_fp);
         }
-    } else if (p->kind == PortKind::Soft) {
-        if (is_vector(p->soft_vec)) {
-            auto* v = as_obj<VectorObj>(p->soft_vec);
-            if (static_cast<size_t>(N(v->elts)) >= 3 && v->elts[2].is_true()) {
-                vm().call0(v->elts[2]);
-            }
-        }
     }
+    // (TeXmacs: a soft port writes through its procedures at once, it has
+    // nothing to flush: as in Guile 1.8, its flush thunk is not called)
 }
 
 void port_close(PortObj* p) {
