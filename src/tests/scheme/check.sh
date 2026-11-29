@@ -55,7 +55,8 @@ for suite in "$@"; do
   log="$out/$name.log"
   env $checks perl -e 'alarm shift; exec @ARGV' "$timeout" "$bin" \
     -x "(exit (catch #t (lambda () (let ((r (min 1 $expr)))
-                                     (display \"$sentinel\\n\") r))
+                                     (display \"\\n$sentinel\\n\")
+                                     (force-output) r))
                         (lambda args (display* \"error: \" args \"\\n\") 2)))" \
     -q > "$log" 2>&1
   code=$?
