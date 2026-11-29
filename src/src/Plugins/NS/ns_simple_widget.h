@@ -90,8 +90,8 @@ public:
   // loop, which processes the queue only after it: each view which left its
   // window (the resize queued when it was shown) kept its editor, its boxes
   // and its backing store until TeXmacs quit.
-  int serial;
-  static ns_simple_widget_rep* by_serial (int serial); //!< NULL once deleted
+  long long serial; //!< from 1 on, never reused (0 is no widget)
+  static ns_simple_widget_rep* by_serial (long long serial); //!< NULL once deleted
 
 public:
   
@@ -157,7 +157,7 @@ public:
 protected:
   
   static hashset<pointer> all_widgets;
-  static hashmap<int,pointer> live_widgets; //!< by their serial numbers
+  static hashmap<long long,pointer> live_widgets; //!< by their serial numbers
   rectangles              invalid_regions;
   NSPoint                 backing_pos;
   NSSize                  last_viewport; // as notified to TeXmacs (resizes)

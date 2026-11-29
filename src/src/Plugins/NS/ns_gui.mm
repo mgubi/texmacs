@@ -505,14 +505,18 @@ static int keyboard_events = 0;
 static int keyboard_special= 0;
 
 // The widget of a queued event, if it was not deleted since (the events name
-// it by its serial number: they do not keep it alive, see ns_simple_widget.h)
+// it by its serial number: they do not keep it alive, see ns_simple_widget.h).
+// A widget whose count of references is 0 is being deleted (in the destructor
+// of a derived class, before ~ns_simple_widget_rep forgets its number): it
+// is not taken again
 static widget
-queued_widget (int serial) {
+queued_widget (long long serial) {
   ns_simple_widget_rep* w= ns_simple_widget_rep::by_serial (serial);
-  return w == NULL? widget (): widget (w);
+  if (w == NULL || w->ref_count <= 0) return widget ();
+  return widget (w);
 }
 
-static int
+static long long
 serial_of (ns_simple_widget_rep* w) {
   return w == NULL? 0: w->serial; // 0: no widget
 }
@@ -528,7 +532,7 @@ ns_gui_rep::process_queued_events (int max) {
         break;
       case qp_type::QP_KEYPRESS :
       {
-        typedef triple<int, string, time_t > T;
+        typedef triple<long long, string, time_t > T;
         T x = open_box <T> (ev.x2);
         widget w= queued_widget (x.x1);
         if (!is_nil (w)) {
@@ -540,7 +544,7 @@ ns_gui_rep::process_queued_events (int max) {
         break;
       case qp_type::QP_KEYBOARD_FOCUS :
       {
-        typedef triple<int, bool, time_t > T;
+        typedef triple<long long, bool, time_t > T;
         T x = open_box <T> (ev.x2);
         widget w= queued_widget (x.x1);
         if (!is_nil (w))
@@ -550,18 +554,23 @@ ns_gui_rep::process_queued_events (int max) {
       case qp_type::QP_MOUSE :
       {
         typedef sextuple<string, SI, SI, int, time_t, array<double> > T1;
-        typedef pair<int, T1> T;
+        typedef pair<long long, T1> T;
         T x = open_box <T> (ev.x2);
         widget w= queued_widget (x.x1);
         if (!is_nil (w))
           ((ns_simple_widget_rep*) w.rep)->handle_mouse (x.x2.x1, x.x2.x2,
                                                             x.x2.x3, x.x2.x4,
                                                             x.x2.x5, x.x2.x6);
+        else if (x.x2.x1 == "drop") {
+          // the document dropped on a deleted widget (see ns_drop_payload)
+          extern hashmap<int, tree> payloads;
+          payloads->reset (x.x2.x4);
+        }
       }
         break;
       case qp_type::QP_RESIZE :
       {
-        typedef triple<int, SI, SI > T;
+        typedef triple<long long, SI, SI > T;
         T x = open_box <T> (ev.x2);
         widget w= queued_widget (x.x1);
         if (!is_nil (w))
@@ -602,7 +611,7 @@ ns_gui_rep::process_queued_events (int max) {
 
 void
 ns_gui_rep::process_keypress (ns_simple_widget_rep *wid, string key, time_t t) {
-  typedef triple<int, string, time_t > T;
+  typedef triple<long long, string, time_t > T;
   add_event (queued_event (qp_type::QP_KEYPRESS,
                            close_box<T> (T (serial_of (wid), key, t))));
 }
@@ -610,7 +619,7 @@ ns_gui_rep::process_keypress (ns_simple_widget_rep *wid, string key, time_t t) {
 void
 ns_gui_rep::process_keyboard_focus (ns_simple_widget_rep *wid, bool has_focus,
                                     time_t t) {
-  typedef triple<int, bool, time_t > T;
+  typedef triple<long long, bool, time_t > T;
   add_event (queued_event (qp_type::QP_KEYBOARD_FOCUS,
                            close_box<T> (T (serial_of (wid), has_focus, t))));
 }
@@ -619,7 +628,7 @@ void
 ns_gui_rep::process_mouse (ns_simple_widget_rep *wid, string kind, SI x, SI y,
                            int mods, time_t t, array<double> data) {
   typedef sextuple<string, SI, SI, int, time_t, array<double> > T1;
-  typedef pair<int, T1> T;
+  typedef pair<long long, T1> T;
   add_event (queued_event (qp_type::QP_MOUSE,
                            close_box<T> (T (serial_of (wid),
                                             T1 (kind, x, y, mods, t, data)))));
@@ -627,7 +636,7 @@ ns_gui_rep::process_mouse (ns_simple_widget_rep *wid, string kind, SI x, SI y,
 
 void
 ns_gui_rep::process_resize (ns_simple_widget_rep *wid, SI x, SI y) {
-  typedef triple<int, SI, SI > T;
+  typedef triple<long long, SI, SI > T;
   add_event (queued_event (qp_type::QP_RESIZE,
                            close_box<T> (T (serial_of (wid), x, y))));
 }

@@ -305,7 +305,7 @@ ns_simple_widget_rep::ns_simple_widget_rep ()
   extents (coord4 (0, 0, 0, 0)), too_large_said (false),
   last_viewport (NSZeroSize)
 {
-  static int last_serial= 0;
+  static long long last_serial= 0; // 64 bits: never wraps round to 0
   serial= ++last_serial;
   live_widgets (serial)= (pointer) this;
 }
@@ -1531,10 +1531,10 @@ ns_simple_widget_rep::repaint_invalid_regions_bis () {
 }
 
 hashset<pointer> ns_simple_widget_rep::all_widgets;
-hashmap<int,pointer> ns_simple_widget_rep::live_widgets (NULL);
+hashmap<long long,pointer> ns_simple_widget_rep::live_widgets (NULL);
 
 ns_simple_widget_rep*
-ns_simple_widget_rep::by_serial (int serial) {
+ns_simple_widget_rep::by_serial (long long serial) {
   return (ns_simple_widget_rep*) live_widgets [serial];
 }
 
