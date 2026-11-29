@@ -109,6 +109,16 @@ test_routines () {
 #include <pthread.h>
 #include <string.h>
 static pthread_t segfault_thread;
+static volatile sig_atomic_t segfault_handling= 0;
+
+static void
+fatal_segfault (int sig_num, const char* msg) {
+  ssize_t r= write (2, msg, strlen (msg));
+  (void) r;
+  signal (sig_num, SIG_DFL);
+  raise (sig_num);
+  _exit (128 + sig_num);
+}
 #endif
 
 void 
@@ -117,17 +127,24 @@ clean_exit_on_segfault (int sig_num) {
 #ifndef OS_MINGW
   // only the thread of the event loop can recover by an exception;
   // a fault in another thread (e.g. an AppKit thread) ends the process
-  if (!pthread_equal (pthread_self (), segfault_thread)) {
-    const char* msg= "\nTeXmacs] Fatal error, segmentation fault "
-                     "outside the main thread\n";
-    ssize_t r= write (2, msg, strlen (msg));
-    (void) r;
-    signal (sig_num, SIG_DFL);
-    raise (sig_num);
-    _exit (128 + sig_num);
+  if (!pthread_equal (pthread_self (), segfault_thread))
+    fatal_segfault (sig_num, "\nTeXmacs] Fatal error, segmentation fault "
+                             "outside the main thread\n");
+  // SA_NODEFER: a fault while the crash report is made would recurse
+  if (segfault_handling)
+    fatal_segfault (sig_num, "\nTeXmacs] Fatal error, segmentation fault "
+                             "while handling a segmentation fault\n");
+  segfault_handling= 1;
+  try {
+    FAILED ("segmentation fault");
   }
-#endif
+  catch (...) {
+    segfault_handling= 0;
+    throw;
+  }
+#else
   FAILED ("segmentation fault");
+#endif
 }
 
 static void
