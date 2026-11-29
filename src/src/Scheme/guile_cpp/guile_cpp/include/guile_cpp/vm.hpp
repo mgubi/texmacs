@@ -254,6 +254,9 @@ public:
     GcRootArray* root_arrays_ = nullptr;
 
     void collect();
+    void collect_now();
+    // (TeXmacs: called when a collection fails, then the process ends)
+    void (*fatal_hook)(const char* what) = nullptr;
     void set_enabled(bool e) noexcept { gc_enabled_ = e; }
     bool is_enabled() const noexcept { return gc_enabled_; }
     bool in_gc() const noexcept { return in_gc_; }
@@ -1094,7 +1097,7 @@ void port_close(PortObj* p);
 SCM make_file_port(int fd, string filename, string mode, bool owns_fd = true);
 SCM make_input_string_port(string s);  // (s is not changed: may be shared)
 SCM make_output_string_port();
-void flush_all_ports();
+void flush_all_ports(bool at_exit = false);
 void simple_format_to_port(SCM port, string fmt, SCM args);
 
 // Structs (struct.cpp)

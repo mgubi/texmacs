@@ -301,7 +301,7 @@ void VM::init_options() {
             else if (a[0] == SCM_BOOL_T) code = 0;
             else if (is_exact_integer(a[0])) code = static_cast<int>(scm_to_int64(a[0], "primitive-exit", 1));
         }
-        flush_all_ports();
+        flush_all_ports(true);
         std::_Exit(code);
     });
 }

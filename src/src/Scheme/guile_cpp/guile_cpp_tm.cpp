@@ -84,7 +84,7 @@ handle_scheme_throw (SCM key, SCM args) {
       else if (guile::is_exact_integer (arg))
         code= (int) guile::scm_to_int64 (arg, "quit", 1);
     }
-    guile::flush_all_ports ();
+    guile::flush_all_ports (true);
     exit (code);
   }
   scheme_errors++;
@@ -182,8 +182,6 @@ handle_cpp_exception (SCM dynwind, const char* what) {
 // Every call from C++ into Scheme catches every exception (guile_cpp's
 // errors and escapes are exceptions of C++), so that none of them reaches
 // the event loop of the interface; called in a handler of catch (...)
-static void exit_if_heap_broken (const string& msg);
-
 static tmscm
 handle_exception (SCM dynwind) {
   try {
@@ -202,9 +200,8 @@ handle_exception (SCM dynwind) {
                                  "continuation invoked out of its extent");
   }
   catch (const string& e) {
-    exit_if_heap_broken (e);
     unwind_to (dynwind);
-    throw;  // (to the C++ caller, see exit_if_heap_broken)
+    throw;  // (to the C++ caller, see collector_failed)
   }
   catch (const std::exception& e) {
     return handle_cpp_exception (dynwind, e.what ());
@@ -225,18 +222,16 @@ current_dynwind () {
 // An exception of TeXmacs (a string, from tm_throw: an assertion, or a
 // segmentation fault caught by clean_exit_on_segfault) goes on to the C++
 // caller of Scheme, as with Guile 1.8 and s7, where the interface reports
-// it and TeXmacs goes on (the user can save). Only a fault inside the
-// collector of guile_cpp, whose heap is then inconsistent, ends the
-// process: the crash report is saved as by tm_failure, without Scheme
+// it and TeXmacs goes on (the user can save). Only an exception out of
+// the collector of guile_cpp, whose heap is then inconsistent, ends the
+// process (Heap::collect catches it and calls its fatal_hook, here): the
+// crash report is saved as by tm_failure, without Scheme
 string get_crash_report (const char* msg);
 
 static void
-exit_if_heap_broken (const string& msg) {
-  if (!guile::vm ().heap ().in_gc ()) return;
-  c_string cmsg (msg);
-  fprintf (stderr, "\nTeXmacs] Fatal error in the collector of guile_cpp, %s\n",
-           (char*) cmsg);
-  string report= get_crash_report (cmsg);
+collector_failed (const char* what) {
+  fprintf (stderr, "\nTeXmacs] Fatal error, %s\n", what);
+  string report= get_crash_report (what);
   url err= url_numbered (url ("$TEXMACS_HOME_PATH/system/crash"),
                          "crash_report_", "");
   if (!save_string (err, report))
@@ -412,6 +407,7 @@ start_scheme (int argc, char** argv, void (*call_back) (int, char**)) {
   v.heap ().set_min_gc_threshold (1500000);
   v.heap ().set_initial_gc_threshold (1500000);
 
+  v.heap ().fatal_hook= collector_failed;
   try {
     v.init ((int*) &stack_anchor, true);
   }

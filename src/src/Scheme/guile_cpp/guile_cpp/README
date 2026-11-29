@@ -168,12 +168,22 @@ Other fixes of guile_cpp
   fault caught by clean_exit_on_segfault) cross the frames of Scheme to
   the C++ caller, as with Guile 1.8 and s7: the binding unwinds the frames
   of dynamic-wind and rethrows, and the interface reports them, TeXmacs
-  goes on. Only such a fault inside the collector (Heap::in_gc) ends the
-  process, after saving the crash report as tm_failure, without Scheme.
-* hashx-ref / hashx-set! accept a plain vector of buckets, as Guile 1.8.
+  goes on. Only an exception out of the collector itself ends the
+  process: Heap::collect catches whatever escapes the marking or the
+  sweep and calls Heap::fatal_hook (the binding saves the crash report as
+  tm_failure, without Scheme, and calls _exit), so the heap never stays
+  half collected, whatever the C++ caller of the allocation catches.
+* The hashx-* procedures (ref, set!, get-handle, create-handle!,
+  remove!) accept a plain vector of buckets, with the errors of Guile
+  1.8: an index out of the buckets is out-of-range, a void vector a
+  misc-error where an entry would be created.
+* Errors of a port's flush (a soft port's thunk, a TeXmacs exception)
+  reach the caller of close-port and of the flushes of system, fork...;
+  they are swallowed only by the flush at exit, as in Guile 1.8.
 * tools/check-roots.py lists the containers of objects which are not
   rooted (python3 tools/check-roots.py; --self-test runs it on the cases
-  of tools/selftest/, planted by an audit).
+  of tools/selftest/, planted by an audit, and compares the lines found
+  with the planted ones).
 
 * Roots (the rule of this version). The collector scans the C stack and
   the registers, not the heap of C++, where the TeXmacs arrays keep their

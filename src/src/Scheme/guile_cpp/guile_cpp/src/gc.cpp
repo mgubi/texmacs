@@ -3,6 +3,8 @@
 #include <chrono>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
 
 namespace guile {
 
@@ -713,10 +715,30 @@ void Heap::sweep() {
     else live_count_ = 0;
 }
 
+// TeXmacs: a collection which does not complete (an exception out of the
+// marking or the sweep: a segmentation fault caught by TeXmacs, bad_alloc)
+// leaves the heap inconsistent: the process ends there, by fatal_hook (the
+// binding saves the crash report), whoever called the allocation
 __attribute__((noinline))
 void Heap::collect() {
     if (in_gc_) return;
     in_gc_ = true;
+    try {
+        collect_now();
+    }
+    catch (...) {
+        if (fatal_hook) fatal_hook("an exception in the collector of guile_cpp");
+        std::fprintf(stderr, "guile_cpp: fatal: an exception in the collector\n");
+        std::abort();
+    }
+    in_gc_ = false;
+
+    if (after_gc_callback) {
+        after_gc_callback(callback_data);
+    }
+}
+
+void Heap::collect_now() {
     ++vm().mod_cache_epoch;
     auto t0 = std::chrono::steady_clock::now();
 
@@ -831,11 +853,6 @@ void Heap::collect() {
 
     auto t1 = std::chrono::steady_clock::now();
     gc_time_sec_ += std::chrono::duration<double>(t1 - t0).count();
-    in_gc_ = false;
-
-    if (after_gc_callback) {
-        after_gc_callback(callback_data);
-    }
 }
 
 } // namespace guile

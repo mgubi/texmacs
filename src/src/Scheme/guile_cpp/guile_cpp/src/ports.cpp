@@ -64,7 +64,14 @@ void port_flush(PortObj* p) {
 void port_close(PortObj* p) {
     if (!p || p->closed) return;
     if (p->is_output) {
-        try { port_flush(p); } catch (...) {}
+        // (TeXmacs: an error of the flush, a soft port's thunk..., goes on to
+        // the caller, as in Guile 1.8, once the port is closed)
+        try { port_flush(p); }
+        catch (...) {
+            p->is_output = false;
+            port_close(p);
+            throw;
+        }
     }
     if (p->kind == PortKind::File) {
         if (p->owns_fd && p->fd >= 0) {
@@ -268,10 +275,12 @@ SCM make_output_string_port() {
     return SCM::from_obj(p);
 }
 
-void flush_all_ports() {
+void flush_all_ports(bool at_exit) {
     for (PortObj* p : vm().heap().open_ports()) {
         if (!p->closed && p->is_output) {
-            try { port_flush(p); } catch (...) {}
+            // (TeXmacs: errors are swallowed only at exit, as in Guile 1.8)
+            if (at_exit) { try { port_flush(p); } catch (...) {} }
+            else port_flush(p);
         }
     }
 }

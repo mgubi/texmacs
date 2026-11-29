@@ -29,6 +29,7 @@ def targs(s,i):
             if d==0: return s[i+1:j], j+1
     return None, len(s)
 bad=0
+found=set()
 for f in files:
     lines=open(f).read().split('\n')
     depth=0; obj_depth=None
@@ -53,10 +54,19 @@ for f in files:
         if re.search(r'\bauto\s*[&*]?\s*\w+\s*=\s*(array_from|array_fill|array_list|array_splice|copy)\b',c): hit=True
         if re.search(r'\bauto\s*[&*]?\s*\w+\s*=\s*[\w.>-]*\.vec\b',c): hit=True
         if hit:
-            bad+=1; print('%s:%d: %s'%(os.path.relpath(f,top),n,l.strip()))
+            bad+=1; found.add((os.path.basename(f),n))
+            if not selftest: print('%s:%d: %s'%(os.path.relpath(f,top),n,l.strip()))
 if selftest:
-    expected=33  # every planted line but notroot and v30 (annotated)
-    print('self-test: %d found, %d expected: %s'%(bad,expected,'ok' if bad==expected else 'FAILED'))
-    sys.exit(0 if bad==expected else 1)
+    # the planted lines: every declaration of a container, but notroot
+    # (no Scheme value) and the one which says why it is not a root
+    expected=set()
+    for f in files:
+        for n,l in enumerate(open(f).read().split('\n'),1):
+            if re.search(r'array|hashmap|hashset|list<|tuple<|vector<|new SCM|auto',l) \
+               and 'notroot' not in l and 'not a root:' not in l:
+                expected.add((os.path.basename(f),n))
+    missed=sorted(expected-found); extra=sorted(found-expected)
+    print('self-test: %d planted, missed %s, extra %s: %s'%(len(expected),missed,extra,'ok' if not missed and not extra else 'FAILED'))
+    sys.exit(0 if not missed and not extra else 1)
 if bad: sys.exit(1)
 print('no unrooted container of objects')
