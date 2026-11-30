@@ -12,6 +12,21 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 30 November 2026
+
+- **A second segmentation fault is recovered too** (desktop applications,
+  Linux and macOS, #996): TeXmacs recovers from a segmentation fault by an
+  error message, but the signal stayed blocked afterwards, so the next
+  fault of the session ended the process at once and no crash report was
+  written. Every fault is now recovered. A fault outside the main thread,
+  or while the error of a fault is being handled, ends TeXmacs with a
+  message instead of hanging or recursing.
+- **The test suites no longer pass when they stop early**
+  (`tests/scheme/check.sh`, #995): a TeXmacs error which stopped a suite
+  left the run exiting with 0, and the suite was reported as ok. Each run
+  now prints a mark when the suite has returned, and a run without it is
+  reported as failed, with the last errors of its log.
+
 ## 28 November 2026
 
 - **Wheel scrolling on macOS reaches the screen sooner in the Cocoa and Vue
