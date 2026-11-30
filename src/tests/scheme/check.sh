@@ -17,7 +17,11 @@
 # TEXMACS_HOME_PATH (tests/build/scheme/home, or TM_TEST_HOME). An error in
 # a -x expression keeps TeXmacs from quitting, so the expression catches
 # every error and exits itself, and a run which takes longer than
-# TM_TEST_TIMEOUT seconds (default 600) is stopped and fails.
+# TM_TEST_TIMEOUT seconds (default 600) is stopped and fails. A TeXmacs
+# exception (FAILED or ASSERT in C++) is not a Scheme error: it can skip the
+# rest of the expression, and -q then quits with status 0 (#995). So the
+# expression prints a sentinel once the suite has returned, and a run which
+# exits with 0 without it fails as stopped before the end.
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../.." && pwd)
@@ -28,6 +32,7 @@ export TEXMACS_PATH="$top/TeXmacs"
 export TEXMACS_HOME_PATH="${TM_TEST_HOME:-$out/home}"
 mkdir -p "$out" "$TEXMACS_HOME_PATH"
 timeout=${TM_TEST_TIMEOUT:-600}
+sentinel="check.sh: the suite returned"
 
 [ $# -eq 0 ] && set -- all typeset-check
 status=0
@@ -49,15 +54,22 @@ for suite in "$@"; do
   esac
   log="$out/$name.log"
   env $checks perl -e 'alarm shift; exec @ARGV' "$timeout" "$bin" \
-    -x "(exit (catch #t (lambda () (min 1 $expr))
+    -x "(exit (catch #t (lambda () (let ((r (min 1 $expr)))
+                                     (display \"\\n$sentinel\\n\")
+                                     (force-output) r))
                         (lambda args (display* \"error: \" args \"\\n\") 2)))" \
     -q > "$log" 2>&1
   code=$?
+  [ $code -eq 0 ] && ! grep -q "^$sentinel" "$log" && code=stopped
   grep -E '^ *(FAILED|FAIL |Total|Test suite|Suites:|error|Regression failure)' \
     "$log" | sed 's/^/  /'
   case $code in
     0)   echo "$name: ok" ;;
     1)   echo "$name: FAILED (see $log)"; status=1 ;;
+    stopped)
+      # the TeXmacs exception, as the handler of the GUI reports it
+      grep 'failed-error' "$log" | tail -2 | sed 's/^/  /'
+      echo "$name: FAILED, stopped before the end (see $log)"; status=1 ;;
     142) echo "$name: FAILED, stopped after $timeout s (see $log)"; status=1 ;;
     *)   echo "$name: FAILED, exit status $code (see $log)"; status=1 ;;
   esac
