@@ -41,10 +41,14 @@ extern const QX11Info *qt_x11Info (const QPaintDevice *pd);
 
 qt_simple_widget_rep::qt_simple_widget_rep ()
   : qt_widget_rep (simple_widget),  sequencer (0) {
+  static long long last_serial= 0; // 64 bits: never wraps round to 0
+  serial= ++last_serial;
+  live_widgets (serial)= (pointer) this;
   backingPixmap= headless_mode ? NULL : new QPixmap ();
 }
 
 qt_simple_widget_rep::~qt_simple_widget_rep () {
+  live_widgets->reset (serial);
   all_widgets->remove ((pointer) this);
   if (backingPixmap != NULL) delete backingPixmap;
 }
@@ -738,6 +742,12 @@ qt_simple_widget_rep::repaint_invalid_regions () {
 }
 
 hashset<pointer> qt_simple_widget_rep::all_widgets;
+hashmap<long long,pointer> qt_simple_widget_rep::live_widgets (NULL);
+
+qt_simple_widget_rep*
+qt_simple_widget_rep::by_serial (long long serial) {
+  return (qt_simple_widget_rep*) live_widgets [serial];
+}
 
 void
 qt_simple_widget_rep::repaint_all () {
