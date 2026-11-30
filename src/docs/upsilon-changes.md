@@ -29,6 +29,14 @@ have the details, and the problems go to the
 
 ## 28 November 2026
 
+- **Long scripts use much less memory in the Cocoa application** (desktop
+  application, Cocoa interface; #993): a script run with `-x` (batch
+  conversions, the regression suites, `-headless` runs) kept every view
+  it closed in memory until TeXmacs quit: its editor, its boxes and its
+  backing store, held by a resize event that waited for the event loop,
+  and the buttons and views which the windows dropped while making their
+  icon bars again. The `typeset` suite alone went over 2 GB; it now peaks
+  at about 1.25 GB.
 - **Wheel scrolling on macOS reaches the screen sooner in the Cocoa and Vue
   applications** (desktop applications, macOS; a user on the forum found
   it less responsive than in the Qt application, a follow-up of #971,

@@ -112,6 +112,23 @@ NSPoint ns_safe_point (NSPoint p, const char* where, double bound= NS_HUGE_FRAME
 NSRect ns_safe_rect (NSRect r, const char* where, double bound= NS_HUGE_FRAME);
 CGFloat ns_safe_length (CGFloat x, const char* where, double bound= NS_HUGE_FRAME);
 
+/* An autorelease pool for the duration of a C++ scope (as @autoreleasepool,
+ also when an exception leaves it). The objects which AppKit autoreleases
+ are otherwise given back only when the event in which they were made ends;
+ a script given by -x is one event which lasts until TeXmacs quits, so that
+ the views, buttons and layout constraints which the windows make and drop
+ while it runs (a new view, the icon bars made again) stayed in memory to
+ the end (#993). */
+extern "C" void* objc_autoreleasePoolPush (void);
+extern "C" void  objc_autoreleasePoolPop (void* pool);
+struct ns_autorelease_scope {
+  void* token;
+  ns_autorelease_scope (): token (objc_autoreleasePoolPush ()) {}
+  ~ns_autorelease_scope () { objc_autoreleasePoolPop (token); }
+  ns_autorelease_scope (const ns_autorelease_scope&) = delete;
+  ns_autorelease_scope& operator= (const ns_autorelease_scope&) = delete;
+};
+
 /*! An entry point from AppKit into TeXmacs (the events, an action, a timer,
  a delegate): an exception, of Objective-C or of C++ (the ASSERTs and FAILEDs
  of TeXmacs), is reported as an error and the entry point returns normally,

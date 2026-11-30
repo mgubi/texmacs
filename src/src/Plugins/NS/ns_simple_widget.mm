@@ -303,9 +303,15 @@ ns_simple_widget_rep::ns_simple_widget_rep ()
   zoom_now (0), zoom_pending (false), zoom_image (NULL),
   zoom_rect (NSZeroRect), zoom_origin (NSZeroPoint), zoom_ratio (1),
   extents (coord4 (0, 0, 0, 0)), too_large_said (false),
-  last_viewport (NSZeroSize) { }
+  last_viewport (NSZeroSize)
+{
+  static long long last_serial= 0; // 64 bits: never wraps round to 0
+  serial= ++last_serial;
+  live_widgets (serial)= (pointer) this;
+}
 
 ns_simple_widget_rep::~ns_simple_widget_rep () {
+  live_widgets->reset (serial);
   all_widgets->remove ((pointer) this);
   if (view) {
     [(TMView*) view setWidget: NULL];
@@ -1525,6 +1531,12 @@ ns_simple_widget_rep::repaint_invalid_regions_bis () {
 }
 
 hashset<pointer> ns_simple_widget_rep::all_widgets;
+hashmap<long long,pointer> ns_simple_widget_rep::live_widgets (NULL);
+
+ns_simple_widget_rep*
+ns_simple_widget_rep::by_serial (long long serial) {
+  return (ns_simple_widget_rep*) live_widgets [serial];
+}
 
 void
 ns_simple_widget_rep::invalidate_every () {

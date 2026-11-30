@@ -13,6 +13,7 @@
 #define NS_SIMPLE_WIDGET_H
 
 #include "hashset.hpp"
+#include "hashmap.hpp"
 #include "message.hpp"
 #include "basic_renderer.hpp"
 
@@ -81,6 +82,17 @@ public:
   
   static void repaint_all (); // called by ns_gui_rep::update()
 
+  ////////////////////// the widgets named by the queued events
+
+  // The events queued by ns_gui_rep name their widget by its serial number,
+  // not by a reference: they do not keep it alive, and those of a deleted
+  // widget are dropped (#993). A script given by -x is one step of the event
+  // loop, which processes the queue only after it: each view which left its
+  // window (the resize queued when it was shown) kept its editor, its boxes
+  // and its backing store until TeXmacs quit.
+  long long serial; //!< from 1 on, never reused (0 is no widget)
+  static ns_simple_widget_rep* by_serial (long long serial); //!< NULL once deleted
+
 public:
   
   // this needs to be accesible from TMView
@@ -145,6 +157,7 @@ public:
 protected:
   
   static hashset<pointer> all_widgets;
+  static hashmap<long long,pointer> live_widgets; //!< by their serial numbers
   rectangles              invalid_regions;
   NSPoint                 backing_pos;
   NSSize                  last_viewport; // as notified to TeXmacs (resizes)
