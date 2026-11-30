@@ -26,6 +26,13 @@ have the details, and the problems go to the
   left the run exiting with 0, and the suite was reported as ok. Each run
   now prints a mark when the suite has returned, and a run without it is
   reported as failed, with the last errors of its log.
+- **The messages of TeXmacs on Windows no longer stop at the first
+  non-ASCII character** (desktop application, Windows, #1000): a message
+  with a character such as a Greek letter or an emoji (e.g. the warning of
+  the LaTeX export about a character it cannot convert) silenced every
+  message after it, in a console as in a log file. Messages are now
+  written in UTF-8 to a file or a pipe, and shown whole in a console. This
+  had also hidden the end of the `latex` and `emoji` suites on Windows.
 
 ## 28 November 2026
 
