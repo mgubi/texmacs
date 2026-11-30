@@ -142,17 +142,25 @@ ssize_t texmacs_fread(char *z, size_t n, FILE *stream) {
 }
 
 ssize_t texmacs_fwrite(const char *str, size_t size, FILE *stream) {
-  if (stream != stdout && stream != stderr) {
-    size_t ret= fwrite(str, size, 1, stream);
-    return ret < 1 ? 0 : size;
+  if (stream == stdout || stream == stderr) {
+    // a console: the text in UTF-16, which it shows whatever its code page.
+    // A file or a pipe (the logs of the tests): the UTF-8 bytes as they
+    // are. (Not std::wcout, which in the "C" locale cannot convert a
+    // character above U+00FF, then fails and drops all the output after
+    // it, #1000.)
+    HANDLE h= (HANDLE) _get_osfhandle (_fileno (stream));
+    DWORD mode;
+    if (h != INVALID_HANDLE_VALUE && GetConsoleMode (h, &mode)) {
+      fflush (stream);
+      std::wstring wide_str= texmacs_utf8_to_wide (string (str, size));
+      DWORD done;
+      WriteConsoleW (h, wide_str.c_str (), (DWORD) wide_str.size (),
+                     &done, NULL);
+      return size;
+    }
   }
-  std::wstring wide_str = texmacs_utf8_to_wide(string(str, size));
-  if (stream == stdout) {
-    std::wcout << wide_str;
-  } else {
-    std::wcerr << wide_str;
-  }
-  return size;
+  size_t ret= fwrite(str, size, 1, stream);
+  return ret < 1 ? 0 : size;
 }
 
 void texmacs_fclose(FILE *&file, bool unlock) {
@@ -390,7 +398,9 @@ int texmacs_guile_printf(const char *format, ...) {
   va_end(args);
 
   // print the string
-  std::wcout << texmacs_utf8_to_wide(string(buffer, size)) << std::endl;
+  texmacs_fwrite(buffer, size, stdout);
+  texmacs_fwrite("\n", 1, stdout);
+  fflush(stdout);
   
   // free the buffer
   free(buffer);
