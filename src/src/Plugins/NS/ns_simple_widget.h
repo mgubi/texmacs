@@ -13,6 +13,7 @@
 #define NS_SIMPLE_WIDGET_H
 
 #include "hashset.hpp"
+#include "hashmap.hpp"
 #include "message.hpp"
 #include "basic_renderer.hpp"
 
@@ -81,6 +82,17 @@ public:
   
   static void repaint_all (); // called by ns_gui_rep::update()
 
+  ////////////////////// the widgets named by the queued events
+
+  // The events queued by ns_gui_rep name their widget by its serial number,
+  // not by a reference: they do not keep it alive, and those of a deleted
+  // widget are dropped (#993). A script given by -x is one step of the event
+  // loop, which processes the queue only after it: each view which left its
+  // window (the resize queued when it was shown) kept its editor, its boxes
+  // and its backing store until TeXmacs quit.
+  long long serial; //!< from 1 on, never reused (0 is no widget)
+  static ns_simple_widget_rep* by_serial (long long serial); //!< NULL once deleted
+
 public:
   
   // this needs to be accesible from TMView
@@ -98,6 +110,18 @@ public:
   bool                    gpu_sync;    //!< a scroll: the next frame is shown
                                        //!< with its transaction
   double                  gpu_sync_last; //!< when it was last (ns_bench_now)
+  // the pixels of the store per point: those of the screen of the window
+  // of the canvas (1 or 2), each canvas its own (#989); the global
+  // retina_factor is set to it while the canvas is painted (the renderers
+  // and the pictures read it), and is otherwise the default (default_factor:
+  // canvases in no window, the images of the widgets, Scheme)
+  int                     factor;      //!< 0 until first painted
+  int                     dbg_size[4]; //!< (TEXMACS_NS_DEBUG_DRAW)
+  static int              default_factor;
+  static bool             factor_fixed; //!< by the user (retina-factor...)
+  int canvas_factor ();                //!< what it should be now
+  static int current_default_factor (); //!< of the screens now
+  void set_factor (int f);             //!< a new store, all repainted
   static bool gpu_mode ();
   bool has_store ();
   int store_width ();                  //!< in pixels
@@ -133,6 +157,7 @@ public:
 protected:
   
   static hashset<pointer> all_widgets;
+  static hashmap<long long,pointer> live_widgets; //!< by their serial numbers
   rectangles              invalid_regions;
   NSPoint                 backing_pos;
   NSSize                  last_viewport; // as notified to TeXmacs (resizes)
@@ -178,5 +203,11 @@ int ns_wheel_mods (NSEvent* event);     // QT_WHEEL_..., latched (Qt)
 @end
 #endif // defined __OBJC__
 
+
+// the pixels of a canvas per point on a screen of this backingScaleFactor
+int ns_canvas_factor_for (double backing_scale);
+// a rectangle of TeXmacs to the pixels of a store of k pixels per point
+// whose origin is (ox, oy) (SLOT_INVALIDATE)
+void ns_store_pixels (int k, SI ox, SI oy, SI& x1, SI& y1, SI& x2, SI& y2);
 
 #endif // defined NS_SIMPLE_WIDGET_H

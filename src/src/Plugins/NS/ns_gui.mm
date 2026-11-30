@@ -67,9 +67,20 @@ ns_gui_rep::ns_gui_rep (int& argc, char** argv)
   refresh_language();
   
   
+  // Each canvas has the pixels of the screen of its window (its factor,
+  // see ns_simple_widget_rep::canvas_factor, #989), unless the user fixed
+  // them (-retina, -no-retina, TEXMACS_RETINA, the preference retina-factor).
+  // retina_factor is the default: for canvases in no window, the images of
+  // the widgets (menus, icons) and Scheme; it is the largest scale of the
+  // screens, not that of [NSScreen mainScreen] (mac_screen_scale_factor),
+  // the screen of the window with the keyboard focus, which may be a
+  // terminal on another screen
+  bool fixed= retina_manual;
   if (!retina_manual) {
     retina_manual= true;
     double mac_hidpi = mac_screen_scale_factor();
+    for (NSScreen* s in [NSScreen screens])
+      if ([s backingScaleFactor] > mac_hidpi) mac_hidpi= [s backingScaleFactor];
     if (DEBUG_STD)
       debug_boot << "Mac Screen scale factor: " << mac_hidpi <<  "\n";
     
@@ -86,8 +97,12 @@ ns_gui_rep::ns_gui_rep (int& argc, char** argv)
       retina_scale = 1.0;
     }
   }
-  if (has_user_preference ("retina-factor"))
+  if (has_user_preference ("retina-factor")) {
     retina_factor= get_user_preference ("retina-factor") == "on"? 2: 1;
+    fixed= true;
+  }
+  ns_simple_widget_rep::default_factor= retina_factor;
+  ns_simple_widget_rep::factor_fixed= fixed;
   if (has_user_preference ("retina-icons"))
     retina_icons= get_user_preference ("retina-icons") == "on"? 2: 1;
   if (has_user_preference ("retina-scale"))
@@ -489,6 +504,23 @@ start_update_timer (time_t delay) {
 static int keyboard_events = 0;
 static int keyboard_special= 0;
 
+// The widget of a queued event, if it was not deleted since (the events name
+// it by its serial number: they do not keep it alive, see ns_simple_widget.h).
+// A widget whose count of references is 0 is being deleted (in the destructor
+// of a derived class, before ~ns_simple_widget_rep forgets its number): it
+// is not taken again
+static widget
+queued_widget (long long serial) {
+  ns_simple_widget_rep* w= ns_simple_widget_rep::by_serial (serial);
+  if (w == NULL || w->ref_count <= 0) return widget ();
+  return widget (w);
+}
+
+static long long
+serial_of (ns_simple_widget_rep* w) {
+  return w == NULL? 0: w->serial; // 0: no widget
+}
+
 void
 ns_gui_rep::process_queued_events (int max) {
   int count = 0;
@@ -500,10 +532,11 @@ ns_gui_rep::process_queued_events (int max) {
         break;
       case qp_type::QP_KEYPRESS :
       {
-        typedef triple<widget, string, time_t > T;
+        typedef triple<long long, string, time_t > T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1)) {
-          ((ns_simple_widget_rep*) x.x1.rep)->handle_keypress (x.x2, x.x3);
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w)) {
+          ((ns_simple_widget_rep*) w.rep)->handle_keypress (x.x2, x.x3);
           keyboard_events++;
           if (N(x.x2) > 1) keyboard_special++;
         }
@@ -511,29 +544,37 @@ ns_gui_rep::process_queued_events (int max) {
         break;
       case qp_type::QP_KEYBOARD_FOCUS :
       {
-        typedef triple<widget, bool, time_t > T;
+        typedef triple<long long, bool, time_t > T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1))
-          ((ns_simple_widget_rep*) x.x1.rep)->handle_keyboard_focus (x.x2, x.x3);
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w))
+          ((ns_simple_widget_rep*) w.rep)->handle_keyboard_focus (x.x2, x.x3);
       }
         break;
       case qp_type::QP_MOUSE :
       {
         typedef sextuple<string, SI, SI, int, time_t, array<double> > T1;
-        typedef pair<widget, T1> T;
+        typedef pair<long long, T1> T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1))
-          ((ns_simple_widget_rep*) x.x1.rep)->handle_mouse (x.x2.x1, x.x2.x2,
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w))
+          ((ns_simple_widget_rep*) w.rep)->handle_mouse (x.x2.x1, x.x2.x2,
                                                             x.x2.x3, x.x2.x4,
                                                             x.x2.x5, x.x2.x6);
+        else if (x.x2.x1 == "drop") {
+          // the document dropped on a deleted widget (see ns_drop_payload)
+          extern hashmap<int, tree> payloads;
+          payloads->reset (x.x2.x4);
+        }
       }
         break;
       case qp_type::QP_RESIZE :
       {
-        typedef triple<widget, SI, SI > T;
+        typedef triple<long long, SI, SI > T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1))
-          ((ns_simple_widget_rep*) x.x1.rep)->handle_notify_resize (x.x2, x.x3);
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w))
+          ((ns_simple_widget_rep*) w.rep)->handle_notify_resize (x.x2, x.x3);
       }
         break;
       case qp_type::QP_COMMAND :
@@ -570,32 +611,34 @@ ns_gui_rep::process_queued_events (int max) {
 
 void
 ns_gui_rep::process_keypress (ns_simple_widget_rep *wid, string key, time_t t) {
-  typedef triple<widget, string, time_t > T;
+  typedef triple<long long, string, time_t > T;
   add_event (queued_event (qp_type::QP_KEYPRESS,
-                           close_box<T> (T (wid, key, t))));
+                           close_box<T> (T (serial_of (wid), key, t))));
 }
 
 void
 ns_gui_rep::process_keyboard_focus (ns_simple_widget_rep *wid, bool has_focus,
                                     time_t t) {
-  typedef triple<widget, bool, time_t > T;
+  typedef triple<long long, bool, time_t > T;
   add_event (queued_event (qp_type::QP_KEYBOARD_FOCUS,
-                           close_box<T> (T (wid, has_focus, t))));
+                           close_box<T> (T (serial_of (wid), has_focus, t))));
 }
 
 void
 ns_gui_rep::process_mouse (ns_simple_widget_rep *wid, string kind, SI x, SI y,
                            int mods, time_t t, array<double> data) {
   typedef sextuple<string, SI, SI, int, time_t, array<double> > T1;
-  typedef pair<widget, T1> T;
+  typedef pair<long long, T1> T;
   add_event (queued_event (qp_type::QP_MOUSE,
-                           close_box<T> (T (wid, T1 (kind, x, y, mods, t, data)))));
+                           close_box<T> (T (serial_of (wid),
+                                            T1 (kind, x, y, mods, t, data)))));
 }
 
 void
 ns_gui_rep::process_resize (ns_simple_widget_rep *wid, SI x, SI y) {
-  typedef triple<widget, SI, SI > T;
-  add_event (queued_event (qp_type::QP_RESIZE, close_box<T> (T (wid, x, y))));
+  typedef triple<long long, SI, SI > T;
+  add_event (queued_event (qp_type::QP_RESIZE,
+                           close_box<T> (T (serial_of (wid), x, y))));
 }
 
 void
@@ -1303,7 +1346,7 @@ canvas_frame () {
       [w setFrame: frame0 display: YES];
       for (int i= 0; i < 5; i++) the_gui->force_update ();
     }
-    fprintf (stderr, "TEXMACS_NS_BENCH (ms a step; retina_factor %d, "
+    fprintf (stderr, "TEXMACS_NS_BENCH (ms a step; default retina_factor %d, "
              "canvas %.0fx%.0f points, glyphs %s)\n%s", retina_factor,
              cf.size.width, cf.size.height,
              get_env ("TEXMACS_NS_GLYPHS") == "bitmap"? "bitmap": "outline",

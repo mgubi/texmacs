@@ -12,6 +12,21 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 30 November 2026
+
+- **A second segmentation fault is recovered too** (desktop applications,
+  Linux and macOS, #996): TeXmacs recovers from a segmentation fault by an
+  error message, but the signal stayed blocked afterwards, so the next
+  fault of the session ended the process at once and no crash report was
+  written. Every fault is now recovered. A fault outside the main thread,
+  or while the error of a fault is being handled, ends TeXmacs with a
+  message instead of hanging or recursing.
+- **The test suites no longer pass when they stop early**
+  (`tests/scheme/check.sh`, #995): a TeXmacs error which stopped a suite
+  left the run exiting with 0, and the suite was reported as ok. Each run
+  now prints a mark when the suite has returned, and a run without it is
+  reported as failed, with the last errors of its log.
+
 ## 28 November 2026
 
 - **A new Scheme backend, guile_cpp** (builds with
@@ -21,6 +36,48 @@ have the details, and the problems go to the
   JIT); it runs the Guile code of TeXmacs (`init-guile.scm`) without the
   old Guile. Its Scheme library (`ice-9`...) is installed in
   `TeXmacs/boot/guile_cpp`. The default stays s7.
+- **Long scripts use much less memory in the Cocoa application** (desktop
+  application, Cocoa interface; #993): a script run with `-x` (batch
+  conversions, the regression suites, `-headless` runs) kept every view
+  it closed in memory until TeXmacs quit: its editor, its boxes and its
+  backing store, held by a resize event that waited for the event loop,
+  and the buttons and views which the windows dropped while making their
+  icon bars again. The `typeset` suite alone went over 2 GB; it now peaks
+  at about 1.25 GB.
+- **Wheel scrolling on macOS reaches the screen sooner in the Cocoa and Vue
+  applications** (desktop applications, macOS; a user on the forum found
+  it less responsive than in the Qt application, a follow-up of #971,
+  #988). A frame drawn by the GPU is now an IOSurface set as the contents
+  of a layer, as the Qt application does, instead of a Metal drawable
+  presented at the next refresh. Every repaint (a scroll, typing, a
+  selection) is shown with the event which caused it, and nothing waits
+  for the screen. The Cocoa application no longer alternates between
+  frames shown at once and frames shown one to three refreshes later. The
+  Vue application no longer paces its frames, nor puts a repaint off while
+  events are queued. `TEXMACS_NS_PRESENT=metal` and
+  `TEXMACS_VUE_PRESENT=metal` go back to the old way, to compare. The
+  Cocoa application now draws each window at the pixels of the screen it
+  is on, and again when the window is moved to a screen of another scale.
+  Before, the scale was chosen once at the start, from the screen which had
+  the keyboard focus: started from a terminal on an external screen of 1x,
+  its windows on a Retina screen were blurred.
+- **Tagged PDF: no warnings on export, a check in the Tools menu**
+  (desktop applications): since the PDF is tagged by default, every
+  export of a document with pictures lacking an alternative text opened
+  the window of the error messages ("94 images have no alternative
+  text..."), which a user on the forum found annoying. The export is still
+  tagged but warns of nothing (the notes on the fonts of pictures are
+  debugging output now). *Tools → Accessibility → Check for a tagged PDF*
+  says what the document lacks for an accessible PDF: the pictures without
+  an alternative text, exactly those which the tagged PDF describes by a
+  caption or a file name (the check prints the document as the export
+  does, to a file of its own), those of the included files, those drawn by
+  macros, a missing title and
+  a language which a PDF cannot name, or that nothing is missing; *Next
+  picture without alternative text* goes to each of them in turn, for
+  *Focus → Alternative text...*, which now also works on the picture in
+  focus when the cursor is next to it. A drawing is not reported (it
+  cannot be given an alternative text).
 - **Builds with femtolisp** (`--with-scheme=femtolisp`) work again: since
   the Chez backend (21 November) the compiler flags of the vendored
   femtolisp were set only in Chez builds, and `fl_core.c` did not find
