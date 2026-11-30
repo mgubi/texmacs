@@ -14,6 +14,14 @@ have the details, and the problems go to the
 
 ## 30 November 2026
 
+- **Long scripts use less memory in the Qt application** (desktop
+  application, Qt interface; #978): focus and resize events waiting for
+  the event loop kept the editors of closed views alive, about 1 MB each,
+  until TeXmacs quit, since a script run with `-x` (batch conversions, the
+  regression suites) never reaches the loop. The events now name their
+  widget by a serial number and are dropped when it is gone: after the
+  `links` and `typeset` suites one editor is left instead of 111, and the
+  whole regression run peaks at about 1.5 GB instead of 1.9 GB.
 - **A second segmentation fault is recovered too** (desktop applications,
   Linux and macOS, #996): TeXmacs recovers from a segmentation fault by an
   error message, but the signal stayed blocked afterwards, so the next
