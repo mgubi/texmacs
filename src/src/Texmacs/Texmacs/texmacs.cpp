@@ -105,10 +105,64 @@ test_routines () {
 * Clean exit on segmentation faults
 ******************************************************************************/
 
+#ifndef OS_MINGW
+#include <pthread.h>
+#include <string.h>
+static pthread_t segfault_thread;
+static volatile sig_atomic_t segfault_handling= 0;
+
+static void
+fatal_segfault (int sig_num, const char* msg) {
+  ssize_t r= write (2, msg, strlen (msg));
+  (void) r;
+  signal (sig_num, SIG_DFL);
+  raise (sig_num);
+  _exit (128 + sig_num);
+}
+#endif
+
 void 
 clean_exit_on_segfault (int sig_num) {
   (void) sig_num;
+#ifndef OS_MINGW
+  // only the thread of the event loop can recover by an exception;
+  // a fault in another thread (e.g. an AppKit thread) ends the process
+  if (!pthread_equal (pthread_self (), segfault_thread))
+    fatal_segfault (sig_num, "\nTeXmacs] Fatal error, segmentation fault "
+                             "outside the main thread\n");
+  // SA_NODEFER: a fault while the crash report is made would recurse
+  if (segfault_handling)
+    fatal_segfault (sig_num, "\nTeXmacs] Fatal error, segmentation fault "
+                             "while handling a segmentation fault\n");
+  segfault_handling= 1;
+  try {
+    FAILED ("segmentation fault");
+  }
+  catch (...) {
+    segfault_handling= 0;
+    throw;
+  }
+#else
   FAILED ("segmentation fault");
+#endif
+}
+
+static void
+install_segfault_handler () {
+#ifdef OS_MINGW
+  signal (SIGSEGV, clean_exit_on_segfault);
+#else
+  // the handler is left by an exception, so the signal mask is never
+  // restored: SA_NODEFER keeps SIGSEGV unblocked while it runs, else
+  // only the first fault could be recovered (#996)
+  segfault_thread= pthread_self ();
+  struct sigaction sa;
+  memset (&sa, 0, sizeof (sa));
+  sa.sa_handler= clean_exit_on_segfault;
+  sigemptyset (&sa.sa_mask);
+  sa.sa_flags= SA_NODEFER;
+  sigaction (SIGSEGV, &sa, NULL);
+#endif
 }
 
 void
@@ -625,7 +679,7 @@ TeXmacs_main (int argc, char** argv) {
   
     if (DEBUG_STD) debug_boot << "Starting event loop...\n";
     texmacs_started= true;
-    if (!disable_error_recovery) signal (SIGSEGV, clean_exit_on_segfault);
+    if (!disable_error_recovery) install_segfault_handler ();
 
     // allow docker stop to work
     signal (SIGTERM, clean_exit_on_sigterm);
