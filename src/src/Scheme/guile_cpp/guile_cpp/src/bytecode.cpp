@@ -1591,6 +1591,21 @@ struct VmFrame {
 // the Scheme recursion: beyond it, the error stack-overflow.
 // (about 8 million nested calls, 512 MB when all is touched: a runaway
 // recursion gives the error well under the 2 GB of a test run)
+// In WebAssembly (Emscripten), mmap allocates and clears the whole size and
+// mprotect does nothing: the stacks are 32 times smaller (8 MB each, about
+// 260 000 nested calls), allocated by calloc, with no guard region
+#ifdef __EMSCRIPTEN__
+static const size_t VM_STACK_CAPACITY = size_t(1) << 20;   // values (8 MB)
+static const size_t VM_FRAMES_CAPACITY = size_t(1) << 18;  // frames (8 MB)
+static void* reserve_vm_memory(size_t bytes) {
+    void* p = std::calloc(bytes, 1);
+    if (p == nullptr) {
+        std::fprintf(stderr, "guile_cpp: cannot reserve the VM stack\n");
+        std::abort();
+    }
+    return p;
+}
+#else
 static const size_t VM_STACK_CAPACITY = size_t(1) << 25;   // values (256 MB)
 static const size_t VM_FRAMES_CAPACITY = size_t(1) << 23;  // frames (256 MB)
 
@@ -1607,6 +1622,7 @@ static void* reserve_vm_memory(size_t bytes) {
     }
     return p;
 }
+#endif
 
 static bool vm_stack_overflowed = false;  // (see trim_vm_stacks)
 [[noreturn, gnu::noinline]] static void vm_stack_overflow() {
@@ -1755,6 +1771,11 @@ static BytecodeEngine& bc_engine() {
 // touched it): mapped again, they are fresh pages of zeros, not counted in
 // the memory of the process until touched
 static void release_vm_pages(void* base, size_t from, size_t capacity) {
+#ifdef __EMSCRIPTEN__
+    // (the memory of WebAssembly is never given back)
+    (void) base; (void) from; (void) capacity;
+    return;
+#endif
     const size_t page = static_cast<size_t>(::getpagesize());
     from = (from + page - 1) & ~(page - 1);
     if (from >= capacity) return;

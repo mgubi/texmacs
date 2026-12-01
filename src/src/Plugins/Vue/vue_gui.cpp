@@ -3710,7 +3710,8 @@ extern Uint32 vue_dialog_event; // the results of the file dialogs (below)
 
 #if defined(__EMSCRIPTEN__)
 // The functions of Scheme for the page (web-files, web-javascript...), on
-// the interface of the Scheme interpreters (tmscm), for S7 and femtolisp
+// the interface of the Scheme interpreters (tmscm), for S7, femtolisp and
+// guile_cpp
 #include "Scheme/object.hpp"
 
 // (web-files): the panel of the files of the page (misc/wasm/files.js)
@@ -3856,6 +3857,9 @@ void gui_open (int& argc, char** argv) {
                  "\",\"emscripten\":\"" * ems * "\"";
 #ifdef USE_S7
     info << ",\"scheme\":\"S7\",\"s7\":\"" S7_VERSION "\",\"s7date\":\"" S7_DATE "\"";
+#endif
+#ifdef USE_GUILE_CPP
+    info << ",\"scheme\":\"guile_cpp\"";
 #endif
 #ifdef USE_THORVG
     // the GPU renderer (vue_gpu.cpp): whether the page draws with it is
