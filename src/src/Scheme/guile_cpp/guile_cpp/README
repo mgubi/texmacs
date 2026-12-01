@@ -272,8 +272,12 @@ where the error is thrown:
   key and arguments: (apply throw err) as wrap-catch, or the evaluator
   after the handler, VM::rethrowing) keeps the stack of the first throw,
   and the errors which a catch takes inside the handler change nothing.
-  Otherwise each throw replaces or clears the stack read before: a
-  handler which escaped by a continuation leaves nothing behind. No hook inside VM::no_throw_hook (the expansion of
+  A throw which a catch of Scheme takes changes nothing and walks no
+  continuation; any other throw replaces the stack read before: a
+  handler which escaped by a continuation leaves nothing behind.
+  Accepted limits: inside a handler, another throw with the same key and
+  the same arguments (two (throw 'k)) is taken for the same error; a
+  rethrow with more than 64 arguments gets a stack of its own. No hook inside VM::no_throw_hook (the expansion of
   macros before compilation, whose errors a catch of C++ takes).
 * The VM synchronizes its state before the error stack-overflow (the cold
   path of ensure_stack and ensure_frames takes sync_gc): the backtrace of

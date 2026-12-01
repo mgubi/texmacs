@@ -150,8 +150,12 @@ error_being_handled (VM& v, SCM key, SCM args) {
     if (same_error (h->key, h->args, key, args)) return true;
   int budget= 100000;
   if (cont_handles (v.current_cont, key, args, budget)) return true;
+  SCM done= v.current_cont;  // (the marks often keep the same one)
   for (VM::ExecMark* m= v.exec_marks; m != NULL && budget > 0; m= m->prev)
-    if (cont_handles (m->outer_cont, key, args, budget)) return true;
+    if (m->outer_cont != done) {
+      done= m->outer_cont;
+      if (cont_handles (done, key, args, budget)) return true;
+    }
   return false;
 }
 
@@ -165,23 +169,21 @@ clear_error_stack () {
 // The stack read for an error is kept while a handler of a lazy-catch or
 // of a throw handler runs for it (wrap-catch of debug.scm, the menus):
 // its rethrow, (apply throw err) or by the evaluator after the handler,
-// keeps the stack of the first throw, and the errors which a catch takes
-// inside the handler change nothing. Otherwise each throw replaces the
-// stack (or clears it, when a catch of Scheme takes it): a stack is never
-// left for a later error, also when the handler escapes by a continuation.
+// keeps the stack of the first throw. A throw which a catch of Scheme takes
+// changes nothing. Otherwise each throw replaces the stack: a stack is
+// never left for a later error, also when the handler escapes by a
+// continuation (the next uncaught throw finds no handler of it).
 static void
 error_throw_hook (SCM key, SCM args, bool rethrow) {
   VM& v= guile::vm ();
-  if (in_throw_hook) return;
-  if (error_stack.is_true ()) {
-    bool handled= error_being_handled (v, error_key, error_args);
-    if (handled || rethrow) {
-      if (same_error (key, args, error_key, error_args)) return;
-      if (handled && caught_in_scheme (v, key)) return;
-    }
-  }
+  if (in_throw_hook || key == v.sym_quit) return;
+  // (a throw which a catch takes never reaches take_error_stack: it keeps
+  // the stack and costs no walk of the continuations)
+  if (caught_in_scheme (v, key)) return;
+  if (error_stack.is_true () && (rethrow ||
+                                 error_being_handled (v, error_key, error_args)) &&
+      same_error (key, args, error_key, error_args)) return;
   clear_error_stack ();
-  if (key == v.sym_quit || caught_in_scheme (v, key)) return;
   in_throw_hook= true;
   try {
     // (one more frame than the backtrace shows: it says it is cut)
