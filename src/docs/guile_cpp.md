@@ -29,6 +29,14 @@ make
   headers of guile_cpp are seen by the objects of `src/Scheme/guile_cpp`.
 - The CMake build does not know guile_cpp (autotools only).
 
+## CI
+
+`.github/workflows/guile-cpp.yml` builds this branch with guile_cpp on
+Linux (Ubuntu 24.04, GCC, Qt 6) and macOS (Apple silicon, Qt 6 of
+Homebrew), and runs the regression suites and the startup checks; nothing
+is packaged. It runs when the branch `guile_cpp_ci` is moved to a state of
+`wip_guile_cpp` (`git push origin wip_guile_cpp:guile_cpp_ci`, fast-forward).
+
 ## The binding
 
 `src/src/Scheme/guile_cpp/guile_cpp_tm.cpp` implements the `tmscm`

@@ -1,0 +1,122 @@
+# TeXmacs of the branch wip_guile_cpp, with guile_cpp as its Scheme
+# (src/docs/guile_cpp.md), on the branch guile_cpp_ci:
+#   * linux: Ubuntu 24.04, Qt 6, GCC;
+#   * macos: Apple silicon, Qt 6 of Homebrew;
+# each builds TeXmacs with configure --with-scheme=guile_cpp, runs the
+# regression suites headless (.github/scripts/run-tests.sh, each suite in a
+# TeXmacs of its own) and the startup checks. Nothing is packaged or
+# published: guile_cpp waits for its license (src/docs/guile_cpp.md).
+# A state of wip_guile_cpp is built by moving guile_cpp_ci to it,
+#   git push origin wip_guile_cpp:guile_cpp_ci
+# (the workflows of upsilon_texmacs, which this branch also carries, run on
+# upsilon_ci only)
+
+name: guile_cpp (wip_guile_cpp, Qt 6)
+
+on:
+  push:
+    branches: [guile_cpp_ci]
+  workflow_dispatch:
+
+concurrency:
+  group: guile-cpp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (Ubuntu 24.04, Qt 6, guile_cpp)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            qt6-base-dev qt6-base-dev-tools qt6-svg-dev libgl-dev \
+            libfreetype-dev libpng-dev zlib1g-dev libjpeg-dev \
+            libgnutls28-dev libsqlite3-dev \
+            ghostscript imagemagick fig2dev librsvg2-bin \
+            gnupg
+          # (gnupg: the gpg command, for the checks of the crypto suite)
+          # ImageMagick of Ubuntu does not write PostScript, EPS or PDF
+          # (its policy), which TeXmacs asks of it (image_to_eps)
+          sudo sed -i -E 's/rights="none" pattern="(PS|PS2|PS3|EPS|PDF|XPS)"/rights="read|write" pattern="\1"/' \
+            /etc/ImageMagick-6/policy.xml
+
+      # (GCC, as in upsilon-linux-windows.yml: the compiler users have)
+      - name: Configure
+        run: ./configure --with-scheme=guile_cpp --with-gnutls QMAKE=/usr/lib/qt6/bin/qmake CC=gcc CXX=g++
+
+      - name: Build
+        run: |
+          git config --global --add safe.directory '*'
+          make -j"$(nproc)"
+
+      - name: Run the regression suites
+        run: ../.github/scripts/run-tests.sh TeXmacs/bin/texmacs.bin
+
+      - name: Logs of the suites
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-logs-linux-guile-cpp
+          path: src/tests/build/scheme/*.log
+          retention-days: 14
+
+      # the command line and the exit of TeXmacs after a script (#462), one
+      # TeXmacs per case; also when a suite failed
+      - name: The startup checks
+        if: ${{ !cancelled() }}
+        env:
+          TM_TEST_TIMEOUT: 300
+          TM_TEST_HOME: ${{ runner.temp }}/startup-home
+        run: tests/startup/check.sh
+
+  macos:
+    name: macOS (Apple silicon, Qt 6, guile_cpp)
+    runs-on: macos-15
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+
+      # (gnupg: for the crypto suite; imagemagick and ghostscript: the
+      # converters of images, which the convert-more suite checks)
+      - name: Install dependencies
+        run: brew install qt freetype libpng jpeg gnutls sqlite gnupg imagemagick ghostscript
+
+      - name: Configure
+        run: |
+          B=$(brew --prefix)
+          ./configure --with-scheme=guile_cpp --with-gnutls \
+            QMAKE="$(brew --prefix qt)/bin/qmake" \
+            CPPFLAGS="-I$(brew --prefix libpng)/include/libpng16 -I$B/include" \
+            LDFLAGS="-L$(brew --prefix libpng)/lib -L$B/lib"
+
+      - name: Build
+        run: make -j"$(sysctl -n hw.ncpu)"
+
+      - name: Run the regression suites
+        run: ../.github/scripts/run-tests.sh TeXmacs/bin/texmacs.bin
+
+      - name: Logs of the suites
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-logs-macos-guile-cpp
+          path: src/tests/build/scheme/*.log
+          retention-days: 14
+
+      - name: The startup checks
+        if: ${{ !cancelled() }}
+        env:
+          TM_TEST_TIMEOUT: 300
+        run: tests/startup/check.sh
