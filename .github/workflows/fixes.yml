@@ -393,6 +393,15 @@ jobs:
           test -f "$BIN" || BIN=TeXmacs/bin/texmacs.bin.exe
           ../.github/scripts/run-tests.sh "$BIN"
 
+      # the logs of the suites, kept when one failed (#1000)
+      - name: Logs of the suites
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-logs-windows-qt6
+          path: src/tests/build/scheme/*.log
+          retention-days: 14
+
       # the command line and the exit after a script (a crash at the exit,
       # #462), one TeXmacs process per case; also when a suite failed (the
       # packaging steps then do not run)

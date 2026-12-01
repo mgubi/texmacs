@@ -136,6 +136,17 @@ int main(int argc, char** argv) {
   return CommonMain();
 }
 
+// a stream of the C runtime with a file, a pipe or a console of its own (a
+// program of the Windows subsystem started from cmd.exe gets one only for
+// the streams that the command line redirects)
+static bool texmacs_has_std_handle(FILE *stream) {
+  int fd = _fileno(stream);
+  if (fd < 0) return false;
+  HANDLE h = (HANDLE) _get_osfhandle(fd);
+  if (h == INVALID_HANDLE_VALUE || h == NULL) return false;
+  return GetFileType(h) != FILE_TYPE_UNKNOWN;
+}
+
 void texmacs_attach_console() {  
   // if MSYSTEM is set, we are running in a msys environment
   char *msystem = getenv("MSYSTEM");
@@ -145,12 +156,21 @@ void texmacs_attach_console() {
     return;
   }
 
-  // attach to an existing windows command prompt (if any)
+  // the streams which the command line redirected (texmacs > log) keep
+  // their file or pipe; only those without one get the console
+  bool has_in = texmacs_has_std_handle(stdin);
+  bool has_out = texmacs_has_std_handle(stdout);
+  bool has_err = texmacs_has_std_handle(stderr);
+
+  // attach to an existing windows command prompt (if any), also when all
+  // three are redirected: Ctrl+C in it then reaches TeXmacs, and the
+  // programs it starts share the console instead of opening windows
   if (AttachConsole(ATTACH_PARENT_PROCESS)) {
-    // redirect the standard input, output and error to the console
-    freopen("CONIN$", "r", stdin);
-    freopen("CONOUT$", "w", stdout);
-    freopen("CONOUT$", "w", stderr);
+    // the console opened for reading too: GetConsoleMode, by which
+    // texmacs_fwrite recognizes a console, needs GENERIC_READ
+    if (!has_in) freopen("CONIN$", "r", stdin);
+    if (!has_out) freopen("CONOUT$", "w+", stdout);
+    if (!has_err) freopen("CONOUT$", "w+", stderr);
   }
 }
 

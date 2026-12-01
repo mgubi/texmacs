@@ -12,6 +12,19 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 1 December 2026
+
+- **Guile's own messages on Windows are complete and go where they
+  should** (desktop application, Windows, Guile build; #1006): the messages
+  of Guile itself (errors, "Unrecognized switch"...) printed garbage in
+  place of their arguments, sometimes with an extra empty line, and went
+  to the standard output even when meant for the error stream. They now
+  print their arguments, unchanged, to the intended stream. Also,
+  `texmacs > log` from cmd.exe keeps the log: TeXmacs no longer sends to
+  the console the streams which the command line redirected to a file or
+  a pipe, and a text too long for the console of an old Windows is written
+  as bytes instead of being lost.
+
 ## 30 November 2026
 
 - **Long scripts use less memory in the Qt application** (desktop
