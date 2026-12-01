@@ -4,8 +4,10 @@
 rewritten in C++ by PikachuHy (PR #982): it runs the Guile code of TeXmacs
 (`TeXmacs/progs/init-guile.scm` and the same progs as Guile 1.8) without the
 old Guile, with a bytecode compiler and VM. It lives on the branch
-`wip_guile_cpp`; its license is pending with its author (it is derived from
-Guile 1.8.8, LGPL 2.1 or later), so no package may ship it yet.
+`wip_guile_cpp`. As a work derived from Guile 1.8.8, it is under the license
+of Guile 1.8: the GNU Lesser General Public License, version 2.1 or later
+(`src/src/Scheme/guile_cpp/guile_cpp/COPYING.LESSER`), which allows a GPL
+program such as TeXmacs to include it.
 
 ## Building
 
@@ -67,7 +69,6 @@ added or found unnecessary, and what remains of the standard library
 
 ## Open problems
 
-- The license of guile_cpp.
 - No CMake build, no Windows, no browser.
 - `(read-enable 'positions)` and `(debug-enable 'debug)` only with
   `DEBUG_ON` (the Guile backend sets them always); errors are printed after

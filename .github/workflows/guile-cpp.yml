@@ -5,7 +5,7 @@
 # each builds TeXmacs with configure --with-scheme=guile_cpp, runs the
 # regression suites headless (.github/scripts/run-tests.sh, each suite in a
 # TeXmacs of its own) and the startup checks. Nothing is packaged or
-# published: guile_cpp waits for its license (src/docs/guile_cpp.md).
+# published.
 # A state of wip_guile_cpp is built by moving guile_cpp_ci to it,
 #   git push origin wip_guile_cpp:guile_cpp_ci
 # (the workflows of upsilon_texmacs, which this branch also carries, run on

@@ -11,9 +11,11 @@ modules, GOOPS, SRFIs...). It boots the unmodified Scheme library of Guile
 Origin:   https://github.com/PikachuHy/guile_cpp
 Commit:   cd6c4b5c6df9ef22d8fc96190a0d879adaafee6a (27 November 2026)
 Author:   PikachuHy <pikachuhy@163.com>
-License:  pending with its author (guile_cpp is derived from Guile 1.8.8,
-          LGPL 2.1 or later; the Scheme files of share/ keep their GNU
-          notices). TeXmacs packages must not ship it until it is settled.
+License:  GNU Lesser General Public License, version 2.1 or later, the
+          license of Guile 1.8.8, from which guile_cpp is derived (the
+          text is COPYING.LESSER here; the Scheme files of share/ keep
+          their GNU notices). TeXmacs itself is GPL 3 or later, which the
+          LGPL allows to link with it.
 
 The interface of TeXmacs (the tmscm functions) is ../guile_cpp_tm.cpp and
 ../guile_cpp_tm.hpp. Configure TeXmacs with --with-scheme=guile_cpp (macOS
@@ -31,6 +33,8 @@ share/guile/1.8/    the Scheme library (ice-9, oop, srfi), without the
                     TeXmacs/boot/guile_cpp (target GUILE_CPP_DATA of
                     src/Makefile.in), where guile_cpp_tm.cpp finds it from
                     TEXMACS_PATH, so that the packages are relocatable
+
+COPYING.LESSER      the LGPL 2.1, as in Guile 1.8.8
 
 Not kept: the CMake build, the tests (tests/, test-suite/), the benchmarks,
 the README of the project.
