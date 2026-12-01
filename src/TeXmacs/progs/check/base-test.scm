@@ -341,9 +341,8 @@
   (let ((y (with x 1)))
     (with y 10)))
 
-;; A named let (each) called from within an argument, so not compiled as a
-;; loop, whose body calls the named let around it (loop): the parser of
-;; tree-sitter (ts-parse.scm) applied a value of each as a procedure
+;; Two named lets, one inside the other, both called in tail position only:
+;; the inner one (each) calls the outer one (loop) when it is done
 (define (base-test-nested-loops n)
   (let ((rounds 0) (sum 0))
     (let loop ()
@@ -355,6 +354,10 @@
 
 (define (each-value i) (* i i))
 
+;; The same, with each called from within an argument (+ 0 ...), so that it
+;; is a procedure, not a loop, whose body calls the named let around it: the
+;; parser of tree-sitter (ts-parse.scm) applied a value of each as a
+;; procedure under guile_cpp
 (define (base-test-nested-loops* n)
   (let ((rounds 0))
     (let loop ()

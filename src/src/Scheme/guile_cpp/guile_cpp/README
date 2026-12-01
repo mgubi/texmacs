@@ -245,11 +245,14 @@ Other fixes of guile_cpp
   under the name of a macro, (define (collect l m) ...), was expanded as
   the macro collect of boot-9 at its calls (git-project.scm).
 * A named let is compiled as an inline loop (a jump) only if the named
-  lets inside it are inline loops too, or do not call it
+  lets inside it are inline loops too, or do not mention it
   (can_inline_named_let): a call of the outer loop from an inner named let
   compiled as a procedure jumped into the frame of that procedure ("Wrong
   type to apply" with one of its values, the parser of tree-sitter,
-  ts-parse.scm). Its inits are checked before a shadowing of its name.
+  ts-parse.scm). Its inits are checked before a shadowing of its name. And
+  a reference to an inline loop from a nested procedure (resolve_upval),
+  which the test above should exclude, now fails the compilation: the
+  closure runs in the evaluator instead.
 
 Still from the standard library
 -------------------------------

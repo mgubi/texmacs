@@ -265,6 +265,15 @@ struct FnCompiler {
             int pl = parent->find_local(sym);
             if (pl >= 0) {
                 const auto& lv = parent->locals[static_cast<size_t>(pl)];
+                if (lv.is_loop) {
+                    // (TeXmacs) a named let compiled as an inline loop has
+                    // no value to capture (its slot is a placeholder): a
+                    // reference from a nested procedure means the inlining
+                    // test missed a capture, so the closure is left to the
+                    // evaluator rather than miscompiled
+                    failed = true;
+                    return -1;
+                }
                 UpvalKind k = lv.boxed ? UpvalKind::Box : UpvalKind::Val;
                 int idx = static_cast<int>(static_cast<size_t>(N(upvals)));
                 (upvals << UpvalInfo{sym, k, true, lv.slot, lv.check_undef, lv.known_bc});
@@ -281,6 +290,7 @@ struct FnCompiler {
             bool pchk = false;
             SCM pknown = SCM_BOOL_F;
             int pu = parent->resolve_upval(sym, pk, pchk, &pknown);
+            if (parent->failed) { failed = true; return -1; }
             if (pu >= 0) {
                 int idx = static_cast<int>(static_cast<size_t>(N(upvals)));
                 (upvals << UpvalInfo{sym, pk, false, static_cast<uint16_t>(pu), pchk, pknown});
