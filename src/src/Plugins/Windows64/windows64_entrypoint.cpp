@@ -149,9 +149,10 @@ void texmacs_attach_console() {
   bool has_in = texmacs_has_std_handle(stdin);
   bool has_out = texmacs_has_std_handle(stdout);
   bool has_err = texmacs_has_std_handle(stderr);
-  if (has_in && has_out && has_err) return;
 
-  // attach to an existing windows command prompt (if any)
+  // attach to an existing windows command prompt (if any), also when all
+  // three are redirected: Ctrl+C in it then reaches TeXmacs, and the
+  // programs it starts share the console instead of opening windows
   if (AttachConsole(ATTACH_PARENT_PROCESS)) {
     // the console opened for reading too: GetConsoleMode, by which
     // texmacs_fwrite recognizes a console, needs GENERIC_READ
