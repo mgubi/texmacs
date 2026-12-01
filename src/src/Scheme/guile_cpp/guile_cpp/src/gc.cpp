@@ -722,6 +722,13 @@ void Heap::sweep() {
 __attribute__((noinline))
 void Heap::collect() {
     if (in_gc_) return;
+    if (safe_points_only_) {
+        // (noted, and no more checks by the allocations until the safe
+        // point: alloc tests alloc_since_gc_ >= gc_threshold_)
+        collection_pending_ = true;
+        gc_threshold_ = SIZE_MAX;
+        return;
+    }
     in_gc_ = true;
     try {
         collect_now();
@@ -741,6 +748,18 @@ void Heap::collect() {
     if (after_gc_callback) {
         after_gc_callback(callback_data);
     }
+}
+
+// TeXmacs: the collection noted by collect () in the mode of the safe
+// points, made where the binding knows that the frames of C++ hold no
+// Scheme value which is not rooted
+void Heap::safe_point() {
+    if (!collection_pending_ || in_gc_) return;
+    collection_pending_ = false;
+    bool only = safe_points_only_;
+    safe_points_only_ = false;
+    collect();
+    safe_points_only_ = only;
 }
 
 void Heap::collect_now() {
@@ -796,11 +815,12 @@ void Heap::collect_now() {
     };
 
     // Scan register buffer itself
-    scan_range(reinterpret_cast<const uintptr_t*>(&regs),
-               reinterpret_cast<const uintptr_t*>(&regs + 1));
+    if (scan_c_stack_)
+        scan_range(reinterpret_cast<const uintptr_t*>(&regs),
+                   reinterpret_cast<const uintptr_t*>(&regs + 1));
 
     // Scan stack
-    if (stack_base_) {
+    if (stack_base_ && scan_c_stack_) {
         volatile uintptr_t sp_marker = 0;
         const uintptr_t* lo = reinterpret_cast<const uintptr_t*>(const_cast<uintptr_t*>(&sp_marker));
         const uintptr_t* hi = reinterpret_cast<const uintptr_t*>(stack_base_);

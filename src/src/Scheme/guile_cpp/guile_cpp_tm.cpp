@@ -67,6 +67,32 @@ struct root_pair {
 static bool scheme_started= false;
 static size_t blackbox_smob_type= (size_t) -1;
 
+// The safe points of the collector. In WebAssembly the values which the
+// compiled code keeps in its locals are not in the memory, and the scan of
+// the C stack cannot see them: the collector only notes the collections
+// which the allocations ask for (Heap::safe_points_only_), and makes them at
+// the start of a call from C++ into Scheme which is not inside another one,
+// with nothing of Scheme running. There, the frames of C++ hold no Scheme
+// value but the arguments of the call, rooted here: those of TeXmacs keep
+// theirs in objects (rooted by object-stack), raw values are only used by
+// the Scheme layer (object.cpp, the glue) between such calls. Natively,
+// GUILE_CPP_SAFE_POINTS=1 gives the same mode and =noscan also leaves the
+// C stack out of the marking, to check the safe points with GC stress
+static int scheme_calls= 0;
+struct scheme_call {
+  scheme_call (const SCM* args, size_t n) {
+    VM& v= guile::vm ();
+    if (scheme_calls++ == 0 && v.heap ().collection_pending () &&
+        v.trampoline_depth == 0 && v.active_bc_n == 0) {
+      guile::GcRootSpan span= { args, n, NULL };
+      v.heap ().push_root_span (&span);
+      v.heap ().safe_point ();
+      v.heap ().pop_root_span ();
+    }
+  }
+  ~scheme_call () { scheme_calls--; }
+};
+
 int
 scheme_caught_errors () {
   return scheme_errors;
@@ -408,6 +434,13 @@ start_scheme (int argc, char** argv, void (*call_back) (int, char**)) {
   v.heap ().set_initial_gc_threshold (1500000);
 
   v.heap ().fatal_hook= collector_failed;
+#ifdef __EMSCRIPTEN__
+  v.heap ().safe_points_only_= true;
+#else
+  string sp= get_env ("GUILE_CPP_SAFE_POINTS");
+  if (sp != "" && sp != "0") v.heap ().safe_points_only_= true;
+  if (sp == "noscan") v.heap ().scan_c_stack_= false;
+#endif
   try {
     v.init ((int*) &stack_anchor, true);
   }
@@ -476,6 +509,7 @@ scheme_init_file () {
 tmscm
 eval_scheme_file (string file) {
   if (DEBUG_STD) debug_std << "Evaluating " << file << "...\n";
+  scheme_call sc (NULL, 0);
   SCM dw= current_dynwind ();
   try {
     return guile::vm ().primitive_load (file);
@@ -487,6 +521,7 @@ eval_scheme_file (string file) {
 
 tmscm
 eval_scheme (string s) {
+  scheme_call sc (NULL, 0);
   SCM dw= current_dynwind ();
   try {
     return guile::vm ().eval_string (s);
@@ -498,6 +533,7 @@ eval_scheme (string s) {
 
 tmscm
 call_scheme (tmscm fun) {
+  SCM sa[]= { fun }; scheme_call sc (sa, 1);
   SCM dw= current_dynwind ();
   try {
     return guile::vm ().call0 (fun);
@@ -509,6 +545,7 @@ call_scheme (tmscm fun) {
 
 tmscm
 call_scheme (tmscm fun, tmscm a1) {
+  SCM sa[]= { fun, a1 }; scheme_call sc (sa, 2);
   SCM dw= current_dynwind ();
   try {
     return guile::vm ().call1 (fun, a1);
@@ -520,6 +557,7 @@ call_scheme (tmscm fun, tmscm a1) {
 
 tmscm
 call_scheme (tmscm fun, tmscm a1, tmscm a2) {
+  SCM sa[]= { fun, a1, a2 }; scheme_call sc (sa, 3);
   SCM dw= current_dynwind ();
   try {
     return guile::vm ().call2 (fun, a1, a2);
@@ -531,6 +569,7 @@ call_scheme (tmscm fun, tmscm a1, tmscm a2) {
 
 tmscm
 call_scheme (tmscm fun, tmscm a1, tmscm a2, tmscm a3) {
+  SCM sa[]= { fun, a1, a2, a3 }; scheme_call sc (sa, 4);
   SCM dw= current_dynwind ();
   try {
     return guile::vm ().call3 (fun, a1, a2, a3);
@@ -542,6 +581,7 @@ call_scheme (tmscm fun, tmscm a1, tmscm a2, tmscm a3) {
 
 tmscm
 call_scheme (tmscm fun, tmscm a1, tmscm a2, tmscm a3, tmscm a4) {
+  SCM sa[]= { fun, a1, a2, a3, a4 }; scheme_call sc (sa, 5);
   SCM dw= current_dynwind ();
   try {
     return guile::vm ().call4 (fun, a1, a2, a3, a4);
@@ -556,6 +596,8 @@ call_scheme (tmscm fun, array<tmscm> a) {
   int i, n= N (a);
   STACK_NEW_ARRAY (args, tmscm, n);
   for (i= 0; i < n; i++) args[i]= a[i];
+  root_pair rf (fun, fun);
+  scheme_call sc (A (a), (size_t) n);
   tmscm r;
   SCM dw= current_dynwind ();
   try {
