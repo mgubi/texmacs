@@ -5,6 +5,9 @@
 namespace guile {
 
 [[noreturn]] void VM::throw_scm(SCM key, SCM args) {
+    // TeXmacs: the hook sees the error where it is thrown, with the frames
+    // of the Scheme code which threw it (see ExecMark)
+    if (throw_hook) throw_hook(key, args);
     throw SchemeThrow(key, args);
 }
 

@@ -72,8 +72,217 @@ scheme_caught_errors () {
   return scheme_errors;
 }
 
+/******************************************************************************
+* The stack of an error
+******************************************************************************/
+
+// guile_cpp unwinds the stack of C++ when an error is thrown: its stack is
+// read where it is thrown (throw_hook, called by throw_scm), as the lazy
+// catch of the Guile backend does, when no catch of Scheme takes the error
+// before the call from C++ (entry_dynwind): the innermost frames, for the
+// position of the error, and the backtrace when the debug option backtrace
+// is on (as with Guile 1.8: developer mode, Debug > Backtrace errors)
+static SCM error_stack= guile::SCM_BOOL_F;  // (roots, see start_scheme)
+static SCM error_key  = guile::SCM_BOOL_F;
+static SCM error_args = guile::SCM_BOOL_F;
+static SCM entry_dynwind= guile::SCM_EOL;   // (kept by the caller of Scheme)
+static bool in_throw_hook= false;
+
+// the dynamic-wind of the innermost call from C++ into Scheme
+struct scheme_entry {
+  SCM saved;
+  scheme_entry () {
+    saved= entry_dynwind;
+    entry_dynwind= guile::vm ().current_dynwind;
+  }
+  ~scheme_entry () { entry_dynwind= saved; }
+};
+
+static bool
+caught_in_scheme (VM& v, SCM key) {
+  int limit= 100000;
+  for (SCM d= v.current_dynwind;
+       guile::is_a<guile::DynWindObj> (d, guile::ObjTag::DynWind) &&
+       d != entry_dynwind && limit-- > 0;
+       d= guile::as_obj<guile::DynWindObj> (d)->parent) {
+    guile::DynWindObj* dw= guile::as_obj<guile::DynWindObj> (d);
+    if (dw->kind == guile::DynWindKind::Catch &&
+        (dw->a == guile::SCM_BOOL_T || dw->a == key)) return true;
+  }
+  return false;
+}
+
+// a rethrow of the error (from a lazy-catch, a throw handler): the same
+// key and arguments
+static bool
+same_error (SCM key1, SCM args1, SCM key2, SCM args2) {
+  if (key1 != key2) return false;
+  int n= 0;
+  while (guile::is_pair (args1) && guile::is_pair (args2) && n++ < 64) {
+    if (args1 == args2) return true;
+    if (guile::car (args1) != guile::car (args2)) return false;
+    args1= guile::cdr (args1); args2= guile::cdr (args2);
+  }
+  return args1 == args2;
+}
+
+static void
+error_throw_hook (SCM key, SCM args) {
+  VM& v= guile::vm ();
+  if (in_throw_hook || key == v.sym_quit || caught_in_scheme (v, key)) return;
+  if (error_stack.is_true () && same_error (key, args, error_key, error_args))
+    return;  // (the stack of the first throw)
+  in_throw_hook= true;
+  try {
+    size_t n= v.debug_opts.backtrace? (size_t) max (v.debug_opts.depth, 2): 2;
+    SCM stack= guile::capture_error_stack (n);
+    error_stack= stack;
+    error_key  = key;
+    error_args = args;
+  }
+  catch (...) {}
+  in_throw_hook= false;
+}
+
+// the stack captured for the error, once
+static SCM
+take_error_stack (SCM key, SCM args) {
+  SCM stack= guile::SCM_BOOL_F;
+  if (error_stack.is_true () && same_error (key, args, error_key, error_args))
+    stack= error_stack;
+  error_stack= guile::SCM_BOOL_F;
+  error_key  = guile::SCM_BOOL_F;
+  error_args = guile::SCM_BOOL_F;
+  return stack;
+}
+
+static string
+expression_string (SCM x, int max_len) {
+  VM& v= guile::vm ();
+  SCM port= guile::make_output_string_port ();
+  v.write_to_port (x, port, false);
+  string s= guile::as_obj<PortObj> (port)->str_buf;
+  if (N(s) > max_len) s= s (0, max_len - 4) * " ...";
+  return s;
+}
+
+// "file:line:column: " (positions from 1), "<unnamed port>: ", or "" if
+// the expression was not read
+static string
+position_string (SCM x, bool with_file) {
+  VM& v= guile::vm ();
+  if (!guile::is_pair (x)) return "";
+  SCM line= v.source_property (x, v.sym_line);
+  SCM col = v.source_property (x, v.sym_column);
+  if (!line.is_true () || !col.is_true ()) return "";
+  string r;
+  if (with_file) {
+    SCM file= v.source_property (x, v.sym_filename);
+    if (guile::is_string (file)) r= guile::as_obj<guile::StringObj> (file)->str ();
+    else r= "<unnamed port>";
+    r << ":";
+  }
+  r << as_string (guile::scm_to_int64 (line, "position", 1) + 1) << ":"
+    << as_string (guile::scm_to_int64 (col, "position", 1) + 1);
+  return r;
+}
+
+static string
+frame_file (SCM fr) {
+  VM& v= guile::vm ();
+  SCM src= guile::as_obj<guile::FrameObj> (fr)->source;
+  if (N(position_string (src, false)) != 0) {
+    SCM file= v.source_property (src, v.sym_filename);
+    if (guile::is_string (file)) return guile::as_obj<guile::StringObj> (file)->str ();
+    return "<unnamed port>";
+  }
+  return "unknown file";
+}
+
+// as the backtraces of Guile 1.8: the outermost frame first, by file
+static void
+display_error_backtrace (SCM stack, SCM errp) {
+  VM& v= guile::vm ();
+  guile::StackObj* st= guile::as_obj<guile::StackObj> (stack);
+  int i, n= N(st->frames);
+  if (n == 0) return;
+  port_write (errp, "Backtrace:\n");
+  string file= "";
+  for (i= n-1; i >= 0; i--) {
+    SCM fr= st->frames[i];
+    guile::FrameObj* f= guile::as_obj<guile::FrameObj> (fr);
+    string ff= frame_file (fr);
+    if (ff != file) { port_write (errp, "In " * ff * ":\n"); file= ff; }
+    string line= position_string (f->source, false);
+    if (N(line) == 0) line= "?";
+    else line= line (0, search_forwards (":", line));
+    string num= as_string (n-1-i);
+    string s= "";
+    for (int k= N(line); k < 5; k++) s << " ";
+    s << line << ": " << num;
+    for (int k= N(num); k < 3; k++) s << " ";
+    s << " ";
+    if (f->is_proc && f->proc.is_true ()) {
+      SCM name= v.procedure_property (f->proc, v.sym_name);
+      if (name.is_true ()) s << "[" << expression_string (name, 40) << "] ";
+    }
+    if (guile::is_pair (f->source)) s << expression_string (f->source, 64);
+    port_write (errp, s * "\n");
+  }
+  port_write (errp, "\n");
+}
+
+static void
+display_scheme_error (SCM key, SCM args, SCM stack) {
+  VM& v= guile::vm ();
+  SCM errp= v.current_error_port ();
+  // the expression of the error: the innermost frame which has one
+  SCM expr= guile::SCM_BOOL_F;
+  if (guile::is_stack (stack)) {
+    guile::StackObj* st= guile::as_obj<guile::StackObj> (stack);
+    for (int i= 0; i < N(st->frames) && i < 2 && !guile::is_pair (expr); i++)
+      expr= guile::as_obj<guile::FrameObj> (st->frames[i])->source;
+    if (v.debug_opts.backtrace) display_error_backtrace (stack, errp);
+  }
+  string pos= position_string (expr, true);
+  string header= N(pos) == 0? string ("ERROR: "): pos * ": ";
+  if (guile::is_pair (args) &&
+      guile::is_pair (guile::cdr (args)) &&
+      guile::is_pair (guile::cdr (guile::cdr (args)))) {
+    SCM subr = guile::car (args);
+    SCM msg  = guile::car (guile::cdr (args));
+    SCM margs= guile::car (guile::cdr (guile::cdr (args)));
+    SCM tail = guile::cdr (guile::cdr (guile::cdr (args)));
+    SCM rest = guile::is_pair (tail)? guile::car (tail): guile::SCM_BOOL_F;
+    bool named= guile::is_string (subr) || guile::is_symbol (subr);
+    if (named || guile::is_pair (expr)) {
+      string s= copy (header);
+      if (named) {
+        s << "In procedure ";
+        if (guile::is_string (subr))
+          s << guile::as_obj<guile::StringObj> (subr)->str ();
+        else s << guile::as_obj<guile::SymbolObj> (subr)->name;
+        if (guile::is_pair (expr)) s << " in expression ";
+      }
+      else s << "In expression ";
+      if (guile::is_pair (expr)) s << expression_string (expr, 72);
+      port_write (errp, s * ":\n");
+    }
+    port_write (errp, header);
+    guile::display_error_impl (guile::SCM_BOOL_F, errp, guile::SCM_BOOL_F,
+                               msg, margs, rest);
+  }
+  else {
+    port_write (errp, header * "uncaught throw to ");
+    v.write_to_port (key, errp, true);
+    port_write (errp, ": ");
+    v.write_to_port (args, errp, false);
+    port_write (errp, "\n");
+  }
+}
+
 static tmscm
-handle_scheme_throw (SCM key, SCM args) {
+handle_scheme_throw (SCM key, SCM args, SCM stack= guile::SCM_BOOL_F) {
   VM& v= guile::vm ();
   if (key == v.sym_quit) {
     int code= 0;
@@ -91,27 +300,10 @@ handle_scheme_throw (SCM key, SCM args) {
   // the key and the arguments were only referenced by the exception object,
   // which the collector does not see, and printing them allocates
   root_pair guard (key, args);
+  root_pair guard2 (stack, guile::SCM_BOOL_F);
   try {
-  SCM errp= v.current_error_port ();
-  port_write (errp, "ERROR: ");
-  if (guile::is_pair (args) &&
-      guile::is_pair (guile::cdr (args)) &&
-      guile::is_pair (guile::cdr (guile::cdr (args)))) {
-    SCM subr = guile::car (args);
-    SCM msg  = guile::car (guile::cdr (args));
-    SCM margs= guile::car (guile::cdr (guile::cdr (args)));
-    SCM tail = guile::cdr (guile::cdr (guile::cdr (args)));
-    SCM rest = guile::is_pair (tail)? guile::car (tail): guile::SCM_BOOL_F;
-    guile::display_error_impl (guile::SCM_BOOL_F, errp, subr, msg, margs, rest);
-  }
-  else {
-    port_write (errp, "Throw to key `");
-    v.write_to_port (key, errp, true);
-    port_write (errp, "' with args `");
-    v.write_to_port (args, errp, false);
-    port_write (errp, "'.\n");
-  }
-  guile::port_flush (guile::as_obj<PortObj> (errp));
+    display_scheme_error (key, args, stack);
+    guile::port_flush (guile::as_obj<PortObj> (v.current_error_port ()));
   }
   catch (...) {
     // (an error while printing the error: the line is ended)
@@ -133,8 +325,6 @@ handle_scheme_throw (SCM key, SCM args) {
 // the unwinding goes on from the frame where it happened (switch_dynwind
 // leaves a frame before running its after-thunk), so that the outer frames
 // are unwound too
-static tmscm handle_scheme_throw (SCM key, SCM args);
-
 static void
 unwind_to (SCM dynwind) {
   VM& v= guile::vm ();
@@ -146,7 +336,7 @@ unwind_to (SCM dynwind) {
     catch (const guile::SchemeThrow& ex) {
       SCM key= ex.key, args= ex.args;
       root_pair guard (key, args);
-      try { handle_scheme_throw (key, args); }
+      try { handle_scheme_throw (key, args, take_error_stack (key, args)); }
       catch (...) {}
     }
     catch (...) {
@@ -171,7 +361,8 @@ handle_cpp_exception (SCM dynwind, const char* what) {
     SCM msg = v.make_string (what);
     SCM args= v.list4 (guile::SCM_BOOL_F, msg, guile::SCM_EOL,
                        guile::SCM_BOOL_F);
-    return handle_scheme_throw (v.make_symbol ("misc-error"), args);
+    return handle_scheme_throw (v.make_symbol ("misc-error"), args,
+                                guile::SCM_BOOL_F);
   }
   catch (...) {
     scheme_errors++;
@@ -192,8 +383,11 @@ handle_exception (SCM dynwind) {
     // unwound (their after-thunks run), as for the other exceptions
     SCM key= ex.key, args= ex.args;
     root_pair guard (key, args);
+    // (its stack is taken first: an error in an after-thunk has its own)
+    SCM stack= take_error_stack (key, args);
+    root_pair guard2 (stack, guile::SCM_BOOL_F);
     unwind_to (dynwind);
-    return handle_scheme_throw (key, args);
+    return handle_scheme_throw (key, args, stack);
   }
   catch (const guile::ContinuationEscape&) {
     return handle_cpp_exception (dynwind,
@@ -414,6 +608,10 @@ start_scheme (int argc, char** argv, void (*call_back) (int, char**)) {
   catch (...) {
     handle_exception (guile::SCM_EOL);
   }
+  v.heap ().add_root (&error_stack);
+  v.heap ().add_root (&error_key);
+  v.heap ().add_root (&error_args);
+  v.throw_hook= error_throw_hook;
   main_thread= pthread_self ();
   scheme_stack_low= guile_cpp_stack_low;
   v.set_program_arguments (argc, argv);
@@ -425,8 +623,8 @@ void
 initialize_scheme () {
   const char* init_prg=
     "(read-set! keywords 'prefix)\n"
-#ifdef DEBUG_ON
     "(read-enable 'positions)\n"
+#ifdef DEBUG_ON
     "(debug-enable 'debug)\n"
     "(debug-enable 'backtrace)\n"
 #endif
@@ -443,6 +641,7 @@ initialize_scheme () {
 
   VM& v= guile::vm ();
   SCM dw= current_dynwind ();
+  scheme_entry entry;
   try {
     v.eval_string (init_prg);
   }
@@ -477,6 +676,7 @@ tmscm
 eval_scheme_file (string file) {
   if (DEBUG_STD) debug_std << "Evaluating " << file << "...\n";
   SCM dw= current_dynwind ();
+  scheme_entry entry;
   try {
     return guile::vm ().primitive_load (file);
   }
@@ -488,6 +688,7 @@ eval_scheme_file (string file) {
 tmscm
 eval_scheme (string s) {
   SCM dw= current_dynwind ();
+  scheme_entry entry;
   try {
     return guile::vm ().eval_string (s);
   }
@@ -499,6 +700,7 @@ eval_scheme (string s) {
 tmscm
 call_scheme (tmscm fun) {
   SCM dw= current_dynwind ();
+  scheme_entry entry;
   try {
     return guile::vm ().call0 (fun);
   }
@@ -510,6 +712,7 @@ call_scheme (tmscm fun) {
 tmscm
 call_scheme (tmscm fun, tmscm a1) {
   SCM dw= current_dynwind ();
+  scheme_entry entry;
   try {
     return guile::vm ().call1 (fun, a1);
   }
@@ -521,6 +724,7 @@ call_scheme (tmscm fun, tmscm a1) {
 tmscm
 call_scheme (tmscm fun, tmscm a1, tmscm a2) {
   SCM dw= current_dynwind ();
+  scheme_entry entry;
   try {
     return guile::vm ().call2 (fun, a1, a2);
   }
@@ -532,6 +736,7 @@ call_scheme (tmscm fun, tmscm a1, tmscm a2) {
 tmscm
 call_scheme (tmscm fun, tmscm a1, tmscm a2, tmscm a3) {
   SCM dw= current_dynwind ();
+  scheme_entry entry;
   try {
     return guile::vm ().call3 (fun, a1, a2, a3);
   }
@@ -543,6 +748,7 @@ call_scheme (tmscm fun, tmscm a1, tmscm a2, tmscm a3) {
 tmscm
 call_scheme (tmscm fun, tmscm a1, tmscm a2, tmscm a3, tmscm a4) {
   SCM dw= current_dynwind ();
+  scheme_entry entry;
   try {
     return guile::vm ().call4 (fun, a1, a2, a3, a4);
   }
@@ -558,6 +764,7 @@ call_scheme (tmscm fun, array<tmscm> a) {
   for (i= 0; i < n; i++) args[i]= a[i];
   tmscm r;
   SCM dw= current_dynwind ();
+  scheme_entry entry;
   try {
     r= guile::vm ().apply (fun, args, (size_t) n);
   }

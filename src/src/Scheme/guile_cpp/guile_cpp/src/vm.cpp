@@ -171,6 +171,8 @@ void VM::mark_roots(const Marker& mark) {
     mark(current_dyn_state);
     mark(current_dynwind);
     mark(current_cont);
+    mark(cek_app);
+    mark(cek_app_cont);
     mark(obj_props_table);
     mark(src_props_table);
     mark(struct_table);

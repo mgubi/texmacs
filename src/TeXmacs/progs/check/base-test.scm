@@ -727,6 +727,90 @@
     (check-true (eq? (cadr (ahash-ref h 'list)) h))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The reports of the errors
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; An error which reaches a call of Scheme from C++ (a menu item, a key, a
+;; delayed command: here command-eval) is printed on the error port with the
+;; position of the expression which failed and, with the debug option
+;; backtrace (developer mode), the procedures which led to it, as with Guile
+;; 1.8; guile_cpp reads the stack where the error is thrown, before C++
+;; unwinds it (guile_cpp_tm.cpp, capture_error_stack)
+
+(define (error-report-inner x)
+  (let ((y (+ x 1)))
+    (car y)))
+
+(define (error-report-outer x)
+  (list (error-report-inner x)))
+
+(tm-define (error-report-macro x)
+  (with y (+ x 1)
+    (when (> y 0)
+      (string-append "a" y))))
+
+;; what (thunk) prints on the error port when a command runs it
+(define (error-report thunk backtrace?)
+  (let* ((port (open-output-string))
+         (old (current-error-port))
+         (was-on? (in? 'backtrace (debug-options))))
+    (dynamic-wind
+      (lambda ()
+        (set-current-error-port port)
+        (if backtrace? (debug-enable 'backtrace) (debug-disable 'backtrace)))
+      (lambda () (command-eval (object->command thunk)))
+      (lambda ()
+        (set-current-error-port old)
+        (if was-on? (debug-enable 'backtrace) (debug-disable 'backtrace))))
+    (get-output-string port)))
+
+;; s contains "<file>:<line>:<column>: <what>", the file ending with name
+(define (error-at? s name what)
+  (define (digits i)
+    (if (and (< i (string-length s)) (char-numeric? (string-ref s i)))
+        (digits (+ i 1))
+        i))
+  (define (number-colon i)
+    (with j (digits i)
+      (and (> j i) (< j (string-length s)) (== (string-ref s j) #\:) (+ j 1))))
+  (let search ((from 0))
+    (with i (string-search-forwards (string-append name ":") from s)
+      (and (>= i 0)
+           (or (with j (number-colon (+ i (string-length name) 1))
+                 (with k (and j (number-colon j))
+                   (and k (string-starts? (substring s k (string-length s))
+                                          (string-append " " what)))))
+               (search (+ i 1)))))))
+
+(define (found? what s)
+  (>= (string-search-forwards what 0 s) 0))
+
+(define (test-error-reports)
+  (check-group "error reports")
+  (when (== (scheme-dialect) "guile-c")
+    (with r (error-report (lambda () (error-report-outer 5)) #f)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):"))
+      (check-true (found? "(expecting pair): 6" r))
+      (check-false (found? "Backtrace:" r)))
+    (with r (error-report (lambda () (error-report-outer 5)) #t)
+      (check-true (found? "Backtrace:" r))
+      (check-true (found? "error-report-outer" r))
+      (check-true (found? "error-report-inner" r))
+      (check-true (error-at? r "base-test.scm" "In procedure car")))
+    ;; the code of macros (with, when, tm-define) keeps its positions
+    (with r (error-report (lambda () (error-report-macro 1)) #f)
+      (check-true (error-at? r "base-test.scm" "In procedure string-append")))
+    ;; a throw to another key
+    (with r (error-report (lambda () (throw 'error-report-key 1)) #f)
+      (check-true (found? "uncaught throw to error-report-key" r)))
+    ;; an error which a catch of Scheme takes is not printed
+    (check= (error-report (lambda ()
+                            (catch #t (lambda () (car 1)) (lambda args #f)))
+                          #t)
+            "")))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -755,4 +839,5 @@
   (test-hash-with)
   (test-dictionaries)
   (test-deep-recursions)
+  (test-error-reports)
   (check-end))

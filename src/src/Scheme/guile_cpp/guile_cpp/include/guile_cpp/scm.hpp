@@ -258,6 +258,12 @@ struct BytecodeObj : Obj {
     array<SCM> upval_syms;  // SymbolObj* for procedure-environment reconstruction
     array<uint8_t> upval_kinds; // 0=Val, 1=Box, 2=CellCar, 3=CellCdr
     array<SCM> upval_known_bc;  // BytecodeObj* for immutable all-lambda letrec boxes, else SCM_BOOL_F
+    // TeXmacs: the expressions compiled (pairs, with read positions on), in
+    // the order where their code ends, and the code of each [start, end)
+    // in src_ranges (2 per expression): the expression which an error
+    // interrupted (see capture_error_stack)
+    array<SCM> src_exprs;
+    array<uint32_t> src_ranges;
     void* jit_code = nullptr;     // Compiled native ARM64 ext_entry pointer (or nullptr)
     void* jit_code_int = nullptr; // Compiled native ARM64 int_entry pointer (or nullptr)
     uint64_t jit_epoch = 0;       // VM::jit_epoch when compiled

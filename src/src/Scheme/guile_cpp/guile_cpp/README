@@ -254,6 +254,48 @@ Other fixes of guile_cpp
   which the test above should exclude, now fails the compilation: the
   closure runs in the evaluator instead.
 
+The stack and the position of an error
+--------------------------------------
+
+guile_cpp reports its errors by exceptions of C++, which unwind its frames
+before any handler of the binding sees them; Guile 1.8 prints its errors
+from a lazy catch, where its stack is still there. So the stack is read
+where the error is thrown:
+
+* VM::throw_hook (vm.hpp), called by throw_scm before the throw: the
+  binding sets it, and reads the stack when no catch of Scheme takes the
+  error before the call from C++ (a lazy-catch or a throw handler does
+  not count: they rethrow; the stack of the first throw is kept).
+* VM::ExecMark: each run of the bytecode loop and of the CEK machine
+  pushes on the C stack a mark of the state of the run around it (the
+  depth of the frames of the VM, its running frame, the continuation of
+  the CEK and its application), popped by its depth guard, also when an
+  exception goes through. The bytecode engine keeps its running frame
+  (cur_cl, cur_pc) at each synchronization (sync_gc: before each call of
+  a subr and each error); bytecode_active_state gives it to the CEK.
+* capture_error_stack (bytecode.cpp) walks the marks and returns a stack
+  of the frames (frame-procedure, frame-source), the innermost first:
+  for the VM, the expression of the code which each frame was running,
+  found from its pc (BytecodeObj::src_exprs and src_ranges, the code
+  range of each expression compiled, recorded with the read positions
+  on); for the CEK, its last application (VM::cek_app, kept with its
+  continuation) and the applications of its frames, whose argument
+  frames (AppArgs) keep the application in aux2 (also the frames of
+  make-stack, build_stack_from_cont).
+* The read positions (read-enable 'positions, which the binding sets as
+  the Guile backend does) are kept in SrcPosTable (vm.hpp,
+  properties.cpp), an open addressing table of 16 bytes per entry in
+  mapped memory, instead of a hashmap of TeXmacs (about 70 bytes per
+  entry, iterated twice at each collection). Only the lists read from
+  files which begin with a symbol, outside quoted data, get a position
+  (read.cpp): the code, not the data read from strings.
+* copy-tree (the expansions of defmacro, which boot-9 copies) and the
+  expansion of macros before compilation (MemoMacroExpander) keep the
+  position of the form on its copy, as the memoization of Guile 1.8: an
+  error in the body of a with, a when, a tm-define is placed on its line.
+* The debug option no longer turns off the compiler (developer mode of
+  TeXmacs sets it): the stack of the VM is read as well.
+
 Still from the standard library
 -------------------------------
 

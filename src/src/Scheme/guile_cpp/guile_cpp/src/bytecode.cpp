@@ -713,7 +713,22 @@ struct FnCompiler {
         return true;
     }
 
+    // TeXmacs: with the read positions on, each compiled application is
+    // recorded with the range of its code (see BytecodeObj::src_exprs)
     bool compile_expr(SCM expr, bool tail) {
+        if (!is_pair(expr) || !vm().read_opts.positions) return compile_expr_code(expr, tail);
+        uint32_t start = static_cast<uint32_t>(N(bc->code));
+        if (!compile_expr_code(expr, tail)) return false;
+        uint32_t end = static_cast<uint32_t>(N(bc->code));
+        if (end > start && car(expr) != vm().sym_quote) {
+            bc->src_exprs << expr;
+            bc->src_ranges << start;
+            bc->src_ranges << end;
+        }
+        return true;
+    }
+
+    bool compile_expr_code(SCM expr, bool tail) {
         if (failed) return false;
         if (expr.is_null()) { failed = true; return false; } // illegal empty combination -> CEK
         if (is_symbol(expr)) {
@@ -1635,6 +1650,10 @@ struct BytecodeEngine {
 
     size_t active_sp = 0;
     size_t active_fp = 0;
+    // (TeXmacs: the running frame, as of the last synchronization, for the
+    // stack of an error: see VM::ExecMark)
+    ClosureObj* cur_cl = nullptr;
+    const uint32_t* cur_pc = nullptr;
     SCM foreach1_helper = SCM_BOOL_F;
     SCM map1_helper = SCM_BOOL_F;
     SCM dynwind_helper = SCM_BOOL_F;
@@ -1916,17 +1935,32 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
     ++v.bc_vm_depth;
     v.push_bc_inv(my_vm_depth);
 
+    // (TeXmacs: the state around this run, for the stack of an error; the
+    // running frame of this run is synchronized by sync_gc)
+    VM::ExecMark mark{v.exec_marks, true, entry_fp, eng.cur_cl, eng.cur_pc,
+                      v.current_cont, v.cek_app, v.cek_app_cont};
+    v.exec_marks = &mark;
+    v.cek_app = SCM_BOOL_F;
+    eng.cur_cl = nullptr;
+    eng.cur_pc = nullptr;
+
     struct DepthGuard {
         VM& vm_ref;
         BytecodeEngine& eng_ref;
         size_t esp, efp;
+        VM::ExecMark& mark;
         ~DepthGuard() {
             eng_ref.active_sp = esp;
             eng_ref.active_fp = efp;
+            vm_ref.exec_marks = mark.prev;
+            eng_ref.cur_cl = mark.outer_cl;
+            eng_ref.cur_pc = mark.outer_pc;
+            vm_ref.cek_app = mark.outer_app;
+            vm_ref.cek_app_cont = mark.outer_app_cont;
             vm_ref.active_bc_n--;
             --vm_ref.bc_vm_depth;
         }
-    } dguard{v, eng, entry_sp, entry_fp};
+    } dguard{v, eng, entry_sp, entry_fp, mark};
 
     // Active registers
     ClosureObj* cl = nullptr;
@@ -1942,6 +1976,8 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
     auto sync_gc = [&]() noexcept {
         eng.active_sp = sp_idx;
         eng.active_fp = fp_idx;
+        eng.cur_cl = cl;
+        eng.cur_pc = pc;
     };
 
     auto load_frame_regs = [&](ClosureObj* new_cl, BytecodeObj* new_bc) noexcept {
@@ -3708,7 +3744,22 @@ struct MemoMacroExpander {
         return (na == a && nd == d) ? x : v.cons(na, nd);
     }
 
+    // TeXmacs: an expansion keeps the read position of the form (when it
+    // has none of its own), as the memoization of Guile 1.8: the position
+    // of an error in compiled code (see capture_error_stack)
     SCM expand_expr(SCM expr, int depth) {
+        SCM r = expand_expr_form(expr, depth);
+        if (r != expr && is_pair(r) && is_pair(expr) && is_symbol(car(expr)) &&
+            vm().read_opts.positions) {
+            auto& v = vm();
+            SCM file; int32_t line, col;
+            if (!v.src_pos_map.contains(r) && v.src_pos_map.find(expr, file, line, col))
+                v.set_source_position(r, file, line, col);
+        }
+        return r;
+    }
+
+    SCM expand_expr_form(SCM expr, int depth) {
         if (!ok || !is_pair(expr)) return expr;
         if (depth > 48 || budget <= 0) { ok = false; return expr; }
 
@@ -4085,8 +4136,10 @@ struct MemoMacroExpander {
 bool bytecode_compile_closure(ClosureObj* cl) {
     if (is_bytecode(cl->bytecode)) return true;
     if (cl->bytecode == SCM_BOOL_T) return false;
-    // Don't compile during very early pre-module boot or when debug backtraces are requested
-    if (!vm().module_system_booted || vm().debug_opts.debug) return false;
+    // Don't compile during very early pre-module boot (TeXmacs: also with
+    // the debug option, which developer mode sets: the stack of an error is
+    // read from the VM too, see capture_error_stack)
+    if (!vm().module_system_booted) return false;
 
     SCM eval_clo = top_level_eval_closure(cl->env);
 
@@ -4163,6 +4216,135 @@ bool bytecode_compile_closure(ClosureObj* cl) {
         }
     }
     return true;
+}
+
+// ============================================================================
+// TeXmacs: the stack of an error (see VM::ExecMark)
+// ============================================================================
+
+void bytecode_active_state(size_t& fp, ClosureObj*& cl, const uint32_t*& pc) {
+    auto& eng = bc_engine();
+    fp = eng.active_fp;
+    cl = eng.cur_cl;
+    pc = eng.cur_pc;
+}
+
+namespace {
+
+inline bool has_position(SCM x) {
+    return is_pair(x) && vm().source_property(x, vm().sym_line).is_true();
+}
+
+// The expression of the code of bc which runs at pc (the instruction just
+// before pc: the VM is past it, or it called the next frame): the innermost
+// recorded expression whose code contains it, or the innermost of those
+// which have a read position if there is one
+SCM bc_expr_at(SCM bytecode, const uint32_t* pc) {
+    if (!is_bytecode(bytecode) || pc == nullptr) return SCM_BOOL_F;
+    auto* bc = as_obj<BytecodeObj>(bytecode);
+    size_t n = static_cast<size_t>(N(bc->src_exprs));
+    if (n == 0 || bc->code_ptr == nullptr || pc <= bc->code_ptr) return SCM_BOOL_F;
+    size_t ncode = static_cast<size_t>(N(bc->code));
+    size_t r = static_cast<size_t>(pc - bc->code_ptr);
+    if (r > ncode) return SCM_BOOL_F;
+    const uint32_t* rg = &bc->src_ranges[0];
+    // the ends are in increasing order: the first one at or after r
+    size_t lo = 0, hi = n;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (rg[2 * mid + 1] < r) lo = mid + 1; else hi = mid;
+    }
+    SCM inner = SCM_BOOL_F;
+    for (size_t i = lo; i < n; ++i) {
+        if (rg[2 * i] >= r) continue;  // (a later part of an enclosing one)
+        SCM e = bc->src_exprs[i];
+        if (inner.is_false()) inner = e;
+        if (has_position(e)) return e;
+    }
+    return inner;
+}
+
+struct StackBuilder {
+    StackObj* st;
+    size_t max_frames;
+    bool full() const { return static_cast<size_t>(N(st->frames)) >= max_frames; }
+    void add(SCM proc, SCM source, bool is_proc) {
+        if (full()) return;
+        if (source.is_false() && !proc.is_true()) return;
+        auto* fr = vm().heap().alloc<FrameObj>();
+        fr->proc = proc;
+        fr->source = source;
+        fr->is_proc = is_proc;
+        st->frames << SCM::from_obj(fr);
+    }
+    // a bytecode frame: its procedure (unless it is anonymous and runs
+    // nothing which was read, as the helper of dynamic-wind)
+    void add_bc(SCM closure, SCM bytecode, const uint32_t* pc) {
+        SCM e = bc_expr_at(bytecode, pc);
+        if (e.is_false()) {
+            if (!is_closure(closure)) return;
+            if (!vm().procedure_property(closure, vm().sym_name).is_true()) return;
+        }
+        add(closure, e, true);
+    }
+    // the frames of a run of the CEK machine: its current application
+    // (app, if the continuation is the one of that application), then the
+    // applications of the continuation whose arguments are evaluated
+    void add_cek(SCM cont, SCM app, SCM app_cont) {
+        if (is_pair(app) && app_cont == cont) add(SCM_BOOL_F, app, false);
+        int limit = 1000;
+        for (SCM cur = cont; is_a<ContFrameObj>(cur, ObjTag::ContFrame) && limit-- > 0 && !full();
+             cur = as_obj<ContFrameObj>(cur)->next) {
+            auto* cf = as_obj<ContFrameObj>(cur);
+            if (cf->kind == ContKind::AppArgs && is_pair(cf->aux2)) add(cf->aux, cf->aux2, true);
+            else if (cf->kind == ContKind::AppOp && is_pair(cf->aux)) add(SCM_BOOL_F, cf->aux, false);
+        }
+    }
+};
+
+} // namespace
+
+SCM capture_error_stack(size_t max_frames) {
+    auto& v = vm();
+    auto& eng = bc_engine();
+    auto* st = v.heap().alloc<StackObj>();
+    SCM result = SCM::from_obj(st);
+    StackBuilder b{st, max_frames};
+    // the state of the innermost run, then of each run around it
+    size_t fp_end = eng.active_fp;
+    ClosureObj* cl = eng.cur_cl;
+    const uint32_t* pc = eng.cur_pc;
+    SCM cont = v.current_cont, app = v.cek_app, app_cont = v.cek_app_cont;
+    for (VM::ExecMark* m = v.exec_marks; m != nullptr && !b.full(); m = m->prev) {
+        if (m->bytecode) {
+            size_t i = fp_end;
+            if (cl != nullptr) {
+                // (the caller of a procedure whose arguments are wrong is
+                // already pushed: once)
+                if (!(i > m->outer_fp && eng.frame_data[i - 1].closure == SCM::from_obj(cl) &&
+                      eng.frame_data[i - 1].pc == pc))
+                    b.add_bc(SCM::from_obj(cl), cl->bytecode, pc);
+            }
+            for (; i > m->outer_fp && !b.full(); --i) {
+                const VmFrame& f = eng.frame_data[i - 1];
+                b.add_bc(f.closure, f.bytecode, f.pc);
+            }
+        }
+        else b.add_cek(cont, app, app_cont);
+        fp_end = m->outer_fp;
+        cl = m->outer_cl;
+        pc = m->outer_pc;
+        cont = m->outer_cont;
+        app = m->outer_app;
+        app_cont = m->outer_app_cont;
+    }
+    size_t n = static_cast<size_t>(N(st->frames));
+    for (size_t i = 0; i < n; ++i) {
+        auto* fr = as_obj<FrameObj>(st->frames[i]);
+        fr->prev = (i + 1 < n) ? st->frames[i + 1] : SCM_BOOL_F;
+        fr->next = (i > 0) ? st->frames[i - 1] : SCM_BOOL_F;
+    }
+    return result;
 }
 
 SCM bytecode_run_closure(ClosureObj* cl, const SCM* args, size_t nargs) {

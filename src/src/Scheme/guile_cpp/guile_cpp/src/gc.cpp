@@ -208,6 +208,7 @@ void Heap::trace_obj(Obj* obj, array<Obj*>& worklist) {  // (not a root: inside 
         for (SCM v : bc->global_syms) mark_scm(v, worklist);
         for (SCM v : bc->upval_syms) mark_scm(v, worklist);
         for (SCM v : bc->upval_known_bc) mark_scm(v, worklist);
+        for (SCM v : bc->src_exprs) mark_scm(v, worklist);
         break;
     }
     case ObjTag::Macro: {
@@ -545,15 +546,13 @@ void Heap::process_guardians(array<Obj*>& worklist) {  // (not a root: inside th
         }
     }
 
-    // Mark filename SCM strings for live entries in compact native src_pos_map
-    hashmap<SCM, VM::SrcPosEntry>& spm = vm().src_pos_map;  // (not a root: weak, pruned by the collector)
-    if (N(spm) > 0) {
-        iterator<SCM> it = iterate(spm);
-        while (it->busy()) {
-            SCM key = it->next();
-            VM::SrcPosEntry e = spm[key];
-            if (key.to_obj()->gc_mark && e.filename.is_heap()) {
-                Obj* fo = e.filename.to_obj();
+    // The file names of the read positions (one string per file: kept)
+    {
+        array<SCM>& files = vm().src_pos_map.files;  // (not a root: marked here)
+        for (int i = 0; i < N(files); i++) {
+            SCM f = files[i];
+            if (f.is_heap()) {
+                Obj* fo = f.to_obj();
                 if (fo && !fo->gc_mark) {
                     fo->gc_mark = 1;
                     wl_push(worklist, fo);
@@ -642,16 +641,9 @@ void Heap::clear_weak_refs() {
 void Heap::sweep() {
     // Prune dead entries from native src_pos_map BEFORE pair_pool_.sweep() clears gc_mark!
     {
-        hashmap<SCM, VM::SrcPosEntry>& spm = vm().src_pos_map;  // (not a root: weak, pruned by the collector)
-        if (N(spm) > 0) {
-            array<SCM> dead;  // (not a root: inside the collector, which allocates nothing)
-            iterator<SCM> it = iterate(spm);
-            while (it->busy()) {
-                SCM key = it->next();
-                if (!key.to_obj()->gc_mark) dead << key;
-            }
-            for (int i = 0; i < N(dead); i++) spm->reset(dead[i]);
-        }
+        vm().src_pos_map.prune([](uint64_t k) noexcept {
+            return !reinterpret_cast<Obj*>(k)->gc_mark;
+        });
     }
 
     size_t freed = 0;

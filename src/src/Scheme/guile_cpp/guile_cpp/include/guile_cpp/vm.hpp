@@ -430,6 +430,46 @@ struct DebugOptions {
     size_t stack = 0; // 0 => default C-stack safety cap (5 MB)
 };
 
+// TeXmacs: the read positions of the pairs (read-enable 'positions), weak
+// (pruned by the collector): an open addressing table of 16 bytes per slot
+// (the file is an index in files, which keeps one string per file name),
+// instead of a hashmap of 70 bytes per entry, rebuilt at each resize, and
+// iterated twice at each collection
+struct SrcPosTable {
+    struct Slot {
+        uint64_t key;   // the pair (0: empty, 1: removed)
+        uint32_t line;
+        uint16_t col;   // (at most 65535)
+        uint16_t file;  // index in files
+    };
+    Slot* slots = nullptr;
+    size_t cap = 0;     // a power of two, or 0
+    size_t used = 0;    // live entries
+    size_t removed = 0; // removed slots (key 1)
+    array<SCM> files;   // (not a root: marked by the collector, Heap::process_guardians)
+    SCM last_file = SCM_BOOL_F;
+    uint16_t last_index = 0;
+
+    ~SrcPosTable();
+    bool find(SCM key, SCM& file, int32_t& line, int32_t& col) const;
+    bool contains(SCM key) const;
+    void set(SCM key, SCM file, int32_t line, int32_t col);
+    void remove(SCM key);
+    template <typename Dead> void prune(Dead dead) {
+        if (used == 0) return;
+        for (size_t i = 0; i < cap; ++i) {
+            uint64_t k = slots[i].key;
+            if (k > 1 && dead(k)) { slots[i].key = 1; --used; ++removed; }
+        }
+        if (removed > cap / 4) rehash(cap);
+    }
+private:
+    static size_t hash_key(uint64_t k) { return static_cast<size_t>((k >> 3) * 0x9E3779B97F4A7C15ULL); }
+    size_t slot_of(uint64_t k) const;  // the slot of k, or cap
+    uint16_t file_index(SCM file);
+    void rehash(size_t ncap);
+};
+
 // ============================================================================
 // Guile 1.8.8 C++ Runtime / VM
 // ============================================================================
@@ -638,15 +678,33 @@ public:
     uint64_t next_dw_id = 1;
     int trampoline_depth = 0;
 
+    // TeXmacs: the stack of an error, read where it is thrown (before the
+    // C++ unwinding). Each run of the CEK machine or of the bytecode loop
+    // pushes an ExecMark (on the C stack) with the state of the run around
+    // it: the frames of the bytecode VM below it (outer_fp), the frame which
+    // was running in the VM (outer_cl, outer_pc, see bytecode_active_state),
+    // the continuation of the CEK (outer_cont) and its application
+    // (outer_app).
+    // capture_error_stack walks them; throw_scm calls throw_hook first.
+    struct ExecMark {
+        ExecMark* prev;
+        bool bytecode;
+        size_t outer_fp;
+        ClosureObj* outer_cl;
+        const uint32_t* outer_pc;
+        SCM outer_cont;
+        SCM outer_app;
+        SCM outer_app_cont;
+    };
+    ExecMark* exec_marks = nullptr;
+    SCM cek_app = SCM_BOOL_F;       // the last application of the CEK and
+    SCM cek_app_cont = SCM_EOL;     // its continuation (roots)
+    void (*throw_hook)(SCM key, SCM args) = nullptr;
+
     // Tables & hooks
     SCM obj_props_table = SCM_BOOL_F;
     SCM src_props_table = SCM_BOOL_F;
-    struct SrcPosEntry {
-        SCM filename;
-        int32_t line;
-        int32_t col;
-    };
-    hashmap<SCM, SrcPosEntry> src_pos_map;  // (key: the pair) (not a root: weak, pruned by the collector)
+    SrcPosTable src_pos_map;  // (key: the pair) (not a root: weak, pruned by the collector)
     SCM struct_table = SCM_BOOL_F;
     SCM required_vtable_fields = SCM_BOOL_F;
     SCM vtable_vtable_no_extra = SCM_BOOL_F;
@@ -1147,6 +1205,12 @@ bool bytecode_compile_closure(ClosureObj* cl);
 SCM bytecode_run_closure(ClosureObj* cl, const SCM* args, size_t nargs);
 SCM bytecode_resume_continuation(ContinuationObj* k, SCM ret_val);
 void bytecode_mark_roots(const Marker& mark);
+// TeXmacs: the stack where an error is thrown (see VM::ExecMark), as a
+// stack object: frame 0 is the innermost, each frame has the procedure and
+// the expression which it was evaluating (frame-procedure, frame-source),
+// at most max_frames of them
+SCM capture_error_stack(size_t max_frames);
+void bytecode_active_state(size_t& fp, ClosureObj*& cl, const uint32_t*& pc);
 
 // Native ARM64 JIT Compiler (jit_arm64.cpp, not part of the TeXmacs build:
 // GUILE_CPP_JIT is never defined there, see ../README)
