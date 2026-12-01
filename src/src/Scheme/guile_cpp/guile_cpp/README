@@ -19,8 +19,9 @@ License:  GNU Lesser General Public License, version 2.1 or later, the
 
 The interface of TeXmacs (the tmscm functions) is ../guile_cpp_tm.cpp and
 ../guile_cpp_tm.hpp. Configure TeXmacs with --with-scheme=guile_cpp (macOS
-and Linux only: guile_cpp uses POSIX headers; the browser cannot scan its C
-stack). The Scheme side is the one of Guile 1.8: TeXmacs/progs/init-guile.scm.
+and Linux only: guile_cpp uses POSIX headers), or build the browser version
+with SCHEME=guile_cpp (misc/wasm/Makefile, see "WebAssembly" below). The
+Scheme side is the one of Guile 1.8: TeXmacs/progs/init-guile.scm.
 
 What is kept
 ------------
@@ -257,6 +258,44 @@ Other fixes of guile_cpp
   a reference to an inline loop from a nested procedure (resolve_upval),
   which the test above should exclude, now fails the compilation: the
   closure runs in the evaluator instead.
+
+WebAssembly (the browser version, SCHEME=guile_cpp of misc/wasm/Makefile)
+-------------------------------------------------------------------------
+
+* Collections at safe points (gc.cpp, vm.hpp: Heap::safe_points_only_,
+  safe_point, collection_pending). The values which the compiled code keeps
+  in the locals of WebAssembly are not in its memory: the scan of the C
+  stack only sees the shadow stack (the locals whose address is taken), and
+  a collection in the middle of a computation would free live objects.
+  Binaryen's --spill-pointers spills the i32 locals only (SCM is an i64),
+  and emscripten_scan_registers needs ASYNCIFY, which does not go with the
+  exceptions of WebAssembly that MuPDF and guile_cpp use, and makes the
+  program much larger and slower. So, as the conservative collectors of
+  other ports to the browser (Unity's Boehm, at the end of a frame), a
+  collection asked for by an allocation or by (gc) is only noted (the
+  threshold is set to its maximum until then), and made by safe_point (),
+  which the binding (../guile_cpp_tm.cpp, scheme_call) calls at the start
+  of a call from C++ into Scheme which is not inside another one and with
+  no VM nor evaluator running (active_bc_n and trampoline_depth at 0),
+  the arguments of the call rooted. The frames of C++ above it hold no
+  Scheme value: TeXmacs keeps its values in objects, rooted by object-stack,
+  and the raw values of the Scheme layer (object.cpp, the glue) are passed
+  to the call or built between such calls. The scan of the shadow stack is
+  kept. The mode is on under Emscripten; natively GUILE_CPP_SAFE_POINTS=1
+  gives it, and =noscan also leaves the C stack and the registers out of
+  the marking (scan_c_stack_), to check with GUILE_CPP_GC_STRESS that the
+  safe points need no scan. The cost: a single call into Scheme which
+  allocates much (a loop in a session, -x) is not collected until it
+  returns, about 27 bytes a pair; the conversion of a document collects
+  before and after (an 84-page one allocated less than the threshold).
+* The stacks of the bytecode VM (bytecode.cpp) under __EMSCRIPTEN__: mmap
+  allocates and clears the whole size there and mprotect does nothing, so
+  they are 8 MB each (2^20 values, 2^18 frames: about 260 000 nested
+  calls), allocated by calloc, without the guard region, and
+  release_vm_pages does nothing (the memory is never given back).
+* The deep recursions of C++ (equal?, write of a structure nested about
+  5 000 deep) use the stack of the JavaScript engine (about 1 MB in node),
+  which no check sees: past it the program stops (RangeError), as with S7.
 
 Still from the standard library
 -------------------------------

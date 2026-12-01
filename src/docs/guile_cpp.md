@@ -31,6 +31,53 @@ make
   headers of guile_cpp are seen by the objects of `src/Scheme/guile_cpp`.
 - The CMake build does not know guile_cpp (autotools only).
 
+## In the browser
+
+The browser version builds with guile_cpp (`SCHEME=guile_cpp` of
+`misc/wasm/Makefile`, objects in `obj-guile_cpp`, output in
+`out-guile_cpp`; see `docs/wasm/README.md`):
+
+```
+. misc/wasm/emenv.sh build-wasm
+make -C build-wasm -f ../misc/wasm/Makefile SCHEME=guile_cpp -j8 node web
+```
+
+- The Scheme library of Guile 1.8 is in the boot package
+  (`/texmacs/boot/guile_cpp`); the node build reads the one of
+  `TeXmacs/boot/guile_cpp`, which the `node` target copies.
+- The collector cannot see the values which WebAssembly keeps in its
+  locals, so it collects only at safe points: at the start of a call from
+  C++ into Scheme which is not inside another one, nothing of Scheme
+  running, the arguments of the call rooted (`scheme_call` in the binding,
+  `Heap::safe_point`); an allocation which reaches the threshold only notes
+  the collection. The vendored `README` says why (no `--spill-pointers` for
+  i64 values, no ASYNCIFY with the exceptions of WebAssembly) and what it
+  costs: one call into Scheme which allocates much is not collected before
+  it returns (about 27 bytes a pair: 10 million pairs in one `-x` take
+  275 MB more). Natively, `GUILE_CPP_SAFE_POINTS=1` (or `=noscan`, without
+  the scan of the C stack) gives the same mode.
+- The two stacks of the bytecode VM are 8 MB each there (about 260 000
+  nested calls), not 256 MB.
+- State (1 December 2026): the node build boots (1.6 s with a warm home, as
+  S7), converts documents to PDF identical page for page to those of the
+  S7 build (the welcome page, a manual page of 84 pages: 4.3 s against
+  5.3 s). The regression suites, one TeXmacs per suite (`check.sh` on a
+  wrapper which runs the node build): 47 suites, the same results as S7
+  but for latex, open-formats, links and web-files, which pass with
+  guile_cpp and fail with S7, and markdown and treesit, which pass with S7
+  and with guile_cpp go past 2 GB (stopped by the watchdog of the tests):
+  a suite is one call into Scheme, which is never collected (office goes
+  past 2 GB too, and fails with S7 as well). The other suites take less
+  memory than with S7 (520 to 1100 MB against 630 to 1150). With
+  `GUILE_CPP_GC_STRESS=1`, 303 collections at the safe points of the
+  startup, the same PDF. The page runs in Chrome (headless): it starts
+  in 3.1 s as S7, with 307 MB of WebAssembly memory against 443, types
+  text and formulas, loads the 84-page document in 1.6 s (2.1 with S7).
+- Deep recursions of C++ (`equal?` or `write` of a list nested 10 000 deep)
+  exceed the stack of the JavaScript engine and stop the program
+  (RangeError), as with S7, where a Scheme recursion of 10 000 already
+  does; guile_cpp gives `stack-overflow` past 260 000 nested calls.
+
 ## CI
 
 `.github/workflows/guile-cpp.yml` builds this branch with guile_cpp on
@@ -69,7 +116,14 @@ added or found unnecessary, and what remains of the standard library
 
 ## Open problems
 
-- No CMake build, no Windows, no browser.
+- No CMake build, no Windows. In the browser: the collections only at the
+  safe points (above), so that a long computation in one call (a suite,
+  the parse of a long Markdown text, a loop in a session) can exhaust the
+  2 GB of WebAssembly; safe points inside the bytecode VM (at its calls,
+  when it is the only invocation and no evaluator runs) would need an
+  audit of the C++ which calls it (`apply`, `eval_string` and the
+  evaluator, `primitive_load`), whose values are in locals. No CI or
+  published page with guile_cpp.
 - `(read-enable 'positions)` and `(debug-enable 'debug)` only with
   `DEBUG_ON` (the Guile backend sets them always); errors are printed after
   the unwinding, without a backtrace.

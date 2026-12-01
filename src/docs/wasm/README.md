@@ -21,6 +21,17 @@ Guile 1.8 could not have come along: its garbage collector scans the C
 stack for roots, which WebAssembly does not expose. S7 is a single C file
 with a precise collector.
 
+On the branch `wip_guile_cpp`, the build also takes guile_cpp, Guile 1.8 in
+C++ (`SCHEME=guile_cpp`, objects in `obj-guile_cpp`, output in
+`out-guile_cpp`, see `src/docs/guile_cpp.md`): its collector, which scans
+the C stack too, collects only at the safe points where no frame of C++
+holds a Scheme value (the start of a call from C++ into Scheme which is not
+inside another one), and the Scheme library of Guile 1.8 goes in the boot
+package (`/texmacs/boot/guile_cpp`). The node build and the page work as
+with S7 (the same PDF, the results of the suites mostly the same), but a
+single call into Scheme which allocates a lot is not collected before it
+returns (see `src/docs/guile_cpp.md`).
+
 ## What the browser does not allow
 
 | desktop | in the browser |
