@@ -757,11 +757,6 @@
   (list 2)
   (throw 'error-report-key))
 
-;; a recursion which overflows the stack of the VM: the backtrace shows its
-;; innermost frames
-(define (error-report-deep n)
-  (+ 1 (error-report-deep (+ n 1))))
-
 (tm-define (error-report-macro x)
   (with y (+ x 1)
     (when (> y 0)
@@ -827,11 +822,6 @@
     (with r (error-report (lambda () (error-report-throw)) #t)
       (check-true (found? "error-report-throw" r))
       (check-false (found? "error-report-escape" r)))
-    (with r (error-report (lambda () (error-report-deep 0)) #t)
-      (check-true (found? "Stack overflow" r))
-      (check-true (found? "[error-report-deep]" r))
-      (check-true (error-at? r "base-test.scm"
-                             "In expression (error-report-deep (+ n 1)):")))
     ;; an error which a catch of Scheme takes is not printed
     (check= (error-report (lambda ()
                             (catch #t (lambda () (car 1)) (lambda args #f)))

@@ -272,7 +272,13 @@ where the error is thrown:
   macros before compilation, whose errors a catch of C++ takes).
 * The VM synchronizes its state before the error stack-overflow (the cold
   path of ensure_stack and ensure_frames takes sync_gc): the backtrace of
-  a runaway recursion has its innermost frames.
+  a runaway recursion has its innermost frames. No suite checks it (the
+  overflow touches the stacks of the VM, 400 MB more); by hand, headless
+  with a scratch home: -x '(begin (debug-enable (quote backtrace))
+  (define (deep n) (+ 1 (deep (+ n 1)))) (command-eval (object->command
+  (lambda () (deep 0)))))' -q prints "..." and 20 frames
+  [deep] (deep (+ n 1)), then "Stack overflow" (without positions: the
+  code is read from a string; from a file it has them).
 * VM::ExecMark: each run of the bytecode loop and of the CEK machine
   pushes on the C stack a mark of the state of the run around it (the
   depth of the frames of the VM, its running frame, the continuation of
