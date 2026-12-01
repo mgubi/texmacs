@@ -14,6 +14,7 @@ the fonts have theirs in their own folders (`fonts/truetype/*`, see
 |---|---|---|---|
 | s7 Scheme (Bill Schottstaedt and others), with fpconv (Andreas Samoljuk) | `src/Scheme/S7`, all the builds of Upsilon | 0BSD; fpconv MIT | `s7-0BSD.txt` |
 | femtolisp (Jeff Bezanson) | `src/Scheme/Femtolisp`, the femtolisp builds | BSD 3-clause | `femtolisp-BSD-3-Clause.txt` |
+| guile_cpp (PikachuHy), GNU Guile 1.8.8 rewritten in C++, with the Scheme library of Guile 1.8 (Free Software Foundation) | `src/Scheme/guile_cpp`, the guile_cpp builds | LGPL 2.1 or later, as Guile 1.8 | `LGPL-2.1.txt` |
 | TinyScheme (Dimitrios Souflis) | `src/Scheme/Tiny` | BSD 3-clause | `tinyscheme-BSD-3-Clause.txt` |
 | tree-sitter (Max Brunsfeld), the runtime and the Scheme port of the generator (`progs/treesit`) | `src/Plugins/TreeSitter/tree-sitter` | MIT | `tree-sitter-MIT.txt` |
 | the Unicode tables of tree-sitter (from ICU) | `src/Plugins/TreeSitter/tree-sitter/src/unicode`, `progs/treesit/ts-unicode.scm` | Unicode / ICU license | `tree-sitter-unicode-ICU.txt` |
