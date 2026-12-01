@@ -237,6 +237,19 @@ Other fixes of guile_cpp
 * A number too large for a double is +inf.0 or -inf.0 (string->number,
   the reader), as in Guile 1.8.
 * dlerror is read once (dynamic-link of a missing file crashed).
+* regex.cpp: REG_BASIC, which only BSD defines, is 0 elsewhere, as for
+  regexp/basic in Guile 1.8 (the build failed on Linux).
+* The expander of macros before compilation (MemoMacroExpander in
+  bytecode.cpp) takes the internal definitions of a body as bound in all
+  of it (expand_body), as Guile 1.8: a procedure defined inside another
+  under the name of a macro, (define (collect l m) ...), was expanded as
+  the macro collect of boot-9 at its calls (git-project.scm).
+* A named let is compiled as an inline loop (a jump) only if the named
+  lets inside it are inline loops too, or do not call it
+  (can_inline_named_let): a call of the outer loop from an inner named let
+  compiled as a procedure jumped into the frame of that procedure ("Wrong
+  type to apply" with one of its values, the parser of tree-sitter,
+  ts-parse.scm). Its inits are checked before a shadowing of its name.
 
 Still from the standard library
 -------------------------------

@@ -457,10 +457,29 @@ struct FnCompiler {
                 SCM b = car(args);
                 SCM body = cdr(args);
                 if (bs == BSyn::Let && is_symbol(b)) {
-                    if (b == loop_sym) return true; // shadowed!
+                    // A named let inside the loop: its inits are evaluated
+                    // here, its body is a loop of its own. Unless that loop
+                    // is compiled inline too (the test of the compiler, in
+                    // compile_expr), its body is the body of a procedure,
+                    // where a call of loop_sym cannot jump to the inline
+                    // loop: loop_sym is then captured, as by a lambda.
+                    SCM inner = b;
                     if (!is_pair(body) || !is_pair(cdr(body))) return false;
-                    b = car(body);
-                    body = cdr(body);
+                    SCM bindings = car(body);
+                    SCM inner_body = cdr(body);
+                    size_t inner_arity = 0;
+                    bool shadowed = (inner == loop_sym);
+                    for (SCM e = bindings; is_pair(e); e = cdr(e)) {
+                        SCM entry = car(e);
+                        if (!is_pair(entry) || !is_pair(cdr(entry))) return false;
+                        if (!check_loop_expr(loop_sym, arity, car(cdr(entry)), false)) return false;
+                        if (car(entry) == loop_sym) shadowed = true;
+                        ++inner_arity;
+                    }
+                    if (shadowed) return true;
+                    if (!can_inline_named_let(inner, inner_arity, inner_body, true))
+                        return !expr_mentions(loop_sym, inner_body);
+                    return can_inline_named_let(loop_sym, arity, inner_body, in_tail);
                 }
                 bool shadowed = false;
                 while (is_pair(b)) {
@@ -3595,6 +3614,30 @@ struct MemoMacroExpander {
         if (is_symbol(f)) (bound << f);
     }
 
+    // The names defined by the internal definitions of a body (also inside a
+    // begin at its top), which shadow the macros of the same name in all of
+    // the body, as in Guile 1.8: (define (collect l m) ...) in a procedure
+    // must not be expanded as the macro collect of boot-9.
+    void push_internal_defines(SCM body) {
+        for (SCM cur = body; is_pair(cur); cur = cdr(cur)) {
+            SCM form = car(cur);
+            if (!is_pair(form) || !is_symbol(car(form)) || is_bound(car(form))) continue;
+            if (car(form) == vm().sym_begin) push_internal_defines(cdr(form));
+            else if (car(form) == vm().sym_define && is_pair(cdr(form))) {
+                SCM t = car(cdr(form));
+                while (is_pair(t)) t = car(t);  // (define ((f a) b) ...) defines f
+                if (is_symbol(t)) (bound << t);
+            }
+        }
+    }
+
+    // A body (of a lambda, a let, a procedure definition): its internal
+    // definitions are bound in all of it. The caller restores bound.
+    SCM expand_body(SCM body, int depth) {
+        push_internal_defines(body);
+        return expand_list(body, depth);
+    }
+
     SCM expand_list(SCM lst, int depth) {
         if (!is_pair(lst) || !ok) return lst;
         // Walk and only allocate a new spine if any element actually changes
@@ -3708,7 +3751,7 @@ struct MemoMacroExpander {
                 SCM body = cdr(args);
                 size_t saved = static_cast<size_t>(N(bound));
                 push_formals(formals);
-                SCM nbody = expand_list(body, depth + 1);
+                SCM nbody = expand_body(body, depth + 1);
                 gcpp_resize(bound, saved);
                 return (nbody == body) ? expr : vm().cons(op, vm().cons(formals, nbody));
             }
@@ -3759,7 +3802,7 @@ struct MemoMacroExpander {
                 SCM nbindings = b_changed ? nb_head : bindings;
                 if (is_symbol(loop_sym)) (bound << loop_sym);
                 for (SCM s : new_vars) (bound << s);
-                SCM nbody = expand_list(body, depth + 1);
+                SCM nbody = expand_body(body, depth + 1);
                 gcpp_resize(bound, saved);
                 if (!b_changed && nbody == body) return expr;
                 if (is_symbol(loop_sym)) return vm().cons(op, vm().cons(loop_sym, vm().cons(nbindings, nbody)));
@@ -3800,7 +3843,7 @@ struct MemoMacroExpander {
                     b = cdr(b);
                 }
                 SCM nbindings = b_changed ? nb_head : bindings;
-                SCM nbody = expand_list(body, depth + 1);
+                SCM nbody = expand_body(body, depth + 1);
                 gcpp_resize(bound, saved);
                 if (!b_changed && nbody == body) return expr;
                 return vm().cons(op, vm().cons(nbindings, nbody));
@@ -3844,7 +3887,7 @@ struct MemoMacroExpander {
                     b = cdr(b);
                 }
                 SCM nbindings = b_changed ? nb_head : bindings;
-                SCM nbody = expand_list(body, depth + 1);
+                SCM nbody = expand_body(body, depth + 1);
                 gcpp_resize(bound, saved);
                 if (!b_changed && nbody == body) return expr;
                 return vm().cons(op, vm().cons(nbindings, nbody));
@@ -3982,7 +4025,7 @@ struct MemoMacroExpander {
                 }
                 for (SCM nm : names) (bound << nm);
                 SCM ntest = expand_list(test_clause, depth + 1);
-                SCM nbody = expand_list(body, depth + 1);
+                SCM nbody = expand_body(body, depth + 1);
                 gcpp_resize(bound, saved);
                 if (!ok) return expr;
                 if (!v_changed && ntest == test_clause && nbody == body) return expr;
@@ -4007,7 +4050,7 @@ struct MemoMacroExpander {
                         t = car(t);
                     }
                     if (is_symbol(t)) (bound << t);
-                    SCM ndbody = expand_list(dbody, depth + 1);
+                    SCM ndbody = expand_body(dbody, depth + 1);
                     gcpp_resize(bound, saved);
                     if (!ok) return expr;
                     return (ndbody == dbody) ? expr : vm().cons(op, vm().cons(target, ndbody));
@@ -4054,7 +4097,7 @@ bool bytecode_compile_closure(ClosureObj* cl) {
             exp.push_formals(car(frame));
             ee = cdr(ee);
         }
-        expanded_body = exp.expand_list(cl->body, 0);
+        expanded_body = exp.expand_body(cl->body, 0);
         if (!exp.ok) {
             return false; // cl->bytecode stays SCM_BOOL_T -> CEK fallback
         }

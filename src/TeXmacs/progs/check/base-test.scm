@@ -329,6 +329,52 @@
   (check= (base-test-curried-twice 2 '(0 1 2)) '(2 4))
   (check= (base-test-curried-twice 3 '(0 1 2)) '(3 6)))
 
+;; A procedure defined inside another under the name of a macro (collect
+;; of boot-9 in Guile, with of TeXmacs) is that procedure in all the body
+;; of the other, not the macro (sections-of-changes in git-project.scm)
+(define (base-test-local-collect l)
+  (define (collect x y) (list 'local x y))
+  (collect (car l) (length l)))
+
+(define (base-test-local-with x)
+  (define (with a b) (+ a b))
+  (let ((y (with x 1)))
+    (with y 10)))
+
+;; A named let (each) called from within an argument, so not compiled as a
+;; loop, whose body calls the named let around it (loop): the parser of
+;; tree-sitter (ts-parse.scm) applied a value of each as a procedure
+(define (base-test-nested-loops n)
+  (let ((rounds 0) (sum 0))
+    (let loop ()
+      (set! rounds (+ rounds 1))
+      (let each ((i 0))
+        (if (< i n)
+            (begin (set! sum (+ sum (each-value i))) (each (+ i 1)))
+            (if (< rounds 3) (loop) (list rounds sum)))))))
+
+(define (each-value i) (* i i))
+
+(define (base-test-nested-loops* n)
+  (let ((rounds 0))
+    (let loop ()
+      (set! rounds (+ rounds 1))
+      (let* ((v (make-vector n 1)) (k (vector-length v)) (last #f))
+        (let each ((i 0))
+          (if (< i k)
+              (let ((r (vector-ref v i)))
+                (set! last r)
+                (+ 0 (each (+ i 1))))
+              (cond ((and last (< rounds 4)) (loop))
+                    (else rounds))))))))
+
+(define (test-local-definitions)
+  (check-group "local definitions and loops")
+  (check= (base-test-local-collect '(a b c)) '(local a 3))
+  (check= (base-test-local-with 4) 15)
+  (check= (base-test-nested-loops 3) '(3 15))
+  (check= (base-test-nested-loops* 2) 4))
+
 ;; object->string* writes the kinds of data it knows and #f for others
 (define (test-objects)
   (check-group "objects")
@@ -696,6 +742,7 @@
   (test-symbols)
   (test-functions)
   (test-curried-define)
+  (test-local-definitions)
   (test-objects)
   (test-urls)
   (test-output)

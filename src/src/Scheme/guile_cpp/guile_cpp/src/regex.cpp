@@ -1,6 +1,12 @@
 #include "guile_cpp/vm.hpp"
 #include <regex.h>
 
+// REG_BASIC is BSD only (macOS); elsewhere a basic regular expression is the
+// absence of REG_EXTENDED, as for regexp/basic in Guile 1.8
+#ifndef REG_BASIC
+#define REG_BASIC 0
+#endif
+
 namespace guile {
 
 void VM::init_regex() {
