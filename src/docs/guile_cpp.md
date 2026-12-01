@@ -104,6 +104,44 @@ an error of Scheme (`tmscm_raise_error`); any other exception of C++ which
 reaches a call from C++ into Scheme unwinds the frames of `dynamic-wind`
 it left and is reported as `(misc-error ...)`.
 
+## Errors
+
+An error which reaches a call from C++ into Scheme (a menu item, a key, a
+delayed command, a `-x` expression) is printed as with Guile 1.8: the
+position and the expression which failed, and with the debug option
+`backtrace` (developer mode, Debug > Backtrace errors, or
+`(debug-enable 'backtrace)`) the frames which led to it:
+
+```
+Backtrace:
+In /path/err.scm:
+   10: 0   [probe-outer] (probe-middle x)
+    7: 1   [probe-middle] (probe-inner x)
+    3: 2   [probe-inner] (car y)
+
+/path/err.scm:3:5: In procedure car in expression (car y):
+/path/err.scm:3:5: Wrong type argument in position 1 (expecting pair): 6
+```
+
+guile_cpp unwinds its frames with the exception, before the binding sees
+it: the stack is read where the error is thrown (`VM::throw_hook`, set by
+the binding, which reads it with `capture_error_stack` when no `catch` of
+Scheme takes the error before the call from C++). The frames of the
+bytecode VM give the expression which they were running from their pc
+(the compiler keeps the code range of each expression), those of the
+evaluator their applications. The vendored `README` describes the changes
+("The stack and the position of an error"). An error which a `catch` of
+Scheme takes (the Scheme sessions) prints nothing, as before.
+
+The read positions (`(read-enable 'positions)`) are on, as with Guile 1.8,
+for the lists read from files which begin with a symbol (not quoted data,
+nor what is read from strings, which has no file): about 100000 entries
+after the startup, in a table of 4 MB. The startup took 2% more time
+(1.20 s to 1.22 s, 8 MB more), and a loop of calls of subrs in the VM
+about 3% more.
+
+The test is the group "error reports" of the `base` suite.
+
 ## The containers
 
 guile_cpp is written with the standard library; on this branch its
@@ -124,8 +162,10 @@ added or found unnecessary, and what remains of the standard library
   audit of the C++ which calls it (`apply`, `eval_string` and the
   evaluator, `primitive_load`), whose values are in locals. No CI or
   published page with guile_cpp.
-- `(read-enable 'positions)` and `(debug-enable 'debug)` only with
-  `DEBUG_ON` (the Guile backend sets them always); errors are printed after
-  the unwinding, without a backtrace.
+- `(debug-enable 'debug)` only with `DEBUG_ON` (the Guile backend sets it
+  always): the evaluator then records the calls of subrs, which slows it
+  down, and guile_cpp reads the stack of an error without it. A tail call
+  leaves no frame in a backtrace (Guile 1.8 shows the evaluation of the
+  caller), and the frames of the evaluator are its applications only.
 - Trees used as keys of `equal?` hash tables are hashed by content
   (`hash_blackbox_smob`), Guile 1.8 gives smobs a constant hash.

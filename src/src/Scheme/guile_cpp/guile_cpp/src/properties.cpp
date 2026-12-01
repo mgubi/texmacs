@@ -1,4 +1,7 @@
 #include "guile_cpp/vm.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <sys/mman.h>
 
 namespace guile {
 
@@ -10,30 +13,134 @@ void VM::set_object_properties(SCM obj, SCM props) {
     hash_set(obj_props_table, obj, props, 1);
 }
 
+// ---------------------------------------------------------------------------
+// TeXmacs: the table of the read positions (see SrcPosTable)
+// ---------------------------------------------------------------------------
+
+// (the slots are mapped, not allocated: the system takes them back when
+// the table grows, malloc kept the old ones in its zones)
+static SrcPosTable::Slot* map_slots(size_t n) {
+    void* p = ::mmap(nullptr, n * sizeof(SrcPosTable::Slot), PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (p == MAP_FAILED) { std::fprintf(stderr, "guile_cpp: out of memory\n"); std::abort(); }
+    return static_cast<SrcPosTable::Slot*>(p);  // (zeros)
+}
+
+static void unmap_slots(SrcPosTable::Slot* s, size_t n) {
+    if (s != nullptr) ::munmap(s, n * sizeof(SrcPosTable::Slot));
+}
+
+SrcPosTable::~SrcPosTable() {
+    unmap_slots(slots, cap);
+}
+
+size_t SrcPosTable::slot_of(uint64_t k) const {
+    if (cap == 0) return 0;
+    size_t mask = cap - 1;
+    for (size_t i = hash_key(k) & mask, n = 0; n < cap; i = (i + 1) & mask, ++n) {
+        uint64_t s = slots[i].key;
+        if (s == k) return i;
+        if (s == 0) return cap;
+    }
+    return cap;
+}
+
+bool SrcPosTable::contains(SCM key) const {
+    return cap != 0 && slot_of(key.bits) < cap;
+}
+
+bool SrcPosTable::find(SCM key, SCM& file, int32_t& line, int32_t& col) const {
+    if (cap == 0) return false;
+    size_t i = slot_of(key.bits);
+    if (i >= cap) return false;
+    file = const_cast<array<SCM>&>(files)[slots[i].file];
+    line = static_cast<int32_t>(slots[i].line);
+    col = static_cast<int32_t>(slots[i].col);
+    return true;
+}
+
+uint16_t SrcPosTable::file_index(SCM file) {
+    if (file == last_file && N(files) > 0) return last_index;
+    int k = -1;
+    for (int i = 0; i < N(files) && k < 0; ++i) if (files[i] == file) k = i;
+    if (k < 0 && is_string(file)) {
+        string name = as_obj<StringObj>(file)->str();
+        for (int i = 0; i < N(files) && k < 0; ++i)
+            if (is_string(files[i]) && as_obj<StringObj>(files[i])->str() == name) k = i;
+    }
+    if (k < 0) {
+        if (N(files) >= 65535) k = 0;  // (no more room: the first file)
+        else { k = N(files); files << file; }
+    }
+    last_file = file;
+    last_index = static_cast<uint16_t>(k);
+    return last_index;
+}
+
+void SrcPosTable::rehash(size_t ncap) {
+    Slot* old = slots;
+    size_t ocap = cap;
+    slots = map_slots(ncap);
+    cap = ncap;
+    removed = 0;
+    size_t mask = cap - 1;
+    for (size_t j = 0; j < ocap; ++j) {
+        uint64_t k = old[j].key;
+        if (k <= 1) continue;
+        size_t i = hash_key(k) & mask;
+        while (slots[i].key != 0) i = (i + 1) & mask;
+        slots[i] = old[j];
+    }
+    unmap_slots(old, ocap);
+}
+
+void SrcPosTable::set(SCM key, SCM file, int32_t line, int32_t col) {
+    uint64_t k = key.bits;
+    uint16_t f = file_index(file);
+    Slot val{k, static_cast<uint32_t>(line < 0 ? 0 : line),
+             static_cast<uint16_t>(col < 0 ? 0 : (col > 65535 ? 65535 : col)), f};
+    size_t i = slot_of(k);
+    if (cap != 0 && i < cap) { slots[i] = val; return; }
+    if ((used + removed + 1) * 2 > cap) rehash(cap == 0 ? 1024 : (used + 1) * 4 > cap ? cap * 2 : cap);
+    size_t mask = cap - 1;
+    i = hash_key(k) & mask;
+    while (slots[i].key > 1) i = (i + 1) & mask;
+    if (slots[i].key == 1) --removed;
+    slots[i] = val;
+    ++used;
+}
+
+void SrcPosTable::remove(SCM key) {
+    size_t i = slot_of(key.bits);
+    if (cap == 0 || i >= cap) return;
+    slots[i].key = 1;
+    --used;
+    ++removed;
+}
+
 SCM VM::source_properties(SCM obj) {
     if (!is_pair(obj)) return SCM_EOL;
     SCM h = hash_get_handle(src_props_table, obj, 1);
     if (is_pair(h)) return cdr(h);
-    SrcPosEntry* found = src_pos_map->find(obj);
-    if (found != nullptr) {
-        const SrcPosEntry& e = *found;
+    SCM file; int32_t line, col;
+    if (src_pos_map.find(obj, file, line, col)) {
         return list3(
-            cons(sym_filename, e.filename),
-            cons(sym_line, make_integer(e.line)),
-            cons(sym_column, make_integer(e.col)));
+            cons(sym_filename, file),
+            cons(sym_line, make_integer(line)),
+            cons(sym_column, make_integer(col)));
     }
     return SCM_EOL;
 }
 
 void VM::set_source_properties(SCM obj, SCM props) {
     if (!is_pair(obj)) return;
-    src_pos_map->reset(obj);
+    src_pos_map.remove(obj);
     hash_set(src_props_table, obj, props, 1);
 }
 
 void VM::set_source_position(SCM pair_obj, SCM filename, int32_t line, int32_t col) {
     if (!is_pair(pair_obj)) return;
-    src_pos_map(pair_obj) = {filename, line, col};
+    src_pos_map.set(pair_obj, filename, line, col);
 }
 
 SCM VM::source_property(SCM obj, SCM key) {
@@ -43,11 +150,11 @@ SCM VM::source_property(SCM obj, SCM key) {
         SCM pair = scm_assq(key, cdr(h));
         return is_pair(pair) ? cdr(pair) : SCM_BOOL_F;
     }
-    SrcPosEntry* found = src_pos_map->find(obj);
-    if (found != nullptr) {
-        if (key == sym_line) return make_integer(found->line);
-        if (key == sym_column) return make_integer(found->col);
-        if (key == sym_filename) return found->filename;
+    SCM file; int32_t line, col;
+    if (src_pos_map.find(obj, file, line, col)) {
+        if (key == sym_line) return make_integer(line);
+        if (key == sym_column) return make_integer(col);
+        if (key == sym_filename) return file;
     }
     return SCM_BOOL_F;
 }

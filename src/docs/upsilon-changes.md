@@ -14,6 +14,13 @@ have the details, and the problems go to the
 
 ## 1 December 2026
 
+- **Scheme errors under guile_cpp say where they happened** (desktop
+  application, guile_cpp build, the branch `wip_guile_cpp`): an error in a
+  menu item, a key, a delayed command or a `-x` script is printed as with
+  Guile 1.8, with the file, line and column of the expression which failed
+  (also inside `with`, `when` and `tm-define`), and with the procedures
+  which led to it when backtraces are on (developer mode, Debug >
+  Backtrace errors). It only gave the message before.
 - **Guile's own messages on Windows are complete and go where they
   should** (desktop application, Windows, Guile build; #1006): the messages
   of Guile itself (errors, "Unrecognized switch"...) printed garbage in

@@ -18,6 +18,9 @@ bool is_delimiter(int c) {
     vm().error(vm().sym_read_error, "scm_lreadr", full, args, SCM_BOOL_F);
 }
 
+// TeXmacs: the depth of the quoted data being read (no read positions)
+static int read_quoted = 0;
+
 inline SCM port_filename_scm(PortObj* p) {
     if ((N(p->filename) == 0)) return SCM_BOOL_F;
     if (p->filename_scm.is_false()) {
@@ -192,7 +195,12 @@ SCM read_list(PortObj* p, SCM port_scm, char close_ch, long start_line, long sta
         SCM cell = vm().cons(elem, SCM_EOL);
         if (head.is_null()) {
             head = tail = cell;
-            if (vm().read_opts.positions) {
+            // (TeXmacs: the positions of the code of files only, for the
+            // errors: not of the quoted data, of the lists which are no
+            // application, nor of what is read from strings, see
+            // read_quoted)
+            if (vm().read_opts.positions && read_quoted == 0 && is_symbol(elem) &&
+                N(p->filename) != 0) {
                 vm().set_source_position(head, port_filename_scm(p),
                                          static_cast<int32_t>(start_line),
                                          static_cast<int32_t>(start_col));
@@ -440,7 +448,8 @@ SCM read_expr(PortObj* p, SCM port_scm) {
     if (c == EOF) return SCM_EOF;
 
     auto attach_pos = [&](SCM pair_obj) -> SCM {
-        if (vm().read_opts.positions && is_pair(pair_obj)) {
+        if (vm().read_opts.positions && read_quoted == 0 && is_pair(pair_obj) &&
+            N(p->filename) != 0) {
             vm().set_source_position(pair_obj, port_filename_scm(p),
                                      static_cast<int32_t>(start_line),
                                      static_cast<int32_t>(start_col));
@@ -456,6 +465,10 @@ SCM read_expr(PortObj* p, SCM port_scm) {
     case '"':
         return read_string(p);
     case '\'': {
+        struct QuotedGuard {
+            QuotedGuard() { ++read_quoted; }
+            ~QuotedGuard() { --read_quoted; }
+        } quoted;
         SCM d = read_expr(p, port_scm);
         if (d.is_eof()) read_error(p, "end of file");
         return attach_pos(vm().list2(vm().sym_quote, d));

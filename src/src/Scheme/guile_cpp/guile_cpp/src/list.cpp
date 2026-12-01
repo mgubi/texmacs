@@ -155,6 +155,17 @@ SCM scm_memq(SCM key, SCM lst) {
     return SCM_BOOL_F;
 }
 
+// TeXmacs: a copied list keeps the read position of the original (the
+// expansions of defmacro are copied by boot-9: the position of an error in
+// the code of a macro, see capture_error_stack)
+static inline void keep_position(SCM from, SCM to) {
+    auto& v = vm();
+    // (only the lists which begin with a symbol have positions, see read.cpp)
+    if (!v.read_opts.positions || !is_symbol(car(from))) return;
+    SCM file; int32_t line, col;
+    if (v.src_pos_map.find(from, file, line, col)) v.set_source_position(to, file, line, col);
+}
+
 static SCM copy_tree_rec(SCM obj, hashset<SCM>& visiting, int depth) {  // (not a root: a parameter, the container of the caller)
     if (depth > 4096) {
         vm().error(vm().make_symbol("stack-overflow"), "copy-tree", "Stack overflow");
@@ -191,6 +202,7 @@ static SCM copy_tree_rec(SCM obj, hashset<SCM>& visiting, int depth) {  // (not 
             set_cdr(tail, copy_tree_rec(cur, visiting, depth + 1));
         }
         for (int i = 0; i < N(spine_visited); i++) visiting->remove(spine_visited[i]);
+        keep_position(obj, head);
         return head;
     }
     if (is_vector(obj)) {
@@ -240,6 +252,7 @@ static SCM copy_tree_fast(SCM obj, int depth) {
         if (!cur.is_null()) {
             set_cdr(tail, copy_tree_fast(cur, depth + 1));
         }
+        keep_position(obj, head);
         return head;
     }
     if (is_vector(obj)) {

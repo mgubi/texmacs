@@ -258,6 +258,12 @@ struct BytecodeObj : Obj {
     array<SCM> upval_syms;  // SymbolObj* for procedure-environment reconstruction
     array<uint8_t> upval_kinds; // 0=Val, 1=Box, 2=CellCar, 3=CellCdr
     array<SCM> upval_known_bc;  // BytecodeObj* for immutable all-lambda letrec boxes, else SCM_BOOL_F
+    // TeXmacs: the expressions compiled (pairs, with read positions on), in
+    // the order where their code ends, and the code of each [start, end)
+    // in src_ranges (2 per expression): the expression which an error
+    // interrupted (see capture_error_stack)
+    array<SCM> src_exprs;
+    array<uint32_t> src_ranges;
     void* jit_code = nullptr;     // Compiled native ARM64 ext_entry pointer (or nullptr)
     void* jit_code_int = nullptr; // Compiled native ARM64 int_entry pointer (or nullptr)
     uint64_t jit_epoch = 0;       // VM::jit_epoch when compiled
@@ -462,7 +468,7 @@ enum class ContKind : uint16_t {
     DynWindExit,     // expr=after, aux=saved_result
     DynWindRewind,   // vals=rewind_list, aux=target_cont, aux2=target_dw, aux3=return_val
     CatchPop,        // aux=dw_node
-    RethrowAfter,    // aux=key, aux2=throw_args
+    RethrowAfter,    // aux=key, aux2=throw_args, aux3=serial of the throw (TeXmacs)
     PreUnwindAfter,  // aux=dw_node, aux2=key, aux3=throw_args
     FluidPop,        // aux=fluid, aux2=old_val
     DynStatePop,     // aux=old_state
@@ -886,7 +892,8 @@ inline void set_cdr(SCM x, SCM v) noexcept { as_obj<PairObj>(x)->cdr = v; }
 struct SchemeThrow {
     SCM key;
     SCM args;
-    SchemeThrow(SCM k, SCM a) noexcept : key(k), args(a) {}
+    uint64_t serial;  // (TeXmacs: the throw, see VM::throw_hook)
+    SchemeThrow(SCM k, SCM a, uint64_t s = 0) noexcept : key(k), args(a), serial(s) {}
 };
 
 // C++ exception used when a continuation escapes across a nested C++ trampoline

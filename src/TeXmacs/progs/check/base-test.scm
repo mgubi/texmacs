@@ -727,6 +727,171 @@
     (check-true (eq? (cadr (ahash-ref h 'list)) h))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The reports of the errors
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; An error which reaches a call of Scheme from C++ (a menu item, a key, a
+;; delayed command: here command-eval) is printed on the error port with the
+;; position of the expression which failed and, with the debug option
+;; backtrace (developer mode), the procedures which led to it, as with Guile
+;; 1.8; guile_cpp reads the stack where the error is thrown, before C++
+;; unwinds it (guile_cpp_tm.cpp, capture_error_stack)
+
+(define (error-report-inner x)
+  (let ((y (+ x 1)))
+    (car y)))
+
+(define (error-report-outer x)
+  (list (error-report-inner x)))
+
+;; the handler of a lazy-catch which escapes by a continuation: its error
+;; must leave nothing behind for a later throw to the same key
+(define (error-report-escape)
+  (call/cc
+    (lambda (k)
+      (lazy-catch 'error-report-key
+                  (lambda () (list 1) (throw 'error-report-key))
+                  (lambda args (k 'escaped))))))
+
+(define (error-report-throw)
+  (list 2)
+  (throw 'error-report-key))
+
+;; a handler which runs for a caught throw calls C++, which calls Scheme,
+;; where a throw to the same key is not caught: its own stack, not the one
+;; of an earlier throw whose handler escaped
+(define (error-report-site-x) (list 1 (throw 'error-report-kk)))
+(define (error-report-site-y) (vector 2 (throw 'error-report-kk)))
+(define (error-report-site-z) (list 3 (throw 'error-report-kk)))
+
+(define (error-report-stale!)
+  (catch 'error-report-foo
+    (lambda ()
+      (lazy-catch #t (lambda () (error-report-site-x))
+                  (lambda args (throw 'error-report-foo))))
+    (lambda args #f)))
+
+(define (error-report-inner-call)
+  (command-eval (object->command error-report-site-y)))
+
+(tm-define (error-report-macro x)
+  (with y (+ x 1)
+    (when (> y 0)
+      (string-append "a" y))))
+
+;; what (thunk) prints on the error port when a command runs it
+(define (error-report thunk backtrace?)
+  (let* ((port (open-output-string))
+         (old (current-error-port))
+         (was-on? (in? 'backtrace (debug-options))))
+    (dynamic-wind
+      (lambda ()
+        (set-current-error-port port)
+        (if backtrace? (debug-enable 'backtrace) (debug-disable 'backtrace)))
+      (lambda () (command-eval (object->command thunk)))
+      (lambda ()
+        (set-current-error-port old)
+        (if was-on? (debug-enable 'backtrace) (debug-disable 'backtrace))))
+    (get-output-string port)))
+
+;; s contains "<file>:<line>:<column>: <what>", the file ending with name
+(define (error-at? s name what)
+  (define (digits i)
+    (if (and (< i (string-length s)) (char-numeric? (string-ref s i)))
+        (digits (+ i 1))
+        i))
+  (define (number-colon i)
+    (with j (digits i)
+      (and (> j i) (< j (string-length s)) (== (string-ref s j) #\:) (+ j 1))))
+  (let search ((from 0))
+    (with i (string-search-forwards (string-append name ":") from s)
+      (and (>= i 0)
+           (or (with j (number-colon (+ i (string-length name) 1))
+                 (with k (and j (number-colon j))
+                   (and k (string-starts? (substring s k (string-length s))
+                                          (string-append " " what)))))
+               (search (+ i 1)))))))
+
+(define (found? what s)
+  (>= (string-search-forwards what 0 s) 0))
+
+(define (test-error-reports)
+  (check-group "error reports")
+  (when (== (scheme-dialect) "guile-c")
+    (with r (error-report (lambda () (error-report-outer 5)) #f)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):"))
+      (check-true (found? "(expecting pair): 6" r))
+      (check-false (found? "Backtrace:" r)))
+    (with r (error-report (lambda () (error-report-outer 5)) #t)
+      (check-true (found? "Backtrace:" r))
+      (check-true (found? "error-report-outer" r))
+      (check-true (found? "error-report-inner" r))
+      (check-true (error-at? r "base-test.scm" "In procedure car")))
+    ;; the code of macros (with, when, tm-define) keeps its positions
+    (with r (error-report (lambda () (error-report-macro 1)) #f)
+      (check-true (error-at? r "base-test.scm" "In procedure string-append")))
+    ;; a throw to another key
+    (with r (error-report (lambda () (throw 'error-report-key 1)) #f)
+      (check-true (found? "uncaught throw to error-report-key" r)))
+    ;; a handler which throws the error again (wrap-catch, which the menus
+    ;; use, or by hand), or which returns after a catch of its own: the
+    ;; position and the stack of the first throw
+    (with r (error-report (lambda () ((wrap-catch error-report-outer) 5)) #t)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):"))
+      (check-true (found? "error-report-inner" r)))
+    (with r (error-report
+             (lambda ()
+               (lazy-catch #t (lambda () (error-report-outer 5))
+                           (lambda err (apply throw err))))
+             #f)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):")))
+    (with r (error-report
+             (lambda ()
+               (lazy-catch #t (lambda () (error-report-outer 5))
+                           (lambda err
+                             (catch #t (lambda () (throw 'error-report-other))
+                                    (lambda args #f))
+                             #f)))
+             #f)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):")))
+    ;; a later throw has its own stack, not the one of an escaped handler
+    (check= (error-report (lambda () (error-report-escape)) #t) "")
+    (with r (error-report (lambda () (error-report-throw)) #t)
+      (check-true (found? "error-report-throw" r))
+      (check-false (found? "error-report-escape" r)))
+    (with r (error-report
+             (lambda ()
+               (error-report-stale!)
+               (catch 'error-report-kk
+                 (lambda ()
+                   (lazy-catch #t (lambda () (error-report-site-z))
+                               (lambda args (error-report-inner-call))))
+                 (lambda args #f)))
+             #t)
+      (check-true (found? "error-report-site-y" r))
+      (check-false (found? "error-report-site-x" r)))
+    (with r (error-report
+             (lambda ()
+               (error-report-stale!)
+               (catch 'error-report-kk
+                 (lambda ()
+                   (with-throw-handler #t (lambda () (error-report-site-z))
+                                       (lambda args (error-report-inner-call))))
+                 (lambda args #f)))
+             #t)
+      (check-true (found? "error-report-site-y" r))
+      (check-false (found? "error-report-site-x" r)))
+    ;; an error which a catch of Scheme takes is not printed
+    (check= (error-report (lambda ()
+                            (catch #t (lambda () (car 1)) (lambda args #f)))
+                          #t)
+            "")))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -755,4 +920,5 @@
   (test-hash-with)
   (test-dictionaries)
   (test-deep-recursions)
+  (test-error-reports)
   (check-end))

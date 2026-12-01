@@ -528,7 +528,7 @@ struct CekState {
     SCM cont = SCM_EOL;
 };
 
-void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, int my_depth) {
+void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, uint64_t serial, SCM base_dw, int my_depth) {
     // Search current_dynwind for matching Catch, LazyCatch, or ThrowHandler.
     // Note: ThrowHandlers run WITHOUT unwinding even if they live above base_dw,
     // so if a ThrowHandler throws to a catch lexically inside it, that inner catch is still active!
@@ -557,11 +557,21 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
                     (hargs << key);
                     SCM a = throw_args;
                     while (is_pair(a)) { (hargs << car(a)); a = cdr(a); }
+                    // (TeXmacs: the error which this handler handles, see
+                    // VM::handled_errors)
+                    struct Handled {
+                        VM::HandledError h;
+                        Handled(SCM k, SCM a, uint64_t s)
+                            : h{vm().handled_errors, k, a, s, vm().exec_marks} { vm().handled_errors = &h; }
+                        ~Handled() { vm().handled_errors = h.prev; }
+                    };
                     try {
+                        Handled handled(key, throw_args, serial);
                         v.apply(dw->b, gcpp_data(hargs), static_cast<size_t>(N(hargs)));
                     } catch (const SchemeThrow& inner_ex) {
                         key = inner_ex.key;
                         throw_args = inner_ex.args;
+                        serial = inner_ex.serial;
                         restarted = true;
                         break;
                     }
@@ -580,7 +590,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
         }
         if (restarted) continue;
         if (found.is_false()) {
-            throw SchemeThrow(key, throw_args);
+            throw SchemeThrow(key, throw_args, serial);
         }
         auto* dw = as_obj<DynWindObj>(found);
         if (dw->kind == DynWindKind::LazyCatch) {
@@ -592,6 +602,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
             auto* rcf = v.heap().alloc<ContFrameObj>(ContKind::RethrowAfter, st.cont);
             rcf->aux = key;
             rcf->aux2 = throw_args;
+            rcf->aux3 = SCM::from_fixnum(static_cast<int64_t>(serial));  // (TeXmacs)
             st.cont = SCM::from_obj(rcf);
             st.mode = StepMode::ApplyProc;
             st.proc = dw->b;
@@ -611,6 +622,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
             auto* rcf = v.heap().alloc<ContFrameObj>(ContKind::RethrowAfter, st.cont);
             rcf->aux = key;
             rcf->aux2 = throw_args;
+            rcf->aux3 = SCM::from_fixnum(static_cast<int64_t>(serial));  // (TeXmacs)
             st.cont = SCM::from_obj(rcf);
             st.mode = StepMode::ApplyProc;
             st.proc = dw->b;
@@ -664,14 +676,24 @@ SCM run_cek(VM& v, CekState& st) {
     int my_depth = ++v.trampoline_depth;
     // (TeXmacs: st.args is a rooted_array, a root by itself)
 
+    // (TeXmacs: the state around this run, for the stack of an error)
+    VM::ExecMark mark{v.exec_marks, false, 0, nullptr, nullptr,
+                      v.current_cont, v.cek_app, v.cek_app_cont};
+    bytecode_active_state(mark.outer_fp, mark.outer_cl, mark.outer_pc);
+    v.exec_marks = &mark;
+    v.cek_app = SCM_BOOL_F;
     struct DepthGuard {
         VM& vm_ref;
         SCM saved_cont;
+        VM::ExecMark& mark;
         ~DepthGuard() {
             vm_ref.current_cont = saved_cont;
+            vm_ref.exec_marks = mark.prev;
+            vm_ref.cek_app = mark.outer_app;
+            vm_ref.cek_app_cont = mark.outer_app_cont;
             --vm_ref.trampoline_depth;
         }
-    } dguard{v, v.current_cont};
+    } dguard{v, v.current_cont, mark};
 
     while (true) {
         v.current_cont = st.cont;
@@ -1312,6 +1334,8 @@ SCM run_cek(VM& v, CekState& st) {
                     } else if (!op_val.is_undefined()) {
                         // Fast path: op_expr already resolved to a value (non-macro)!
                         if (arg_exprs.is_null()) {
+                            v.cek_app = expr;
+                            v.cek_app_cont = st.cont;
                             st.mode = StepMode::ApplyProc;
                             st.proc = op_val;
                             gcpp_clear(st.args);
@@ -1323,6 +1347,7 @@ SCM run_cek(VM& v, CekState& st) {
                         auto* cf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
                         cf->env = env;
                         cf->aux = op_val;
+                        cf->aux2 = expr;  // (TeXmacs: the application, for errors)
                         cf->expr = cdr(arg_exprs);
                         st.cont = SCM::from_obj(cf);
                         st.expr = car(arg_exprs);
@@ -1647,6 +1672,8 @@ SCM run_cek(VM& v, CekState& st) {
                     if (v.debug_opts.debug) {
                         auto* scf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
                         scf->aux = proc;
+                        // (TeXmacs: its application, see capture_error_stack)
+                        if (v.cek_app_cont == st.cont) scf->aux2 = v.cek_app;
                         scf->vals.assign_from(gcpp_data(st.args), nargs);
                         st.cont = SCM::from_obj(scf);
                         v.current_cont = st.cont;
@@ -1905,6 +1932,8 @@ SCM run_cek(VM& v, CekState& st) {
                 SCM proc = st.val;
                 SCM rem_args = cf->expr;
                 if (rem_args.is_null()) {
+                    v.cek_app = cf->aux;
+                    v.cek_app_cont = st.cont;
                     st.mode = StepMode::ApplyProc;
                     st.proc = proc;
                     gcpp_clear(st.args);
@@ -1914,6 +1943,7 @@ SCM run_cek(VM& v, CekState& st) {
                 auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
                 ncf->env = cf->env;
                 ncf->aux = proc;
+                ncf->aux2 = cf->aux;  // (TeXmacs: the application, for errors)
                 ncf->expr = cdr(rem_args);
                 st.cont = SCM::from_obj(ncf);
                 st.mode = StepMode::Eval;
@@ -1925,6 +1955,8 @@ SCM run_cek(VM& v, CekState& st) {
             case ContKind::AppArgs: {
                 // Note: allocate a fresh frame rather than mutating cf in place, so multi-shot call/cc never corrupts saved frames!
                 if (cf->expr.is_null()) {
+                    v.cek_app = cf->aux2;
+                    v.cek_app_cont = st.cont;
                     st.mode = StepMode::ApplyProc;
                     st.proc = cf->aux;
                     st.args = array_from(gcpp_data(cf->vals), static_cast<size_t>(N(cf->vals)));
@@ -1935,6 +1967,7 @@ SCM run_cek(VM& v, CekState& st) {
                 auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
                 ncf->env = cf->env;
                 ncf->aux = cf->aux;
+                ncf->aux2 = cf->aux2;
                 ncf->expr = cdr(cf->expr);
                 ncf->vals = cf->vals;
                 (ncf->vals << st.val);
@@ -2507,6 +2540,8 @@ SCM run_cek(VM& v, CekState& st) {
             }
 
             case ContKind::RethrowAfter: {
+                // (TeXmacs: the same throw, see VM::throw_hook)
+                v.rethrow_serial = cf->aux3.is_fixnum() ? static_cast<uint64_t>(cf->aux3.to_fixnum()) : 0;
                 v.throw_scm(cf->aux, cf->aux2);
             }
 
@@ -2621,7 +2656,7 @@ SCM run_cek(VM& v, CekState& st) {
                 return st.val;
             }
         } catch (const SchemeThrow& ex) {
-            dispatch_throw(v, st, ex.key, ex.args, base_dw, my_depth);
+            dispatch_throw(v, st, ex.key, ex.args, ex.serial, base_dw, my_depth);
         } catch (const ContinuationEscape& esc) {
             if (esc.target_vm_depth == -1 && esc.target_depth == my_depth) {
                 switch_dynwind(esc.target_dw);
@@ -2735,7 +2770,9 @@ SCM build_stack_from_cont(SCM cont, SCM id) {
             fr->is_proc = (cf->kind == ContKind::AppArgs);
             fr->proc = (cf->kind == ContKind::AppArgs) ? cf->aux : SCM_BOOL_F;
             fr->args = vm().list_n(gcpp_data(cf->vals), static_cast<size_t>(N(cf->vals)));
-            fr->source = cf->expr;
+            // (TeXmacs: the application, kept by the frames of its arguments)
+            fr->source = (cf->kind == ContKind::AppArgs && is_pair(cf->aux2)) ? cf->aux2
+                       : (cf->kind == ContKind::AppOp && is_pair(cf->aux)) ? cf->aux : cf->expr;
             (st->frames << SCM::from_obj(fr));
         }
         cur = cf->next;
