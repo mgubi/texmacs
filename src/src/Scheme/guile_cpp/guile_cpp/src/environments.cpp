@@ -40,6 +40,7 @@ void env_notify(SCM env_scm) {
     bool has_err = false;
     SCM err_key = SCM_BOOL_F;
     SCM err_args = SCM_EOL;
+    uint64_t err_serial = 0;
 
     for (size_t i = 0; i < static_cast<size_t>(N(snapshot)); ++i) {
         SCM o = snapshot[i];
@@ -57,12 +58,13 @@ void env_notify(SCM env_scm) {
                 has_err = true;
                 err_key = ex.key;
                 err_args = ex.args;
+                err_serial = ex.serial;
             }
         }
     }
 
     if (has_err) {
-        throw SchemeThrow(err_key, err_args);
+        throw SchemeThrow(err_key, err_args, err_serial);
     }
 }
 

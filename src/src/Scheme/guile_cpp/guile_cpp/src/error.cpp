@@ -7,10 +7,13 @@ namespace guile {
 [[noreturn]] void VM::throw_scm(SCM key, SCM args) {
     // TeXmacs: the hook sees the error where it is thrown, with the frames
     // of the Scheme code which threw it (see ExecMark)
-    bool rethrow = rethrowing;
-    rethrowing = false;
-    if (throw_hook && no_throw_hook == 0) throw_hook(key, args, rethrow);
-    throw SchemeThrow(key, args);
+    uint64_t serial = rethrow_serial;
+    rethrow_serial = 0;
+    if (serial == 0) {
+        serial = ++throw_serial;
+        if (throw_hook && no_throw_hook == 0) throw_hook(key, args, serial);
+    }
+    throw SchemeThrow(key, args, serial);
 }
 
 [[noreturn]] void VM::error(SCM key, const char* subr, string msg, SCM args, SCM rest) {

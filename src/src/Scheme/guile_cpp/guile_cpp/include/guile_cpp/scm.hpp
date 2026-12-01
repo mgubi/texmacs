@@ -468,7 +468,7 @@ enum class ContKind : uint16_t {
     DynWindExit,     // expr=after, aux=saved_result
     DynWindRewind,   // vals=rewind_list, aux=target_cont, aux2=target_dw, aux3=return_val
     CatchPop,        // aux=dw_node
-    RethrowAfter,    // aux=key, aux2=throw_args
+    RethrowAfter,    // aux=key, aux2=throw_args, aux3=serial of the throw (TeXmacs)
     PreUnwindAfter,  // aux=dw_node, aux2=key, aux3=throw_args
     FluidPop,        // aux=fluid, aux2=old_val
     DynStatePop,     // aux=old_state
@@ -892,7 +892,8 @@ inline void set_cdr(SCM x, SCM v) noexcept { as_obj<PairObj>(x)->cdr = v; }
 struct SchemeThrow {
     SCM key;
     SCM args;
-    SchemeThrow(SCM k, SCM a) noexcept : key(k), args(a) {}
+    uint64_t serial;  // (TeXmacs: the throw, see VM::throw_hook)
+    SchemeThrow(SCM k, SCM a, uint64_t s = 0) noexcept : key(k), args(a), serial(s) {}
 };
 
 // C++ exception used when a continuation escapes across a nested C++ trampoline

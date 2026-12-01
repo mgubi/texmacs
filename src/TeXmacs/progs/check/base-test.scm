@@ -757,6 +757,23 @@
   (list 2)
   (throw 'error-report-key))
 
+;; a handler which runs for a caught throw calls C++, which calls Scheme,
+;; where a throw to the same key is not caught: its own stack, not the one
+;; of an earlier throw whose handler escaped
+(define (error-report-site-x) (list 1 (throw 'error-report-kk)))
+(define (error-report-site-y) (vector 2 (throw 'error-report-kk)))
+(define (error-report-site-z) (list 3 (throw 'error-report-kk)))
+
+(define (error-report-stale!)
+  (catch 'error-report-foo
+    (lambda ()
+      (lazy-catch #t (lambda () (error-report-site-x))
+                  (lambda args (throw 'error-report-foo))))
+    (lambda args #f)))
+
+(define (error-report-inner-call)
+  (command-eval (object->command error-report-site-y)))
+
 (tm-define (error-report-macro x)
   (with y (+ x 1)
     (when (> y 0)
@@ -846,6 +863,28 @@
     (with r (error-report (lambda () (error-report-throw)) #t)
       (check-true (found? "error-report-throw" r))
       (check-false (found? "error-report-escape" r)))
+    (with r (error-report
+             (lambda ()
+               (error-report-stale!)
+               (catch 'error-report-kk
+                 (lambda ()
+                   (lazy-catch #t (lambda () (error-report-site-z))
+                               (lambda args (error-report-inner-call))))
+                 (lambda args #f)))
+             #t)
+      (check-true (found? "error-report-site-y" r))
+      (check-false (found? "error-report-site-x" r)))
+    (with r (error-report
+             (lambda ()
+               (error-report-stale!)
+               (catch 'error-report-kk
+                 (lambda ()
+                   (with-throw-handler #t (lambda () (error-report-site-z))
+                                       (lambda args (error-report-inner-call))))
+                 (lambda args #f)))
+             #t)
+      (check-true (found? "error-report-site-y" r))
+      (check-false (found? "error-report-site-x" r)))
     ;; an error which a catch of Scheme takes is not printed
     (check= (error-report (lambda ()
                             (catch #t (lambda () (car 1)) (lambda args #f)))

@@ -528,7 +528,7 @@ struct CekState {
     SCM cont = SCM_EOL;
 };
 
-void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, int my_depth) {
+void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, uint64_t serial, SCM base_dw, int my_depth) {
     // Search current_dynwind for matching Catch, LazyCatch, or ThrowHandler.
     // Note: ThrowHandlers run WITHOUT unwinding even if they live above base_dw,
     // so if a ThrowHandler throws to a catch lexically inside it, that inner catch is still active!
@@ -561,15 +561,17 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
                     // VM::handled_errors)
                     struct Handled {
                         VM::HandledError h;
-                        Handled(SCM k, SCM a) : h{vm().handled_errors, k, a} { vm().handled_errors = &h; }
+                        Handled(SCM k, SCM a, uint64_t s)
+                            : h{vm().handled_errors, k, a, s, vm().exec_marks} { vm().handled_errors = &h; }
                         ~Handled() { vm().handled_errors = h.prev; }
                     };
                     try {
-                        Handled handled(key, throw_args);
+                        Handled handled(key, throw_args, serial);
                         v.apply(dw->b, gcpp_data(hargs), static_cast<size_t>(N(hargs)));
                     } catch (const SchemeThrow& inner_ex) {
                         key = inner_ex.key;
                         throw_args = inner_ex.args;
+                        serial = inner_ex.serial;
                         restarted = true;
                         break;
                     }
@@ -588,7 +590,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
         }
         if (restarted) continue;
         if (found.is_false()) {
-            throw SchemeThrow(key, throw_args);
+            throw SchemeThrow(key, throw_args, serial);
         }
         auto* dw = as_obj<DynWindObj>(found);
         if (dw->kind == DynWindKind::LazyCatch) {
@@ -600,6 +602,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
             auto* rcf = v.heap().alloc<ContFrameObj>(ContKind::RethrowAfter, st.cont);
             rcf->aux = key;
             rcf->aux2 = throw_args;
+            rcf->aux3 = SCM::from_fixnum(static_cast<int64_t>(serial));  // (TeXmacs)
             st.cont = SCM::from_obj(rcf);
             st.mode = StepMode::ApplyProc;
             st.proc = dw->b;
@@ -619,6 +622,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
             auto* rcf = v.heap().alloc<ContFrameObj>(ContKind::RethrowAfter, st.cont);
             rcf->aux = key;
             rcf->aux2 = throw_args;
+            rcf->aux3 = SCM::from_fixnum(static_cast<int64_t>(serial));  // (TeXmacs)
             st.cont = SCM::from_obj(rcf);
             st.mode = StepMode::ApplyProc;
             st.proc = dw->b;
@@ -2536,7 +2540,8 @@ SCM run_cek(VM& v, CekState& st) {
             }
 
             case ContKind::RethrowAfter: {
-                v.rethrowing = true;  // (TeXmacs: the same error, see throw_hook)
+                // (TeXmacs: the same throw, see VM::throw_hook)
+                v.rethrow_serial = cf->aux3.is_fixnum() ? static_cast<uint64_t>(cf->aux3.to_fixnum()) : 0;
                 v.throw_scm(cf->aux, cf->aux2);
             }
 
@@ -2651,7 +2656,7 @@ SCM run_cek(VM& v, CekState& st) {
                 return st.val;
             }
         } catch (const SchemeThrow& ex) {
-            dispatch_throw(v, st, ex.key, ex.args, base_dw, my_depth);
+            dispatch_throw(v, st, ex.key, ex.args, ex.serial, base_dw, my_depth);
         } catch (const ContinuationEscape& esc) {
             if (esc.target_vm_depth == -1 && esc.target_depth == my_depth) {
                 switch_dynwind(esc.target_dw);

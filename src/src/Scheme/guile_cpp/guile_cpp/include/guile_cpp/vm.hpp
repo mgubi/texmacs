@@ -685,10 +685,8 @@ public:
     // was running in the VM (outer_cl, outer_pc, see bytecode_active_state),
     // the continuation of the CEK (outer_cont) and its application
     // (outer_app).
-    // capture_error_stack walks them; throw_scm calls throw_hook first,
-    // with rethrow true when guile_cpp throws again the error which a
-    // lazy-catch or a throw handler got (their handler returned), and not
-    // at all inside a no_throw_hook scope (a catch of C++ which takes the
+    // capture_error_stack walks them; throw_scm calls throw_hook first
+    // (not inside a no_throw_hook scope: a catch of C++ which takes the
     // error, as the expansion of macros before compilation).
     struct ExecMark {
         ExecMark* prev;
@@ -703,19 +701,25 @@ public:
     ExecMark* exec_marks = nullptr;
     SCM cek_app = SCM_BOOL_F;       // the last application of the CEK and
     SCM cek_app_cont = SCM_EOL;     // its continuation (roots)
-    void (*throw_hook)(SCM key, SCM args, bool rethrow) = nullptr;
-    // the errors whose throw handler runs from dispatch_throw without a
-    // RethrowAfter frame (an outer throw handler), on the C stack: a
-    // throw_hook tells a rethrow from them (the other handlers of
-    // lazy-catch and throw handlers have a RethrowAfter frame in the
-    // continuation of the CEK, with the key and the arguments)
+    // Each throw has a serial number, which its exception (SchemeThrow)
+    // carries: throw_hook gets it, to give the stack it reads to that throw
+    // only. The handler of a lazy-catch or of a throw handler runs for a
+    // throw: the RethrowAfter frame of the CEK (key, args, and the serial in
+    // aux3) is in its continuation, or, for an outer throw handler which
+    // dispatch_throw runs itself, a HandledError on the C stack (with the
+    // mark of the run which dispatched). The evaluator throws the same
+    // throw again after the handler (rethrow_serial: same serial, no hook).
+    void (*throw_hook)(SCM key, SCM args, uint64_t serial) = nullptr;
     struct HandledError {
         HandledError* prev;
         SCM key;
         SCM args;
+        uint64_t serial;
+        ExecMark* mark;
     };
     HandledError* handled_errors = nullptr;
-    bool rethrowing = false;
+    uint64_t throw_serial = 0;
+    uint64_t rethrow_serial = 0;
     int no_throw_hook = 0;
 
     // Tables & hooks

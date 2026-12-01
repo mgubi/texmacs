@@ -81,21 +81,77 @@ scheme_caught_errors () {
 // catch of the Guile backend does, when no catch of Scheme takes the error
 // before the call from C++ (entry_dynwind): the innermost frames, for the
 // position of the error, and the backtrace when the debug option backtrace
-// is on (as with Guile 1.8: developer mode, Debug > Backtrace errors)
-static SCM error_stack= guile::SCM_BOOL_F;  // (roots, see start_scheme)
-static SCM error_key  = guile::SCM_BOOL_F;
-static SCM error_args = guile::SCM_BOOL_F;
+// is on (as with Guile 1.8: developer mode, Debug > Backtrace errors).
+//
+// The stack belongs to the throw which read it: it is kept under the
+// serial number of the throw, which its exception carries, and the call
+// from C++ which catches the exception takes the stack of that serial
+// (take_error_stack), never another one. A throw from a handler of a
+// lazy-catch or of a throw handler which runs for an earlier throw, with
+// the same key and arguments ((apply throw err), as wrap-catch of
+// debug.scm, which the menus use), gets the stack of that throw; the
+// evaluator throws the same throw again after a handler (same serial).
+
 static SCM entry_dynwind= guile::SCM_EOL;   // (kept by the caller of Scheme)
+static VM::ExecMark* entry_mark= NULL;      // the run which called C++
 static bool in_throw_hook= false;
 
-// the dynamic-wind of the innermost call from C++ into Scheme
+// the stacks of the last throws which read one (a stack whose exception was
+// never taken, as one which a handler swallowed, is dropped in its turn)
+#define ERROR_STACKS 32
+static SCM error_stacks[ERROR_STACKS];       // (roots, see start_scheme)
+static uint64_t error_serials[ERROR_STACKS];
+static int error_next= 0;
+
+static void
+initialize_error_stacks () {
+  for (int i= 0; i < ERROR_STACKS; i++) {
+    error_stacks[i]= guile::SCM_BOOL_F;
+    error_serials[i]= 0;
+    guile::vm ().heap ().add_root (&error_stacks[i]);
+  }
+}
+
+static void
+put_error_stack (uint64_t serial, SCM stack) {
+  error_stacks[error_next]= stack;
+  error_serials[error_next]= serial;
+  error_next= (error_next + 1) % ERROR_STACKS;
+}
+
+static SCM
+find_error_stack (uint64_t serial) {
+  if (serial == 0) return guile::SCM_BOOL_F;
+  for (int i= 0; i < ERROR_STACKS; i++)
+    if (error_serials[i] == serial) return error_stacks[i];
+  return guile::SCM_BOOL_F;
+}
+
+// the stack of the exception of the throw serial, once
+static SCM
+take_error_stack (uint64_t serial) {
+  if (serial == 0) return guile::SCM_BOOL_F;
+  for (int i= 0; i < ERROR_STACKS; i++)
+    if (error_serials[i] == serial) {
+      SCM stack= error_stacks[i];
+      error_stacks[i]= guile::SCM_BOOL_F;
+      error_serials[i]= 0;
+      return stack;
+    }
+  return guile::SCM_BOOL_F;
+}
+
+// the dynamic-wind and the run of the innermost call from C++ into Scheme
 struct scheme_entry {
   SCM saved;
+  VM::ExecMark* saved_mark;
   scheme_entry () {
     saved= entry_dynwind;
+    saved_mark= entry_mark;
     entry_dynwind= guile::vm ().current_dynwind;
+    entry_mark= guile::vm ().exec_marks;
   }
-  ~scheme_entry () { entry_dynwind= saved; }
+  ~scheme_entry () { entry_dynwind= saved; entry_mark= saved_mark; }
 };
 
 static bool
@@ -126,86 +182,72 @@ same_error (SCM key1, SCM args1, SCM key2, SCM args2) {
   return args1 == args2;
 }
 
-// a handler of a lazy-catch or of a throw handler runs for the error: in
-// a continuation of the CEK machine (the current one, or the one around a
-// run, kept by its mark) is the frame which throws it again after the
-// handler, or dispatch_throw runs the handler itself (handled_errors); a
-// handler which escaped by a continuation is in none of them
+// The innermost handler which runs, since the call from C++, for a throw:
+// its key, arguments and serial. The runs since that call are walked from
+// the innermost: in the continuation of each run of the CEK the
+// RethrowAfter frame of a
+// lazy-catch or of a throw handler, then the outer throw handlers which
+// dispatch_throw ran from the run around it (handled_errors). A handler
+// which escaped by a continuation is in none of them.
+struct running_handler { SCM key; SCM args; uint64_t serial; };
+
 static bool
-cont_handles (SCM cont, SCM key, SCM args, int& budget) {
+cont_handler (SCM cont, running_handler& h, int& budget) {
   for (SCM c= cont;
        guile::is_a<guile::ContFrameObj> (c, guile::ObjTag::ContFrame) &&
        budget-- > 0;
        c= guile::as_obj<guile::ContFrameObj> (c)->next) {
     guile::ContFrameObj* cf= guile::as_obj<guile::ContFrameObj> (c);
-    if (cf->kind == guile::ContKind::RethrowAfter &&
-        same_error (cf->aux, cf->aux2, key, args)) return true;
+    if (cf->kind == guile::ContKind::RethrowAfter) {
+      h.key= cf->aux; h.args= cf->aux2;
+      h.serial= cf->aux3.is_fixnum ()? (uint64_t) cf->aux3.to_fixnum (): 0;
+      return true;
+    }
   }
   return false;
 }
 
 static bool
-error_being_handled (VM& v, SCM key, SCM args) {
-  for (VM::HandledError* h= v.handled_errors; h != NULL; h= h->prev)
-    if (same_error (h->key, h->args, key, args)) return true;
+innermost_handler (VM& v, running_handler& h) {
   int budget= 100000;
-  if (cont_handles (v.current_cont, key, args, budget)) return true;
-  SCM done= v.current_cont;  // (the marks often keep the same one)
-  for (VM::ExecMark* m= v.exec_marks; m != NULL && budget > 0; m= m->prev)
-    if (m->outer_cont != done) {
-      done= m->outer_cont;
-      if (cont_handles (done, key, args, budget)) return true;
-    }
+  SCM cont= v.current_cont;
+  for (VM::ExecMark* m= v.exec_marks; m != NULL && m != entry_mark;
+       m= m->prev) {
+    // (only a run of the CEK has a continuation: while the VM runs,
+    // current_cont is the one of the run of the CEK around it)
+    if (!m->bytecode && cont_handler (cont, h, budget)) return true;
+    if (m->prev != entry_mark)
+      for (VM::HandledError* e= v.handled_errors; e != NULL; e= e->prev)
+        if (e->mark == m->prev) {
+          h.key= e->key; h.args= e->args; h.serial= e->serial;
+          return true;
+        }
+    cont= m->outer_cont;
+  }
   return false;
 }
 
 static void
-clear_error_stack () {
-  error_stack= guile::SCM_BOOL_F;
-  error_key  = guile::SCM_BOOL_F;
-  error_args = guile::SCM_BOOL_F;
-}
-
-// The stack read for an error is kept while a handler of a lazy-catch or
-// of a throw handler runs for it (wrap-catch of debug.scm, the menus):
-// its rethrow, (apply throw err) or by the evaluator after the handler,
-// keeps the stack of the first throw. A throw which a catch of Scheme takes
-// changes nothing. Otherwise each throw replaces the stack: a stack is
-// never left for a later error, also when the handler escapes by a
-// continuation (the next uncaught throw finds no handler of it).
-static void
-error_throw_hook (SCM key, SCM args, bool rethrow) {
+error_throw_hook (SCM key, SCM args, uint64_t serial) {
   VM& v= guile::vm ();
-  if (in_throw_hook || key == v.sym_quit) return;
-  // (a throw which a catch takes never reaches take_error_stack: it keeps
-  // the stack and costs no walk of the continuations)
-  if (caught_in_scheme (v, key)) return;
-  if (error_stack.is_true () && (rethrow ||
-                                 error_being_handled (v, error_key, error_args)) &&
-      same_error (key, args, error_key, error_args)) return;
-  clear_error_stack ();
+  // (a throw which a catch of Scheme takes reads nothing: fast)
+  if (in_throw_hook || key == v.sym_quit || caught_in_scheme (v, key)) return;
   in_throw_hook= true;
   try {
-    // (one more frame than the backtrace shows: it says it is cut)
-    size_t n= v.debug_opts.backtrace?
-      (size_t) max (v.debug_opts.depth, 2) + 1: 2;
-    SCM stack= guile::capture_error_stack (n);
-    error_stack= stack;
-    error_key  = key;
-    error_args = args;
+    running_handler h;
+    SCM stack= guile::SCM_BOOL_F;
+    if (innermost_handler (v, h) && same_error (key, args, h.key, h.args))
+      stack= find_error_stack (h.serial);
+    if (!stack.is_true ()) {
+      // (one more frame than the backtrace shows: it says it is cut)
+      size_t n= v.debug_opts.backtrace?
+        (size_t) max (v.debug_opts.depth, 2) + 1: 2;
+      stack= guile::capture_error_stack (n);
+    }
+    put_error_stack (serial, stack);
   }
   catch (...) {}
   in_throw_hook= false;
-}
-
-// the stack captured for the error, once
-static SCM
-take_error_stack (SCM key, SCM args) {
-  SCM stack= guile::SCM_BOOL_F;
-  if (error_stack.is_true () && same_error (key, args, error_key, error_args))
-    stack= error_stack;
-  clear_error_stack ();
-  return stack;
 }
 
 static string
@@ -391,7 +433,7 @@ unwind_to (SCM dynwind) {
     catch (const guile::SchemeThrow& ex) {
       SCM key= ex.key, args= ex.args;
       root_pair guard (key, args);
-      try { handle_scheme_throw (key, args, take_error_stack (key, args)); }
+      try { handle_scheme_throw (key, args, take_error_stack (ex.serial)); }
       catch (...) {}
     }
     catch (...) {
@@ -439,7 +481,7 @@ handle_exception (SCM dynwind) {
     SCM key= ex.key, args= ex.args;
     root_pair guard (key, args);
     // (its stack is taken first: an error in an after-thunk has its own)
-    SCM stack= take_error_stack (key, args);
+    SCM stack= take_error_stack (ex.serial);
     root_pair guard2 (stack, guile::SCM_BOOL_F);
     unwind_to (dynwind);
     return handle_scheme_throw (key, args, stack);
@@ -663,9 +705,7 @@ start_scheme (int argc, char** argv, void (*call_back) (int, char**)) {
   catch (...) {
     handle_exception (guile::SCM_EOL);
   }
-  v.heap ().add_root (&error_stack);
-  v.heap ().add_root (&error_key);
-  v.heap ().add_root (&error_args);
+  initialize_error_stacks ();
   v.throw_hook= error_throw_hook;
   main_thread= pthread_self ();
   scheme_stack_low= guile_cpp_stack_low;
