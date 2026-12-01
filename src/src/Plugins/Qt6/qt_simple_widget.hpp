@@ -13,6 +13,7 @@
 #define QT_SIMPLE_WIDGET_HPP
 
 #include "hashset.hpp"
+#include "hashmap.hpp"
 #include "basic_renderer.hpp"
 
 #include "qt_widget.hpp"
@@ -92,6 +93,17 @@ public:
 
   static void repaint_all (); // called by qt_gui_rep::update()
 
+    ////////////////////// the widgets named by the queued events
+
+    // The events queued by qt_gui_rep name their widget by its serial number,
+    // not by a reference: they do not keep it alive, and those of a deleted
+    // widget are dropped (#978). A script given by -x runs before the event
+    // loop, which processes the queue: each view closed meanwhile (the focus
+    // and resize events queued for its widget) kept its editor, its boxes and
+    // its history until TeXmacs quit.
+  long long serial; //!< from 1 on, never reused (0 is no widget)
+  static qt_simple_widget_rep* by_serial (long long serial); //!< NULL once deleted
+
   void reset_all() {
     backing_pos = QPoint(); // reset the origin
     *backingPixmap = QPixmap(); // reset the backing store
@@ -101,6 +113,7 @@ public:
 protected:
   
   static hashset<pointer> all_widgets;
+  static hashmap<long long,pointer> live_widgets; //!< by their serial numbers
   rectangles   invalid_regions;
   QPixmap*     backingPixmap;  
   QPoint       backing_pos;

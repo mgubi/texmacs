@@ -4241,12 +4241,13 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (tm-define (convert-more-test-failures)
+  ;; (at the start of the body: Guile 1.8 rejects a define after expressions)
+  (define objstms (getenv "TEXMACS_PDF_OBJSTMS"))
   (check-suite "convert-more")
   (when (url-exists? (temp-dir)) (system-rmdir-recursive (temp-dir)))
   (system-mkdir (temp-dir))
   ;; (the checks read the objects of the PDF files: none in compressed
   ;; object streams, which a tagged PDF of MuPDF uses)
-  (define objstms (getenv "TEXMACS_PDF_OBJSTMS"))
   (system-setenv "TEXMACS_PDF_OBJSTMS" "0")
   (for-each run-group
             (list test-mathml-export test-mathml-html test-html-formula-labels

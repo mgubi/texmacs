@@ -142,17 +142,27 @@ ssize_t texmacs_fread(char *z, size_t n, FILE *stream) {
 }
 
 ssize_t texmacs_fwrite(const char *str, size_t size, FILE *stream) {
-  if (stream != stdout && stream != stderr) {
-    size_t ret= fwrite(str, size, 1, stream);
-    return ret < 1 ? 0 : size;
+  if (stream == stdout || stream == stderr) {
+    // a console: the text in UTF-16, which it shows whatever its code page.
+    // A file or a pipe (the logs of the tests): the UTF-8 bytes as they
+    // are. (Not std::wcout, which in the "C" locale cannot convert a
+    // character above U+00FF, then fails and drops all the output after
+    // it, #1000.)
+    HANDLE h= (HANDLE) _get_osfhandle (_fileno (stream));
+    DWORD mode;
+    if (h != INVALID_HANDLE_VALUE && GetConsoleMode (h, &mode)) {
+      fflush (stream);
+      std::wstring wide_str= texmacs_utf8_to_wide (string (str, size));
+      DWORD done;
+      if (WriteConsoleW (h, wide_str.c_str (), (DWORD) wide_str.size (),
+                         &done, NULL))
+        return size;
+      // the console refused the text (too long for an old console): its
+      // bytes, as to a file
+    }
   }
-  std::wstring wide_str = texmacs_utf8_to_wide(string(str, size));
-  if (stream == stdout) {
-    std::wcout << wide_str;
-  } else {
-    std::wcerr << wide_str;
-  }
-  return size;
+  size_t ret= fwrite(str, size, 1, stream);
+  return ret < 1 ? 0 : size;
 }
 
 void texmacs_fclose(FILE *&file, bool unlock) {
@@ -372,43 +382,39 @@ char *texmacs_guile_getenv(const char *name) {
   return c_utf8_string;
 }
 
-int texmacs_guile_printf(const char *format, ...) {
-  // first, use vsnprintf to get the size of the buffer
-  va_list args;
-  va_start(args, format);
-  int size = vsnprintf(nullptr, 0, format, args);
-  va_end(args);
-  
-  if (size == 0) {
-    return 0;
-  }
-
-  // then, allocate the buffer and print the string
-  char *buffer = (char*)malloc(size + 1);
-  va_start(args, format);
-  vsnprintf(buffer, size + 1, format, args);
-  va_end(args);
-
-  // print the string
-  std::wcout << texmacs_utf8_to_wide(string(buffer, size)) << std::endl;
-  
-  // free the buffer
-  free(buffer);
-
+// the output of Guile (its formats end their lines themselves): to a file as
+// it is, to stdout or stderr through texmacs_fwrite, which writes UTF-8 text
+// to a console in UTF-16
+static int
+texmacs_guile_vfprintf (FILE *stream, const char *format, va_list args) {
+  if (stream != stdout && stream != stderr)
+    return vfprintf (stream, format, args);
+  va_list copy;
+  va_copy (copy, args);
+  int size= vsnprintf (nullptr, 0, format, copy);
+  va_end (copy);
+  if (size <= 0) return size;
+  char *buffer= (char*) malloc (size + 1);
+  if (buffer == nullptr) return -1;
+  vsnprintf (buffer, size + 1, format, args);
+  texmacs_fwrite (buffer, size, stream);
+  fflush (stream);
+  free (buffer);
   return size;
 }
 
-int texmacs_guile_fprintf(FILE *stream, const char *format, ...) {
-  if (stream == stdout || stream == stderr) {
-    va_list args;
-    va_start(args, format);
-    int res = texmacs_guile_printf(format, args);
-    va_end(args);
-    return res;
-  }
+int texmacs_guile_printf(const char *format, ...) {
   va_list args;
   va_start(args, format);
-  int res = vfprintf(stream, format, args);
+  int res = texmacs_guile_vfprintf(stdout, format, args);
+  va_end(args);
+  return res;
+}
+
+int texmacs_guile_fprintf(FILE *stream, const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  int res = texmacs_guile_vfprintf(stream, format, args);
   va_end(args);
   return res;
 }

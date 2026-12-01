@@ -12,8 +12,29 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 1 December 2026
+
+- **Guile's own messages on Windows are complete and go where they
+  should** (desktop application, Windows, Guile build; #1006): the messages
+  of Guile itself (errors, "Unrecognized switch"...) printed garbage in
+  place of their arguments, sometimes with an extra empty line, and went
+  to the standard output even when meant for the error stream. They now
+  print their arguments, unchanged, to the intended stream. Also,
+  `texmacs > log` from cmd.exe keeps the log: TeXmacs no longer sends to
+  the console the streams which the command line redirected to a file or
+  a pipe, and a text too long for the console of an old Windows is written
+  as bytes instead of being lost.
+
 ## 30 November 2026
 
+- **Long scripts use less memory in the Qt application** (desktop
+  application, Qt interface; #978): focus and resize events waiting for
+  the event loop kept the editors of closed views alive, about 1 MB each,
+  until TeXmacs quit, since a script run with `-x` (batch conversions, the
+  regression suites) never reaches the loop. The events now name their
+  widget by a serial number and are dropped when it is gone: after the
+  `links` and `typeset` suites one editor is left instead of 111, and the
+  whole regression run peaks at about 1.5 GB instead of 1.9 GB.
 - **A second segmentation fault is recovered too** (desktop applications,
   Linux and macOS, #996): TeXmacs recovers from a segmentation fault by an
   error message, but the signal stayed blocked afterwards, so the next
@@ -26,6 +47,13 @@ have the details, and the problems go to the
   left the run exiting with 0, and the suite was reported as ok. Each run
   now prints a mark when the suite has returned, and a run without it is
   reported as failed, with the last errors of its log.
+- **The messages of TeXmacs on Windows no longer stop at the first
+  non-ASCII character** (desktop application, Windows, #1000): a message
+  with a character such as a Greek letter or an emoji (e.g. the warning of
+  the LaTeX export about a character it cannot convert) silenced every
+  message after it, in a console as in a log file. Messages are now
+  written in UTF-8 to a file or a pipe, and shown whole in a console. This
+  had also hidden the end of the `latex` and `emoji` suites on Windows.
 
 ## 28 November 2026
 
