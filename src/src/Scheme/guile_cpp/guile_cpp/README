@@ -265,7 +265,14 @@ where the error is thrown:
 * VM::throw_hook (vm.hpp), called by throw_scm before the throw: the
   binding sets it, and reads the stack when no catch of Scheme takes the
   error before the call from C++ (a lazy-catch or a throw handler does
-  not count: they rethrow; the stack of the first throw is kept).
+  not count). Each throw replaces or clears the stack read before; only
+  the rethrow of the same error by the evaluator, after the handler of a
+  lazy-catch or a throw handler returned (VM::rethrowing), keeps the stack
+  of the first throw. No hook inside VM::no_throw_hook (the expansion of
+  macros before compilation, whose errors a catch of C++ takes).
+* The VM synchronizes its state before the error stack-overflow (the cold
+  path of ensure_stack and ensure_frames takes sync_gc): the backtrace of
+  a runaway recursion has its innermost frames.
 * VM::ExecMark: each run of the bytecode loop and of the CEK machine
   pushes on the C stack a mark of the state of the run around it (the
   depth of the frames of the VM, its running frame, the continuation of

@@ -685,7 +685,11 @@ public:
     // was running in the VM (outer_cl, outer_pc, see bytecode_active_state),
     // the continuation of the CEK (outer_cont) and its application
     // (outer_app).
-    // capture_error_stack walks them; throw_scm calls throw_hook first.
+    // capture_error_stack walks them; throw_scm calls throw_hook first,
+    // with rethrow true when guile_cpp throws again the error which a
+    // lazy-catch or a throw handler got (their handler returned), and not
+    // at all inside a no_throw_hook scope (a catch of C++ which takes the
+    // error, as the expansion of macros before compilation).
     struct ExecMark {
         ExecMark* prev;
         bool bytecode;
@@ -699,7 +703,9 @@ public:
     ExecMark* exec_marks = nullptr;
     SCM cek_app = SCM_BOOL_F;       // the last application of the CEK and
     SCM cek_app_cont = SCM_EOL;     // its continuation (roots)
-    void (*throw_hook)(SCM key, SCM args) = nullptr;
+    void (*throw_hook)(SCM key, SCM args, bool rethrow) = nullptr;
+    bool rethrowing = false;
+    int no_throw_hook = 0;
 
     // Tables & hooks
     SCM obj_props_table = SCM_BOOL_F;

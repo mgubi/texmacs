@@ -1754,12 +1754,15 @@ struct BytecodeEngine {
     }
 
     // (the stacks never grow: past their capacity, an error)
-    inline void ensure_stack(size_t needed) {
-        if (GCPP_UNLIKELY(needed >= stack_n)) vm_stack_overflow();
+    // (TeXmacs: the VM synchronizes its state first, on the cold path, so
+    // that the error has the frames of the recursion, see
+    // capture_error_stack)
+    template <typename Sync> inline void ensure_stack(size_t needed, Sync& sync) {
+        if (GCPP_UNLIKELY(needed >= stack_n)) { sync(); vm_stack_overflow(); }
     }
 
-    inline void ensure_frames(size_t needed) {
-        if (GCPP_UNLIKELY(needed >= frames_n)) vm_stack_overflow();
+    template <typename Sync> inline void ensure_frames(size_t needed, Sync& sync) {
+        if (GCPP_UNLIKELY(needed >= frames_n)) { sync(); vm_stack_overflow(); }
     }
 };
 
@@ -1995,7 +1998,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         size_t req = target_bc->arity_req;
         if (!target_bc->has_rest) {
             if (na != req) { sync_gc(); v.wrong_num_args(nullptr, SCM::from_obj(target_cl)); }
-            eng.ensure_stack(target_base + target_bc->frame_need);
+            eng.ensure_stack(target_base + target_bc->frame_need, sync_gc);
             SCM* dst = eng.stack_data + target_base;
             for (size_t i = 0; i < na; ++i) dst[i] = a[i];
             for (size_t i = na; i < target_bc->max_locals; ++i) dst[i] = SCM_UNSPECIFIED;
@@ -2003,7 +2006,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             if (na < req) { sync_gc(); v.wrong_num_args(nullptr, SCM::from_obj(target_cl)); }
             sync_gc();
             SCM rest_lst = v.list_n(a + req, na - req);
-            eng.ensure_stack(target_base + target_bc->frame_need);
+            eng.ensure_stack(target_base + target_bc->frame_need, sync_gc);
             SCM* dst = eng.stack_data + target_base;
             for (size_t i = 0; i < req; ++i) dst[i] = a[i];
             dst[req] = rest_lst;
@@ -2017,8 +2020,8 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         if (fn == 0) {
             return resume_val;
         }
-        eng.ensure_stack(snap_stack_need(resume_k, entry_sp));
-        eng.ensure_frames(entry_fp + fn + 16);
+        eng.ensure_stack(snap_stack_need(resume_k, entry_sp), sync_gc);
+        eng.ensure_frames(entry_fp + fn + 16, sync_gc);
         std::memcpy(eng.stack_data + entry_sp, resume_k->snap_stack_data(), sn * sizeof(SCM));
         const VmFrameSnap* fd = resume_k->snap_frames_data();
         for (size_t i = 0; i < fn; ++i) {
@@ -2336,10 +2339,10 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                             }
                         }
 #endif
-                        eng.ensure_frames(fp_idx + 2);
+                        eng.ensure_frames(fp_idx + 2, sync_gc);
                         eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
                         uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
-                        eng.ensure_stack(new_base + tbc->frame_need);
+                        eng.ensure_stack(new_base + tbc->frame_need, sync_gc);
                         RELOAD_STK();
                         for (size_t i = nargs; i < tbc->max_locals; ++i) stk[new_base + i] = SCM_UNSPECIFIED;
                         load_frame_regs(tcl, tbc);
@@ -2348,7 +2351,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         pc = tbc->code_ptr;
                         DISPATCH();
                     }
-                    eng.ensure_frames(fp_idx + 2);
+                    eng.ensure_frames(fp_idx + 2, sync_gc);
                     eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
                     uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
                     setup_closure_args(tcl, tbc, new_base, stk + fn_slot + 1, nargs);
@@ -2363,7 +2366,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     sync_gc();
                     if (bytecode_compile_closure(tcl)) {
                         auto* tbc = as_obj<BytecodeObj>(tcl->bytecode);
-                        eng.ensure_frames(fp_idx + 2);
+                        eng.ensure_frames(fp_idx + 2, sync_gc);
                         eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
                         uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
                         setup_closure_args(tcl, tbc, new_base, stk + fn_slot + 1, nargs);
@@ -2440,7 +2443,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (llen < 0) { sync_gc(); v.wrong_type_arg("apply", static_cast<int>(nargs), last, "proper list"); }
                     size_t fixed = nargs - 2;
                     size_t total = fixed + static_cast<size_t>(llen);
-                    eng.ensure_stack(fn_slot + 1 + total + 64);
+                    eng.ensure_stack(fn_slot + 1 + total + 64, sync_gc);
                     RELOAD_STK();
                     stk[fn_slot] = target;
                     if (fixed > 0) std::memmove(stk + fn_slot + 1, stk + fn_slot + 2, fixed * sizeof(SCM));
@@ -2515,8 +2518,8 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (fn == 0) {
                         return rval;
                     }
-                    eng.ensure_stack(snap_stack_need(k, entry_sp));
-                    eng.ensure_frames(entry_fp + fn + 16);
+                    eng.ensure_stack(snap_stack_need(k, entry_sp), sync_gc);
+                    eng.ensure_frames(entry_fp + fn + 16, sync_gc);
                     RELOAD_STK();
                     std::memcpy(stk + entry_sp, k->snap_stack_data(), sn * sizeof(SCM));
                     const VmFrameSnap* fd = k->snap_frames_data();
@@ -2601,7 +2604,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                             }
                         }
 #endif
-                        eng.ensure_stack(base_off + tbc->frame_need);
+                        eng.ensure_stack(base_off + tbc->frame_need, sync_gc);
                         RELOAD_STK();
                         std::memmove(stk + base_off, stk + fn_slot + 1, nargs * sizeof(SCM));
                         for (size_t i = nargs; i < tbc->max_locals; ++i) stk[base_off + i] = SCM_UNSPECIFIED;
@@ -2700,7 +2703,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (llen < 0) { sync_gc(); v.wrong_type_arg("apply", static_cast<int>(nargs), last, "proper list"); }
                     size_t fixed = nargs - 2;
                     size_t total = fixed + static_cast<size_t>(llen);
-                    eng.ensure_stack(fn_slot + 1 + total + 64);
+                    eng.ensure_stack(fn_slot + 1 + total + 64, sync_gc);
                     RELOAD_STK();
                     stk[fn_slot] = target;
                     if (fixed > 0) std::memmove(stk + fn_slot + 1, stk + fn_slot + 2, fixed * sizeof(SCM));
@@ -2773,8 +2776,8 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (fn == 0) {
                         return rval;
                     }
-                    eng.ensure_stack(snap_stack_need(k, entry_sp));
-                    eng.ensure_frames(entry_fp + fn + 16);
+                    eng.ensure_stack(snap_stack_need(k, entry_sp), sync_gc);
+                    eng.ensure_frames(entry_fp + fn + 16, sync_gc);
                     RELOAD_STK();
                     std::memcpy(stk + entry_sp, k->snap_stack_data(), sn * sizeof(SCM));
                     const VmFrameSnap* fd = k->snap_frames_data();
@@ -3437,10 +3440,10 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     auto* tbc = as_obj<BytecodeObj>(tcl->bytecode);
                     if (GCPP_LIKELY(!tbc->has_rest && tbc->arity_req == 1)) {
                         size_t fn_slot = sp_idx - 2;
-                        eng.ensure_frames(fp_idx + 2);
+                        eng.ensure_frames(fp_idx + 2, sync_gc);
                         eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
                         uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
-                        eng.ensure_stack(new_base + tbc->frame_need);
+                        eng.ensure_stack(new_base + tbc->frame_need, sync_gc);
                         RELOAD_STK();
                         stk[new_base] = k_scm;
                         for (size_t i = 1; i < tbc->max_locals; ++i) stk[new_base + i] = SCM_UNSPECIFIED;
@@ -3550,8 +3553,8 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 if (fn == 0) {
                     return esc.return_val;
                 }
-                eng.ensure_stack(snap_stack_need(k, entry_sp));
-                eng.ensure_frames(entry_fp + fn + 16);
+                eng.ensure_stack(snap_stack_need(k, entry_sp), sync_gc);
+                eng.ensure_frames(entry_fp + fn + 16, sync_gc);
                 RELOAD_STK();
                 std::memcpy(stk + entry_sp, k->snap_stack_data(), sn * sizeof(SCM));
                 const VmFrameSnap* fd = k->snap_frames_data();
@@ -3780,6 +3783,12 @@ struct MemoMacroExpander {
             if (mac->kind == MacroKind::MemoizingMacro) {
                 --budget;
                 SCM expanded = SCM_BOOL_F;
+                // (TeXmacs: an error here is taken below, the evaluator
+                // expands the macro again: no stack for it, see throw_hook)
+                struct NoThrowHook {
+                    NoThrowHook() { ++vm().no_throw_hook; }
+                    ~NoThrowHook() { --vm().no_throw_hook; }
+                } no_hook;
                 try {
                     expanded = vm().call2(mac->transformer, expr, macro_env);
                 } catch (const SchemeThrow&) {

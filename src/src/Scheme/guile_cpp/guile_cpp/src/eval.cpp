@@ -2528,6 +2528,7 @@ SCM run_cek(VM& v, CekState& st) {
             }
 
             case ContKind::RethrowAfter: {
+                v.rethrowing = true;  // (TeXmacs: the same error, see throw_hook)
                 v.throw_scm(cf->aux, cf->aux2);
             }
 

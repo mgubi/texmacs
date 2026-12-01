@@ -112,29 +112,32 @@ caught_in_scheme (VM& v, SCM key) {
   return false;
 }
 
-// a rethrow of the error (from a lazy-catch, a throw handler): the same
-// key and arguments
+// the same error: the same key and the same list of arguments
 static bool
 same_error (SCM key1, SCM args1, SCM key2, SCM args2) {
-  if (key1 != key2) return false;
-  int n= 0;
-  while (guile::is_pair (args1) && guile::is_pair (args2) && n++ < 64) {
-    if (args1 == args2) return true;
-    if (guile::car (args1) != guile::car (args2)) return false;
-    args1= guile::cdr (args1); args2= guile::cdr (args2);
-  }
-  return args1 == args2;
+  return key1 == key2 && args1 == args2;
 }
 
+// Each throw replaces the stack captured before (or clears it, when a catch
+// of Scheme takes it): a stack is never left for a later error, also when
+// the handler of a lazy-catch escapes by a continuation. Only a rethrow of
+// the same error by guile_cpp (after the handler of a lazy-catch or of a
+// throw handler returned) keeps the stack of the first throw.
 static void
-error_throw_hook (SCM key, SCM args) {
+error_throw_hook (SCM key, SCM args, bool rethrow) {
   VM& v= guile::vm ();
-  if (in_throw_hook || key == v.sym_quit || caught_in_scheme (v, key)) return;
-  if (error_stack.is_true () && same_error (key, args, error_key, error_args))
-    return;  // (the stack of the first throw)
+  if (in_throw_hook) return;
+  if (rethrow && error_stack.is_true () &&
+      same_error (key, args, error_key, error_args)) return;
+  error_stack= guile::SCM_BOOL_F;
+  error_key  = guile::SCM_BOOL_F;
+  error_args = guile::SCM_BOOL_F;
+  if (key == v.sym_quit || caught_in_scheme (v, key)) return;
   in_throw_hook= true;
   try {
-    size_t n= v.debug_opts.backtrace? (size_t) max (v.debug_opts.depth, 2): 2;
+    // (one more frame than the backtrace shows: it says it is cut)
+    size_t n= v.debug_opts.backtrace?
+      (size_t) max (v.debug_opts.depth, 2) + 1: 2;
     SCM stack= guile::capture_error_stack (n);
     error_stack= stack;
     error_key  = key;
@@ -207,6 +210,9 @@ display_error_backtrace (SCM stack, SCM errp) {
   int i, n= N(st->frames);
   if (n == 0) return;
   port_write (errp, "Backtrace:\n");
+  // (a deeper stack, as a recursion which overflowed: its innermost frames)
+  int depth= max (v.debug_opts.depth, 2);
+  if (n > depth) { n= depth; port_write (errp, "   ...\n"); }
   string file= "";
   for (i= n-1; i >= 0; i--) {
     SCM fr= st->frames[i];

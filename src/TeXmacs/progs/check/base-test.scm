@@ -744,6 +744,24 @@
 (define (error-report-outer x)
   (list (error-report-inner x)))
 
+;; the handler of a lazy-catch which escapes by a continuation: its error
+;; must leave nothing behind for a later throw to the same key
+(define (error-report-escape)
+  (call/cc
+    (lambda (k)
+      (lazy-catch 'error-report-key
+                  (lambda () (list 1) (throw 'error-report-key))
+                  (lambda args (k 'escaped))))))
+
+(define (error-report-throw)
+  (list 2)
+  (throw 'error-report-key))
+
+;; a recursion which overflows the stack of the VM: the backtrace shows its
+;; innermost frames
+(define (error-report-deep n)
+  (+ 1 (error-report-deep (+ n 1))))
+
 (tm-define (error-report-macro x)
   (with y (+ x 1)
     (when (> y 0)
@@ -804,6 +822,16 @@
     ;; a throw to another key
     (with r (error-report (lambda () (throw 'error-report-key 1)) #f)
       (check-true (found? "uncaught throw to error-report-key" r)))
+    ;; a later throw has its own stack, not the one of an escaped handler
+    (check= (error-report (lambda () (error-report-escape)) #t) "")
+    (with r (error-report (lambda () (error-report-throw)) #t)
+      (check-true (found? "error-report-throw" r))
+      (check-false (found? "error-report-escape" r)))
+    (with r (error-report (lambda () (error-report-deep 0)) #t)
+      (check-true (found? "Stack overflow" r))
+      (check-true (found? "[error-report-deep]" r))
+      (check-true (error-at? r "base-test.scm"
+                             "In expression (error-report-deep (+ n 1)):")))
     ;; an error which a catch of Scheme takes is not printed
     (check= (error-report (lambda ()
                             (catch #t (lambda () (car 1)) (lambda args #f)))
