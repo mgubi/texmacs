@@ -515,6 +515,62 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(mupdf-writes-pdf?)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|mupdf_writes_pdf> which returns
+    <scm|bool>.
+  </explain>
+
+  <\explain>
+    <scm|(pdf-tag-printed?)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|pdf_tag_printed> which returns
+    <scm|bool>.
+  </explain>
+
+  <\explain>
+    <scm|(pdf-tag-printed-places)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|pdf_tag_printed_places> which returns
+    <scm|array_path>.
+  </explain>
+
+  <\explain>
+    <scm|(pdf-tag-printed-images)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|pdf_tag_printed_images> which returns
+    <scm|array_tree>.
+  </explain>
+
+  <\explain>
+    <scm|(pdf-tag-printed-files)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|pdf_tag_printed_files> which returns
+    <scm|array_string>.
+  </explain>
+
+  <\explain>
+    <scm|(pdf-tag-printed-sources)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|pdf_tag_printed_sources> which returns
+    <scm|array_string>.
+  </explain>
+
+  <\explain>
+    <scm|(pdf-tag-printed-reset)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|pdf_tag_printed_reset> which returns
+    <scm|void>.
+  </explain>
+
+  <\explain>
     <scm|(supports-ghostscript?)>
 <explain-synopsis|no synopsis>
   <|explain>
@@ -808,6 +864,14 @@ source code.
   <|explain>
     Calls the <c++> function <cpp|mem_used> which returns
     <scm|double>.
+  </explain>
+
+  <\explain>
+    <scm|(delete-deferred-widgets)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|delete_deferred_widgets> which returns
+    <scm|void>.
   </explain>
 
   <\explain>
@@ -1200,6 +1264,14 @@ source code.
   <|explain>
     Calls the <c++> function <cpp|clear_debug_messages> which returns
     <scm|void>.
+  </explain>
+
+  <\explain>
+    <scm|(texmacs-skipped-nestings)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|texmacs_skipped_nestings> which returns
+    <scm|int>.
   </explain>
 
   <\explain>
@@ -3619,6 +3691,22 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(tree-note <scm-arg|tree>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|tree_note> which returns
+    <scm|string>.
+  </explain>
+
+  <\explain>
+    <scm|(tree-set-note <scm-arg|tree> <scm-arg|string>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|tree_set_note> which returns
+    <scm|void>.
+  </explain>
+
+  <\explain>
     <scm|(current-link-types)>
 <explain-synopsis|no synopsis>
   <|explain>
@@ -4007,6 +4095,14 @@ source code.
 <explain-synopsis|no synopsis>
   <|explain>
     Calls the <c++> function <cpp|emoji_to_code_points> which returns
+    <scm|string>.
+  </explain>
+
+  <\explain>
+    <scm|(cork-text-\<gtr\>utf8 <scm-arg|string>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|cork_text_to_utf8> which returns
     <scm|string>.
   </explain>
 
@@ -5095,6 +5191,14 @@ source code.
 <explain-synopsis|no synopsis>
   <|explain>
     Calls the <c++> function <cpp|url_system> which returns
+    <scm|url>.
+  </explain>
+
+  <\explain>
+    <scm|(system-literal-\<gtr\>url <scm-arg|string>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|url_system_literal> which returns
     <scm|url>.
   </explain>
 
@@ -7531,6 +7635,38 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(embedded-opening)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|embedded_opening> which returns
+    <scm|int>.
+  </explain>
+
+  <\explain>
+    <scm|(embedded-opening-set <scm-arg|int>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|embedded_opening_set> which returns
+    <scm|bool>.
+  </explain>
+
+  <\explain>
+    <scm|(embedded-tool-opening <scm-arg|string>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|embedded_tool_opening> which returns
+    <scm|int>.
+  </explain>
+
+  <\explain>
+    <scm|(embedded-opening-abort <scm-arg|int>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|embedded_opening_abort> which returns
+    <scm|void>.
+  </explain>
+
+  <\explain>
     <scm|(supports-bibtex?)>
 <explain-synopsis|no synopsis>
   <|explain>
@@ -8567,6 +8703,14 @@ source code.
 <explain-synopsis|no synopsis>
   <|explain>
     Calls the <c++> function <cpp|get_page_height> which returns
+    <scm|int>.
+  </explain>
+
+  <\explain>
+    <scm|(get-page-overflow)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|get_page_overflow> which returns
     <scm|int>.
   </explain>
 

@@ -344,11 +344,16 @@ edit_typeset_rep::typeset_preamble () {
 }
 
 // pre is only changed by these, which tell typeset_prepare that what it
-// kept is not the environment for it any more
+// kept is not the environment for it any more. The environments kept for
+// get-env (cur, typeset_exec_until) are made from pre: they are dropped
+// too, not only by apply_changes, which does not run for a view without a
+// window (headless: a change of the initial environment, presentation
+// mode, #924)
 void
 edit_typeset_rep::set_pre (hashmap<string,tree> h) {
   pre= h;
   pre_version++;
+  typeset_invalidate_env ();
 }
 
 void
@@ -358,6 +363,7 @@ edit_typeset_rep::set_pre (string var, tree val) {
   if (val == tree (UNINIT)) pre->reset (var);
   else pre (var)= val;
   pre_version++;
+  typeset_invalidate_env ();
 }
 
 int typeset_caches_mode (); // see typesetter.hpp
@@ -756,6 +762,13 @@ edit_typeset_rep::get_page_height (bool deco) {
 }
 
 SI
+edit_typeset_rep::get_page_overflow () {
+  // by how much the content of the page (a slide, page medium beamer) is
+  // taller than the screen at the last typesetting, 0 when it fits (#819)
+  return env->page_overflow;
+}
+
+SI
 edit_typeset_rep::get_total_width (bool deco) {
   SI w= eb->w();
   if (!deco) {
@@ -898,13 +911,15 @@ search_doc_title (tree t) {
 static tree
 expand_includes (tree t) {
   // replace include by include* so that the included files are
-  // expanded in the environment of the main document.
-  // Only do this for files in the directory of the main document:
-  // the relative urls inside other included files would be resolved
-  // against the wrong directory; tmhtml-include handles those.
+  // expanded in the environment of the main document, as they are typeset:
+  // their headings, equations and theorems are numbered with the rest
+  // (#781). This holds for the files of other directories too: the
+  // typesetter resolves the relative urls of an included file (images,
+  // nested includes) against the main document (base_file_name), and so
+  // does the expansion. Includes nested in an included file are not
+  // rewritten: tmhtml-include converts them.
   if (is_atomic (t)) return t;
-  else if (is_func (t, INCLUDE, 1) && is_atomic (t[0]) &&
-           is_atomic (url_unix (t[0]->label)))
+  else if (is_func (t, INCLUDE, 1) && is_atomic (t[0]))
     return tree (VAR_INCLUDE, t[0]);
   else {
     // only copy the tree if some include was actually rewritten

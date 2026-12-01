@@ -301,6 +301,74 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|26 November 2026>
+
+  <\itemize>
+    <item>The effects on pictures (blurs, shadows... of the ornaments and
+    of the graphics) are computed on the picture at its size in pixels, as
+    on the desktop with Qt, instead of the picture enlarged about four
+    times: they are faster, and their radii have the size they have on the
+    desktop.
+    <item>A document whose close was refused (<em|Really close it?>
+    answered <em|No>) can be closed again with the close box of its tab: it
+    did nothing on that document any more.
+  </itemize>
+
+  <paragraph|21 November 2026>
+
+  <\itemize>
+    <item>Text pasted from other applications or opened from a
+    <verbatim|.txt> file keeps the characters \<#2D9\>, \<#AF\> and
+    \<#2D8\>, which became a line break, a tab and a backspace; the copy as
+    text writes them as characters, not as a newline or a tab. A
+    \<#2D9\> pasted in a text field no longer becomes a space.
+
+    <item>A text dragged onto a document is inserted as it is pasted: its
+    lines become paragraphs, instead of one line with a \<#2D9\> for each
+    line break and a \<#AF\> for each tab.
+
+    <item>In a text field of a dialog whose content changes (the headers
+    and footers of the page format dialog), <menu|File|Close window> closes
+    the dialog.
+  </itemize>
+
+  <paragraph|19 November 2026>
+
+  <\itemize>
+    <item>Two document themes for a dark interface, in
+    <menu|Document|Theme>: <menu|Dark mode> (light grey text on a dark grey
+    paper) and <menu|Programmer mode> (the same in <name|IBM Plex Mono>,
+    which is among the fonts the page fetches when it needs them; not yet
+    tried in the browser). The colors of
+    the program code and of the flags are lightened to be readable on the
+    dark paper.
+  </itemize>
+
+  <paragraph|9 November 2026>
+
+  <\itemize>
+    <item>The side tools no longer keep their former contents: a text field
+    in a side tool which is made again (as it is after most clicks in it)
+    left its whole document behind each time.
+
+    <item>The pictures of the themes (the shadows, frames, papers and
+    textures, as in the remote file browser and the chat rooms) are shown
+    whole: the site now has a copy of them, which the page may read, and no
+    longer only their small previews.
+  </itemize>
+
+  <paragraph|8 November 2026>
+
+  <\itemize>
+    <item>Very tall documents (more than about 1300 pages of A4) are placed
+    and drawn as on the desktop, and the arrow keys no longer send the cursor
+    far away in them.
+
+    <item>In a source file, a space is as wide as the other characters, as
+    in a document: the cursor, the line breaks and the tabs are in their
+    places.
+  </itemize>
+
   <paragraph|31 October 2026>
 
   <\itemize>

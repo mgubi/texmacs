@@ -26,6 +26,9 @@ extern bool typeset_folds;   // Typeset/Bridge/bridge.cpp
 #include "image_files.hpp"
 #include "iterator.hpp"
 #include "Bridge/bridge.hpp"
+#ifdef MUPDF_RENDERER
+#include "MuPDF/mupdf_pdf_renderer.hpp"
+#endif
 
 #ifdef EXPERIMENTAL
 #include "../../Style/Memorizer/clean_copy.hpp"
@@ -215,16 +218,25 @@ edit_main_rep::get_metadata (string kind) {
 string printing_dpi ("600");
 string printing_on ("a4");
 
-// Is the PDF written by the MuPDF renderer? It is a prototype, so it is
-// off unless it is asked for, by the preference or by the environment
-// (see docs/pdf-output-with-mupdf.md).
+// Is the native PDF written by the MuPDF renderer rather than PDFHummus?
+// (see docs/pdf-output-with-mupdf.md). Where PDFHummus is built (Qt,
+// Cocoa) it writes the PDF unless MuPDF is asked for, by the preference or
+// by the environment; elsewhere (Vue, SDL, the browser) MuPDF is the only
+// native writer and writes it, unless TEXMACS_PDF_MUPDF=0. Whether a native
+// writer is used at all is use_pdf ().
 bool
 use_mupdf_pdf () {
 #ifdef __EMSCRIPTEN__
   return true; // the only way to a PDF in the browser (no Ghostscript)
 #elif defined(MUPDF_RENDERER)
-  if (get_env ("TEXMACS_PDF_MUPDF") == "1") return true;
+  string env= get_env ("TEXMACS_PDF_MUPDF");
+  if (env == "1") return true;
+  if (env == "0") return false;
+#ifdef PDF_RENDERER
   return get_preference ("native pdf renderer", "default") == "mupdf";
+#else
+  return true;
+#endif
 #else
   return false;
 #endif
@@ -235,9 +247,15 @@ use_pdf () {
 #ifdef PDF_RENDERER
   return get_preference ("native pdf", "on") == "on";
 #else
-  // without a PDF renderer the document goes out as PostScript and
-  // Ghostscript makes the PDF; the MuPDF renderer writes it itself
-  return use_mupdf_pdf ();
+  // without PDFHummus the MuPDF renderer writes the PDF, unless the
+  // preference "native pdf" is off: then the document goes out as
+  // PostScript and Ghostscript makes the PDF, as without MuPDF
+  if (!use_mupdf_pdf ()) return false;
+#if defined(USE_GS) && !defined(__EMSCRIPTEN__)
+  return get_preference ("native pdf", "on") == "on";
+#else
+  return true;
+#endif
 #endif
 }
 
@@ -263,9 +281,234 @@ edit_main_rep::nr_pages () {
   return N (the_box[0]);
 }
 
+tagger_rep* make_pdf_tagger (tree body, path rp, string lang, string title);
+
+// what the last tagged PDF drew (pdf-tag-check, tm-print.scm, prints the
+// document as Export does, to a file of its own, and reads them): the
+// pictures without an alternative text of the user's, their places in the
+// body printed (the body with its includes expanded, or the copy of a
+// presentation with its slides made), the pictures themselves, the file of
+// the innermost included document which holds each ("" for none) and the
+// mark which pdf-tag-check puts around each picture of the copy of a
+// presentation (<with|pdf-tag-source|i|...>, "" for none)
+static bool          tag_printed= false;
+static array<path>   tag_places;
+static array<tree>   tag_images;
+static array<string> tag_files;
+static array<string> tag_sources;
+
+bool pdf_tag_printed () { return tag_printed; }
+array<path> pdf_tag_printed_places () { return tag_places; }
+array<tree> pdf_tag_printed_images () { return tag_images; }
+array<string> pdf_tag_printed_files () { return tag_files; }
+array<string> pdf_tag_printed_sources () { return tag_sources; }
+
+void
+pdf_tag_printed_reset () {
+  tag_printed= false;
+  tag_places = array<path> ();
+  tag_images = array<tree> ();
+  tag_files  = array<string> ();
+  tag_sources= array<string> ();
+}
+
+// the picture at p of the body printed, with the included file and the
+// mark of pdf-tag-check on the way to it
+static void
+tag_keep (tree body, path p) {
+  string file, source;
+  tree t= body;
+  for (path q= p; !is_nil (q); q= q->next) {
+    if (is_compound (t, "include*", 2) && is_atomic (t[0])) file= t[0]->label;
+    if (is_compound (t, "with"))
+      for (int j=0; j+1<N(t); j+=2)
+        if (t[j] == "pdf-tag-source" && is_atomic (t[j+1]))
+          source= t[j+1]->label;
+    t= t[q->item];
+  }
+  tag_places  << p;
+  tag_images  << copy (t);
+  tag_files   << file;
+  tag_sources << source;
+}
+
+// The tables the typesetting writes (the references, the auxiliary data,
+// the attributes of the buffer or its project), put back as they were
+// after a tagged PDF: what the expanded body gives (labels without the
+// file they are in) stays out of the document. In place: the typesetter
+// holds them.
+static void
+restore_table (hashmap<string,tree> h, hashmap<string,tree> saved) {
+  array<string> keys;
+  iterator<string> it= iterate (h);
+  while (it->busy ()) keys << it->next ();
+  for (int i=0; i<N(keys); i++) h->reset (keys[i]);
+  iterator<string> it2= iterate (saved);
+  while (it2->busy ()) { string k= it2->next (); h (k)= saved [k]; }
+}
+
+// The numbers of the labels of a tag (exec_auto_id), which the typesetting
+// of a tagged PDF must not change in the tags of the body
+static bool
+auto_id_data (tree t, array<int>& a) {
+  blackbox bb;
+  if (is_atomic (t) || is_nil (t->obs) ||
+      !t->obs->get_contents (ADDENDUM_AUTO_ID, bb)) return false;
+  a= open_box<array<int> > (bb);
+  return true;
+}
+
+static void
+auto_id_copy (tree from, tree to) {
+  array<int> a;
+  if (auto_id_data (from, a))
+    (void) tree_addendum_new (to, ADDENDUM_AUTO_ID,
+                              close_box<array<int> > (copy (a)), false);
+}
+
+struct auto_id_snapshot {
+  array<tree> nodes;
+  array<array<int> > values;
+  void take (tree t) {
+    if (is_atomic (t)) return;
+    array<int> a;
+    if (auto_id_data (t, a)) { nodes << t; values << copy (a); }
+    for (int i=0; i<N(t); i++) take (t[i]);
+  }
+  void restore (tree t, int& k) {
+    if (is_atomic (t)) return;
+    array<int> a;
+    if (auto_id_data (t, a)) {
+      if (k < N(nodes) && nodes[k].operator-> () == t.operator-> ()) {
+        array<int>& v= values[k++];
+        a->resize (N(v));
+        for (int i=0; i<N(v); i++) a[i]= v[i];
+      }
+      else tree_addendum_delete (t, ADDENDUM_AUTO_ID);
+    }
+    for (int i=0; i<N(t); i++) restore (t[i], k);
+  }
+};
+
+// The body of a buffer replaced by another tree for a while, without telling
+// the observers, and put back, also when an error unwinds (print_doc), with
+// the tables and the numbers of the labels of its tags
+struct body_swap {
+  tree& slot;
+  tree  saved;
+  bool  swapped;
+  array<hashmap<string,tree> > tables, copies;
+  auto_id_snapshot ids;
+  int given;   // the include* registered before (given_inclusion_add)
+  body_swap (tree& s): slot (s), saved (s), swapped (false),
+                       given (given_inclusions_count ()) {}
+  void keep (hashmap<string,tree> h) { tables << h; copies << copy (h); }
+  void put (tree t) { ids.take (saved); slot= t; swapped= true; }
+  void restore () {
+    if (!swapped) return;
+    slot= saved;
+    for (int i=0; i<N(tables); i++) restore_table (tables[i], copies[i]);
+    int k= 0;
+    ids.restore (saved, k);
+    given_inclusions_clear (given);
+    swapped= false;
+  }
+  ~body_swap () { restore (); }
+};
+
+// The body of the macro include (the environment's: std-automatic, or a
+// style's or the document's) applied to the name of a file, with doc, the
+// document of the file, given to the include* which loads it: what the
+// typesetter typesets for the include, the document in place
+static tree
+apply_include (tree body, string var, tree name, tree doc, tree incl,
+               bool& found, array<tree>& given) {
+  if (is_atomic (body)) return body;
+  if (is_func (body, ARG, 1) && body[0] == var) return copy (name);
+  if (is_func (body, MACRO) || is_func (body, XMACRO)) return copy (body);
+  tree r (body, N(body));
+  for (int i=0; i<N(body); i++)
+    r[i]= apply_include (body[i], var, name, doc, incl, found, given);
+  if (!found && is_func (r, VAR_INCLUDE, 1) && r[0] == name) {
+    found= true;
+    r << doc;
+    given << r << incl;
+  }
+  return r;
+}
+
+// t with each include applied (apply_include), the document of its file
+// given (found as typeset_include finds it: relative to the main
+// document). A file which is being expanded is left as an include, which
+// the typesetter reports as a cycle, as it does without tagging; so is an
+// include in markup which is not typeset as such (inactive, raw data),
+// and an include which the macro does not load with include*.
+static tree
+expand_includes (tree t, url base, array<string> active, tree macro,
+                 array<tree>& given) {
+  if (is_atomic (t)) return t;
+  if (is_compound (t, "inactive") || is_compound (t, "inactive*") ||
+      is_compound (t, "var-inactive") || is_compound (t, "raw-data"))
+    return t;
+  if (is_compound (t, "include", 1) && is_atomic (t[0])) {
+    url f= relative (base, url_unix (t[0]->label));
+    string fs= as_string (f);
+    if (f == base || contains (fs, active) || inclusion_busy (f)) return t;
+    tree d= load_inclusion (f);
+    if (is_func (d, _ERROR)) return t;
+    // (a copy: the nodes of the cached inclusion carry the places which
+    // the editor gave them, as decorations of the include)
+    array<string> inner= copy (active);
+    inner << fs;
+    tree doc= expand_includes (copy (d), base, inner, macro, given);
+    bool found= false;
+    tree r= apply_include (macro[1], macro[0]->label, t[0], doc, t, found,
+                           given);
+    return found? r: t;
+  }
+  tree r (t, N(t));
+  bool changed= false;
+  for (int i=0; i<N(t); i++) {
+    r[i]= expand_includes (t[i], base, active, macro, given);
+    if (r[i] != t[i]) changed= true;
+  }
+  return changed? r: t;
+}
+
+// the nodes of after (attach_dip of before, which makes the nodes of no
+// place anew) which are those of before in nodes, in their order
+static void
+same_nodes (tree before, tree after, array<tree> nodes, array<tree>& r) {
+  if (is_atomic (before) || is_atomic (after) || N(before) != N(after))
+    return;
+  for (int i=0; i<N(nodes); i++)
+    if (nodes[i].operator-> () == before.operator-> ()) r[i]= after;
+  for (int i=0; i<N(before); i++) same_nodes (before[i], after[i], nodes, r);
+}
+
+// whether the document redefines include itself (the environment of
+// print_doc knows the definitions of the style and the preamble)
+static bool
+assigns_include (tree t) {
+  if (is_atomic (t)) return false;
+  if ((is_func (t, ASSIGN) || is_func (t, WITH)) && N(t) >= 2) {
+    for (int i=0; i+1<N(t); i+=2)
+      if (t[i] == "include") return true;
+  }
+  for (int i=0; i<N(t); i++)
+    if (assigns_include (t[i])) return true;
+  return false;
+}
+
 bool
 edit_main_rep::print_doc (url name, bool conform, int first, int last) {
   // true when the file was written (#705)
+  // The MuPDF renderer writes the file when it is deleted, where a failure
+  // (a missing folder) is only a message: it says afterwards whether it
+  // saved the file
+  bool mupdf_target= suffix (name) == "pdf" && use_pdf () && use_mupdf_pdf ();
+  pdf_tag_printed_reset ();   // (nothing of an earlier PDF, also when this
+                              // one fails)
 #ifdef USE_GS
   bool ps  = (suffix (name) == "ps");
   bool pdf = (suffix (name) == "pdf");
@@ -310,9 +553,57 @@ edit_main_rep::print_doc (url name, bool conform, int first, int last) {
   // Dropped, they were found only when the editor had typeset the same
   // document on the screen before -- never in a batch export (texmacs -c).
 
+  // a tagged PDF (PDF/UA, docs/pdf-tagging.md), and with it the places
+  // of what included documents hold
+  bool want_tags= suffix (name) == "pdf" && use_pdf () &&
+    // (on by default; TEXMACS_PDF_TAGGED=0 or 1 decides over the preference)
+    (get_env ("TEXMACS_PDF_TAGGED") == "1" ||
+     (get_env ("TEXMACS_PDF_TAGGED") != "0" &&
+      get_preference ("texmacs->pdf:tagged", "on") == "on"));
   env->style_init_env ();
   env->update ();
-  typesetter ttt= new_typesetter (env, subtree (et, rp), reverse (rp));
+  // a tagged PDF typesets the included documents in place of their
+  // includes: they keep their places, so that their structure is found
+  // (the content of an include has the place of the include otherwise)
+  tree body= subtree (et, rp);
+  body_swap swap (subtree (et, rp));
+  tree incl_macro= env->read ("include");
+  if (want_tags && !env->preamble &&
+      is_func (incl_macro, MACRO, 2) && is_atomic (incl_macro[0]) &&
+      !assigns_include (body)) {
+    array<tree> given;   // each include* given its document, its include
+    tree eb= expand_includes (body, env->base_file_name, array<string> (),
+                              incl_macro, given);
+    if (!strong_equal (eb, body)) {
+      // (the typesetter finds the places of the nodes in their observers:
+      // the new ones get theirs, the others keep those they have; and it
+      // reads the tree of the buffer again at each place, my_resync: the
+      // expanded body is the body of the buffer while it is typeset and
+      // drawn, without telling the editor, and the body is put back after)
+      body= attach_dip (eb, reverse (rp));
+      // (the same numbers of the labels: auto_buffer is the expanded body,
+      // and an include* numbers those of its document as its include;
+      // after attach_dip, which gives the nodes their observers)
+      auto_id_copy (subtree (et, rp), body);
+      array<tree> made (N(given));
+      same_nodes (eb, body, given, made);
+      for (int i=0; i+1<N(given); i+=2) {
+        auto_id_copy (given[i+1], made[i]);
+        given_inclusion_add (made[i]);
+      }
+      swap.keep (buf->data->ref);
+      swap.keep (buf->data->aux);
+      swap.keep (buf->data->att);
+      if (buf->prj != NULL) {
+        swap.keep (buf->prj->data->ref);
+        swap.keep (buf->prj->data->aux);
+        swap.keep (buf->prj->data->att);
+      }
+      else swap.keep (grefs);
+      swap.put (body);
+    }
+  }
+  typesetter ttt= new_typesetter (env, body, reverse (rp));
   typeset_folds= false;   // all the lines of program code are printed
   box the_box= ::typeset (ttt);
   typeset_folds= true;
@@ -342,6 +633,14 @@ edit_main_rep::print_doc (url name, bool conform, int first, int last) {
   renderer ren= printer (name, dpi, pages, page_type, landsc, w/cm, h/cm);
   bool ok= ren->is_started ();
   
+  // a tagged PDF (PDF/UA, docs/pdf-tagging.md): the structure of the body
+  tagger_rep* tagger= NULL;
+  if (ok && want_tags && ren->supports_tagging ()) {
+    string lan= as_string (call ("pdf-tag-language",
+                                 object (env->get_string (LANGUAGE))));
+    tagger= make_pdf_tagger (body, rp, lan, get_metadata ("title"));
+    ren->tagger= tagger;
+  }
   if (ok) {
     int i;
     ren->set_metadata ("title", get_metadata ("title"));
@@ -361,7 +660,28 @@ edit_main_rep::print_doc (url name, bool conform, int first, int last) {
     }
   }
   tm_delete (ren);
+  if (tagger != NULL) {
+    // (no warning of the pictures without an alternative text: the export
+    // says nothing of what the document lacks for accessibility, which
+    // Tools > Accessibility > Check for a tagged PDF reports, pdf-tag-check,
+    // from what is kept here)
+    tag_printed= true;
+    // (kept for the check only, which reads them and resets them: not the
+    // copies of the pictures of each export)
+    if (get_env ("TEXMACS_PDF_TAG_CHECK") == "1") {
+      array<path> a= tagger->pictures_without_alt ();
+      for (int i=0; i<N(a); i++)
+        if (has_subtree (body, a[i])) tag_keep (body, a[i]);
+    }
+    tm_delete (tagger);
+  }
   delete_typesetter (ttt);
+  swap.restore ();
+#ifdef MUPDF_RENDERER
+  if (mupdf_target) ok= ok && mupdf_pdf_saved ();
+#else
+  (void) mupdf_target;
+#endif
 
 #ifdef USE_GS
   // through Ghostscript, the target is written by a conversion: an old
@@ -382,7 +702,9 @@ edit_main_rep::print_doc (url name, bool conform, int first, int last) {
     ok= ok && exists (orig);
   }
   if (ok && (ps || pdf))
-    if (get_preference ("texmacs->pdf:check", "off") == "on") {
+    // (not the PDF which pdf-tag-check makes for itself)
+    if (get_preference ("texmacs->pdf:check", "off") == "on" &&
+        get_env ("TEXMACS_PDF_TAG_CHECK") != "1") {
 # if QT_VERSION >= 0x060000
       system_wait ("Checking exported file '" *
 		   as_string (tail (orig)) * "' for correctness");
@@ -402,7 +724,9 @@ edit_main_rep::print_to_file (url name, string first, string last) {
     set_message (concat ("Could not save ",
                          verbatim (as_string (name, URL_SYSTEM))),
                  "print to file");
-  else set_message ("Done printing", "print to file");
+  // (pdf-tag-check says what it found instead)
+  else if (get_env ("TEXMACS_PDF_TAG_CHECK") != "1")
+    set_message ("Done printing", "print to file");
 }
 
 void

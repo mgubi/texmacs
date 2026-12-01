@@ -163,7 +163,14 @@
   (cond ((tree? cmd)
 	 (kbd-find-rev-binding (tree->stree cmd)))
 	((string? cmd)
-	 (with l (kbd-get-rev (object->string (string->object cmd)))
+	 ;; the command as it is first: a string which Scheme cannot read,
+	 ;; such as "|" on Chez (<shortcut|\|> in the manual), is a key
+	 ;; binding of a string (#947)
+	 (with l (or (kbd-get-rev cmd)
+		     (catch #t
+		       (lambda ()
+			 (kbd-get-rev (object->string (string->object cmd))))
+		       (lambda args #f)))
 	   (and l (nnull? l) (string? (car l)) (string->tmstring (car l)))))
 	(else #f)))
 
@@ -252,15 +259,23 @@
     (if (string? action)
 	(with help (if (null? opt) "" (car opt))
 	  `(kbd-binding (list ,@conds) ,key ,action ,help))
-	`(kbd-binding (list ,@conds) ,key (lambda () ,action ,@opt) ""))))
+	`(kbd-binding (list ,@conds) ,key
+                      ,(tm-thunk-with-source (cons action opt)) ""))))
 
 (define (kbd-map-body conds l)
   (cond ((null? l) '())
 	((symbol? (car l))
 	 (kbd-map-body (ctx-add-condition conds 0 (car l)) (cdr l)))
 	((and (pair? (car l)) (== (caar l) :profile))
-	 (if (not (has-look-and-feel? (cdar l))) '((noop))
-	     (kbd-map-body conds (cdr l))))
+         (if (chez-scheme?)
+             ;; tested when the module is loaded, not when it is compiled
+             (with body (kbd-map-body conds (cdr l))
+               (if (null? body) '((noop))
+                   `((if (has-look-and-feel? ',(cdar l))
+                         (begin ,@body)
+                         (noop)))))
+             (if (not (has-look-and-feel? (cdar l))) '((noop))
+                 (kbd-map-body conds (cdr l)))))
 	((and (pair? (car l)) (keyword? (caar l)))
 	 (kbd-map-body (kbd-add-condition conds (car l)) (cdr l)))
 	(else (map (lambda (x) (kbd-map-one conds x)) l))))

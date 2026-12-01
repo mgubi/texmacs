@@ -57,7 +57,7 @@ CXXRESVG = @RESVG_CFLAGS@
 
 LD = @CXX@
 LDFLAGS = @LDFLAGS@ @CONFIG_BFLAGS@ @QT_LDFLAGS@ $(CXXPROFILE) $(CXXSANITIZERS)
-LIBS = @GUILE_STATIC@ @SPARKLE_LIBS@ @MUPDF_LIBS@ @LIBS@ 
+LIBS = @GUILE_STATIC@ @SPARKLE_LIBS@ @MUPDF_LIBS@ @LIBS@ @CHEZ_LIBS@
 LDSTATIC = @CONFIG_BSTATIC@
 LDSHARED = @CONFIG_BSHARED@
 LDPATH = @CONFIG_BPATH@
@@ -69,6 +69,7 @@ LDVUE = @VUE_LDFLAGS@
 LDQTWK = $(LDQT)
 LDGUI = $(LD@CONFIG_GUI@)
 LDGNUTLS= @GNUTLS_LDFLAGS@
+LDFREETYPE= @FREETYPE_LIBS@
 LDLIBCURL= @LIBCURL_LDFLAGS@
 LDRESVG = @RESVG_LDFLAGS@ @RESVG_LIBS@
 
@@ -90,6 +91,12 @@ GLUE_DEPS = Objects/s7-run
 # the vendored femtolisp (Scheme/Femtolisp/fl_core.c, fl_llt.c) finds the
 # headers of its library llt by their names alone
 SCHEME_C_FLAGS = -IScheme/Femtolisp/femtolisp/llt -w
+else ifeq ($(SCHEME_DIR),Chez)
+# the glue generators also run on the S7 interpreter of Scheme/Glue/s7-run.c;
+# Chez itself turns the same specifications into its static FFI glue
+GLUE_BIN = $(CURDIR)/Objects/s7-run
+GLUE_DEPS = Objects/s7-run
+GLUE_CHEZ = Scheme/Chez/glue_chez.cpp
 else
 GLUE_BIN = $(GUILE_BIN)
 GLUE_DEPS =
@@ -539,7 +546,13 @@ TEXMACS_OPEN_objects := $(texmacs_open_obj) Objects/tm_ostream.o Objects/fast_al
 
 # NOTE: not $(LDPATH) (-Wl,-rpath, on Linux) alone, which took the first
 # option of $(LDGUI) for its path (-L<the SDL3 of the Vue port>)
-link_options:=-L$(tmsrc)/lib -lm $(LDGUI) $(LDICONV) $(CXXFLAGS)\
+# NOTE: FreeType before $(LDGUI): the QtGui of the official Qt for macOS
+# (6.11) exports the functions of its own FreeType, and the linker of macOS
+# binds each symbol to the first library which has it: TeXmacs then used
+# that FreeType for most functions and its own for the others, and found no
+# emoji (the suite emoji, #972); $(LIBS) still has it, for the other linkers;
+# only its -l options: its -L stay in $(LDFLAGS), after those of $(LDGUI)
+link_options:=-L$(tmsrc)/lib -lm $(LDFREETYPE) $(LDGUI) $(LDICONV) $(CXXFLAGS)\
    $(LDAXEL) $(LDCAIRO) $(LDSQLITE3) $(LDGNUTLS) $(LDLIBCURL) $(LDRESVG) @SPARKLE_LDFLAGS@
 
 
@@ -584,10 +597,14 @@ Objects/s7-run: Scheme/Glue/s7-run.c Scheme/S7/s7.c Scheme/S7/s7.h
 	$(CC) -O1 -DWITH_C_LOADER=0 -IScheme/S7 Scheme/Glue/s7-run.c Scheme/S7/s7.c -lm -o $@
 
 GLUE: $(gluesrc)/glue_basic.cpp $(gluesrc)/glue_editor.cpp $(gluesrc)/glue_server.cpp \
-      $(gluesrc)/glue_treesit.cpp $(gluesrc)/glue_lsp.cpp
+      $(gluesrc)/glue_treesit.cpp $(gluesrc)/glue_lsp.cpp $(GLUE_CHEZ)
 	$(RM) Objects/glue.o
 
-.PHONY: GLUE Scheme/Glue/glue_%.cpp $(gluesrc)/glue_basic.cpp $(gluesrc)/glue_editor.cpp $(gluesrc)/glue_server.cpp $(gluesrc)/glue_treesit.cpp $(gluesrc)/glue_lsp.cpp
+# the table of the glue routines, which boot-chez.scm defines when it is loaded
+Scheme/Chez/glue_chez.cpp: $(gluesrc)/build-glue-basic.scm $(gluesrc)/build-glue-editor.scm $(gluesrc)/build-glue-server.scm $(gluesrc)/build-glue-treesit.scm $(gluesrc)/build-glue-lsp.scm Scheme/Chez/build-glue-chez.scm
+	cd .. && @CHEZ_BIN@ --script src/Scheme/Chez/build-glue-chez.scm .
+
+.PHONY: GLUE Scheme/Glue/glue_%.cpp $(gluesrc)/glue_basic.cpp $(gluesrc)/glue_editor.cpp $(gluesrc)/glue_server.cpp $(gluesrc)/glue_treesit.cpp $(gluesrc)/glue_lsp.cpp $(GLUE_CHEZ)
 
 $(gluesrc)/glue_basic.cpp: $(gluesrc)/build-glue.scm
 $(gluesrc)/glue_editor.cpp: $(gluesrc)/build-glue.scm 

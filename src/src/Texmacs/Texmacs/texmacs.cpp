@@ -32,6 +32,7 @@
 #include "tm_window.hpp"
 #include "client_server.hpp"
 #include "mcp_stdio.hpp"
+#include "scheme.hpp"
 
 #if defined(QTWKTEXMACS)
 #include "Qtwk/QTWKApplication.hpp"
@@ -73,6 +74,11 @@ bool open_mode= false;
 string open_mode_url;
 bool tls_no_verify= false;
 string extra_init_cmd;
+#ifdef USE_CHEZ
+// -compile-modules: compile TeXmacs/progs to Chez modules, then quit
+static bool compile_modules_mode= false;
+static string compile_modules_script= "";
+#endif
 bool exec_exit= true;
 bool quit_at_end= false;
 void server_start ();
@@ -113,10 +119,64 @@ test_routines () {
 * Clean exit on segmentation faults
 ******************************************************************************/
 
+#ifndef OS_MINGW
+#include <pthread.h>
+#include <string.h>
+static pthread_t segfault_thread;
+static volatile sig_atomic_t segfault_handling= 0;
+
+static void
+fatal_segfault (int sig_num, const char* msg) {
+  ssize_t r= write (2, msg, strlen (msg));
+  (void) r;
+  signal (sig_num, SIG_DFL);
+  raise (sig_num);
+  _exit (128 + sig_num);
+}
+#endif
+
 void 
 clean_exit_on_segfault (int sig_num) {
   (void) sig_num;
+#ifndef OS_MINGW
+  // only the thread of the event loop can recover by an exception;
+  // a fault in another thread (e.g. an AppKit thread) ends the process
+  if (!pthread_equal (pthread_self (), segfault_thread))
+    fatal_segfault (sig_num, "\nTeXmacs] Fatal error, segmentation fault "
+                             "outside the main thread\n");
+  // SA_NODEFER: a fault while the crash report is made would recurse
+  if (segfault_handling)
+    fatal_segfault (sig_num, "\nTeXmacs] Fatal error, segmentation fault "
+                             "while handling a segmentation fault\n");
+  segfault_handling= 1;
+  try {
+    FAILED ("segmentation fault");
+  }
+  catch (...) {
+    segfault_handling= 0;
+    throw;
+  }
+#else
   FAILED ("segmentation fault");
+#endif
+}
+
+static void
+install_segfault_handler () {
+#ifdef OS_MINGW
+  signal (SIGSEGV, clean_exit_on_segfault);
+#else
+  // the handler is left by an exception, so the signal mask is never
+  // restored: SA_NODEFER keeps SIGSEGV unblocked while it runs, else
+  // only the first fault could be recovered (#996)
+  segfault_thread= pthread_self ();
+  struct sigaction sa;
+  memset (&sa, 0, sizeof (sa));
+  sa.sa_handler= clean_exit_on_segfault;
+  sigemptyset (&sa.sa_mask);
+  sa.sa_flags= SA_NODEFER;
+  sigaction (SIGSEGV, &sa, NULL);
+#endif
 }
 
 void
@@ -449,9 +509,15 @@ set_global_options  (int argc, char** argv)  {
         if (i<argc) {
           url in  ("$PWD", argv[i-1]);
           url out ("$PWD", argv[ i ]);
+          // a file which could not be loaded (no converter from its
+          // format, or a converter which failed, or no file) is not
+          // converted: the current buffer would be exported in its place;
+          // the next commands still run
           my_init_cmds= my_init_cmds * " " *
-            "(load-buffer " * scm_quote (as_string (in)) * " :strict) " *
-            "(export-buffer " * scm_quote (as_string (out)) * ")";
+            "(when (not (convert-file " * scm_quote (as_string (in)) * " " *
+            scm_quote (as_string (out)) * ")) " *
+            "(display* \"TeXmacs] could not load \" " *
+            scm_quote (as_string (in)) * " \"\\n\"))";
         }
       }
       else if ((s == "-x") || (s == "-execute")) {
@@ -504,6 +570,11 @@ set_global_options  (int argc, char** argv)  {
                (s == "-delete-server-data") || (s == "-delete-databases") ||
 	       (s == "-headless") || (s == "-H") || s == "-open");
       else if (s == "-tls-no-verify") tls_no_verify= true;
+#ifdef USE_CHEZ
+      else if (s == "-compile-modules" || s == "-recompile-modules") {
+        if (i + 1 < argc && argv[i + 1][0] != '-') i++;
+      }
+#endif
       else if (s == "-build-manual") {
         // the manual and the test suites quit when they are done
         if (i+1<argc) exec_exit= false;
@@ -533,7 +604,8 @@ set_global_options  (int argc, char** argv)  {
         cout << "  -fn [font] Set the default TeX font\n";
         cout << "  -g [geom]  Set geometry of window in pixels\n";
         cout << "  -h         Display this help message\n";
-        cout << "  -H         Run TeXmacs in headless mode\n";
+        cout << "  -H         Run TeXmacs in headless mode (also -headless): it quits\n";
+        cout << "             after the commands and the files, unless -X is given\n";
         cout << "  -i [file]  Specify scheme initialization file\n";
         cout << "  --mcp      Serve the Model Context Protocol on stdin and stdout\n";
         cout << "  -p         Get the TeXmacs path\n";
@@ -545,6 +617,8 @@ set_global_options  (int argc, char** argv)  {
         cout << "  -V         Show some informative messages\n";
         cout << "  -W [i] [o] Recursively convert directory into website\n";
         cout << "  -x [cmd]   Execute scheme command\n";
+        cout << "  -X         Do not quit after the commands and the files (headless mode),\n";
+        cout << "             e.g. for a script with delayed actions or a server\n";
         cout << "  --tls-no-verify  Skip TLS certificate verification\n";
         cout << "  -Oc        TeX characters bitmap clipping off\n";
         cout << "  +Oc        TeX characters bitmap clipping on (default)\n";
@@ -558,6 +632,26 @@ set_global_options  (int argc, char** argv)  {
       url u= url_system (s);
       if (!is_rooted (u)) u= resolve (url_pwd (), "") * u;
       string b= scm_quote (as_string (u));
+      // an existing file is named as it is: a*b.tm or a:b.tm is not a
+      // pattern nor a list of paths (#905); other arguments are parsed
+      // (a url, a file still to be made)
+#ifndef OS_MINGW
+      string path= s;
+      if (N(path) > 0 && path[0] != '/') {
+        // (get_env gives HOME for an unset PWD, as url_pwd: the directory
+        // of the process is the one where the name was typed)
+        const char* env_pwd= getenv ("PWD");
+        string pwd= (env_pwd == NULL)? string (""): string (env_pwd);
+        if (pwd == "") {
+          char buf[4096];
+          if (getcwd (buf, sizeof (buf)) != NULL) pwd= string (buf);
+        }
+        path= (pwd == ""? string ("."): pwd) * "/" * path;
+      }
+      url lit= url_system_literal (path);
+      if (u != lit && is_rooted (lit, "default") && is_regular (lit))
+        b= "(system-literal->url " * scm_quote (as_system_string (lit)) * ")";
+#endif
       string cmd= "(load-buffer " * b * " " * where * ")";
       where= " :new-window";
       // with the commands of -x and -c, in the order of the command line
@@ -646,6 +740,18 @@ TeXmacs_main (int argc, char** argv) {
 #else
     server sv;
 #endif
+#ifdef USE_CHEZ
+    if (compile_modules_mode) {
+      url script= "$TEXMACS_PATH/../src/Scheme/Chez/compile-texmacs.scm";
+      if (compile_modules_script != "") script= url (compile_modules_script);
+      cout << "TeXmacs] Executing module compiler: " << concretize (script) << LF;
+      exec_file (script);
+      // compile-texmacs.scm normally quits itself; here when it raised
+      bool ok= as_bool (eval ("(and (top-level-bound? 'compile-modules-succeeded?)"
+                              " compile-modules-succeeded?)"));
+      exit (ok? 0: 1);
+    }
+#endif
   
     // append commands to open standard welcome messages if needed
 #ifdef TAUTEXMACS
@@ -683,7 +789,7 @@ TeXmacs_main (int argc, char** argv) {
   
     if (DEBUG_STD) debug_boot << "Starting event loop...\n";
     texmacs_started= true;
-    if (!disable_error_recovery) signal (SIGSEGV, clean_exit_on_segfault);
+    if (!disable_error_recovery) install_segfault_handler ();
 
     // allow docker stop to work
     signal (SIGTERM, clean_exit_on_sigterm);
@@ -845,6 +951,15 @@ immediate_options (int argc, char** argv) {
       mkdir (url_system (sys));
       mcp_stdio_setup (sys * "/mcp.log");
     }
+#ifdef USE_CHEZ
+    else if (s == "-compile-modules" || s == "-recompile-modules") {
+      headless_mode= true;
+      compile_modules_mode= true;
+      if (s == "-recompile-modules") set_env ("TEXMACS_RECOMPILE_ALL", "1");
+      if (i + 1 < argc && argv[i + 1][0] != '-')
+        compile_modules_script= argv[++i];
+    }
+#endif
     else if (s == "-log-file" && i + 1 < argc) {
       i++;
       char* log_file = argv[i];

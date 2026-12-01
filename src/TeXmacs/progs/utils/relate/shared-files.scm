@@ -22,7 +22,8 @@
 (texmacs-module (utils relate shared-files)
   (:use (utils relate live-document)
         (utils relate live-connection)
-        (texmacs texmacs tm-files)))
+        (texmacs texmacs tm-files)
+        (version version-edit)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tables, records, switches
@@ -326,7 +327,7 @@
   ;; s7 prints at most 40 elements of a list unless print-length is raised: a
   ;; document of more than 40 blocks was cut when it was sent
   (if (s7-scheme?)
-      (let-temporarily (((*s7* 'print-length) 9223372036854775807))
+      (let-temporarily (((*s7* 'print-length) (ash 1 40)))
         (object->string msg))
       (object->string msg)))
 
@@ -688,6 +689,23 @@
 
 (tm-define (shared-notify event t mod)
   (:secure #t)
+  (when (and (== event 'announce) (!= (modification-type mod) 'set-cursor)
+             (not (busy-versioning?)) (not sf-own-edit?))
+    ;; (an edit inside the block of a resolved proposal, by hand or by a
+    ;; participant: the block no longer stands for the proposal, see
+    ;; proposals-untag!)
+    (catch #t
+      (lambda ()
+        (let ((p (modification-path mod)))
+          (when (and (pair? p) (pair? (cdr p)) (integer? (car p))
+                     (< (car p) (tree-arity t)))
+            (let* ((b (tree-ref t (car p))) (n (tree-note b)))
+              (when (string-starts? n "agent-proposal ")
+                (and-with buf (path->buffer (tree->path t))
+                  (and-with key (ahash-ref sf-by-buffer (url->string buf))
+                    (and-with sf (ahash-ref sf-table key)
+                      (proposals-note-edit! sf b n)))))))))
+      (lambda args (noop))))
   (when (and (not sf-applying?) (== event 'announce)
              (!= (modification-type mod) 'set-cursor))
     (and-with buf (path->buffer (tree->path t))
@@ -697,7 +715,10 @@
             (sf-put! sf 'collect
                      (cons (patch-pair (prefix-mod 1 m)
                                        (prefix-mod 1 (modification-invert m t)))
-                           (sf-get sf 'collect)))))))))
+                           (sf-get sf 'collect))))
+          ;; (an undo, a redo or a cancellation: the blocks of the
+          ;; proposals may be copies put back, see proposals-after-history!)
+          (when (busy-versioning?) (sf-put! sf 'prop-history #t)))))))
 
 (define (take-local-patch sf)
   ;; the local changes since the last time: a patch, or #f
@@ -795,6 +816,7 @@
       (sf-put! sf 'lock #f))
     (and-with obs (sf-get sf 'observer)
       (catch #t (lambda () (tree-pointer-detach obs)) (lambda args #f)))
+    (proposals-forget! sf #f)
     (ahash-remove! sf-table key)
     (ahash-remove! sf-by-buffer (url->string (sf-buffer sf)))
     (live-forget-all key)))
@@ -859,7 +881,7 @@
 (tm-define (shared-file-pending-count name)
   (:synopsis "The number of proposals of agents waiting for the person on @name")
   (with l (or (shared-proposals name) '())
-    (length (list-filter l (lambda (e) (== (cadr e) "pending"))))))
+    (length (list-filter l (lambda (e) (and (== (cadr e) "pending") (>= (caddr e) 0)))))))
 
 (tm-define (shared-file-footer-text name)
   (:synopsis "The text the footer shows for the shared file @name, or #f (nothing for a file hosted alone)")
@@ -979,7 +1001,7 @@
 ;; document, and the one at the cursor (the block with the cursor)
 (define (pending-by-index name)
   (list-sort (list-filter (or (shared-proposals name) '())
-                          (lambda (e) (== (cadr e) "pending")))
+                          (lambda (e) (and (== (cadr e) "pending") (>= (caddr e) 0))))
              (lambda (a b) (< (caddr a) (caddr b)))))
 
 (define (cursor-block-index)
@@ -1554,8 +1576,11 @@
                   ((== range 'bad)
                    (list 'refuse (list "patch" "code" "the patch does not keep the document a sequence of blocks")))
                   ((list-or (map version-tag-in? (blocks-stree old (car range) (cadr range))))
-                   (list 'refuse (list "pending" "mode"
-                                       "the blocks hold version markup (a pending proposal): resolve or withdraw it first")))
+                   (list 'refuse
+                         (list "pending" "mode"
+                               (if (proposal-in-range? sf (car range) (cadr range))
+                                   "the blocks hold version markup (a pending proposal): resolve or withdraw it first"
+                                   "the blocks hold version markup that no proposal of this host covers (a former host's proposal, or the person's comparison): only the person can resolve it, with Version > Retain"))))
                   (else
                     (let ((viol (agent-filter u old new range)))
                       (cond ((pair? viol) (cons 'refuse viol))
@@ -1627,6 +1652,49 @@
 (define (prop-get pr k) (ahash-ref pr k))
 (define (prop-put! pr k v) (ahash-set! pr k v))
 
+(define sf-own-edit? #f)   ; the host changes the proposals itself
+
+(define (proposals-note-edit! sf b n)
+  ;; the block @b with the note @n is edited (in the observer, before the
+  ;; change): when its proposal is resolved, its note goes at the next poll
+  (let ((pr (list-find (or (sf-get sf 'proposals) '())
+                       (lambda (x) (and (not (list? x)) (== (proposal-note x) n))))))
+    (when (and pr (not (proposal-pending? pr)))
+      (sf-put! sf 'prop-edited (cons b (or (sf-get sf 'prop-edited) '()))))))
+
+(define (proposals-untag! sf)
+  ;; the blocks of resolved proposals edited in place no longer have their
+  ;; note (an undo of the edit does not bring it back: the block stays)
+  (let ((l (or (sf-get sf 'prop-edited) '())) (body (sf-body sf)))
+    (sf-put! sf 'prop-edited '())
+    (for (b l)
+      (when (and (tree? b) (not (tm-is? b 'uninit))
+                 (let ((up (tree-up b))) (and up (tree-eq? up body))))
+        (let* ((n (tree-note b))
+               (pr (list-find (or (sf-get sf 'proposals) '())
+                              (lambda (x) (and (not (list? x)) (== (proposal-note x) n))))))
+          (when (and pr (not (proposal-pending? pr)))
+            (tree-set-note b "")))))))
+
+(define (proposal-own-markup? pr t)
+  ;; is the version markup in the block @t that of @pr? Its differences are
+  ;; among those made with it (by their content), at most as many
+  (let ((l (map tm->stree (version-nodes t))))
+    (and (pair? l)
+         (<= (length l) (length (or (prop-get pr 'vnodes) '())))
+         (let loop ((l l) (rest (or (prop-get pr 'vnodes) '())))
+           (cond ((null? l) #t)
+                 ((member (car l) rest)
+                  (loop (cdr l) (let del ((r rest))
+                                  (if (equal? (car r) (car l)) (cdr r)
+                                      (cons (car r) (del (cdr r)))))))
+                 (else #f))))))
+
+(define (proposal-note pr)
+  ;; the note of the block of @pr (tree-note), which the copies kept by the
+  ;; history have too; it is on that block only
+  (string-append "agent-proposal " (prop-get pr 'id)))
+
 (define (proposal-tree sf pr)
   ;; the block of the proposal, or #f when it is not in the document
   (let ((t (tree-pointer->tree (prop-get pr 'ptr))) (body (sf-body sf)))
@@ -1635,8 +1703,20 @@
          t)))
 
 (define (proposal-index sf pr)
+  ;; (-1 for a pending proposal whose block is lost, until the next poll)
   (let ((t (proposal-tree sf pr)))
-    (if t (tree-index t) (or (prop-get pr 'index) -1))))
+    (cond (t (tree-index t))
+          ((proposal-pending? pr) -1)
+          (else (or (prop-get pr 'index) -1)))))
+
+(define (proposal-in-range? sf p n)
+  ;; does a pending proposal of this host have its block among the blocks
+  ;; p..p+n-1 (n = 0: an insertion before p)?
+  (list-or (map (lambda (pr)
+                  (and (proposal-pending? pr)
+                       (with i (proposal-index sf pr)
+                         (and (>= i p) (< i (+ p (max n 1)))))))
+                (or (sf-get sf 'proposals) '()))))
 
 (define (proposal-find sf id)
   (with l (list-filter (or (sf-get sf 'proposals) '()) (lambda (pr) (== (prop-get pr 'id) id)))
@@ -1652,11 +1732,14 @@
       (let ((blocks (resolved-blocks (tm->stree t) (if (== which 'new) 1 0)))
             (parent (tree-up t)) (i (tree-index t)))
         (prop-put! pr 'index i)
+        (prop-put! pr 'retained '())
         (with-buffer (sf-buffer sf)
           (start-editing)
           (cond ((null? blocks) (tree-remove parent i 1))
                 (else
                   (tree-assign t (stree->tree (car blocks)))
+                  ;; (the block kept is that of the proposal: its note)
+                  (tree-set-note (tree-ref parent i) (proposal-note pr))
                   (when (pair? (cdr blocks))
                     (tree-var-insert parent (+ i 1)
                                      (stree->tree (cons 'document (cdr blocks)))))))
@@ -1679,36 +1762,317 @@
   (:synopsis "The person on @name: accept (which = new) or reject (old) the proposal @id")
   (and-with sf (sf-by-name name)
     (and (sf-host? sf)
+         (begin (proposals-after-history! sf) #t)
          (with pr (proposal-find sf id)
            (and pr (proposal-pending? pr)
-                (begin
-                  (proposal-resolve! sf pr which (if (== which 'new) "accepted" "rejected"))
+                ;; (not a proposal whose block is lost: nothing to resolve)
+                (proposal-tree sf pr)
+                (let* ((k (if (== which 'new) 1 0))
+                       (present (length (version-nodes (proposal-tree sf pr))))
+                       (ks (map cdr (choices-still-made pr (or (prop-get pr 'retained) '()) present)))
+                       (n (+ (length ks) present)))
+                  ;; (after a choice of the Version tools for some differences)
+                  (proposal-resolve! sf pr which
+                                     (cond ((< n (or (prop-get pr 'ndiffs) n)) "resolved")
+                                           ((nnull? (list-filter ks (lambda (x) (!= x k)))) "resolved")
+                                           ((== k 1) "accepted")
+                                           (else "rejected")))
                   #t))))))
 
-(define (proposals-classify! sf pr)
-  ;; the markup of a pending proposal is gone (the person used the Version
-  ;; tools, or edited): was the new or the old version kept?
-  (let* ((body (sf-body sf))
-         (sts (map tm->stree (tree-children body)))
-         (has (lambda (seq)
-                (let ((n (length seq)))
-                  (and (> n 0) (>= (length sts) n)
-                       (let loop ((l sts))
-                         (cond ((< (length l) n) #f)
-                               ((equal? (sublist l 0 n) seq) #t)
-                               (else (loop (cdr l))))))))))
+;; The person may resolve a proposal with the Version tools (the Review bar,
+;; Retain, Retain all), which do not go through shared-proposal-resolve!:
+;; version-retain and version-retain-all are overloaded below and record the
+;; outcome at the source, for the markup of the proposals they resolve (the
+;; version kept of each difference, found before the tool changes the tree).
+;; A proposal with several differences is accepted when the new version of
+;; each was kept, rejected when the old one, else resolved. When the markup
+;; disappears otherwise (deleted, typed over), the host compares the blocks
+;; (with adjacent strings joined) with both versions. The host looks only
+;; when the document changed (a new live state). An undo that brings back
+;; the markup of a resolved proposal makes it pending again (its block is
+;; found by its note, see proposals-after-history!). A proposal whose block is
+;; lost is never followed by its content: while the document holds other
+;; version markup (the person compared it with a file), its outcome is
+;; "resolved" (#867).
+
+(define (block-normalize st)
+  ;; @st with nested concatenations flattened and adjacent strings joined
+  (define (flat l)
+    (cond ((null? l) l)
+          ((and (pair? (car l)) (eq? (car (car l)) 'concat))
+           (flat (append (cdr (car l)) (cdr l))))
+          ((equal? (car l) "") (flat (cdr l)))
+          ((and (string? (car l)) (pair? (cdr l)) (string? (cadr l)))
+           (flat (cons (string-append (car l) (cadr l)) (cddr l))))
+          (else (cons (car l) (flat (cdr l))))))
+  (cond ((not (pair? st)) st)
+        ((eq? (car st) 'concat)
+         (with l (flat (map block-normalize (cdr st)))
+           (cond ((null? l) "")
+                 ((null? (cdr l)) (car l))
+                 (else (cons 'concat l)))))
+        (else (cons (car st) (map block-normalize (cdr st))))))
+
+(define (proposals-classify! sf pr foreign?)
+  ;; the markup of a pending proposal is gone, not by the Version tools (the
+  ;; person edited): was the new or the old version kept? An empty version
+  ;; counts as kept when the other one is gone. While the document holds
+  ;; other version markup (@foreign?: the proposal may be inside it), the
+  ;; neutral "resolved"
+  (let* ((sts (map (lambda (t) (block-normalize (tm->stree t)))
+                   (tree-children (sf-body sf))))
+         (n (length sts))
+         (new (map block-normalize (prop-get pr 'new)))
+         (old (map block-normalize (prop-get pr 'old)))
+         (has? (lambda (seq)
+                 (let ((m (length seq)))
+                   (let loop ((l sts) (k n))
+                     (and (>= k m)
+                          (or (equal? (list-head l m) seq)
+                              (loop (cdr l) (- k 1)))))))))
     (prop-put! pr 'status
-               (cond ((has (prop-get pr 'new)) "accepted")
-                     ((has (prop-get pr 'old)) "rejected")
+               (cond (foreign? "resolved")
+                     ((and (pair? new) (has? new)) "accepted")
+                     ((and (pair? old) (has? old)) "rejected")
+                     ((null? new) "accepted")
+                     ((null? old) "rejected")
                      (else "resolved")))))
 
+(define (proposals-classify-noted! sf pr)
+  ;; as proposals-classify!, after an undo or a redo: only the blocks from
+  ;; the block with the note of @pr are compared with its versions (an undo
+  ;; or a redo may bring back an equal block elsewhere); without that block
+  ;; (its block was replaced or removed), the neutral "resolved"
+  (let* ((l (tree-children (sf-body sf)))
+         (t (list-find l (lambda (u) (== (tree-note u) (proposal-note pr)))))
+         (sts (if t (map (lambda (u) (block-normalize (tm->stree u)))
+                         (list-tail l (tree-index t)))
+                  '()))
+         (new (map block-normalize (prop-get pr 'new)))
+         (old (map block-normalize (prop-get pr 'old)))
+         (at? (lambda (seq)
+                (and (pair? seq) (>= (length sts) (length seq))
+                     (equal? (list-head sts (length seq)) seq)))))
+    (prop-put! pr 'status
+               (cond ((at? new) "accepted")
+                     ((at? old) "rejected")
+                     (else "resolved")))))
+
+(define (stree-version-count st)
+  ;; the number of outermost version markups in the stree @st
+  (cond ((not (pair? st)) 0)
+        ((memq (car st) '(version-both version-old version-new)) 1)
+        (else (apply + (map stree-version-count (cdr st))))))
+
+(define (version-nodes t)
+  ;; the outermost version markup in @t (@t included), as the Version tools
+  ;; find it
+  (cond ((tree-atomic? t) '())
+        ((version-context? t) (list t))
+        (else (apply append (map version-nodes (tree-children t))))))
+
+(define (node-in? t l) (list-or (map (lambda (u) (tree-eq? u t)) l)))
+
+(define (retain-choice t which)
+  ;; the version (0 old, 1 new) of the markup @t that the Version tools keep
+  ;; for @which (as version-retain-version* in version-edit.scm)
+  (cond ((number? which) which)
+        ((tree-is? t 'version-old) 0)
+        ((and (tree-is? t 'version-both) (== which 'current-old)) 0)
+        (else 1)))
+
+(define (choices-still-made pr old present)
+  ;; the choices @old of the Version tools for differences of @pr that are no
+  ;; longer in its markup, when @present differences are: an undo that brought
+  ;; differences back undid the newest choices (undo goes back in time)
+  (let ((keep (max 0 (- (or (prop-get pr 'ndiffs) 0) present))))
+    (if (> (length old) keep) (list-tail old (- (length old) keep)) old)))
+
+(define (proposals-retain sf nodes which thunk)
+  ;; the Version tools keep the version @which of the markup @nodes (#t: all
+  ;; of it) when @thunk runs: note the outcome of the proposals concerned
+  (let* ((pend (list-filter
+                (map (lambda (pr)
+                       (with t (and (proposal-pending? pr) (proposal-tree sf pr))
+                         (and t (list pr t (tree-index t)))))
+                     (or (sf-get sf 'proposals) '()))
+                identity))
+         (touched
+          (list-filter
+           (map (lambda (x)
+                  (let* ((pr (car x)) (t (cadr x))
+                         (all (version-nodes t))
+                         (hit (if (== nodes #t) all
+                                  (list-filter all (lambda (u) (node-in? u nodes)))))
+                         (choices (map (lambda (u) (cons u (retain-choice u which))) hit))
+                         (whole? (and (= (length hit) (length all)) (pair? hit)))
+                         ;; the blocks that a whole block of markup becomes
+                         (block? (and whole? (null? (cdr hit)) (tree-eq? (car hit) t)))
+                         (delta (if block?
+                                    (- (length (prop-get pr (if (== (cdar choices) 1) 'new 'old))) 1)
+                                    0)))
+                    (and (nnull? hit) (list pr (length all) choices whole? (caddr x) delta block?))))
+                pend)
+           identity))
+         (body0 (sf-body sf))
+         (arity (+ (tree-arity body0) (apply + (map (lambda (e) (list-ref e 5)) touched))))
+         (r (with-global sf-own-edit? #t (thunk))))
+    (for (e touched)
+      (let* ((pr (car e)) (hit (caddr e))
+             (old (list-filter (or (prop-get pr 'retained) '())
+                               (lambda (c) (not (node-in? (car c) (map car hit))))))
+             (done (append hit (choices-still-made pr old (cadr e)))))
+        (if (not (cadddr e))
+            (prop-put! pr 'retained done)
+            (let ((ks (map cdr done)))
+              ;; (kept: an undo may bring differences back, see
+              ;; proposals-after-history!; choices-still-made keeps those
+              ;; still made)
+              (prop-put! pr 'retained done)
+              (prop-put! pr 'status
+                         (cond ((< (length ks) (or (prop-get pr 'ndiffs) 0))
+                                ;; a difference went away without a choice
+                                "resolved")
+                               ((list-and (map (lambda (k) (== k 1)) ks)) "accepted")
+                               ((list-and (map (lambda (k) (== k 0)) ks)) "rejected")
+                               (else "resolved")))
+              (sf-put! sf 'prop-changed #t)))))
+    ;; keeping a version made of blocks makes the body again (tree-normalize
+    ;; in version-edit.scm), and the other pending proposals lose their
+    ;; block: found again at their index, shifted by the blocks that the
+    ;; resolved ones became, when the count of the blocks agrees
+    (let ((body (sf-body sf)))
+      (when (= (tree-arity body) arity)
+        (for (x pend)
+          (let ((pr (car x)) (i (caddr x)))
+            (when (and (proposal-pending? pr) (not (proposal-tree sf pr)))
+              (let ((j (+ i (apply + (map (lambda (e) (if (and (cadddr e) (< (list-ref e 4) i)) (list-ref e 5) 0))
+                                          touched)))))
+                (when (and (>= j 0) (< j (tree-arity body))
+                           (version-tag-in? (tm->stree (tree-ref body j))))
+                  (proposal-attach! sf pr (tree-ref body j))
+                  ;; (a copy of its block: its note again)
+                  (tree-set-note (tree-ref body j) (proposal-note pr))))))))
+      ;; the first block kept of a whole block of markup is the block of
+      ;; its proposal, with its note (a redo puts it back with it)
+      (when (= (tree-arity body) arity)
+        (for (e touched)
+          (when (and (list-ref e 6) (>= (list-ref e 5) 0))
+            (let ((j (+ (list-ref e 4)
+                        (apply + (map (lambda (f) (if (and (cadddr f) (< (list-ref f 4) (list-ref e 4))) (list-ref f 5) 0))
+                                      touched)))))
+              (when (< j (tree-arity body))
+                (tree-set-note (tree-ref body j) (proposal-note (car e)))))))))
+    r))
+
+(define (proposal-attach! sf pr t)
+  ;; the pointer of @pr on its block @t
+  (catch #t (lambda () (tree-pointer-detach (prop-get pr 'ptr))) (lambda args #f))
+  (prop-put! pr 'ptr (tree->tree-pointer t))
+  (prop-put! pr 'index (tree-index t)))
+
+;; Undo and redo (#957). An undo or a redo puts back copies of the trees
+;; that a change removed, so the pointer of a proposal does not follow its
+;; block there; the copies kept by the history have the note of the block
+;; (proposal-note), which is set when the proposal is made and is on that
+;; block only. After a change of the history, a pending proposal whose
+;; block is lost goes to the block with its note, and a resolved one whose
+;; block comes back with version markup is pending again (its resolution
+;; was undone). Nothing else is taken from the notes: the outcome of a
+;; proposal resolved again is found as usual (by the Version tools, Tools >
+;; Agents, or from the blocks when its markup goes away otherwise).
+
+(define (proposals-after-history! sf)
+  (proposals-untag! sf)
+  (when (sf-get sf 'prop-history)
+    (sf-put! sf 'prop-history #f)
+    (when (sf-host? sf)
+      (let ((h (make-ahash-table))
+            (body (sf-body sf)))
+        (for (t (tree-children body))
+          (let ((n (tree-note t)))
+            (when (and (string-starts? n "agent-proposal ") (not (ahash-ref h n)))
+              (ahash-set! h n t))))
+        (for (pr (list-filter (or (sf-get sf 'proposals) '()) (lambda (x) (not (list? x)))))
+          (let ((t (ahash-ref h (proposal-note pr)))
+                (st (prop-get pr 'status)))
+            (cond ((and t (== st "pending"))
+                   ;; (its block, with its own markup or none: an equal
+                   ;; block elsewhere is not its block)
+                   (unless (let ((u (proposal-tree sf pr))) (and u (tree-eq? u t)))
+                     (if (or (proposal-own-markup? pr t) (not (version-tag-in? (tm->stree t))))
+                         (proposal-attach! sf pr t)
+                         (proposal-attach! sf pr (sf-body sf)))))
+                  ((and (== st "pending") (not t))
+                   ;; (its pointer went to a block next to its block when an
+                   ;; undo or a redo removed it: a block with the note of
+                   ;; another pending proposal and no more markup than that
+                   ;; one's is not its block, which is lost; blocks joined
+                   ;; by hand hold the markup of both)
+                   (and-with u (proposal-tree sf pr)
+                     (let* ((n (tree-note u))
+                            (q (list-find (or (sf-get sf 'proposals) '())
+                                          (lambda (x) (and (not (list? x)) (not (eq? x pr))
+                                                           (proposal-pending? x)
+                                                           (== (proposal-note x) n))))))
+                       (when (and q (proposal-own-markup? q u))
+                         (proposal-attach! sf pr (sf-body sf)))))))
+            ;; (a resolved proposal whose block comes back with markup: its
+            ;; resolution was undone)
+            (when (and t (in? st '("accepted" "rejected" "resolved"))
+                       (proposal-own-markup? pr t))
+              (proposal-attach! sf pr t)
+              (prop-put! pr 'status "pending")
+              (sf-put! sf 'prop-changed #t))))
+        (sf-put! sf 'prop-history-seen #t)))))
+
+(define (retain-sf)
+  ;; the shared file of the current buffer when it hosts pending proposals
+  (and-with sf (sf-by-name (current-buffer))
+    (and (sf-host? sf)
+         (begin (proposals-after-history! sf) #t)
+         (list-or (map proposal-pending? (or (sf-get sf 'proposals) '())))
+         sf)))
+
+(tm-define (version-retain which)
+  (with sf (retain-sf)
+    (if (not sf) (former which)
+        (proposals-retain
+         sf
+         (cond ((selection-active-any?)
+                (apply append (map version-nodes (selection-trees))))
+               ((tree-innermost version-context?) => list)
+               (else '()))
+         which (lambda () (former which))))))
+
+(tm-define (version-retain-all which)
+  (with sf (retain-sf)
+    (if (not sf) (former which)
+        (proposals-retain sf #t which (lambda () (former which))))))
+
 (define (proposals-poll! sf)
-  (for (pr (or (sf-get sf 'proposals) '()))
-    (when (proposal-pending? pr)
-      (let ((t (proposal-tree sf pr)))
-        (if (and t (version-tag-in? (tm->stree t)))
-            (prop-put! pr 'index (tree-index t))
-            (proposals-classify! sf pr))))))
+  ;; only when the document changed since the last time
+  (proposals-after-history! sf)
+  (let ((state (live-current-state (sf-key sf))))
+    (unless (and (sf-get sf 'prop-polled) (equal? state (sf-get sf 'prop-polled)))
+      (sf-put! sf 'prop-polled state)
+      (let* ((pending (list-filter (or (sf-get sf 'proposals) '()) proposal-pending?))
+             (trees (map (lambda (pr)
+                           (let* ((t (proposal-tree sf pr)) (st (and t (tm->stree t))))
+                             (and st (version-tag-in? st) (cons t st))))
+                         pending))
+             (lost (list-filter (map (lambda (pr x) (and (not x) pr)) pending trees) identity)))
+        (for-each (lambda (pr x) (when x (prop-put! pr 'index (tree-index (car x)))))
+                  pending trees)
+        (when (nnull? lost)
+          ;; version markup in the document that is not that of a pending
+          ;; proposal (e.g. the person compared the document with a file)
+          (let* ((tracked (apply + (map (lambda (x) (if x (stree-version-count (cdr x)) 0)) trees)))
+                 (foreign? (> (stree-version-count (tm->stree (sf-body sf))) tracked)))
+            (if (sf-get sf 'prop-history-seen)
+                (for (pr lost) (proposals-classify-noted! sf pr))
+                (for (pr lost) (proposals-classify! sf pr foreign?)))))
+        (sf-put! sf 'prop-history-seen #f)))))
 
 (define (proposals-sync! sf)
   ;; tell each agent about its proposals when they changed
@@ -1726,6 +2090,61 @@
             (ahash-set! sent (peer-id p) l)
             (msg-send (peer-link p) (list 'proposals l))))))))
 
+;; A change of host forgets the proposals (#956): the records of a host (tables,
+;; with tree pointers in its document) and the list that an agent was told by
+;; its host, (id status index), are both of the former host. The new host has
+;; no record of who proposed what: the markup of a pending proposal stays in
+;; the document as plain version markup, which the Version tools resolve. The
+;; ids are p<n>.<tag>, the tag (8 hex digits, random) drawn by each host for
+;; its proposals, so that an id of a former host does not name a proposal of
+;; the new one.
+(define proposals-dropped (make-ahash-table))   ; key -> (id status index) dropped, newest first
+
+(define (proposals-forget! sf told?)
+  ;; @told?: a change of host: the list of an agent (the last one its host
+  ;; told, with the outcomes it may not have read yet) is kept for
+  ;; shared-proposals-dropped; not at the end of the sharing
+  (let ((l (or (sf-get sf 'proposals) '())))
+    (for (pr l)
+      (when (not (list? pr))
+        (catch #t (lambda () (tree-pointer-detach (prop-get pr 'ptr))) (lambda args #f))))
+    (when (not told?)
+      ;; (the end of the sharing: nothing is handed out when the file is shared again)
+      (ahash-remove! proposals-dropped (sf-key sf)))
+    (when told?
+      (with mine (list-filter l list?)
+        (when (nnull? mine)
+          (ahash-set! proposals-dropped (sf-key sf)
+                      (list-head* (append (reverse mine)
+                                          (or (ahash-ref proposals-dropped (sf-key sf)) '()))
+                                  200))))))
+  (sf-put! sf 'proposals '())
+  (sf-put! sf 'prop-counter 0)
+  (sf-put! sf 'prop-tag #f)
+  (sf-put! sf 'prop-sent #f)
+  (sf-put! sf 'prop-polled #f)
+  (sf-put! sf 'prop-history #f)
+  (sf-put! sf 'prop-history-seen #f)
+  (sf-put! sf 'prop-edited '()))
+
+(define (list-head* l n)
+  (if (or (null? l) (<= n 0)) '() (cons (car l) (list-head* (cdr l) (- n 1)))))
+
+(tm-define (shared-proposals-dropped name)
+  (:synopsis "The proposals (id status index) told on @name and dropped by a change of host since the last call (and forgets them)")
+  (and-with sf (sf-by-name name)
+    (let ((l (or (ahash-ref proposals-dropped (sf-key sf)) '())))
+      (ahash-remove! proposals-dropped (sf-key sf))
+      (reverse l))))
+
+(define (proposal-id sf n)
+  ;; p<n>.<tag>: the tag (8 hex digits of a random token of its own, not the
+  ;; token of the host) is drawn once per host
+  (let ((tag (or (sf-get sf 'prop-tag)
+                 (let ((t (substring (shared-random-token) 0 8)))
+                   (sf-put! sf 'prop-tag t) t))))
+    (string-append "p" (number->string n) "." tag)))
+
 (define (proposal-create! sf peer range new)
   ;; the patch of the agent @peer becomes a proposal in the document; gives
   ;; its id
@@ -1734,7 +2153,7 @@
          (old-sts (blocks-stree body p n-old))
          (new-sts (blocks-stree new p n-new))
          (n (+ 1 (or (sf-get sf 'prop-counter) 0)))
-         (id (string-append "p" (number->string n)))
+         (id (proposal-id sf n))
          (markup (proposal-markup old-sts new-sts))
          (au (author-of sf (peer-id peer)))
          (pr (make-ahash-table)))
@@ -1756,6 +2175,9 @@
     (prop-put! pr 'preview (proposal-preview new-sts old-sts))
     (prop-put! pr 'old old-sts)
     (prop-put! pr 'new new-sts)
+    (prop-put! pr 'ndiffs (stree-version-count markup))
+    (prop-put! pr 'vnodes (map tm->stree (version-nodes (tree-ref body p))))
+    (tree-set-note (tree-ref body p) (proposal-note pr))
     (let ((l (cons pr (or (sf-get sf 'proposals) '()))))
       ;; (the resolved ones are kept for a while, so that the agent hears of them)
       (sf-put! sf 'proposals
@@ -1990,6 +2412,7 @@
         ((func? msg 'withdraw)
          (when (not (and (list? msg) (= (length msg) 2) (string? (cadr msg))))
            (throw (quote malformed)))
+         (proposals-after-history! sf)
          (with pr (proposal-find sf (cadr msg))
            (when (and pr (proposal-pending? pr) (== (prop-get pr 'owner) (peer-id peer)))
              (proposal-resolve! sf pr 'old "withdrawn"))))
@@ -2157,6 +2580,19 @@
   (and-with sf (sf-by-name name)
     (when (sf-host? sf)
       (stat! 'saves)
+      (sf-put! sf 'dirty #f)
+      (send-peers sf (list 'saved (live-current-state (sf-key sf)))))))
+
+(tm-define (shared-file-reverted name)
+  (:synopsis "Called after the buffer @name has been read again from its file")
+  ;; In the host, the document is now that of the file, as after a save: the
+  ;; participants get it as patches, then (saved), on which they take the
+  ;; date of the file and stay modified only with changes the host has not
+  ;; got. Without it, a participant which becomes host would say that the
+  ;; file changed on disk, and its Save would ask "Really save?" (#818).
+  (and-with sf (sf-by-name name)
+    (when (sf-host? sf)
+      (host-flush! sf)
       (sf-put! sf 'dirty #f)
       (send-peers sf (list 'saved (live-current-state (sf-key sf)))))))
 
@@ -2593,6 +3029,7 @@
 
 (define (participant-seek! sf old-token pref)
   ;; the host is gone: try the lock, in the order of the preference
+  (proposals-forget! sf #t)
   (let ((c (sf-get sf 'conn)))
     (when c (local-close c)))
   (sf-put! sf 'conn #f)
@@ -2650,6 +3087,7 @@
       (sf-put! sf 'reconnecting #f)
       (sf-put! sf 'seeking #f)
       (sf-put! sf 'peers '())
+      (proposals-forget! sf #t)
       (sf-put! sf 'token token)
       (sf-put! sf 'host-token token)
       (sf-put! sf 'host-id (sf-get sf 'id))

@@ -239,6 +239,20 @@
   (check= (tl '(href "http://a/b%c#d_e~f"))
           "\\url{http://a/b\\%c\\#d_e~f}")
   (check= (tl '(href "http://x")) "\\url{http://x}")
+  ;; in a formula, an address is written as in the text, not cut at its
+  ;; operators as a formula (#821)
+  (check= (tl '(with "mode" "math"
+                 (concat "x+" (hlink "y" "https://example.org/a_b") "+z")))
+          "$x + \\href{https://example.org/a\\_b}{y} + z$")
+  (check= (tl '(math (hlink "y" "http://a/b-c?d=1,e(2)#f")))
+          "$\\href{http://a/b-c?d=1,e(2)\\#f}{y}$")
+  (check= (tl '(math (hlink "y" "#sec:a-b")))
+          "$\\hyperref[sec:a-b]{y}$")
+  (check= (tl '(math (concat "x+" (href "https://example.org/a_b-2"))))
+          "$x + \\url{https://example.org/a_b-2}$")
+  (check= (tl '(math (hlink "y" "https://example.org/a_b"))
+              '("texmacs->latex:mathjax" . "on"))
+          "\\href{https://example.org/a\\_b}{y}")
   ;; lengths, languages, names and files
   (with evil "x}\\input{/etc/hostname}\\y{"
     (check= (tls `(hspace ,evil)) "{\\hspace{xinput/etc/hostnamey}}")
@@ -466,7 +480,36 @@
   (check= (tl '(verbatim (document "a" "b")))
           "\\begin{alltt}\na\nb\n\\end{alltt}")
   (check= (tl '(code (document "x")))
-          "\\begin{tmcode}\nx\n\\end{tmcode}"))
+          "\\begin{tmcode}\nx\n\\end{tmcode}")
+  ;; the characters with no Cork byte are kept (#824): in UTF-8 with the
+  ;; ascii and utf-8 encodings, as Cork letters are, and as their LaTeX
+  ;; command with the cork encoding; <less> stays <
+  (check= (tl '(verbatim (document "<#430>x")))
+          "\\begin{alltt}\n\xd0\xb0x\n\\end{alltt}")
+  (check= (tl '(verbatim (document "<#430>x"))
+              '("texmacs->latex:encoding" . "utf-8"))
+          "\\begin{alltt}\n\xd0\xb0x\n\\end{alltt}")
+  (check= (tl '(verbatim (document "<#430>x"))
+              '("texmacs->latex:encoding" . "cork"))
+          "\\begin{alltt}\n{\\cyra}x\n\\end{alltt}")
+  (check= (tl '(verbatim (document "a<less>b<#4E2D>")))
+          "\\begin{alltt}\na<b\xe4\xb8\xad\n\\end{alltt}")
+  (check= (tl '(cpp-code (document "// <#430>")))
+          "\\begin{tmcode}[cpp]\n// \xd0\xb0\n\\end{tmcode}")
+  ;; with cork, a character with no LaTeX command is left out (its UTF-8
+  ;; bytes would be other letters in a Cork file)
+  (check= (tl '(verbatim (document "<alpha>x"))
+              '("texmacs->latex:encoding" . "cork"))
+          "\\begin{alltt}\nx\n\\end{alltt}")
+  ;; the characters of an address are in UTF-8 percent codes, in every
+  ;; encoding: a LaTeX command would break it
+  (for (enc '("ascii" "cork" "utf-8"))
+    (check= (tl '(href "http://e.org/<#430>_a<less>")
+                (cons "texmacs->latex:encoding" enc))
+            "\\url{http://e.org/\\%D0\\%B0_a\\%3C}")
+    (check= (tl '(hlink "x" "http://e.org/<#430>#c")
+                (cons "texmacs->latex:encoding" enc))
+            "\\href{http://e.org/\\%D0\\%B0\\#c}{x}")))
 
 ;; user macros are exported as \newcommand
 (define (test-export-macros)
@@ -883,6 +926,32 @@
 
 ;; groups and arguments nested very deep: the parser recursed once per
 ;; level and overflowed the stack (#658); the levels beyond 128 are skipped
+;; commands of the examples of MathJax (#780)
+(define (test-import-mathjax-commands)
+  (check-group "import: commands of the MathJax examples")
+  ;; \operatorname* is \operatorname (no star as an operator)
+  (check= (lt "$\\operatorname*{argmax}_x f$")
+          '(math (concat (math-up "argmax") (rsub "x") "f")))
+  ;; \smash[t] and \smash[b]: the optional argument is not text
+  (check= (lt "$\\smash[b]{x}$") '(math (smash-bottom "x")))
+  (check= (lt "$\\smash[t]{x}$") '(math (smash-top "x")))
+  (check= (lt "$\\smash{x}$") '(math (smash "x")))
+  ;; the name of a color is not a product in a formula
+  (check= (lt "$\\textcolor{green}{x}$") '(math (with "color" "green" "x")))
+  (check= (lt "$a\\textcolor{red}{b}c$")
+          '(math (concat "a" (with "color" "red" "b") "c")))
+  ;; the multiple integrals of amsmath are big operators
+  (check= (lt "$\\iint \\iiint \\idotsint \\oiint$")
+          '(math (concat (big "iint") (big "iiint") (big "idotsint")
+                         (big "oiint"))))
+  ;; \xleftarrow[below]{above}: above first, as the export writes it
+  (check= (lt "$\\xleftarrow[u]{o}$")
+          '(math (long-arrow "<rubber-leftarrow>" "o" "u")))
+  (check= (lt "$\\xrightarrow[u]{}$")
+          '(math (long-arrow "<rubber-rightarrow>" "" "u")))
+  (check= (lt (tl '(math (long-arrow "<rubber-rightarrow>" "a" "b"))))
+          '(math (long-arrow "<rubber-rightarrow>" "a" "b"))))
+
 (define (test-import-deep-nesting)
   (check-group "import: deep nesting")
   (let ((b (make-string 100 #\{)) (e (make-string 100 #\})))
@@ -913,7 +982,26 @@
       (check= (latex-import-warnings chain)
               '("LaTeX import: groups nested more than 512 deep skipped"))))
   (with b (apply string-append (make-list 1000 "\\textbf{"))
-    (check= (lt (string-append "a" b "x" (make-string 1000 #\}) "b")) "ab")))
+    (check= (lt (string-append "a" b "x" (make-string 1000 #\}) "b")) "ab"))
+  ;; environments too (#803): 2000 nested lists took 600 MB (20000 more
+  ;; than 3 GB) and 8000 crashed; those deeper than 128 are skipped
+  (let* ((env (lambda (n)
+                (string-append
+                 "a\n\n" (apply string-append
+                               (make-list n "\\begin{itemize}\\item "))
+                 "x%\\end{itemize}\n"
+                 (apply string-append (make-list n "\\end{itemize}"))
+                 "\n\nb")))
+         (small (object->string (lt (env 100)))))
+    (check-true (string-occurs? "\"x\"" small))
+    (check-true (string-occurs? "\"b\"" small))
+    (check= (latex-import-warnings (env 100)) '())
+    (with big (env 2000)
+      (check= (latex-import-warnings big)
+              '("LaTeX import: environments nested more than 128 deep skipped"))
+      (with r (object->string (lt big))
+        (check-false (string-occurs? "\"x\"" r))
+        (check-true (string-occurs? "\"b\"" r))))))
 
 (define (all-debug-messages)
   (tree-children (get-debug-messages "Debugging console" 100000000)))
@@ -1531,6 +1619,7 @@
   (test-import-recursive-macros)
   (test-import-string)
   (test-import-deep-nesting)
+  (test-import-mathjax-commands)
   (test-import-unknown)
   (test-import-parse)
   (test-import-documents)

@@ -34,7 +34,9 @@
 
 #include "gpu_backend.hpp"
 
-#if !defined (__EMSCRIPTEN__) || !defined (USE_THORVG)
+// (Tau: the core in its worker draws with a WebGL context of its own,
+// gpu_backend_gl.cpp, and its page by itself)
+#if !defined (__EMSCRIPTEN__) || !defined (USE_THORVG) || defined (TAUTEXMACS)
 
 gpu_backend* gpu_webgpu_backend () { return NULL; }
 

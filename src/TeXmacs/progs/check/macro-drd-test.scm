@@ -120,7 +120,7 @@
         (check-report #f "the group" (object->string r)))
       (for (b (buffer-list))
         (when (nin? b before) (buffer-close b)))
-      (when (buffer-exists? old) (switch-to-buffer old)))))
+      (check-restore-buffer old))))
 
 (define (doc-with style body . init)
   ;; a document of style @style (a list) with @body and the macros @init
@@ -388,9 +388,9 @@
 ;; the one of Scheme.
 (define (test-dates)
   (check-group "dates")
-  ;; S7 and femtolisp have no localtime and strftime to compute the expected
-  ;; dates
-  (when (not (or (s7-scheme?) (femtolisp-scheme?)))
+  ;; S7, femtolisp and Chez have no localtime and strftime to compute the
+  ;; expected dates
+  (when (not (or (s7-scheme?) (femtolisp-scheme?) (chez-scheme?)))
     (let* ((now (localtime (current-time)))
            (fmt (lambda (f) (strftime f now))))
       (check= (ev '(date "%Y-%m-%d")) (fmt "%Y-%m-%d"))

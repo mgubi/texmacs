@@ -48,7 +48,7 @@
 ;; ones, never "primary", which is the clipboard of the system.
 
 (texmacs-module (check editing-test)
-  (:use (check check-lib)))
+  (:use (check check-lib) (utils library cursor)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helpers
@@ -118,7 +118,7 @@
         (check-report #f "the group" (object->string r)))
       (for (b (buffer-list))
         (when (nin? b before) (buffer-close b)))
-      (when (buffer-exists? old) (switch-to-buffer old)))))
+      (check-restore-buffer old))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Buffers
@@ -166,7 +166,7 @@
     (buffer-close u)
     (check-false (buffer-exists? u))
     (check-false (in? u (buffer-list)))
-    (when (buffer-exists? old) (switch-to-buffer old))
+    (check-restore-buffer old)
     (check= (current-buffer) old)))
 
 ;; A buffer which has a view can be renamed to a relative name, and to a
@@ -370,7 +370,7 @@
     (buffer-close u2)
     (check-false (buffer-exists? u1))
     (check-false (buffer-exists? u2))
-    (when (buffer-exists? old) (switch-to-buffer old))
+    (check-restore-buffer old)
     (check= (current-buffer) old)))
 
 ;; Closing an embedded TeXmacs widget (the console, a dialog with a
@@ -394,6 +394,254 @@
     (check-false (buffer-exists? u))
     (check= (current-buffer) old)
     (check= (view->buffer (place->view (current-place))) old)))
+
+;; One editor per opening of a named texmacs-input (#776). A field made
+;; outside a dialog or a tool, as here, is made again in the live opening of
+;; its name (a menu made again): it keeps its view, with its editor and its
+;; undo history, and a new content is an edit which can be undone, unless
+;; nothing was typed since the former content (a field which shows
+;; results). The views made by Scheme are not those of a field: they are
+;; left alone. (The dialogs and the tools, whose openings begin and end in
+;; the event loop, are checked in tests/startup/check.sh.)
+(define (test-embedded-history)
+  (check-group "the history of a named texmacs-input made again")
+  (let* ((w (string->url "tmfs://aux/editing-test-embedded-history"))
+         (build (lambda (doc)
+                  (widget-texmacs-input doc '(style "generic") w)))
+         (build-other (lambda (u doc)
+                        (widget-texmacs-input doc '(style "generic") u)))
+         (old (current-buffer))
+         (original '(document "original")))
+    (with r (check-run
+              (lambda ()
+                (build original)
+                (with-buffer w
+                  (go-to (list (car (cursor-path)) 0 0))
+                  (edit (insert "typed "))
+                  (check-true (> (undo-possibilities) 0)))
+                ;; made again with its former content: what was typed is
+                ;; kept, and can be undone
+                (build original)
+                (check= (length (buffer->views w)) 1)
+                (with-buffer w
+                  (check-true (> (undo-possibilities) 0))
+                  (edit (undo 0))
+                  (check= (tree->stree (buffer-get-body w))
+                          '(document "typed original")))
+                ;; made again with the content it has: no new step, only
+                ;; the typing is left to undo (the steps are counted by
+                ;; undoing them: undo-possibilities is at most 1)
+                (build (tree->stree (buffer-get-body w)))
+                (with-buffer w
+                  (archive-state) (start-editing) (end-editing)
+                  (let loop ((n 0))
+                    (if (> (undo-possibilities) 0)
+                        (begin (edit (undo 0)) (loop (+ n 1)))
+                        (check= n 1)))
+                  (check= (tree->stree (buffer-get-body w))
+                          '(document "original")))
+                ;; a field with the name of a buffer which has a view made
+                ;; by Scheme: that view keeps its history
+                (with p (string->url "tmfs://aux/editing-test-embedded-new")
+                  (buffer-set-body p (stree->tree '(document "p")))
+                  (view-passive p)
+                  (buffer-focus p)
+                  (check= (current-buffer) p)
+                  (edit (insert "typed "))
+                  (check= (undo-possibilities) 1)
+                  (build-other p '(document "typed p"))
+                  (check= (current-buffer) p)
+                  (check= (length (buffer->views p)) 2)
+                  (check= (undo-possibilities) 1)
+                  (buffer-focus old)
+                  (check= (current-buffer) old)
+                  (buffer-close p)
+                  (check-false (buffer-exists? p)))
+                ;; a field which shows results: its contents do not pile up
+                ;; in its history while nothing is typed in it
+                (with g (string->url "tmfs://aux/editing-test-embedded-results")
+                  (for (k (.. 0 6))
+                    (build-other g `(document ,(number->string k)))
+                    (with-buffer g
+                      (archive-state) (start-editing) (end-editing)
+                      (check= (undo-possibilities) 0)))
+                  (check= (length (buffer->views g)) 1)
+                  (check= (tree->stree (buffer-get-body g)) '(document "5"))
+                  (buffer-close g)
+                  (check-false (buffer-exists? g)))
+                ;; typed, then two new contents: the second one, with
+                ;; nothing typed since the first, adds no step, and what
+                ;; was typed can still be undone
+                (with t (string->url "tmfs://aux/editing-test-embedded-typed")
+                  (build-other t '(document "o"))
+                  (with-buffer t
+                    (go-to (list (car (cursor-path)) 0 0))
+                    (edit (insert "T")))
+                  (build-other t '(document "y"))
+                  (build-other t '(document "z"))
+                  (with-buffer t
+                    (archive-state) (start-editing) (end-editing)
+                    (edit (undo 0))
+                    (check= (tree->stree (buffer-get-body t))
+                            '(document "To"))
+                    (edit (undo 0))
+                    (check= (tree->stree (buffer-get-body t))
+                            '(document "o"))
+                    (check= (undo-possibilities) 0))
+                  (buffer-close t)
+                  (check-false (buffer-exists? t)))))
+      (when (and (pair? r) (== (car r) 'error))
+        (check-report #f "the group" (object->string r))))
+    (buffer-close w)
+    (check-false (buffer-exists? w))
+    (check-restore-buffer old)
+    (check= (current-buffer) old)))
+
+;; What was typed in a named texmacs-input stays reachable by undo whatever
+;; the builds which follow (#776): a build which changes nothing after a
+;; typing, or a typing after an undo, is not taken for "nothing typed since
+;; the last build", whose step the next build would take over.
+(define (test-embedded-history-typed)
+  (check-group "the typing in a named texmacs-input made again")
+  (let* ((build (lambda (u doc)
+                  (widget-texmacs-input doc '(style "generic") u)))
+         (type (lambda (u s)
+                 (with-buffer u
+                   (go-to (list (car (cursor-path)) 0 0))
+                   (edit (insert s)))))
+         (body (lambda (u) (tree->stree (buffer-get-body u))))
+         (undo1 (lambda (u)
+                  (with-buffer u
+                    (archive-state) (start-editing) (end-editing)
+                    (edit (undo 0)))))
+         (old (current-buffer))
+         (g (string->url "tmfs://aux/editing-test-typed-same"))
+         (h (string->url "tmfs://aux/editing-test-typed-branch")))
+    (with r (check-run
+              (lambda ()
+                ;; built, typed, built again with what it shows, then with
+                ;; a new content: undo gives back what was typed
+                (build g '(document "G"))
+                (type g "w")
+                (check= (body g) '(document "wG"))
+                (build g '(document "wG"))
+                (build g '(document "H"))
+                (check= (body g) '(document "H"))
+                (undo1 g)
+                (check= (body g) '(document "wG"))
+                (undo1 g)
+                (check= (body g) '(document "G"))
+                ;; typed, built, undone, typed again (a new step where the
+                ;; build's was), built: undo gives back the second typing
+                (build h '(document "a"))
+                (type h "x")
+                (build h '(document "b"))
+                (undo1 h)
+                (check= (body h) '(document "xa"))
+                (type h "y")
+                (check= (body h) '(document "yxa"))
+                (build h '(document "c"))
+                (undo1 h)
+                (check= (body h) '(document "yxa"))
+                (undo1 h)
+                (check= (body h) '(document "xa"))))
+      (when (and (pair? r) (== (car r) 'error))
+        (check-report #f "the group" (object->string r))))
+    (for (u (list g h))
+      (when (buffer-exists? u) (buffer-close u))
+      (check-false (buffer-exists? u)))
+    (check-restore-buffer old)
+    (check= (current-buffer) old)))
+
+;; A dialog whose build fails ends its opening at once, with the
+;; texmacs-input made in it, and the window and the opening built before it
+;; are current again (#776): nothing made afterwards goes into its opening,
+;; also when it was built while another window was.
+(define (test-embedded-failed-build)
+  (check-group "a dialog whose build fails")
+  (let* ((field (lambda (u doc)
+                  (widget-texmacs-input doc '(style "generic") u)))
+         (views (lambda (u)
+                  (if (buffer-exists? u) (length (buffer->views u)) 0)))
+         (old (current-buffer))
+         (op0 (embedded-opening))
+         (d (string->url "tmfs://aux/editing-test-failed-dialog"))
+         (a (string->url "tmfs://aux/editing-test-failed-after"))
+         (o (string->url "tmfs://aux/editing-test-failed-outer"))
+         (i (string->url "tmfs://aux/editing-test-failed-inner"))
+         (l (string->url "tmfs://aux/editing-test-failed-later"))
+         (keep '()))
+    (with r (check-run
+              (lambda ()
+                ;; a dialog whose widget raises after a field was made
+                (check= (catch #t
+                          (lambda ()
+                            (dialogue-window
+                              (lambda (cmd)
+                                (set! keep (cons (field d '(document "d"))
+                                                 keep))
+                                (error "editing-test: failed build"))
+                              noop "editing-test-failed")
+                            'built)
+                          (lambda args 'failed))
+                        'failed)
+                (check= (embedded-opening) op0)
+                (check= (views d) 0)
+                ;; a field made by hand afterwards is in an opening of its
+                ;; own, which the next window leaves alone
+                (set! keep (cons (field a '(document "a")) keep))
+                (check= (views a) 1)
+                (let* ((w (alt-window-handle))
+                       (wid (make-menu-widget '(vertical (text "x")) 0)))
+                  (alt-window-create-plain w wid "editing-test-next")
+                  (check= (embedded-opening) op0)
+                  (check= (views a) 1)
+                  (alt-window-delete w))
+                (check= (views a) 1)
+                ;; a window whose build fails while another one is built
+                (let* ((w (alt-window-handle))
+                       (op (embedded-opening)))
+                  (set! keep (cons (field o '(document "o")) keep))
+                  (check= (catch #t
+                            (lambda ()
+                              (let ((w2 (alt-window-handle)))
+                                (window-build w2
+                                  (lambda ()
+                                    (set! keep (cons (field i '(document "i"))
+                                                     keep))
+                                    (error "editing-test: inner build")))))
+                            (lambda args 'failed))
+                          'failed)
+                  (check= (embedded-opening) op)
+                  (check= (views i) 0)
+                  (set! keep (cons (field l '(document "l")) keep))
+                  (alt-window-create-plain w (make-menu-widget
+                                              '(vertical (text "y")) 0)
+                                           "editing-test-outer")
+                  (check= (embedded-opening) op0)
+                  ;; the fields of the outer window are in its window and
+                  ;; its opening, and live until it is deleted
+                  (check= (alt-window-search l) (list w))
+                  (check= (views o) 1)
+                  (check= (views l) 1)
+                  (let* ((w3 (alt-window-handle))
+                         (wid3 (make-menu-widget '(vertical (text "z")) 0)))
+                    (alt-window-create-plain w3 wid3 "editing-test-third")
+                    (alt-window-delete w3))
+                  (check= (views o) 1)
+                  (check= (views l) 1)
+                  (alt-window-delete w)
+                  (check= (views o) 0)
+                  (check= (views l) 0))))
+      (when (and (pair? r) (== (car r) 'error))
+        (check-report #f "the group" (object->string r))))
+    (embedded-opening-set op0)
+    (set! keep '())
+    (for (u (list d a o i l))
+      (when (buffer-exists? u) (buffer-close u))
+      (check-false (buffer-exists? u)))
+    (check-restore-buffer old)
+    (check= (current-buffer) old)))
 
 ;; A document written to a .tm file and loaded: the body, the style and the
 ;; initial environment of the file are those of the buffer, which is not
@@ -431,7 +679,7 @@
     (check= (cursor) '(0 0 0))
     (buffer-close f)
     (check-false (buffer-exists? f))
-    (when (buffer-exists? old) (switch-to-buffer old)))
+    (check-restore-buffer old))
   ;; a long document: loading it does not go through all its subtrees (the
   ;; test for an encrypted document, in load-buffer-open, overflowed the
   ;; Guile stack from a few thousand paragraphs on, #418)
@@ -461,7 +709,7 @@
     (check-false (buffer-modified? f))
     (buffer-close f)
     (check-false (buffer-exists? f))
-    (when (buffer-exists? old) (switch-to-buffer old))))
+    (check-restore-buffer old)))
 
 ;; The question before a large source file (#710): a source-code or
 ;; plain-text file of 5 MB or more. The predicate is tested at the threshold
@@ -513,7 +761,7 @@
     (check= (current-buffer) f)
     (check-true (buffer-exists? f))
     (buffer-close f)
-    (when (buffer-exists? old) (switch-to-buffer old))))
+    (check-restore-buffer old)))
 
 ;; The files of the system (load-buffer-from-system) ask before the startup
 ;; buffer is taken or a window is made, with the question stubbed to keep its
@@ -580,7 +828,8 @@
     (set-large-load-test-interactive! #f)
     (buffer-pretend-saved u)
     (startup-buffer-release)
-    (when (buffer-exists? old) (switch-to-buffer old))))
+    (buffer-close u)
+    (check-restore-buffer old)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Inserting
@@ -876,6 +1125,41 @@
         (check= (mouse-click x y) '(20 0)))
       (with (x y) (mouse-point-at 1 0)
         (check= (mouse-click (+ x 150000) y) '(1 6))))))
+
+;; The arrow keys over a line ending in an incomplete Cork character (a "<#"
+;; without its ">", which a .tm file or a Scheme edit can make). The text
+;; box stepped over "<..." up to the ">" and one byte further, past the end
+;; of the string when the ">" is missing, so that the cursor went to (0 4)
+;; in "a<#" and correcting it threw "bad path" (#823, find_box_path in
+;; Typeset/Boxes/Basic/text_boxes.cpp). The unterminated "<#" is one
+;; character, as for tm_char_forwards. The box movements need the changes
+;; applied (see the head of the file).
+(define (arrow-key key)
+  (edit (key))
+  (apply-changes)
+  (cursor))
+
+(define (test-incomplete-cork)
+  (check-group "arrow keys over an incomplete Cork character")
+  (with-buffer-body '(document "a<#" "b")
+    (lambda ()
+      (edit (go-to (at 0 0)))
+      (apply-changes)
+      (check= (arrow-key kbd-right) '(0 1))
+      (check= (arrow-key kbd-right) '(0 3))
+      (check= (arrow-key kbd-right) '(1 0))
+      (check= (arrow-key kbd-left) '(0 3))
+      (check= (arrow-key kbd-left) '(0 1))
+      (check= (arrow-key kbd-left) '(0 0))
+      (check= (body) '(document "a<#" "b"))))
+  ;; in the middle of a line, the rest of the line is the character
+  (with-buffer-body '(document "x" "a<#b")
+    (lambda ()
+      (edit (go-to (at 1 0)))
+      (apply-changes)
+      (check= (arrow-key kbd-right) '(1 1))
+      (check= (arrow-key kbd-right) '(1 4))
+      (check= (arrow-key kbd-left) '(1 1)))))
 
 ;; Several paragraphs inserted at the border of a tag which has no cursor
 ;; position there (an inner border, as hidden): the editor corrected the
@@ -1290,9 +1574,11 @@
       (check= (selection-get-end) (at 0 11))
       ;; copy and paste; the selection stays after a copy, and go-to does
       ;; not cancel it (a paste would replace it), so it is cancelled first
+      ;; (the clipboard has the language of the document, which follows the
+      ;; locale: british in en_GB)
       (edit (clipboard-copy "editing-test"))
       (check= (tree->stree (clipboard-get "editing-test"))
-              '(tuple "texmacs" "world" "text" "english"))
+              `(tuple "texmacs" "world" "text" ,(get-init "language")))
       (check= (body) '(document "hello world" "second"))
       (check-true (selection-active-any?))
       (edit (selection-cancel) (go-to (at 1 6)) (clipboard-paste "editing-test"))
@@ -1303,7 +1589,7 @@
       (check= (body) '(document "world" "secondworld"))
       (check-false (selection-active-any?))
       (check= (tree->stree (clipboard-get "editing-test"))
-              '(tuple "texmacs" "hello " "text" "english"))
+              `(tuple "texmacs" "hello " "text" ,(get-init "language")))
       (edit (go-end) (clipboard-paste "editing-test"))
       (check= (body) '(document "world" "secondworldhello "))
       ;; a paste replaces the selection
@@ -1520,6 +1806,50 @@
         (edit (undo 0))
         (check= (body) '(document "abc"))
         (check= (get-init "font-base-size") "14")))))
+
+;; A note (tree-set-note) goes with its node, not with a plain copy; a node
+;; which an undo or a redo puts back has its note again, also when the whole
+;; body was replaced (#957)
+(define (test-undo-notes)
+  (check-group "notes through undo and redo")
+  (with-buffer-body '(document "a" "b" "c")
+    (lambda ()
+      (let* ((b (lambda () (buffer-get-body (current-buffer))))
+             (notes (lambda () (map tree-note (tree-children (b))))))
+        (tree-set-note (tree-ref (b) 1) "n1")
+        (check= (notes) '("" "n1" ""))
+        (check= (tree-note (tree-copy (tree-ref (b) 1))) "")
+        (edit (tree-remove (b) 1 1))
+        (check= (body) '(document "a" "c"))
+        (edit (undo 0))
+        (check= (body) '(document "a" "b" "c"))
+        (check= (notes) '("" "n1" ""))
+        (edit (redo 0))
+        (check= (body) '(document "a" "c"))
+        (edit (undo 0))
+        (check= (notes) '("" "n1" ""))
+        ;; the body replaced, then put back
+        (edit (tree-assign (b) '(document "x" "y")))
+        (check= (notes) '("" ""))
+        (edit (undo 0))
+        (check= (body) '(document "a" "b" "c"))
+        (check= (notes) '("" "n1" ""))
+        ;; a node assigned loses its note, which comes back with an undo
+        (edit (tree-assign (tree-ref (b) 1) "B"))
+        (check= (notes) '("" "" ""))
+        (edit (undo 0))
+        (check= (notes) '("" "n1" ""))
+        ;; and the note set on the result of a change is redone with it
+        (edit (tree-assign (tree-ref (b) 2) "C"))
+        (tree-set-note (tree-ref (b) 2) "n2")
+        (edit (undo 0))
+        (check= (notes) '("" "n1" ""))
+        (edit (redo 0))
+        (check= (body) '(document "a" "b" "C"))
+        (check= (notes) '("" "n1" "n2"))
+        ;; removed
+        (tree-set-note (tree-ref (b) 1) "")
+        (check= (notes) '("" "" "n2"))))))
 
 ;; Saving and undo: after a save the buffer is unmodified, an edit makes it
 ;; modified, and undoing the edit makes it unmodified again.
@@ -1796,6 +2126,110 @@
           (buffer-close g)
           (switch-to-buffer f))))))
 
+;; A file changed on disk by another program after it was saved (#818): the
+;; buffer knows it (buffer-changed-on-disk?, the same test as the save), the
+;; footer says it, with or without changes in the buffer, and a revert takes
+;; the version of the disk, after which the buffer is that file again.
+(define (rewrite-later f doc)
+  ;; write @doc into @f until its date is later than the last save of the
+  ;; buffer (the dates of files are in seconds), at most 3 s
+  (let ((start (texmacs-time))
+        (t (stree->tree `(document (TeXmacs "2.1")
+                                   (style (tuple "generic"))
+                                   (body ,doc)))))
+    (let loop ()
+      (tree-export t f "texmacs")
+      (when (and (<= (url-last-modified f) (buffer-last-save f))
+                 (< (- (texmacs-time) start) 3000))
+        (let wait ((t0 (texmacs-time)))
+          (when (< (- (texmacs-time) t0) 200) (wait t0)))
+        (loop)))))
+
+(define (test-disk-change)
+  (check-group "a file changed on disk")
+  ;; a new document without a name, written by its autosave: no notice
+  (let ((old (current-buffer))
+        (u #f))
+    (check-false
+     (check-run
+      (lambda ()
+        (new-buffer)
+        (set! u (current-buffer))
+        (insert "hello")
+        (buffer-pretend-modified u)
+        (autosave-buffer u)
+        (disk-check-forget)
+        (check-false (buffer-changed-on-disk? u))
+        (check-false (disk-change-footer-text))
+        #f)))
+    ;; (closing a buffer without a name leaves its file in texts/scratch)
+    (when (and u (url-scratch? u))
+      (buffer-pretend-saved u)
+      (when (url-exists? u) (system-remove u))
+      (buffer-close u))
+    (check-restore-buffer old))
+  (with-buffer-body '(document "mine")
+    (lambda ()
+      (let ((f (tmp-file* "disk.tm")))
+        (edit (save-buffer-as f :overwrite))
+        (disk-check-forget)
+        (check-false (buffer-changed-on-disk? f))
+        (check-false (disk-change-footer-text))
+        (rewrite-later f '(document "theirs"))
+        (check-true (buffer-changed-on-disk? f))
+        (disk-check-forget)
+        (with s (disk-change-footer-text)
+          (check-true (and (string? s) (string-contains? s "changed on disk"))))
+        ;; with changes in the buffer too
+        (edit (go-end) (insert " more"))
+        (disk-check-forget)
+        (with s (disk-change-footer-text)
+          (check-true (and (string? s) (string-contains? s "and here"))))
+        ;; a revert: the version of the disk, not modified, not changed
+        (revert-buffer-revert f)
+        (update-forced)
+        (check= (body) '(document "theirs"))
+        (check-false (buffer-modified? f))
+        (check-false (buffer-changed-on-disk? f))
+        (disk-check-forget)
+        (check-false (disk-change-footer-text))
+        ;; our own save, "Really save?" answered yes: the footer at once
+        ;; forgets the notice it had
+        (rewrite-later f '(document "theirs again"))
+        (disk-check-forget)
+        (check-true (string? (disk-change-footer-text)))
+        (edit (go-end) (insert " ours"))
+        (let* ((asked 0)
+               (yes (lambda (prompt default cont)
+                      (set! asked (+ asked 1))
+                      (cont #t))))
+          (with-global user-confirm yes
+            (save-buffer-main f))
+          (check= asked 1))
+        (check-false (buffer-modified? f))
+        (check-false (buffer-changed-on-disk? f))
+        (check-false (disk-change-footer-text))
+        ;; a file replaced by one with an older date (cp -p, a backup) is a
+        ;; change too
+        (when (and (not (os-mingw?)) (not (os-win32?)))
+         (let ((old (tmp-file* "older.tm")))
+          (tree-export (stree->tree `(document (TeXmacs "2.1")
+                                               (style (tuple "generic"))
+                                               (body (document "older"))))
+                       old "texmacs")
+          (eval-system (string-append "touch -t 202001010000 "
+                                      (raw-quote (url->system old))
+                                      " && mv " (raw-quote (url->system old))
+                                      " " (raw-quote (url->system f))))
+          (check-true (< (url-last-modified f) (buffer-last-save f)))
+          (check-true (buffer-changed-on-disk? f))
+          (revert-buffer-revert f)
+          (update-forced)
+          (check= (body) '(document "older"))
+          (check-false (buffer-changed-on-disk? f))))
+        ;; a buffer without a file, and one which is not open
+        (check-false (buffer-changed-on-disk? (tmp-file "none.tm")))))))
+
 ;; Save as gives the place of the buffer its new url, also when the file
 ;; keeps its name in another folder and the title of the buffer does not
 ;; change. (In Tau the page shows the names of the buffers of the places:
@@ -1909,7 +2343,84 @@
     (for (x (buffer-list))
       (when (nin? x before) (buffer-close x)))
     (startup-buffer-release)
-    (when (buffer-exists? old) (switch-to-buffer old))))
+    (check-restore-buffer old)))
+
+;; A file given by the system (the Finder, the command line, the dialogs of
+;; files) is named as it is, by system-literal->url (#905): a star is not a
+;; wildcard (a*b.tm did not open when another file matched it), a colon
+;; does not separate a list of paths (a:b.tm, shown as a/b.tm by the Finder,
+;; opened the file a), and ~ or $x are names. The buffer of such a file is
+;; found from the names of its views, never another buffer (a folder named
+;; $X next to the folder which $X names). Windows forbids these names, and
+;; system-literal->url is system->url there: the group is left out.
+(define (test-open-from-system-literal)
+  (check-group "files from the system: names with a star or a colon")
+  (unless (or (os-mingw?) (os-win32?))
+    (test-open-from-system-literal*)))
+
+(define (test-open-from-system-literal*)
+  (let* ((old (current-buffer))
+         (before (buffer-list))
+         (lit (lambda (name)
+                (with u (system-literal->url
+                         (string-append editing-dir "/" name))
+                  (set! editing-files (cons u editing-files))
+                  u)))
+         (doc (lambda (s)
+                (string-append "<TeXmacs|2.1>\n\n<\\body>\n  " s
+                               "\n</body>\n"))))
+    (for (x '("lit-a*b.tm" "lit-a-other-b.tm" "lit-c:d.tm" "lit-c"))
+      (string-save (doc x) (lit x)))
+    ;; the urls are plain names
+    (check-false (url-wildcard? (lit "lit-a*b.tm")))
+    (check-false (url-or? (lit "lit-c:d.tm")))
+    (check= (url->system (lit "lit-c:d.tm"))
+            (string-append editing-dir "/lit-c:d.tm"))
+    (check-true (url-exists? (lit "lit-a*b.tm")))
+    (check-true (url-exists? (lit "lit-c:d.tm")))
+    (check= (url->system (url-tail (system-literal->url "/d/~"))) "~")
+    (check= (url->system (url-tail (system-literal->url "/d/$HOME"))) "$HOME")
+    (check= (url->system (system-literal->url "d/a*b.tm")) "d/a*b.tm")
+    (check-false (url-rooted? (system-literal->url "d/a*b.tm")))
+    (check= (url->system (system-literal->url "/")) "/")
+    ;; the files open, each in a buffer of its own name, which its views name
+    (for (x '("lit-a*b.tm" "lit-c:d.tm"))
+      (with u (lit x)
+        (load-buffer u)
+        (check= (current-buffer) u)
+        (check= (tree->stree (buffer-get-body u)) `(document ,x))
+        (check= (map view->buffer (buffer->views u)) (list u))
+        (buffer-close u)))
+    ;; a folder named $X, next to the folder which $X names: the views of
+    ;; its file are not those of the other file, which is open too
+    (let* ((var "TM_EDITING_LITV")
+           (dir (lambda (name)
+                  (system-literal->url (string-append editing-dir "/" name))))
+           (dollar (string-append "$" var)))
+      (system-setenv var (string-append editing-dir "/lit-other"))
+      (system-mkdir (dir "lit-other"))
+      (system-mkdir (dir dollar))
+      (string-save (doc "other") (lit "lit-other/x.tm"))
+      (string-save (doc "dollar") (lit (string-append dollar "/x.tm")))
+      (with v (lit (string-append dollar "/x.tm"))
+        (check= (url->system (url-tail (url-head v))) dollar)
+        (load-buffer (lit "lit-other/x.tm"))
+        (load-buffer v)
+        (check= (current-buffer) v)
+        (check= (tree->stree (buffer-get-body v)) '(document "dollar"))
+        (check= (map view->buffer (buffer->views v)) (list v))
+        (check= (map view->buffer (buffer->views (lit "lit-other/x.tm")))
+                (list (lit "lit-other/x.tm"))))
+      (for (x (buffer-list))
+        (when (nin? x before) (buffer-close x)))
+      (for (f (list (lit "lit-other/x.tm") (lit (string-append dollar "/x.tm"))))
+        (when (url-exists? f) (system-remove f)))
+      (system-rmdir (dir "lit-other"))
+      (system-rmdir (dir dollar))
+      (system-setenv var ""))
+    (for (x (buffer-list))
+      (when (nin? x before) (buffer-close x)))
+    (check-restore-buffer old)))
 
 ;; The initial environment belongs to the buffer (#528): a change made in
 ;; one view of it (init-env, init-default) is in its other views, in
@@ -2022,7 +2533,7 @@
       (when (nin? b before)
         (buffer-pretend-saved b)
         (buffer-close b)))
-    (when (buffer-exists? old) (switch-to-buffer old))))
+    (check-restore-buffer old)))
 
 ;; The style belongs to the buffer too (#535): a change of the style made
 ;; in one view (set-style-tree, add-style-package, remove-style-package) is
@@ -2103,7 +2614,7 @@
       (when (nin? b before)
         (buffer-pretend-saved b)
         (buffer-close b)))
-    (when (buffer-exists? old) (switch-to-buffer old))))
+    (check-restore-buffer old)))
 
 (define (test-export)
   (check-group "export")
@@ -2156,6 +2667,24 @@
                        (cons "texmacs->verbatim:encoding" "utf-8"))
         (check= r "x in {0,...,5} `a`")))))
 
+;; A plain text dropped in a paragraph (#918): the interfaces give it to
+;; dropped-text and the payload to mouse-drop-event, which inserts it at
+;; the cursor as a paste would, its lines as paragraphs and its tabs as
+;; spaces. It was inserted in one line, with a dot accent for each newline.
+(define (test-drop-text)
+  (check-group "dropped plain text")
+  (with-buffer-body '(document "xy")
+    (lambda ()
+      (edit (go-to (at 0 1)))
+      (edit (mouse-drop-event 0 0 (dropped-text "a\nb\tc")))
+      (check= (body) '(document "xa" "b       cy"))))
+  ;; a text which is not the name of a file is inserted, also on one line
+  (with-buffer-body '(document "xy")
+    (lambda ()
+      (edit (go-to (at 0 1)))
+      (edit (mouse-drop-event 0 0 (dropped-text "/no/such/file.tm")))
+      (check= (body) '(document "x/no/such/file.tmy")))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2170,6 +2699,9 @@
   (test-tree-pointers)
   (test-embedded)
   (test-embedded-close)
+  (test-embedded-history)
+  (test-embedded-history-typed)
+  (test-embedded-failed-build)
   (test-load)
   (test-load-large)
   (test-load-from-system-large)
@@ -2180,11 +2712,13 @@
   (test-cursor)
   (test-bad-cursor)
   (test-mouse-long)
+  (test-incomplete-cork)
   (test-selection)
   (test-remove)
   (test-structure)
   (test-environment)
   (test-undo)
+  (test-undo-notes)
   (test-undo-save)
   (test-undo-authors)
   (test-undo-clear)
@@ -2192,11 +2726,14 @@
   (test-cancel-closed)
   (test-save)
   (test-save-as-window)
+  (test-disk-change)
   (test-open-from-system)
+  (test-open-from-system-literal)
   (test-views-init)
   (test-views-style)
   (test-export)
   (test-copy-as-text)
   (test-far-cursor)
+  (test-drop-text)
   (remove-tmp-files)
   (check-end))

@@ -169,6 +169,7 @@
           "padding-right: 0.75em; font-weight: bold; } "
           "dd { margin-left: 2.75em; padding-bottom: 0.25em; } "
           "dd p { padding-top: 0em; } "
+          "dd div:where(.tmhtml-p) { padding-top: 0em; } "
 	  ".subsup { display: inline; vertical-align: -0.2em } "
 	  ".subsup td { padding: 0px; text-align: left} "
 	  ".fraction { display: inline; vertical-align: -0.8em } "
@@ -176,8 +177,13 @@
 	  ".wide { position: relative; margin-left: -0.4em } "
 	  ".accent { position: relative; margin-left: -0.4em; top: -0.1em } "
 	  ".title-block { width: 100%; text-align: center } "
+	  ;; div:where(.tmhtml-p) ranks like a p (see par-div-with-class)
+	  "div:where(.tmhtml-p) { margin-top: 1em; margin-bottom: 1em } "
 	  ".title-block p { margin: 0px } "
+	  ".title-block div:where(.tmhtml-p) { margin: 0px } "
 	  ".compact-block p { margin-top: 0px; margin-bottom: 0px } "
+	  ".compact-block div:where(.tmhtml-p)"
+	  " { margin-top: 0px; margin-bottom: 0px } "
 	  ".left-tab { text-align: left } "
 	  ".center-tab { text-align: center } "
           ".balloon-anchor { border-bottom: 1px dotted #000000; outline: none;"
@@ -354,10 +360,22 @@
       (tmhtml (list (car x) (list 'document (cadr x))))
       (tmhtml x)))
 
-(define (tmhtml-compute-max-vspace l after?)
+;; How deep the conversion looks into the <with>, <concat> and <surround>
+;; below a paragraph or a block, for the vertical spaces of the paragraph
+;; and for the body of the block (blockify). The conversion looks at each
+;; paragraph and block of a nesting, and all the levels below each of them
+;; made the HTML export of a nesting 1000 deep take minutes. A <vspace>
+;; deeper in a block nesting is that of the inner block; deeper in inline
+;; markup, it is lost
+(define tmhtml-scan-depth 64)
+
+;; The space before (or after) a paragraph is that of the <vspace*> (or
+;; <vspace>) in its <concat> and <with> descendants
+
+(define (tmhtml-compute-max-vspace l after? depth)
   (and (nnull? l)
-    (with s1 (tmhtml-compute-vspace (car l) after?)
-      (with s2 (tmhtml-compute-max-vspace (cdr l) after?)
+    (with s1 (tmhtml-compute-vspace (car l) after? depth)
+      (with s2 (tmhtml-compute-max-vspace (cdr l) after? depth)
 	(cond ((not s1) s2)
 	      ((not s2) s1)
 	      (else
@@ -368,16 +386,18 @@
 			s1 ;; FIXME: do something more subtle here
 			)))))))))
 
-(define (tmhtml-compute-vspace x after?)
-  (cond ((and (not after?) (func? x 'vspace* 1)) (tmhtml-force-string (cadr x)))
-	((and after? (func? x 'vspace 1)) (tmhtml-force-string (cadr x)))
-	;;((and (not after?) (func? x 'document)) (tmhtml-compute-vspace (cadr x) #f))
-	;;((and after? (func? x 'document)) (tmhtml-compute-vspace (cAr x) #t))
-	((func? x 'concat) (tmhtml-compute-max-vspace (cdr x) after?))
-	((func? x 'with) (tmhtml-compute-vspace (cAr x) after?))
-	;;((func? x 'surround) (tmhtml-compute-max-vspace (cDdr x) after?))
-	;;((func? x 'surround) (tmhtml-compute-max-vspace (cdr x) after?))
-	(else #f)))
+(define (tmhtml-compute-vspace x after? . opt-depth)
+  (with depth (if (null? opt-depth) tmhtml-scan-depth (car opt-depth))
+    (cond ((and (not after?) (func? x 'vspace* 1)) (tmhtml-force-string (cadr x)))
+	  ((and after? (func? x 'vspace 1)) (tmhtml-force-string (cadr x)))
+	  ((<= depth 0) #f)
+	  ;;((and (not after?) (func? x 'document)) (tmhtml-compute-vspace (cadr x) #f))
+	  ;;((and after? (func? x 'document)) (tmhtml-compute-vspace (cAr x) #t))
+	  ((func? x 'concat) (tmhtml-compute-max-vspace (cdr x) after? (- depth 1)))
+	  ((func? x 'with) (tmhtml-compute-vspace (cAr x) after? (- depth 1)))
+	  ;;((func? x 'surround) (tmhtml-compute-max-vspace (cDdr x) after?))
+	  ;;((func? x 'surround) (tmhtml-compute-max-vspace (cdr x) after?))
+	  (else #f))))
 
 (define (tmhtml-div-merged-attrs x1 x2)
   (let* ((c1 (sxml-attr x1 'class))
@@ -420,15 +440,43 @@
             (cons `(h:div (@ (style "display: inline")) ,@s) r)))))
 
 (define (as-block x)
+  ;; A <p> may only contain phrasing content: a paragraph with a block in
+  ;; it (an inline table on a line of text, a <div>...) is a <div>, the runs
+  ;; of inline items between its blocks in inline <div>. It stayed a <p>,
+  ;; which a browser closed before the block, leaving an empty <p> after
+  ;; it (#903)
   ;;(display* "--- " x "\n")
   (cond ((func? x 'h:div) (tmhtml-simplify-div x))
-        ((and (func? x 'h:p)
-              (not (forall? (negate xhtml-block?) (sxml-content x)))
-              (not (forall? xhtml-block? (sxml-content x))))
+        ((and (func? x 'h:p) (exists? xhtml-block? (sxml-content x)))
          (let* ((a (sxml-attr-list x))
-                (m (mixed-block (sxml-content x))))
-           (if (null? a) `(h:p ,@m) `(h:p (@ ,@a) ,@m))))
+                (c (sxml-content x))
+                (m (if (forall? xhtml-block? c) c (mixed-block c))))
+           (par-div-with-class
+            (tmhtml-simplify-div
+             (if (null? a) `(h:div ,@m) `(h:div (@ ,@a) ,@m))))))
         (else x)))
+
+;; The <div> of a paragraph has the class tmhtml-p, which gives it the
+;; margins of a <p> in the CSS of the export, also in the blocks where a
+;; <p> has none (.compact-block...): without them, a line with a table was
+;; closer to the paragraphs around it (#903). The vertical spaces of the
+;; paragraph are in its style, which wins over the class. The CSS selects
+;; it as div:where(.tmhtml-p), which ranks like p against the other rules
+;; (those of the stylesheets which style p, the classes of the div), also in
+;; web/css (#929)
+(define (par-div-with-class x)
+  (let* ((c (sxml-attr x 'class))
+         (other (list-filter (sxml-attr-list x)
+                             (lambda (a) (not (func? a 'class))))))
+    (if (par-div? x) x
+        `(h:div (@ (class ,(if c (string-append c " tmhtml-p") "tmhtml-p"))
+                   ,@other)
+                ,@(sxml-content x)))))
+
+(define (par-div? x)
+  (and (func? x 'h:div)
+       (and-with c (sxml-attr x 'class)
+         (in? "tmhtml-p" (string-tokenize-by-char c #\space)))))
 
 (define (force-block? x)
   (or (and (tm-in? x '(h:p h:div h:center h:pre h:h1 h:h2 h:h3 h:h4
@@ -440,44 +488,95 @@
       (and (tm-in? x '(h:i h:b h:u h:var h:font h:class))
            ;; FIXME: we should really restructure this kind of Html output
            ;; such that these tags never contain block content
-           (exists? force-block? (sxml-content x)))))
+           (inline-with-block? x))))
+
+;; Whether inline markup (<font>, <b>...) contains a block is asked at each
+;; level of a nesting of such markup around a block, and the answer went
+;; down all the levels below: the export of (document (with "color" "red"
+;; t)) 2000 deep took 6 s, quadratic in its depth. The answers are kept for
+;; the conversion (tmhtml-root), by node (eq?): a node is never changed
+(define tmhtml-block-memo #f)
+(define tmhtml-hashq? (defined? 'hashq-ref))
+
+(define (make-block-memo)
+  (if tmhtml-hashq? (make-hash-table 64) (make-hash-table 64 eq?)))
+
+(define (inline-with-block? x)
+  (if (not tmhtml-block-memo)
+      (exists? force-block? (sxml-content x))
+      (let ((m (if tmhtml-hashq?
+                   (hashq-ref tmhtml-block-memo x #f)
+                   (hash-table-ref tmhtml-block-memo x))))
+        (if m (eq? m 'yes)
+            (let ((r (exists? force-block? (sxml-content x))))
+              (if tmhtml-hashq?
+                  (hashq-set! tmhtml-block-memo x (if r 'yes 'no))
+                  (hash-table-set! tmhtml-block-memo x (if r 'yes 'no)))
+              r)))))
+
+(define (split-blocks sl)
+  ;; The items @sl of a paragraph cut at its blocks: each block, and each
+  ;; run of items between them in a paragraph of its own
+  (let loop ((sl sl) (run '()) (acc '()))
+    (cond ((null? sl)
+           (reverse (if (null? run) acc (cons `(h:p ,@(reverse run)) acc))))
+          ((force-block? (car sl))
+           (loop (cdr sl) '()
+                 (cons (car sl)
+                       (if (null? run) acc
+                           (cons `(h:p ,@(reverse run)) acc)))))
+          (else (loop (cdr sl) (cons (car sl) run) acc)))))
 
 (define (as-blocks l)
+  ;; One pass over the items of each paragraph: cutting them one block at
+  ;; a time made the export of nested documents cubic in their depth
   (cond ((null? l) l)
         ((and (func? (car l) 'h:p) (list-find (cdar l) force-block?))
-         (let* ((sl (cdar l))
-                (i  (list-find-index sl force-block?))
-                (l1 (sublist sl 0 i))
-                (x2 (list-ref sl i))
-                (l2 (sublist sl (+ i 1) (length sl)))
-                (h  (if (null? l1) (list x2) (list `(h:p ,@l1) x2)))
-                (t  (if (null? l2) (cdr l) (cons `(h:p ,@l2) (cdr l)))))
-           (append (map as-block h) (as-blocks t))))
+         (append (map as-block (split-blocks (cdar l)))
+                 (as-blocks (cdr l))))
         (else (cons (as-block (car l))
                     (as-blocks (cdr l))))))
 
 (define (add-style-attr x s1 s2)
+  ;; the block @x with the margins @s1 (top) and @s2 (bottom). A <p> (or
+  ;; the <div> of a paragraph, #903) which has a style (the margins of a paragraph of a nested document, which
+  ;; gets those of the outer paragraph too) takes them in its style, as
+  ;; tmhtml-simplify-div merges a <div> with the <div> in it: a margin of
+  ;; both is the larger one, as their margins collapse in a browser. It
+  ;; was put in a <div> in the <p> with its attributes as the first child,
+  ;; which made the export fail
   (with s (or (and s1 s2 (string-append s1 "; " s2)) s1 s2)
     (cond ((not s) x)
           ((and (xhtml-block? x) (null? (sxml-attr-list x)))
            `(,(car x) (@ (style ,s)) ,@(cdr x)))
           ((and (xhtml-block? x) (not (sxml-attr x 'style)))
            `(,(car x) (@ (style ,s) ,@(sxml-attr-list x)) ,@(sxml-content x)))
-          ((func? x 'h:p)
-           `(h:p (@ (style ,s)) (h:div ,(cdr x))))
+          ((or (func? x 'h:p) (par-div? x))
+           (let* ((old (sxml-attr x 'style))
+                  (other (list-filter (sxml-attr-list x)
+                                      (lambda (a) (not (func? a 'style))))))
+             `(,(car x) (@ (style ,(css-merge-styles old s)) ,@other)
+                        ,@(sxml-content x))))
           (else `(h:div (@ (style ,s)) ,x)))))
 
-(define (tmhtml-p x)
-  (let* ((body (tmhtml-document-elem x))
-         (bl (as-blocks (list `(h:p ,@body))))
-	 (l1 (tmhtml-compute-vspace x #f))
+(define (tmhtml-margins x)
+  ;; the styles of the margins of the paragraph @x: its vertical spaces
+  (let* ((l1 (tmhtml-compute-vspace x #f))
 	 (l2 (tmhtml-compute-vspace x #t))
 	 (h1 (and l1 (tmlength->htmllength l1 #t)))
-	 (h2 (and l2 (tmlength->htmllength l2 #t)))
-	 (s1 (and h1 (string-append "margin-top: " h1)))
-	 (s2 (and h2 (string-append "margin-bottom: " h2))))
-    ;;(display* "  <<<<< " body "\n")
-    ;;(display* "  >>>>> " bl "\n")
+	 (h2 (and l2 (tmlength->htmllength l2 #t))))
+    (cons (and h1 (string-append "margin-top: " h1))
+          (and h2 (string-append "margin-bottom: " h2)))))
+
+(define (tmhtml-p x)
+  (tmhtml-p-blocks x (tmhtml-document-elem x)))
+
+(define (tmhtml-p-blocks x body)
+  ;; the blocks of the paragraph @x, whose HTML is @body
+  (let* ((bl (as-blocks (list `(h:p ,@body))))
+         (m (tmhtml-margins x))
+         (s1 (car m))
+         (s2 (cdr m)))
     (cond ((null? bl) bl)
           ((null? (cdr bl)) (list (add-style-attr (car bl) s1 s2)))
           (else (append (list (add-style-attr (car bl) s1 #f))
@@ -491,11 +590,272 @@
 	  (list-concatenate
 	   ((cut list-intersperse <> '("\n"))
 	    (map tmhtml l)))))
-	(else
-          (with pars (map tmhtml-p l)
-            ;;(display* "===== Got  " l "\n")
-            ;;(display* "----- Post " (apply append pars) "\n\n")
-            (apply append pars)))))
+	(else (reverse (car (tmhtml-pars l '() #f))))))
+
+;; A paragraph which is a document is converted as a paragraph (tmhtml-p):
+;; the blocks of its paragraphs are made blocks again (as-blocks). In a
+;; nesting of documents, the blocks of the inner paragraphs were made
+;; blocks again at each level, and copied by append, which made the export
+;; quadratic in the depth (cubic with the old as-blocks). The blocks of the
+;; paragraphs of a nesting are now put on one list, once. A block is stable
+;; when it is a block which as-block leaves as it is: as-blocks leaves a
+;; list of stable blocks as it is, and applies as-block to each block of a
+;; list of blocks. So at each level, as-blocks only changes the blocks
+;; which are not stable yet (a <div> which as-block merges with the <div>
+;; in it, one level at a time) and the items which are not blocks. The
+;; same holds for a paragraph which is a <concat> with documents among its
+;; items (tmhtml-concat-document)
+
+(define (stable-block? x)
+  (and (force-block? x) (eq? (as-block x) x)))
+
+(define (push-blocks l acc unstable)
+  ;; the blocks @l pushed on @acc: (acc unstable bottom), with the cells of
+  ;; those which are not stable added to @unstable, and the cell of the
+  ;; first one (#f if @l is empty)
+  (let loop ((l l) (acc acc) (unstable unstable) (bottom #f))
+    (if (null? l) (list acc unstable bottom)
+        (with acc2 (cons (car l) acc)
+          (loop (cdr l) acc2
+                (if (stable-block? (car l)) unstable (cons acc2 unstable))
+                (or bottom acc2))))))
+
+(define (full-document? x)
+  (and (func? x 'document) (nnull? (cdr x))))
+
+(define (tmhtml-pars l acc nested?)
+  ;; the blocks of the paragraphs @l, in reverse order, on @acc: a list
+  ;; (acc unstable bottom), with (when @nested?) the cells of the blocks
+  ;; which are not stable, in the order of acc, and the cell of the first
+  ;; block, below the others (#f if there is none)
+  (let loop ((l l) (acc acc) (unstable '()) (bottom #f))
+    (if (null? l) (list acc unstable bottom)
+        (let* ((x (car l))
+               (r (cond ((and (full-document? x)
+                              (not (ahash-ref tmhtml-env :math)))
+                         (tmhtml-nested-document x acc))
+                        ((tmhtml-concat-document? x)
+                         (tmhtml-concat-document x acc))
+                        (nested? (push-blocks (tmhtml-p x) acc '()))
+                        (else (list (reverse-onto (tmhtml-p x) acc) '() #f)))))
+          (loop (cdr l) (car r)
+                (if nested? (append (cadr r) unstable) '())
+                (or bottom (caddr r)))))))
+
+(define (reverse-onto l acc)
+  (if (null? l) acc (reverse-onto (cdr l) (cons (car l) acc))))
+
+(define (as-blocks-cells! u bottom)
+  ;; As-blocks of a list of blocks, in place. @u are the cells of the
+  ;; blocks which are not stable, in the order of the list (the cells are
+  ;; those of this conversion, shared with nothing else), and @bottom is
+  ;; the cell of the first block. As-blocks applies as-block to each block,
+  ;; which leaves the stable ones as they are, and to the paragraph of each
+  ;; run of items which are not blocks; these items are not stable: the
+  ;; runs are runs of cells of @u, each replaced by its first cell in @u.
+  ;; Returns (keep . bottom): the cells of the blocks which are not stable,
+  ;; in reverse order (the first block first), and the cell of the first
+  ;; block
+  (let loop ((u u) (keep '()) (bottom bottom))
+    (cond ((null? u) (cons keep bottom))
+          ((force-block? (caar u))
+           (set-car! (car u) (as-block (caar u)))
+           (loop (cdr u)
+                 (if (stable-block? (caar u)) keep (cons (car u) keep))
+                 bottom))
+          (else
+           (let run ((v (cdr u)) (last (car u)) (items (list (caar u))))
+             (if (and (pair? v) (eq? (cdr last) (car v))
+                      (not (force-block? (caar v))))
+                 (run (cdr v) (car v) (cons (caar v) items))
+                 (with c (car u)
+                   (set-car! c (as-block `(h:p ,@items)))
+                   (set-cdr! c (cdr last))
+                   (loop v (if (stable-block? (car c)) keep (cons c keep))
+                         (if (eq? last bottom) c bottom)))))))))
+
+(define (tmhtml-nested-document x acc)
+  ;; the blocks of the paragraph @x, a document, as (tmhtml-p x) makes
+  ;; them, in reverse order on @acc, as tmhtml-pars. (tmhtml-p of a
+  ;; document adds no margins: tmhtml-compute-vspace of a document is #f)
+  (let* ((r (tmhtml-pars (cdr x) acc #t))
+         (k (as-blocks-cells! (cadr r) (caddr r))))
+    (list (car r) (reverse (car k)) (cdr k))))
+
+;; A paragraph which is a <concat> with documents among its items, such as
+;; (concat "a" (document t)), is converted by tmhtml-p: the HTML of its
+;; items, which includes the blocks of the documents, goes through
+;; tmhtml-concat (glued labels, merged strings...) and as-blocks; in a
+;; nesting, the blocks of the inner levels were copied and looked at again
+;; at each level, and the export of 2000 levels took 6 to 20 s, quadratic
+;; in the depth. The blocks of the documents are now pushed on the blocks
+;; of the nesting once, as for nested documents. Tmhtml-concat only looks
+;; at the first and the last block of a document, beside the other items:
+;; a label before a table or after it is glued to it, and the first
+;; element which is not a label may be a heading. It is applied to the
+;; HTML of the other items, with a mark in place of the blocks of each
+;; document, which is no label, table, heading or string. When the first
+;; or the last block of a document would matter there, the paragraph is
+;; converted as before, from the blocks of its documents
+
+(define (tmhtml-concat-document? x)
+  (and (func? x 'concat)
+       (not (ahash-ref tmhtml-env :math))
+       (list-any full-document? (concat-items (cdr x)))))
+
+(define (tmhtml-concat-document x acc)
+  ;; the blocks of the paragraph @x, a <concat> with documents among its
+  ;; items, as (tmhtml-p x) makes them, in reverse order on @acc, as
+  ;; tmhtml-pars
+  (with l (tmconcat-simplify-tabs
+           (tmhtml-glue-scripts (concat-items (cdr x))))
+    (if (list-any (cut func? <> 'htab) l)
+        ;; the line is cut at its tabs (tmconcat-structure-tabs)
+        (push-blocks (tmhtml-p x) acc '())
+        (let loop ((l l) (top acc) (seg '()) (docs '()))
+          ;; @seg: the HTML of the items since the last document (reversed);
+          ;; @docs: for each document (the last first), the HTML of the
+          ;; items before it, the cell for that HTML below its blocks (if
+          ;; there is any), its mark, the cells of its last and first
+          ;; blocks, and the cells of its blocks which are not stable
+          (cond ((null? l)
+                 (concat-document-blocks x acc top (reverse seg)
+                                         (reverse docs)))
+                ((full-document? (car l))
+                 (let* ((s (reverse seg))
+                        (place (and (pair? s) (cons #f top)))
+                        (r (tmhtml-pars (cdar l) (or place top) #t)))
+                   (loop (cdr l) (car r) '()
+                         (cons (list s place (list 'tmhtml-document-mark)
+                                     (car r) (caddr r) (cadr r))
+                               docs))))
+                (else
+                 ;; (the HTML bound before the call of loop: under s7, a
+                 ;; call of loop whose argument converts a document in
+                 ;; inline markup, which comes back here, saw the @x and
+                 ;; @acc of that inner call, audit 1 of #896)
+                 (with h (tmhtml (car l))
+                   (loop (cdr l) top (reverse-onto h seg) docs))))))))
+
+(define (doc-seg d) (car d))
+(define (doc-place d) (cadr d))
+(define (doc-mark d) (caddr d))
+(define (doc-top d) (cadddr d))
+(define (doc-bottom d) (list-ref d 4))
+(define (doc-unstable d) (list-ref d 5))
+
+(define (concat-document-exact? h docs)
+  ;; does tmhtml-concat of the HTML @h, with the marks of the documents
+  ;; @docs, treat each mark as the blocks of its document?
+  (let ((labels? (list-any sxhtml-label? h))
+        (d1 (car docs)))
+    (and
+     ;; the first element which is not a label is no heading
+     (not (and labels? (forall? sxhtml-label? (doc-seg d1))
+               (sxhtml-heading? (car (doc-bottom d1)))))
+     ;; no label before or after a table
+     (let loop ((h h) (prev #f) (docs docs))
+       (cond ((null? h) #t)
+             ((and (pair? docs) (eq? (car h) (doc-mark (car docs))))
+              (let ((d (car docs)))
+                (and (not (and prev (sxhtml-label? prev)
+                               (sxhtml-table? (car (doc-bottom d)))))
+                     (not (and (pair? (cdr h)) (sxhtml-label? (cadr h))
+                               (sxhtml-table? (car (doc-top d)))))
+                     (loop (cdr h) (car h) (cdr docs)))))
+             (else (loop (cdr h) (car h) docs))))
+     ;; not one block alone (which may be a tab, made inline)
+     (not (and (null? (cdr h)) (eq? (doc-top d1) (doc-bottom d1)))))))
+
+(define (doc-blocks d)
+  ;; the blocks of the document @d, from its cells
+  (let loop ((c (doc-top d)) (r '()))
+    (if (eq? c (doc-bottom d)) (cons (car c) r)
+        (loop (cdr c) (cons (car c) r)))))
+
+(define (split-at-marks l docs)
+  ;; the items of @l between the marks of @docs, or #f
+  (let loop ((l l) (docs docs) (seg '()) (r '()))
+    (cond ((null? l)
+           (and (null? docs) (reverse (cons (reverse seg) r))))
+          ((and (pair? docs) (eq? (car l) (doc-mark (car docs))))
+           (loop (cdr l) (cdr docs) '() (cons (reverse seg) r)))
+          (else (loop (cdr l) docs (cons (car l) seg) r)))))
+
+(define (fill-place! place items)
+  ;; the cell @place made the cells of @items (the last one in @place),
+  ;; above the cells below it; returns the cells, the last item first
+  (let loop ((l items) (below (cdr place)) (cells '()))
+    (if (null? (cdr l))
+        (begin
+          (set-car! place (car l))
+          (set-cdr! place below)
+          (cons place cells))
+        (with c (cons (car l) below)
+          (loop (cdr l) c (cons c cells))))))
+
+(define (concat-document-blocks x acc top last-seg docs)
+  ;; the end of tmhtml-concat-document: @acc is the list below the blocks
+  ;; of @x, @top the list of its blocks, @last-seg the HTML of its items
+  ;; after its last document, and @docs as there
+  (let* ((h (append (append-map (lambda (d)
+                                  (append (doc-seg d) (list (doc-mark d))))
+                                docs)
+                    last-seg))
+         (segs (and (concat-document-exact? h docs)
+                    (split-at-marks (tmhtml-concat-post h) docs))))
+    (if (not segs)
+        (push-blocks
+         (tmhtml-p-blocks
+          x (tmhtml-concat-post
+             (append (append-map (lambda (d)
+                                   (append (doc-seg d) (doc-blocks d)))
+                                 docs)
+                     last-seg)))
+         acc '())
+        (let loop ((docs docs) (segs segs) (u '()) (bottom #f))
+          (if (pair? docs)
+              (let* ((d (car docs))
+                     (place (doc-place d))
+                     (cells (cond ((not place) '())
+                                  ((null? (car segs))
+                                   ;; no HTML before the document
+                                   (set-cdr! (doc-bottom d) (cdr place))
+                                   '())
+                                  (else (fill-place! place (car segs)))))
+                     (u2 (append (doc-unstable d)
+                                 (list-filter cells
+                                              (lambda (c)
+                                                (not (stable-block? (car c)))))
+                                 u)))
+                (loop (cdr docs) (cdr segs) u2
+                      (or bottom (and (pair? cells) (cAr cells))
+                          (doc-bottom d))))
+              (let* ((r (push-blocks (car segs) top '()))
+                     (k (as-blocks-cells! (append (cadr r) u) bottom)))
+                (concat-document-margins x (car r) (car k) (cdr k))))))))
+
+(define (concat-document-margins x top keep bottom)
+  ;; the margins of the paragraph @x on its first and its last block, the
+  ;; cells @bottom and @top; @keep are the cells of its blocks which are
+  ;; not stable, the first block first. Returns (top unstable bottom)
+  (let* ((m (tmhtml-margins x))
+         (s1 (car m))
+         (s2 (cdr m)))
+    (when (or s1 s2)
+      (if (eq? top bottom)
+          (set-car! top (add-style-attr (car top) s1 s2))
+          (begin
+            (set-car! bottom (add-style-attr (car bottom) s1 #f))
+            (set-car! top (add-style-attr (car top) #f s2)))))
+    (let* ((k1 (if (or (stable-block? (car bottom))
+                       (and (pair? keep) (eq? (car keep) bottom)))
+                   keep (cons bottom keep)))
+           (k2 (reverse k1))
+           (k3 (if (or (stable-block? (car top))
+                       (and (pair? k2) (eq? (car k2) top)))
+                   k2 (cons top k2))))
+      (list top k3 bottom))))
 
 (define (tmhtml-paragraph l)
   (let rec ((l l))
@@ -569,11 +929,15 @@
 	((func? x 'with) (block-document? (cAr x)))
 	(else #f)))
 
-(define (blockify x)
-  (cond ((func? x 'document) x)
-	((or (func? x 'surround 3) (func? x 'with))
-	 (rcons (cDr x) (blockify (cAr x))))
-	(else `(document ,x))))
+(define (blockify x . opt-depth)
+  ;; @x with its body in a <document>, below its <surround> and <with>,
+  ;; down to tmhtml-scan-depth levels (a <with> of a block in a nesting is
+  ;; made a block at each level, by tmhtml-with-block)
+  (with depth (if (null? opt-depth) tmhtml-scan-depth (car opt-depth))
+    (cond ((func? x 'document) x)
+	  ((and (or (func? x 'surround 3) (func? x 'with)) (> depth 0))
+	   (rcons (cDr x) (blockify (cAr x) (- depth 1))))
+	  (else `(document ,x)))))
 
 (define (tmhtml-surround l)
   (let* ((r1 `(surround ,@l))
@@ -640,22 +1004,38 @@
 	  (else (cons x knil))))
   (list-fold-right glue-label-to-table '() l))
 
+(define (concat-items l)
+  ;; the items of a <concat>, those of the <concat> among them included: a
+  ;; tab in an inner <concat> is a tab of the line (#883)
+  (if (not (list-any (cut func? <> 'concat) l)) l
+      (let loop ((l l) (stack '()) (r '()))
+        (cond ((pair? l)
+               (if (func? (car l) 'concat)
+                   (loop (cdar l) (cons (cdr l) stack) r)
+                   (loop (cdr l) stack (cons (car l) r))))
+              ((pair? stack) (loop (car stack) (cdr stack) r))
+              (else (reverse r))))))
+
 (define (tmhtml-concat l)
-  (set! l (tmhtml-glue-scripts l))
+  (set! l (tmhtml-glue-scripts (concat-items l)))
   ;;(display* "l << " l "\n")
   (set! l (tmconcat-structure-tabs l))
   ;;(display* "l >> " l "\n")
+  (tmhtml-concat-post (tmhtml-list l)))
+
+(define (tmhtml-concat-post l)
+  ;; the HTML @l of the items of a <concat>, labels glued to the headings
+  ;; and tables, strings merged, and punctuation bound to static formulas
   (tmhtml-static-bind-punctuation
    (tmhtml-post-simplify-nodes
-    (let ((l (tmhtml-list l)))
-      (cond ((null? l) '())
-            ((string? (car l)) l)
-            ((heading? l) (tmhtml-post-heading l))
-            ((list-any sxhtml-table? l) (tmhtml-post-table l))
-            ((and (null? (cdr l)) (pair? (car l))
-                  (== (caar l) 'h:div) (== (cadar l) '(@ (class "left-tab"))))
-             (cddar l))
-            (else l))))))
+    (cond ((null? l) '())
+          ((string? (car l)) l)
+          ((heading? l) (tmhtml-post-heading l))
+          ((list-any sxhtml-table? l) (tmhtml-post-table l))
+          ((and (null? (cdr l)) (pair? (car l))
+                (== (caar l) 'h:div) (== (cadar l) '(@ (class "left-tab"))))
+           (cddar l))
+          (else l)))))
 
 (define (tmhtml-align-left l)
   (with r (tmhtml-concat l)
@@ -692,6 +1072,14 @@
 ;; Formatting text
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(define (tmhtml-error l)
+  ;; an error in the document, red as on the screen: a part nested too
+  ;; deep, cut by the reader of .tm files or when a list of Scheme is made
+  ;; into a tree, "nesting too deep" (#813); it was left out
+  (if (and (= (length l) 1) (string? (car l)))
+      (tmhtml `(with "color" "red" ,(car l)))
+      '()))
+
 (define (tmhtml-hidden l)
   ;; FIXME: distinguish inline and block?
   (with r (tmhtml (car l))
@@ -706,6 +1094,11 @@
   (with len (tmlength->htmllength (if (list-1? l) (car l) (cadr l)) #t)
     (if (not len) '()
 	`((h:span (@ (style ,(string-append "margin-left: " len))))))))
+
+(define (tmhtml-htab l)
+  ;; a tab which does not cut a line: a space of its length (the second
+  ;; argument is "first", "last" or a weight, #883)
+  (tmhtml-hspace (list (car l))))
 
 (define (tmhtml-vspace l)
   '())
@@ -1010,7 +1403,11 @@
 	     (unit (symbol->string (tmlength-unit tmlen)))
 	     (incm (ahash-ref tmhtml-length-table unit))
 	     (cmpx (/ 1 (ahash-ref tmhtml-length-table "px"))))
-    (cond ((== unit "px") (number->htmlstring val))
+    ;; a length of CSS has a unit: a bare number is only for the attributes
+    ;; of HTML (width="10"), a bare number in a style was dropped by the
+    ;; browsers (vspace "10px" gave margin-bottom: 10, #901)
+    (cond ((== unit "px")
+           (string-append (number->htmlstring val) (if css? "px" "")))
 	  ((in? unit '("par" "pag"))
 	   (string-append (number->htmlstring (/ (round (* val 10000)) 100)) "%"))
 	  ((and css? (== unit "tmpt"))
@@ -1237,8 +1634,9 @@
 
 (define (tmhtml-specific l)
   ;; raw HTML: <less> and <gtr> give its markup, the other characters
-  ;; (Cork or <name>) are written in UTF-8 like the rest of the page
-  (cond ((== (car l) "html") (list (cork->utf8 (force-string (cadr l)))))
+  ;; (Cork or <name>) are written in UTF-8 like the rest of the page; it is
+  ;; text, whose newlines and tabs stay newlines and tabs (#439)
+  (cond ((== (car l) "html") (list (cork-text->utf8 (force-string (cadr l)))))
 	((== (car l) "html*") (tmhtml (cadr l)))
 	((== (car l) "image") (tmhtml-png (cadr l)))
 	(else '())))
@@ -2631,7 +3029,8 @@
           (ahash-with tmhtml-env :verbatim #f
             (ahash-with tmhtml-env :left-margin 0
               (ahash-with tmhtml-env :right-margin 0
-                (tmhtml x)))))))))
+                (with-global tmhtml-block-memo (make-block-memo)
+                  (tmhtml x))))))))))
 
 (define (tmhtml x)
   ;; Main conversion function.
@@ -2666,13 +3065,14 @@
   (rigid tmhtml-id)
   (hgroup tmhtml-id)
   (hidden tmhtml-hidden)
+  (error tmhtml-error)
   (freeze tmhtml-id)
   (unfreeze tmhtml-id)
   (hspace tmhtml-hspace)
   (vspace* tmhtml-vspace)
   (vspace tmhtml-vspace)
   (space tmhtml-hspace)
-  (htab tmhtml-hspace)
+  (htab tmhtml-htab)
   (split tmhtml-noop)
   (move tmhtml-move)
   (shift tmhtml-move)
@@ -2925,9 +3325,13 @@
   (("font-shape" "small-caps")
    (h:class (@ (style "font-variant: small-caps")))))
 
-(logic-table tmhtml-with-cmd% ; deprecated
-  (("par-mode" "left") (h:div (@ (align "left"))))
-  (("par-mode" "justify") (h:div (@ (align "justify"))))
+;; the alignments of the paragraphs: in CSS (the attribute align of <div> is
+;; not HTML5); "right" was missing, and the alignment of padded-right-aligned
+;; was lost (#904)
+(logic-table tmhtml-with-cmd%
+  (("par-mode" "left") (h:div (@ (style "text-align: left"))))
+  (("par-mode" "justify") (h:div (@ (style "text-align: justify"))))
+  (("par-mode" "right") (h:div (@ (style "text-align: right"))))
   (("par-mode" "center") (h:center)))
 
 (logic-table tmhtml-with-cmd% ; netscape4
@@ -2941,6 +3345,60 @@
 ;; Interface
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(define tmhtml-max-depth 512)
+
+(define tmhtml-prune-error '(with "color" "red" "nesting too deep"))
+
+(define (tmhtml-deeper? x depth)
+  ;; is @x deeper than @depth? the recursion goes no deeper than @depth
+  (and (pair? x)
+       (or (<= depth 0)
+           (let loop ((l (cdr x)))
+             (and (pair? l)
+                  (or (tmhtml-deeper? (car l) (- depth 1))
+                      (loop (cdr l))))))))
+
+(define (tmhtml-prune-table x)
+  ;; the error in place of the table @x, which stays a table
+  (cond ((func? x 'cell) `(cell ,tmhtml-prune-error))
+        ((func? x 'row) `(row (cell ,tmhtml-prune-error)))
+        (else `(table (row (cell ,tmhtml-prune-error))))))
+
+(define (tmhtml-prune x depth)
+  ;; @x with what is deeper than @depth replaced by an error; the structure
+  ;; of a table is kept for 16 more levels at most, then it is a table whose
+  ;; cell is the error (the error alone in place of a table is not a table:
+  ;; no HTML at all); the other children of a table (<cwith>) are kept if
+  ;; no deeper than 8 levels; the recursion goes no deeper than @depth + 24
+  (cond ((npair? x) x)
+        ((and (<= depth 0) (in? (car x) '(tformat table row cell)))
+         (if (<= depth -16) (tmhtml-prune-table x)
+             (cons (car x)
+                   (map (lambda (y)
+                          (cond ((== (car x) 'cell) tmhtml-prune-error)
+                                ((and (pair? y)
+                                      (in? (car y) '(tformat table row cell)))
+                                 (tmhtml-prune y (- depth 1)))
+                                ((tmhtml-deeper? y 8) tmhtml-prune-error)
+                                (else y)))
+                        (cdr x)))))
+        ((<= depth 0) tmhtml-prune-error)
+        (else (cons (car x)
+                    (map (lambda (y) (tmhtml-prune y (- depth 1)))
+                         (cdr x))))))
+
+(define (tmhtml-convert x opts)
+  (tmhtml-initialize opts)
+  (set! tmhtml-keep-envs?
+        (and tmhtml-images? (not tmhtml-mathjax?) (not tmhtml-mathml?)))
+  (set! x (if tmhtml-static-math? (tmhtml-record x) (tmhtml-unrecord x)))
+  (if (func? x '!file)
+      (tmhtml-finalize-document (tmhtml-root x))
+      (with l (tmhtml-root x)
+        ;; the glyphs of static formulas once, after them
+        (tmhtml-finalize-selection
+         (if tmhtml-static-math? (append l (tmhtml-static-defs)) l)))))
+
 (tm-define (texmacs->html x opts)
   (if (tmfile? x)
       (let* ((body (tmfile-extract x 'body))
@@ -2950,17 +3408,25 @@
 	     (doc (list '!file body style lan
                         (url->string (get-texmacs-path)))))
 	(texmacs->html doc opts))
-      (begin
-	(tmhtml-initialize opts)
-	(set! tmhtml-keep-envs?
-	      (and tmhtml-images? (not tmhtml-mathjax?) (not tmhtml-mathml?)))
-	(set! x (if tmhtml-static-math? (tmhtml-record x) (tmhtml-unrecord x)))
-	(if (func? x '!file)
-	    (tmhtml-finalize-document (tmhtml-root x))
-	    (with l (tmhtml-root x)
-	      ;; the glyphs of static formulas once, after them
-	      (tmhtml-finalize-selection
-	       (if tmhtml-static-math? (append l (tmhtml-static-defs)) l)))))))
+      ;; a tree nested too deep for the recursions of the conversion (a
+      ;; macro which calls itself, stopped by the evaluator after thousands
+      ;; of levels) overflows the stack of Guile, on every system (Guile
+      ;; has a limit on Windows too, init-guile.scm): it is converted
+      ;; again, cut at a depth which the conversion takes, and the HTML is
+      ;; written with an error there (#813). How deep that is depends on the
+      ;; markup and on the system; a tree which does not overflow is
+      ;; converted whole (always under s7, whose stack is on the heap)
+      (let retry ((depth #f))
+        (catch 'stack-overflow
+          (lambda ()
+            (tmhtml-convert (if depth (tmhtml-prune x depth) x) opts))
+          (lambda args
+            (with next (if depth (quotient depth 2) tmhtml-max-depth)
+              (if (< next 16) (apply throw args)
+                  (begin
+                    (display* "TeXmacs] HTML export: the document nests "
+                              "too deep, cut at depth " next "\n")
+                    (retry next)))))))))
 
 (tm-define (texmacs->html* x)
   (texmacs->html x '(("texmacs->html:image-embed" . "on")

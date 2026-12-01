@@ -55,7 +55,7 @@
       (when (and (pair? r) (== (car r) 'error))
         (check-report #f "the group" (object->string r)))
       (buffer-close u)
-      (when (buffer-exists? old) (switch-to-buffer old))
+      (check-restore-buffer old)
       r)))
 
 (define (body) (tree->stree (buffer-get-body (current-buffer))))
@@ -462,6 +462,253 @@
   (check= (typed-math "[") '(around* "[" "" "]"))
   (check= (typed-math "{") '(around* "{" "" "}")))
 
+(define (typed-math-raw keys)
+  ;; the formula obtained by sending the list of keys, as the GUI sends
+  ;; them (pre-edits of the input methods included), in an empty formula
+  (with r #f
+    (in-buffer '(document (math "")) '(0 0 0)
+      (lambda ()
+        (for-each (lambda (k) (edit-step (lambda () (keyboard-press k 0))))
+                  keys)
+        (with m (cadr (body))
+          (set! r (if (func? m 'math 1) (cadr m) (list 'not-math m))))))
+    r))
+
+(define (test-dead-accents-math)
+  ;; A dead key (Option+N on macOS for ~) makes the input method show the
+  ;; accent as a pre-edit; in math, TeXmacs inserts it at once instead.
+  ;; When the input method then commits the accent itself (the dead key is
+  ;; followed by a key which it does not compose with, by Escape, by a
+  ;; click), it must not be inserted a second time (#795): "~ ~" is the
+  ;; shortcut of <approx>. Qt commits before ending the pre-edit, Cocoa
+  ;; and SDL end the pre-edit first.
+  (check-group "dead accents in math")
+  (with acc "pre-edit:1:~"
+    ;; Qt: the commit, then the end of the pre-edit
+    (check= (typed-math-raw (list acc "~" "pre-edit:")) "<sim>")
+    (check= (typed-math-raw (list acc "~" "x" "pre-edit:")) "<sim>x")
+    ;; Cocoa, SDL: the end of the pre-edit, then the commit
+    (check= (typed-math-raw (list acc "pre-edit:" "~")) "<sim>")
+    (check= (typed-math-raw (list acc "pre-edit:" "~" "x")) "<sim>x")
+    ;; a tilde typed afterwards is inserted
+    (check= (typed-math-raw (list acc "pre-edit:" "~" "x" "~")) "<sim>x<sim>")
+    (check= (typed-math-raw (list acc "~" "pre-edit:" "x" "~")) "<sim>x<sim>")
+    ;; the pre-edit ended without a commit: the next key is not lost
+    (check= (typed-math-raw (list acc "pre-edit:" "x")) "<sim>x")
+    (check= (typed-math-raw (list acc "pre-edit:" "backspace")) "")
+    ;; a composed letter is typed as the accent and the letter
+    (check= (typed-math-raw (list acc (cork #xe3) "pre-edit:")) "<sim>a")
+    (check= (typed-math-raw (list acc "pre-edit:" (cork #xe3))) "<sim>a"))
+  ;; another accent ("^ ^" is no shortcut: these only guard the drop)
+  (check= (typed-math-raw (list "pre-edit:1:^" "pre-edit:" "^" "x"))
+          '(rsup "x"))
+  (check= (typed-math-raw (list "pre-edit:1:^" "^" "x" "pre-edit:"))
+          '(rsup "x"))
+  ;; accents committed under a name (Option+E, Option+U on macOS)
+  (check= (typed-math-raw (list (string-append "pre-edit:1:" (cork 1))
+                                "pre-edit:" "acute" "x"))
+          '(concat (rprime "'") "x"))
+  (check= (typed-math-raw (list (string-append "pre-edit:1:" (cork 1))
+                                "acute" "x" "pre-edit:"))
+          '(concat (rprime "'") "x"))
+  ;; in text, the pre-edit is shown and replaced by the commit
+  (in-buffer '(document "") '(0 0)
+    (lambda ()
+      (for-each (lambda (k) (edit-step (lambda () (keyboard-press k 0))))
+                (list "pre-edit:1:~" "pre-edit:" "~"))
+      (check= (body) '(document "~")))))
+
+;; The interfaces send the pre-edits to delayed-keyboard-press, which runs
+;; the last one when the user has been idle for 100 ms. Without a window the
+;; delayed commands never run: the test catches them (with-global works on
+;; the glue functions called by the code of the macro delayed, see
+;; define-test.scm) and runs them itself, as the event loop does.
+(define kbd-idle 0)
+
+(define (typed-steps doc path steps)
+  ;; the second element of the body of doc after each number of steps; a
+  ;; step is an event (key time), sent as the GUI sends it, a thunk (such
+  ;; as a move of the cursor) or the idle time at which the pending
+  ;; delayed commands are run
+  (let ((r '()) (cmds '()))
+    (with-global exec-delayed-pause
+        (lambda (c) (set! cmds (append cmds (list c))))
+      (with-global idle-time (lambda () kbd-idle)
+        (in-buffer doc path
+          (lambda ()
+            (for-each
+              (lambda (step)
+                (cond ((number? step)
+                       (set! kbd-idle step)
+                       (with left '()
+                         (for-each
+                           (lambda (c)
+                             (with res #t
+                               (edit-step (lambda () (set! res (c))))
+                               (if (!= res #t)
+                                   (set! left (append left (list c))))))
+                           cmds)
+                         (set! cmds left))
+                       (set! r (cons (cadr (body)) r)))
+                      ((procedure? step) (edit-step step))
+                      ((string-starts? (car step) "pre-edit:")
+                       (delayed-keyboard-press (car step) (cadr step)))
+                      (else
+                        (edit-step
+                          (lambda ()
+                            (committed-keyboard-press (car step)
+                                                      (cadr step)))))))
+              steps)))))
+    (reverse r)))
+
+(define (math-steps steps)
+  (map (lambda (m) (if (func? m 'math 1) (cadr m) m))
+       (typed-steps '(document (math "")) '(0 0 0) steps)))
+
+(define (test-dead-accents-delayed)
+  ;; Option-N typed three times in math, then a space (#870): each Option-N
+  ;; after the first ends the pre-edit and starts the next one in the same
+  ;; event, with the same time; the last pre-edit was dropped, and the
+  ;; tilde inserted only at the next key.
+  (check-group "dead accents in math, delayed pre-edits")
+  (with acc "pre-edit:1:~"
+    ;; Cocoa: the end of the pre-edit, the commit, the new pre-edit
+    (check= (math-steps
+              `((,acc 15377) 1000
+                ("pre-edit:" 17160) ("~" 17160) (,acc 17160) 1000
+                ("pre-edit:" 18882) ("~" 18882) (,acc 18882) 1000
+                ("pre-edit:" 20549) ("~" 20549) 1000))
+            '("<sim>" "<approx>" "<triplesim>" "<triplesim>"))
+    ;; Qt: the commit, the end of the pre-edit, the new pre-edit
+    (check= (math-steps
+              `((,acc 15377) 1000
+                ("~" 17160) ("pre-edit:" 17160) (,acc 17160) 1000
+                ("~" 18882) ("pre-edit:" 18882) (,acc 18882) 1000
+                ("~" 20549) ("pre-edit:" 20549) 1000))
+            '("<sim>" "<approx>" "<triplesim>" "<triplesim>"))
+    ;; a letter after the second tilde
+    (check= (math-steps
+              `((,acc 100) 1000
+                ("pre-edit:" 200) ("~" 200) (,acc 200) 1000
+                ("pre-edit:" 300) ("~" 300) 1000
+                ("x" 400) 1000))
+            '("<sim>" "<approx>" "<approx>" "<approx>x"))
+    ;; the pre-edit waits until the user is idle for 100 ms
+    (check= (math-steps `((,acc 100) 0 50 99 100))
+            '("" "" "" "<sim>"))
+    ;; keys typed while the pre-edit waits: the commit of the tilde, whose
+    ;; pre-edit has not run, is typed as the tilde
+    (check= (math-steps `((,acc 100) 0 ("pre-edit:" 150) ("~" 150) 0
+                          ("x" 200) 1000))
+            '("" "<sim>" "<sim>x"))
+    ;; a dead key which is not inserted at once (a caron) after a tilde:
+    ;; its pre-edit is shown and the composed letter is typed; the end of
+    ;; the first pre-edit, which comes in the same event, still resets the
+    ;; editor (else the letter was lost)
+    (with caron (string-append "pre-edit:1:" (cork 7))
+      (check= (math-steps
+                `((,acc 100) 1000
+                  ("pre-edit:" 200) ("~" 200) (,caron 200) 1000
+                  ("pre-edit:" 300) (,(cork #xa3) 300) 1000))
+              (list "<sim>" `(concat "<sim>" (pre-edit ,(cork 7)))
+                    (string-append "<sim>" (cork #xa3))))
+      (check= (math-steps
+                `((,acc 100) 1000
+                  ("~" 200) ("pre-edit:" 200) (,caron 200) 1000
+                  (,(cork #xa3) 300) ("pre-edit:" 300) 1000))
+              (list "<sim>" `(concat "<sim>" (pre-edit ,(cork 7)))
+                    (string-append "<sim>" (cork #xa3))))
+      ;; the same, with c typed less than 100 ms after the dead caron: the
+      ;; end of the pre-edit of the tilde, still pending, is pressed before
+      ;; the composed letter (#955; the letter was lost)
+      (check= (math-steps
+                `((,acc 100) 1000
+                  ("pre-edit:" 200) ("~" 200) (,caron 200)
+                  ("pre-edit:" 230) (,(cork #xa3) 230) 0 1000))
+              (list "<sim>" (string-append "<sim>" (cork #xa3))
+                    (string-append "<sim>" (cork #xa3))))
+      (check= (math-steps
+                `((,acc 100) 1000
+                  ("~" 200) ("pre-edit:" 200) (,caron 200)
+                  (,(cork #xa3) 230) ("pre-edit:" 230) 0 1000))
+              (list "<sim>" (string-append "<sim>" (cork #xa3))
+                    (string-append "<sim>" (cork #xa3)))))
+    ;; two or three dead tildes less than 100 ms apart (#955): the commit
+    ;; of a tilde whose pre-edit is pending is read after it (Qt) or after
+    ;; the end of the previous pre-edit (Cocoa); it was dropped
+    (check= (math-steps
+              `((,acc 100) 1000
+                ("~" 150) ("pre-edit:" 150) (,acc 150) 0
+                ("~" 200) ("pre-edit:" 200) 0 1000))
+            '("<sim>" "<sim>" "<approx>" "<approx>"))
+    (check= (math-steps
+              `((,acc 100) 1000
+                ("pre-edit:" 150) ("~" 150) (,acc 150) 0
+                ("pre-edit:" 200) ("~" 200) 0 1000))
+            '("<sim>" "<sim>" "<approx>" "<approx>"))
+    (check= (math-steps
+              `((,acc 100) 1000
+                ("~" 150) ("pre-edit:" 150) (,acc 150)
+                ("~" 200) ("pre-edit:" 200) (,acc 200) 0 1000
+                ("~" 300) ("pre-edit:" 300) 1000))
+            '("<sim>" "<approx>" "<triplesim>" "<triplesim>"))
+    (check= (math-steps
+              `((,acc 100) 1000
+                ("pre-edit:" 150) ("~" 150) (,acc 150)
+                ("pre-edit:" 200) ("~" 200) (,acc 200) 0 1000
+                ("pre-edit:" 300) ("~" 300) 1000))
+            '("<sim>" "<approx>" "<triplesim>" "<triplesim>"))
+    ;; all at once (no idle time at all)
+    (check= (math-steps
+              `((,acc 100)
+                ("~" 150) ("pre-edit:" 150) (,acc 150)
+                ("~" 200) ("pre-edit:" 200) (,acc 200)
+                ("~" 300) ("pre-edit:" 300) 1000))
+            '("<triplesim>"))
+    (check= (math-steps
+              `((,acc 100)
+                ("pre-edit:" 150) ("~" 150) (,acc 150)
+                ("pre-edit:" 200) ("~" 200) (,acc 200)
+                ("pre-edit:" 300) ("~" 300) 1000))
+            '("<triplesim>"))
+    ;; the delayed command of a superseded pre-edit stops at its first
+    ;; poll, the last one once it has run
+    (with polls '()
+      (with-global exec-delayed-pause
+          (lambda (c) (set! polls (append polls (list c))))
+        (with-global idle-time (lambda () 0)
+          (in-buffer '(document (math "")) '(0 0 0)
+            (lambda ()
+              (delayed-keyboard-press acc 100)
+              (delayed-keyboard-press "pre-edit:" 150)
+              (check= (map (lambda (c) (== (c) #t)) polls) '(#t #f))
+              (with-global idle-time (lambda () 100)
+                (edit-step (lambda () ((cadr polls)))))
+              (check-true (== ((cadr polls)) #t)))))))
+    ;; in text, a pending pre-edit followed by its commit (Qt), and the
+    ;; fast input of a Chinese input method: the pre-edit is not left
+    (check= (typed-steps '(document "") '(0 0)
+              `((,acc 100) (,(cork #xf1) 120) ("pre-edit:" 120) 0 1000))
+            (list (cork #xf1) (cork #xf1)))
+    (check= (typed-steps '(document "") '(0 0)
+              `(("pre-edit:1:n" 100) ("pre-edit:2:ni" 110)
+                ("<#4F60>" 130) ("pre-edit:" 130) 0
+                ("pre-edit:1:h" 140) ("pre-edit:" 150) ("<#597D>" 150)
+                0 1000))
+            '("<#4F60>" "<#4F60><#597D>" "<#4F60><#597D>")))
+  ;; a dead tilde in math, the cursor moved to text with the dead key still
+  ;; open, a dead tilde and n there: the commit of the first tilde, already
+  ;; inserted, is dropped, the second one composes with n
+  (check= (typed-steps '(document (concat (math "") "ab")) '(0 0 0 0)
+            `(("pre-edit:1:~" 100) 1000
+              ,(lambda () (go-to (append (buffer-path) '(0 1 0)))) 1000
+              ("pre-edit:" 200) ("~" 200) ("pre-edit:1:~" 200) 1000
+              ("pre-edit:" 300) (,(cork #xf1) 300) 1000))
+          `((concat (math "<sim>") "ab")
+            (concat (math "<sim>") "ab")
+            (concat (math "<sim>") (pre-edit "~") "ab")
+            (concat (math "<sim>") ,(string-append (cork #xf1) "ab")))))
+
 ;; Without a window, the environment at the cursor (get-env, in-math?)
 ;; is the one of the last typesetting. Once the keyboard maps of programs
 ;; are loaded (by a key lookup in a program), the first key after $ in
@@ -563,6 +810,10 @@
       (check= (kbd-find-inv-binding '(insert "bee")) "A-F12 A-F12 b")))
   ;; the modeless reverse binding, as the documentation shows it
   (check= (kbd-find-rev-binding "(insert \"bee\")") "A-F12 A-F12 b")
+  ;; a command which Scheme cannot read ("|" on Chez) is found as it is, or
+  ;; not at all, without an error (#947)
+  (check-true (string? (kbd-find-rev-binding "|")))
+  (check-false (kbd-find-rev-binding "(unbalanced"))
   ;; removing them
   (kbd-unmap
     (:mode in-text?)
@@ -799,6 +1050,9 @@
           ((and (== tag 'refresh) (shape? p '(:%1 :string?))) (noop))
           ((and (== tag 'refreshable) (shape? p '(:%1 :*)))
            (call0 where "refreshable kind" (cadr p))
+           (sub (cddr p)))
+          ((and (== tag 'opening) (shape? p '(:%1 :*)))
+           ;; a tool of a tool slot, in the opening of the tool (#776)
            (sub (cddr p)))
           ((and (== tag 'cached) (shape? p '(:%1 :%1 :*)))
            (call0 where "cached kind" (cadr p))
@@ -1423,6 +1677,7 @@
   (check-group "deleting the view of a window")
   (let* ((win (current-place))
          (old (current-buffer))
+         (old-views (buffer->views old))
          (b (new-buffer))
          (before (place-list)))
     (switch-to-buffer old)
@@ -1447,6 +1702,8 @@
         (kill-place (car l))))
     (place-focus win)
     (when (buffer-exists? b) (buffer-close b))
+    ;; the new view the window showed (one of old) stays when it is killed
+    (check-delete-new-views old old-views)
     (check= (current-buffer) old)))
 
 ;; A change of the initial environment made in the clone is in the window
@@ -1585,8 +1842,13 @@
 ;; window left, change-zoom-factor would write the zoom preference).
 
 (define (refresh-view)
-  ;; as the event loop would: a change of the environment is typeset again
+  ;; as the event loop would: a change of the environment is typeset again.
+  ;; Headless (-headless, how the Vue builds run the suites), the event loop
+  ;; applies no changes to the views and apply-changes does nothing
+  ;; (apply_pending_changes): the view is typeset again from its initial
+  ;; environment here, as apply_changes does after full_screen_mode
   (apply-changes)
+  (when (headless?) (update-current-buffer))
   (update-forced))
 
 (define (toggle-presentation)
@@ -1799,6 +2061,8 @@
   (test-bindings-math)
   (test-typing-text)
   (test-typing-math)
+  (test-dead-accents-math)
+  (test-dead-accents-delayed)
   (test-typing-math-mode)
   (test-typing-table)
   (test-kbd-map)

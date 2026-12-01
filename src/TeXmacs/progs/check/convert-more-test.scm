@@ -47,8 +47,12 @@
         (convert mathml tmmath)
         (convert html tmhtml)
         (convert html htmlout)
+        (convert latex texout)
+        (convert latex latex-tools)
+        (convert rewrite tmtm-brackets)
         (tools spell spell-lantool)
-        (tools ai ai-translate)))
+        (tools ai ai-translate)
+        (dynamic fold-edit)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helpers
@@ -287,7 +291,7 @@
         (when (nin? b before)
           (buffer-pretend-saved b)
           (buffer-close b)))
-      (when (buffer-exists? old) (switch-to-buffer old))
+      (check-restore-buffer old)
       r)))
 
 (define (html-of-buffer body . opts)
@@ -334,6 +338,789 @@
         (set! current-save-source source)
         (set! current-save-target target)
         (if (url-exists? html) (string-load html) "")))))
+
+;; a file included from another directory is expanded where it is, as it
+;; is typeset: its heading and its theorem are numbered with the rest (#781);
+;; a nested include resolves against the main document, as for the
+;; typesetter (base_file_name)
+(define (test-html-include)
+  (check-group "html export: included files")
+  (let* ((dir (url-append (temp-dir) "inc781"))
+         (save (lambda (u body)
+                 (string-save
+                  (serialize-texmacs
+                   (stree->tree `(document (TeXmacs ,(texmacs-version))
+                                           (style "article") (body ,body))))
+                  u))))
+    (system-mkdir dir)
+    (save (url-append dir "part.tm")
+          '(document (section "Included part")
+                     (theorem (document "Included theorem."))
+                     (include "nested781.tm")))
+    (save (url-append (temp-dir) "nested781.tm")
+          '(document "Nested in the main directory."))
+    (with s (html-export-of-buffer
+             '(document (section "First")
+                        (include "inc781/part.tm")
+                        (section "Last")
+                        (theorem (document "Last theorem."))))
+      (check-true (string-occurs? "2<span style=\"margin-left: 1em\"></span>Included part" s))
+      (check-true (string-occurs? "Theorem <class style=\"font-style: normal\">1</class>. </strong><i>Included" s))
+      (check-true (string-occurs? "3<span style=\"margin-left: 1em\"></span>Last" s))
+      (check-true (string-occurs? "Theorem <class style=\"font-style: normal\">2</class>" s))
+      (check-true (string-occurs? "Nested in the main directory." s)))))
+
+;; a macro which calls itself is stopped by the evaluator after thousands of
+;; levels, as deep as the stack of C++ allows: the conversion of the
+;; expansion overflowed the stack of Scheme, and no HTML was written (a
+;; crash on Windows, where Guile had no limit); it is now converted again,
+;; cut, with an error there (#813). Whether a tree overflows depends on the
+;; markup and on the system (the frames, the limit of Guile): the HTML is
+;; either whole, or cut with the error, and always written
+(define (deep-tree wrap n leaf)
+  ;; @leaf in @n levels of @wrap (a loop: no recursion of Scheme)
+  (do ((i 0 (+ i 1)) (t leaf (wrap t))) ((= i n) t)))
+
+(define (html-of-deep wrap n)
+  (export `(document "before" ,(deep-tree wrap n "leaf") "after")
+          "html-snippet"))
+
+(define (whole-or-cut? s leaf)
+  ;; the HTML @s has its beginning and its end, and either @leaf, the
+  ;; deepest content, or the error of the cut, not both (the HTML may break
+  ;; the line in the middle of the error)
+  (and (string-occurs? "before" s)
+       (string-occurs? "after" s)
+       (if (string-occurs? leaf s)
+           (not (string-occurs? "nesting" s))
+           (string-occurs? "nesting" s))))
+
+(define (stree-strings x)
+  ;; the strings of the stree @x, without a recursion (@x may be deep)
+  (let loop ((todo (list x)) (acc '()))
+    (cond ((null? todo) acc)
+          ((string? (car todo)) (loop (cdr todo) (cons (car todo) acc)))
+          ((pair? (car todo))
+           (loop (cons (caar todo) (cons (cdar todo) (cdr todo))) acc))
+          (else (loop (cdr todo) acc)))))
+
+(define (stree-whole-or-cut? x leaf)
+  ;; whole-or-cut? for the stree @x of the HTML
+  (let* ((l (stree-strings x))
+         (has? (lambda (s) (exists? (lambda (y) (string-occurs? s y)) l))))
+    (and (has? "before") (has? "after")
+         (if (has? leaf) (not (has? "nesting")) (has? "nesting")))))
+
+(define (test-html-deep-recursion)
+  (check-group "html export: a macro which calls itself")
+  (for (def '((assign "wm" (macro "x" (with "color" "red" (wm (arg "x")))))
+              (assign "wm" (macro "x" (tabular (tformat (table (row (cell (wm (arg "x")))))))))
+              (assign "wm" (macro "x" (surround "a" "b"
+                                                (with "color" "red"
+                                                      (wm (arg "x"))))))
+              (assign "wm" (macro "x" (with "color" "red" "font-shape" "italic"
+                                            "font-series" "bold"
+                                            "font-family" "tt"
+                                            "font-size" "1.19"
+                                            "par-left" "1cm"
+                                            (wm (arg "x")))))))
+    ;; (the evaluator stops with an error of its own, which is not exported:
+    ;; "a" stands for the deepest content)
+    (with s (html-export-of-buffer `(document ,def "before" (wm "a") "after"))
+      (check-true (string-occurs? "before" s))
+      (check-true (string-occurs? "after" s))))
+  ;; a formula for MathJax, converted by texmacs->latex (audit 6 of #879)
+  (with s (html-export-of-buffer
+           `(document (assign "wm" (macro "x" (with "color" "red"
+                                                    "font-shape" "italic"
+                                                    "font-series" "bold"
+                                                    "font-family" "tt"
+                                                    "font-size" "1.19"
+                                                    "par-left" "1cm"
+                                                    "par-right" "1cm"
+                                                    "par-first" "1cm"
+                                                    "math-level" "0"
+                                                    "math-display" "true"
+                                                    (concat "x+"
+                                                            (wm (arg "x"))))))
+                      "before" (concat "a " (math (wm "a"))) "after")
+           '("texmacs->html:mathjax" . "on"))
+    (check-true (string-occurs? "before" s))
+    (check-true (string-occurs? "after" s)))
+  (check-group "html export: a tree nested too deep is cut")
+  (let ((with1 (lambda (t) `(with "color" "red" ,t)))
+        (with3 (lambda (t) `(with "color" "red" "font-shape" "italic"
+                                  "par-left" "1cm" ,t)))
+        (frac (lambda (t) `(frac "1" ,t)))
+        (tab (lambda (t) `(tformat (table (row (cell ,t))))))
+        (eq (lambda (t) `(equation* (document ,t))))
+        (sur (lambda (t) `(surround "a" "b" (with "par-left" "1cm" ,t)))))
+    ;; deep trees: whole, or cut with the error (by the HTML export, or,
+    ;; past about 2000 levels, when export makes the stree a tree)
+    (for (s (list (html-of-deep with1 3000) (html-of-deep with3 1000)
+                  (html-of-deep frac 1500) (html-of-deep tab 1000)
+                  (html-of-deep sur 3000) (html-of-deep eq 1000)
+                  (html-of-deep (lambda (t) `(equation* ,(with3 t))) 1000)
+                  ;; (a chain of <tformat>, around a table)
+                  (export `(document
+                            "before"
+                            ,(deep-tree (lambda (t)
+                                          `(tformat (cwith "1" "1" "1" "1"
+                                                           "cell-halign" "c")
+                                                    ,t))
+                                        3000 '(table (row (cell "leaf"))))
+                            "after")
+                          "html-snippet")))
+      (check-true (whole-or-cut? s "leaf")))
+    ;; deeper than the stack of C, the stree converted by texmacs->html
+    ;; (export would first make a tree of it, a recursion of C++ which
+    ;; overflows the stack sooner): femtolisp raised 'memory-error, which
+    ;; the export did not catch (60000), or its collector, which copied the
+    ;; nested lists by a recursion of C, overflowed the stack (a crash,
+    ;; 45000); s7 converts both whole (deeper costs it gigabytes)
+    ;; (in Tau, 2000 levels: the stack of the engine of WebAssembly, about
+    ;; 1 MB, overflowed in the recursions of the deletion of the trees and
+    ;; of the collector of s7, which the reader does not cut)
+    (for (n (if (== (gui-version) "tau") '(2000) '(45000 60000)))
+      (with x (texmacs->html `(document "before" ,(deep-tree with1 n "leaf")
+                                        "after") '())
+        (check-true (stree-whole-or-cut? x "leaf"))))
+    ;; a table, whole or cut, keeps its structure: a <td> in each <table>
+    (with s (html-of-deep tab 1000)
+      (check= (occurrences "<table" s) (occurrences "<td" s)))
+    ;; 100000 levels: the stree made into a tree for the export was not cut,
+    ;; and the recursions of C++ on it crashed TeXmacs (in the conversion to
+    ;; a tree, under every Scheme, or in rewrite_equation_number for LaTeX);
+    ;; it is cut at the depth which the editor takes (about 2000 levels with
+    ;; a stack of 8 MB), with the error, which the HTML shows (#813)
+    (with deep (deep-tree with1 (if (== (gui-version) "tau") 2000 100000)
+                          "leaf")
+      (with s (export `(document "before" ,deep "after") "html-snippet")
+        (check-true (whole-or-cut? s "leaf"))
+        (check-true (string-occurs? "nesting" s)))
+      (with s (export `(document "before" ,deep "after") "latex-snippet")
+        (check-true (string-occurs? "before" s))
+        (check-true (string-occurs? "after" s))
+        (check-false (string-occurs? "leaf" s))))
+    ;; the error of a document is shown, in red (it was left out)
+    (with s (export '(document "before" (error "nesting too deep") "after")
+                    "html-snippet")
+      (check-true (string-occurs? "nesting" s))
+      (check-true (string-occurs? "red" s)))
+    ;; shallow trees are whole
+    (for (s (list (html-of-deep with1 100) (html-of-deep with3 40)
+                  (html-of-deep frac 40) (html-of-deep tab 15)
+                  (html-of-deep eq 25) (html-of-deep sur 25)))
+      (check-true (string-occurs? "leaf" s))
+      (check-true (string-occurs? "after" s))
+      (check-false (string-occurs? "nesting" s)))))
+
+;; The weak tabs of a line and the vertical spaces of a paragraph are looked
+;; for in its <with> and <concat>, down to 64 levels (tmconcat.scm,
+;; tmhtml.scm): looked for at each level of a nesting, through all the
+;; levels below, they made the export of a <surround> 1000 deep take minutes
+;; (a time cubic in the depth), which the runners of CI took for a hang
+;; ("a tree nested too deep is cut" above). Inline markup around a block was
+;; exponential in its depth (exists? ran its predicate twice).
+(define (nested-line n leaf)
+  ;; @leaf in @n levels of an inline <with> in a <concat>
+  (deep-tree (lambda (t) `(with "color" "red" (concat "a" ,t))) n leaf))
+
+(define (test-html-nested-lines)
+  (check-group "html export: tabs and spaces in nested markup")
+  (for (n '(1 3 20))
+    ;; a weak tab is dropped when another tab follows (or precedes) in the
+    ;; line, however deep
+    (with s (export `(document
+                      (concat "x" (htab "5mm" "last")
+                              ,(nested-line n '(concat "l" (htab "5mm" "first")
+                                                       "r" (htab "5mm") "s"))
+                              (htab "5mm" "first") "y"))
+                    "html-snippet")
+      (check= (list n (string-occurs? "lr" s)
+                    (string-occurs? "center-tab" s)
+                    (string-occurs? "right-tab" s))
+              (list n #t #f #t)))
+    ;; the spaces of a paragraph
+    (with s (export `(document "x"
+                               ,(nested-line n '(concat (vspace* "2fn") "leaf"
+                                                        (vspace "3fn")))
+                               "y")
+                    "html-snippet")
+      (check= (list n (string-occurs? "margin-top: 2em; margin-bottom: 3em" s))
+              (list n #t))))
+  ;; deep lines around a block (a tab), in a time linear in their depth
+  (for (n '(30 1000))
+    (with s (export `(document
+                      "before"
+                      ,(nested-line n '(concat "l" (htab "5mm") "leaf"))
+                      "after")
+                    "html-snippet")
+      (check-true (whole-or-cut? s "leaf"))))
+  ;; deep blocks, nested and in <surround>
+  (for (s (list (html-of-deep (lambda (t) `(surround "a" "b" (with "par-left" "1cm" ,t)))
+                              1000)
+                (html-of-deep (lambda (t) `(with "par-left" "1cm" (with "color" "red" ,t)))
+                              2000)))
+    (check-true (whole-or-cut? s "leaf"))))
+
+;; The tabs of a line (tmconcat.scm) cut it in the HTML when they get a
+;; part of the line in the typesetter (lazy_paragraph.cpp): the tabs with a
+;; weight (an ordinary tab has the weight 1), or, when no tab has one, the
+;; first "first" tab, the last "last" tab and the tabs of weight 0; the
+;; others are dropped. A "last" tab was always dropped (has-tab-after?
+;; looked for the tabs from the tab itself on, since 2012), and a weak tab
+;; was dropped when any tab followed it ("last") or preceded it ("first"),
+;; also a weak tab of the other kind, and kept with an ordinary tab on its
+;; other side (#883). A kept weak tab in a <with> had no width, and a tab
+;; in a <concat> in the line was lost (#883)
+(define (html-of-line . l)
+  (export `(document (concat ,@l)) "html-snippet"))
+
+(define (test-html-weak-tabs)
+  (check-group "html export: weak tabs")
+  (let ((tab '(htab "5mm"))
+        (first-tab '(htab "5mm" "first"))
+        (last-tab '(htab "5mm" "last"))
+        (zero-tab '(htab "5mm" "0")))
+    ;; alone in the line: a tab
+    (check= (html-of-line "x" last-tab "y") (html-of-line "x" tab "y"))
+    (check= (html-of-line "x" first-tab "y") (html-of-line "x" tab "y"))
+    (check-true (string-occurs? "right-tab" (html-of-line "x" last-tab "y")))
+    ;; with an ordinary tab in the line: dropped
+    (check= (html-of-line "x" tab "y" last-tab "z") (html-of-line "x" tab "yz"))
+    (check= (html-of-line "x" first-tab "y" tab "z") (html-of-line "xy" tab "z"))
+    (check= (html-of-line "x" last-tab "y" tab "z") (html-of-line "xy" tab "z"))
+    (check= (html-of-line "x" tab "y" first-tab "z") (html-of-line "x" tab "yz"))
+    (check= (html-of-line "x" tab "y" zero-tab "z") (html-of-line "x" tab "yz"))
+    ;; without one: the first "first" tab, the last "last" tab and the tabs
+    ;; of weight 0
+    (check= (html-of-line "x" last-tab "y" last-tab "z") (html-of-line "xy" tab "z"))
+    (check= (html-of-line "x" first-tab "y" first-tab "z") (html-of-line "x" tab "yz"))
+    (check= (html-of-line "x" last-tab "y" first-tab "z")
+            (html-of-line "x" tab "y" tab "z"))
+    (check= (html-of-line "x" first-tab "y" last-tab "z")
+            (html-of-line "x" tab "y" tab "z"))
+    (check= (html-of-line "x" zero-tab "y" first-tab "z")
+            (html-of-line "x" tab "y" tab "z"))
+    (check= (html-of-line "x" zero-tab "y") (html-of-line "x" tab "y"))
+    ;; the centering of wide-centered
+    (check= (html-of-line '(htab "0fn" "last") "x" '(htab "0fn" "first"))
+            (html-of-line tab "x" tab))
+    (check-true (string-occurs? "center-tab"
+                                (html-of-line '(htab "0fn" "last") "x"
+                                              '(htab "0fn" "first"))))
+    ;; in a <with>, as a tab there
+    (check= (html-of-line "x" `(with "color" "red" (concat "a" ,last-tab "b")) "y")
+            (html-of-line "x" `(with "color" "red" (concat "a" ,tab "b")) "y"))
+    (check= (html-of-line "x" `(with "color" "red" (concat "a" ,last-tab "b"))
+                          tab "y")
+            (html-of-line "x" '(with "color" "red" "ab") tab "y"))
+    (check= (html-of-line "x" `(with "color" "red"
+                                     (concat "a" ,last-tab "b" ,tab "c")))
+            (html-of-line "x" `(with "color" "red" (concat "ab" ,tab "c"))))
+    ;; the whole body of a <with>: a space of its length
+    (for (t (list last-tab first-tab '(htab "5mm" "2")))
+      (check= (html-of-line "x" `(with "color" "red" ,t) "y")
+              (html-of-line "x" `(with "color" "red" ,tab) "y")))
+    (check-true (string-occurs? "margin-left: 5mm"
+                                (html-of-line "x" `(with "color" "red" ,last-tab)
+                                              "y")))
+    ;; in a <concat> in the line
+    (check= (html-of-line "x" `(concat "a" ,tab "b") "y")
+            (html-of-line "x" "a" tab "b" "y"))
+    (check= (html-of-line "x" `(concat "a" ,last-tab "b") "y" `(concat ,tab) "z")
+            (html-of-line "xaby" tab "z"))
+    (check= (html-of-line "x" `(concat (concat ,first-tab) "y") "z")
+            (html-of-line "x" tab "yz"))))
+
+;; A block among the items of a line with a tab, and a table after the tab,
+;; are kept on their side of the tab (seen as lost while fuzzing #896, with
+;; <center> and <tabular> not expanded: the converter only knows the
+;; primitives which these macros of the style expand to, as File > Export
+;; expands them first)
+(define (test-html-blocks-and-tabs)
+  (check-group "html export: blocks and tables beside a tab")
+  (let* ((table '(tabular (table (row (cell "ta") (cell "tb")))))
+         (has-all? (lambda (s l) (list-and (map (cut string-occurs? <> s) l)))))
+    (for (block '((center "ctr") (padded-center "ctr")
+                  (padded-right-aligned "ctr") (with "par-mode" "right" "ctr")))
+      (for (tab '((htab "5mm") (htab "5mm" "first") (htab "5mm" "last")))
+        (for (right (list table "x"))
+          (with s (html-of-buffer `(document (concat "c" ,block ,tab ,right)))
+            (check-true (has-all? s (list "left-tab" "right-tab" "c" "ctr"
+                                          (if (== right "x") "x" "<table"))))
+            (when (== (car block) 'center)
+              (check-true (string-occurs? "<center>" s)))))))
+    (check-true (has-all? (html-of-buffer `(document (concat (center "ctr")
+                                                             (htab "5mm") ,table)))
+                          (list "<center>" "ctr" "<table" "right-tab")))))
+
+;; A paragraph which is a document is made blocks again at each level of a
+;; nesting (tmhtml-p): the blocks of the inner levels were cut again one at
+;; a time at each level, and the export of 2000 nested documents took 40 s
+;; (a time cubic in the depth, 4000 levels: minutes). A nesting of
+;; documents is exported in a time linear in its depth.
+(define nested-documents
+  ;; the nestings: a name, the wrap of a level, and the paragraphs of n
+  ;; levels from the top, if they are those of the nesting
+  (list (list "p t" (lambda (t) `(document "p" ,t))
+              (lambda (n leaf) (append (make-list n "p") (list leaf))))
+        (list "t q" (lambda (t) `(document ,t "q"))
+              (lambda (n leaf) (append (list leaf) (make-list n "q"))))
+        (list "p t q" (lambda (t) `(document "p" ,t "q"))
+              (lambda (n leaf) (append (make-list n "p") (list leaf)
+                                       (make-list n "q"))))
+        ;; a vertical space before a block, whose <div> is merged with the
+        ;; <div> of the space at the next level (not a stable block)
+        (list "space before a block"
+              (lambda (t) `(document (concat (vspace* "1fn")
+                                             (with "par-left" "1cm"
+                                                   (document "a")))
+                                     ,t))
+              #f)
+        ;; nested blocks, <div> in <div>
+        (list "nested blocks"
+              (lambda (t) `(document (with "par-left" "1cm"
+                                           (with "par-right" "1cm"
+                                                 (with "par-left" "2cm"
+                                                       (document "a"))))
+                                     ,t))
+              #f)
+        ;; a block which is made inline by as-block at the next level (a
+        ;; <div> of a class "...-license" merged with that of the block)
+        (list "a block made inline"
+              (lambda (t) `(document (with "par-mode" "left"
+                                           (tmdoc-license "x"))
+                                     ,t))
+              #f)))
+
+(define (test-html-nested-documents)
+  (check-group "html export: nested documents")
+  ;; for these contents, the HTML of a nesting is that of its paragraphs
+  (for (leaf (list "leaf"
+                   '(with "par-left" "1cm" (document "leaf" "b"))
+                   '(concat (vspace* "1fn") "leaf" (vspace "2fn"))
+                   '(concat "a" (htab "5mm") "leaf")))
+    (for (nest (list-filter nested-documents caddr))
+      (for (n '(1 2 5))
+        (check= (export `(document "before" ,(deep-tree (cadr nest) n leaf)
+                                   "after")
+                        "html-snippet")
+                (export `(document "before" ,@((caddr nest) n leaf) "after")
+                        "html-snippet")))))
+  ;; a document of a block (blocks made blocks again)
+  (with s (export '(document "a" (document (with "par-left" "1cm"
+                                                 (document "b" "c"))
+                                           "d"))
+                  "html-snippet")
+    (check= (list (string-occurs? "margin-left" s) (occurrences "<p>" s))
+            (list #t 4)))
+  ;; deep nestings, in a time linear in their depth (1500 levels in at most
+  ;; 20 times the time of 150, at least 4 s; with the fix 0.1 to 0.6 s,
+  ;; without it 15 to 55 s, on the binary of CI): whole, or cut with the error
+  (for (nest nested-documents)
+    (check-fast-sizes (string-append "nested documents, " (car nest))
+                      (lambda (n)
+                        (lambda ()
+                          (whole-or-cut? (html-of-deep (cadr nest) n) "leaf")))
+                      (lambda (n) #t) 150 1500 "levels")))
+
+;; The paragraph of a nested document whose only paragraph has a vertical
+;; space takes the margins of the outer paragraph too: its <p>, which has
+;; a style, was given a <div> whose first child was its attribute list
+;; (add-style-attr), and the export failed (wrong-type-arg). A margin set
+;; by both is the larger one, as for nested <div>
+(define (p-styles s)
+  ;; the styles of the <p> of the HTML @s
+  (let loop ((pos 0) (r '()))
+    (with i (string-search-forwards "<p" pos s)
+      (if (< i 0) (reverse r)
+          (let* ((e (string-search-forwards ">" i s))
+                 (tag (substring s i e))
+                 (j (string-search-forwards "style=\"" 0 tag)))
+            (loop e (cons (if (< j 0) ""
+                              (with k (string-search-forwards "\"" (+ j 7) tag)
+                                (substring tag (+ j 7) k)))
+                          r)))))))
+
+(define (style-set s)
+  ;; the declarations of the style @s, sorted
+  (sort (map tm-string-trim-both (string-tokenize-by-char s #\;)) string<?))
+
+(define (test-html-margins-of-nested-paragraphs)
+  (check-group "html export: margins of a paragraph and of its nested document")
+  (for (p (list
+           ;; the case of the audit of #896 (<center> is no primitive: it
+           ;; is lost, as without the fix)
+           (list '(document (concat (vspace "2fn") (concat (center "ctr"))
+                                    (document (concat (with "font-shape" "italic"
+                                                            (vspace* "1fn"))))))
+                 '(("margin-top: 1em" "margin-bottom: 2em")))
+           (list '(document (concat (vspace "2fn")
+                                    (document (concat (vspace* "1fn") "x"))))
+                 '(("margin-top: 1em" "margin-bottom: 2em")))
+           (list '(document (concat (document (concat (vspace* "1fn") "x"))
+                                    (vspace "2fn")))
+                 '(("margin-top: 1em" "margin-bottom: 2em")))
+           (list '(document (concat (vspace* "3fn")
+                                    (document (concat "x" (vspace "1fn")))))
+                 '(("margin-top: 3em" "margin-bottom: 1em")))
+           ;; set by both: the larger one
+           (list '(document (concat (vspace* "3fn")
+                                    (document (concat (vspace* "1fn") "x"
+                                                      (vspace "5fn")))
+                                    (vspace "4fn")))
+                 '(("margin-top: 3em" "margin-bottom: 5em")))
+           (list '(document (concat (vspace* "1fn")
+                                    (document (concat (vspace* "2fn") "x"))))
+                 '(("margin-top: 2em")))
+           ;; after another paragraph, in inline markup
+           (list '(document "p" (concat (vspace "2fn")
+                                        (document (concat (with "font-shape" "italic"
+                                                                (concat (vspace* "1fn") "y"))))))
+                 '(() ("margin-top: 1em" "margin-bottom: 2em")))))
+    (with s (catch #t (lambda () (export (car p) "html-snippet"))
+              (lambda args (string-append "error " (object->string args))))
+      (check= (map style-set (p-styles s)) (map style-set (map (cut string-recompose <> "; ") (cadr p))))))
+  (check= (export '(document (concat (vspace "2fn")
+                                     (document (concat (vspace* "1fn") "x"))))
+                  "html-snippet")
+          (export '(document (concat (vspace* "1fn") "x" (vspace "2fn")))
+                  "html-snippet")))
+
+;; Two more kinds of nesting were exported in a time quadratic in their
+;; depth (#883): inline markup around a block, whose block was looked for
+;; down all the levels below at each level (force-block?), and a <concat>
+;; with a document among its items, whose blocks were copied and looked at
+;; again at each level (tmhtml-concat). Each is timed as the nested
+;; documents above, on a size which takes 7 to 20 s without the fix, on
+;; the binary of CI (limit 4 s), and 0.1 to 0.3 s with it
+(define nested-blocks
+  (list (list "inline markup around a block"
+              (lambda (t) `(document (with "color" "red" ,t))) 3000)
+        (list "a concat with a document"
+              (lambda (t) `(concat "a" (document ,t))) 2000)
+        (list "a vertical space before a document"
+              (lambda (t) `(document "p" (concat (vspace* "1fn") (document ,t))))
+              2000)
+        (list "a concat with documents"
+              (lambda (t) `(concat (document "a") "b" (document ,t "c") (label "l")))
+              2000)))
+
+(define (test-html-nested-blocks)
+  (check-group "html export: nested inline markup and concat")
+  ;; the HTML of a <concat> with documents among its items is that of the
+  ;; paragraphs side by side, here; a label glued to a table at the edge of
+  ;; a document, and a heading after a label, are kept
+  (let ((table '(tformat (twith "table-width" "1par")
+                         (table (row (cell "c1") (cell "c2"))))))
+    (for (p (list (list '(document "before" (concat "a" (document "x" "y")) "after")
+                        '(document "before" "a" "x" "y" "after"))
+                  (list '(document "p" (concat (vspace* "1fn") (document "x" "y")
+                                               (vspace "2fn")))
+                        '(document "p" (concat (vspace* "1fn") "x")
+                                   (concat "y" (vspace "2fn"))))
+                  (list '(document (concat "a" (document "x") "b" (document "y") "c"))
+                        '(document "a" "x" "b" "y" "c"))
+                  (list `(document (concat (label "l") (document ,table "x")))
+                        `(document (concat (label "l") ,table) "x"))
+                  (list `(document (concat (document "x" ,table) (label "l")))
+                        `(document "x" (concat ,table (label "l"))))
+                  (list '(document (concat (label "l") (document (section-title "s") "x")))
+                        '(document (concat (label "l") (section-title "s")) "x"))
+                  (list '(document (concat (section-title "s") (document "x") (label "l")))
+                        '(document (concat (section-title "s") (label "l")) "x"))
+                  ;; a document in inline markup among the items (lost
+                  ;; paragraphs and margins under s7, audit 1 of #896)
+                  (list `(document "p" (concat (label "l") (document ,table)
+                                               (strong (document (concat "a" (document "b"))))))
+                        `(document "p" (concat (label "l") ,table)
+                                   (strong (document "a" "b"))))
+                  (list '(document (concat (strong (document (concat "x" (document "y"))))
+                                           (document "z") (vspace "2fn")))
+                        '(document (strong (document "x" "y")) (concat "z" (vspace "2fn"))))))
+      (check= (export (car p) "html-snippet") (export (cadr p) "html-snippet")))
+    (with s (export `(document (concat (label "l") (document ,table "x")))
+                    "html-snippet")
+      (check-true (string-occurs? "id=\"l\"" s))))
+  ;; deep nestings, in a time linear in their depth: whole, or cut with the
+  ;; error
+  (for (nest nested-blocks)
+    (check-fast-sizes (string-append "nested blocks, " (car nest))
+                      (lambda (n)
+                        (lambda ()
+                          (whole-or-cut? (html-of-deep (cadr nest) n) "leaf")))
+                      (lambda (n) #t) (quotient (caddr nest) 10) (caddr nest)
+                      "levels")))
+
+;; A length in px kept its unit only in the attributes of HTML: in CSS it
+;; was a bare number, which the browsers drop (vspace "10px" gave
+;; margin-bottom: 10, #901). The larger of two margins which collapse,
+;; when one of them is not a length, was the second one, whatever the
+;; other was
+(define (test-html-css-lengths)
+  (check-group "html export: lengths in CSS")
+  (check= (tmlength->htmllength "10px") "10px")
+  (check= (tmlength->htmllength "10px" #t) "10px")
+  (check= (tmlength->htmllength "10px" #f) "10")
+  (check= (tmlength->htmllength "10mm") "10mm")
+  (with s (html-of-buffer '(document (concat "a" (vspace "10px")) "b"))
+    (check-true (string-occurs? "margin-bottom: 10px" s)))
+  (with s (html-of-buffer '(document (concat (vspace* "1fn") "a" (vspace "10px"))))
+    (check= (map style-set (p-styles s))
+            (list (style-set "margin-top: 1em; margin-bottom: 10px"))))
+  (check= (css-merge-styles "margin-bottom: auto" "margin-bottom: 5mm")
+          "margin-bottom: 5mm")
+  (check= (css-merge-styles "margin-bottom: 5mm" "margin-bottom: auto")
+          "margin-bottom: 5mm")
+  (check= (css-merge-styles "margin-top: 1em" "margin-top: 2em")
+          "margin-top: 2em")
+  (check= (css-merge-styles "margin-top: 2em" "margin-top: 1em")
+          "margin-top: 2em"))
+
+;; The alignment of a paragraph: "right" (Format > Alignment > Right
+;; aligned, padded-right-aligned) was lost, as the table of the HTML of
+;; <with> had no entry for it (#904); left and justify used the attribute
+;; align of <div>, which is not HTML5
+(define (test-html-paragraph-alignment)
+  (check-group "html export: alignment of paragraphs")
+  (for (p '(((padded-right-aligned "ctr") "text-align: right")
+            ((with "par-mode" "right" "ctr") "text-align: right")
+            ((with "par-mode" "left" "ctr") "text-align: left")
+            ((with "par-mode" "justify" "ctr") "text-align: justify")
+            ((with "par-mode" "center" "ctr") "<center>")
+            ((padded-center "ctr") "<center>")))
+    (with s (html-of-buffer `(document "a" ,(car p) "b"))
+      (check= (map (cut string-occurs? <> s) (list (cadr p) "ctr" "align="))
+              (list #t #t #f)))))
+
+(define (p-contents s)
+  ;; the contents of the <p> of the HTML @s (they are not nested)
+  (let loop ((pos 0) (r '()))
+    (let* ((i1 (string-search-forwards "<p>" pos s))
+           (i2 (string-search-forwards "<p " pos s))
+           (i (cond ((< i1 0) i2) ((< i2 0) i1) (else (min i1 i2)))))
+      (if (< i 0) (reverse r)
+          (let* ((e (string-search-forwards "</p>" i s))
+                 (e* (if (< e 0) (string-length s) e)))
+            (loop e* (cons (substring s i e*) r)))))))
+
+;; A table on a line of text (an inline table) was put in a <p>, with the
+;; text around it in inline <div>: a <p> may not contain them, a browser
+;; closed the <p> before the table and left an empty <p> after it (#903).
+;; Such a paragraph is a <div> of the class tmhtml-p, with the margins of a
+;; <p> (without them, it was closer to the paragraphs around it); the blocks
+;; and tables beside a tab are kept on their side of the tab (#896)
+(define (test-html-tables-in-lines)
+  (check-group "html export: a table on a line of text")
+  (let* ((table '(tabular (table (row (cell "ta") (cell "tb")))))
+         (no-block-in-p?
+          (lambda (s)
+            (list-and (map (lambda (c) (and (not (string-occurs? "<table" c))
+                                            (not (string-occurs? "<div" c))
+                                            (not (string-occurs? "<center" c))))
+                           (p-contents s))))))
+    (for (body (list `(concat "qq" ,table)
+                     table
+                     `(concat "qq" ,table "d")
+                     `(concat "qq" (center "x") ,table)
+                     `(concat "qq" (center "x") "d" ,table)
+                     `(concat "qq" (padded-right-aligned "x") "d" ,table)
+                     `(concat "qq" (htab "5mm") ,table)
+                     `(concat "qq" ,table (htab "5mm") "d")
+                     `(concat (vspace* "1fn") "qq" ,table (vspace "2fn"))))
+      (with s (html-of-buffer `(document "a" ,body "b"))
+        (check= (list (no-block-in-p? s) (string-occurs? "<table" s)
+                      (string-occurs? "ta" s)
+                      (or (== body table) (string-occurs? "qq" s)))
+                (list #t #t #t #t))))
+    ;; the <div> has the class tmhtml-p, whose CSS gives it the margins of
+    ;; a <p> (none in a compact block); the vertical spaces of the
+    ;; paragraph are in its style, which wins over the class
+    (with s (html-of-buffer `(document "a" (concat "qq" ,table) "b"))
+      (check= (list (string-occurs? "<div class=\"tmhtml-p\">" s)
+                    (string-occurs? "margin" s))
+              (list #t #f)))
+    (with s (html-of-buffer `(document (concat (vspace* "0.5fn") "qq" ,table
+                                               (vspace "2fn"))))
+      (check= (list (string-occurs? "class=\"tmhtml-p\"" s)
+                    (string-occurs?
+                     "style=\"margin-top: 0.5em; margin-bottom: 2em\"" s))
+              (list #t #t)))
+    (with s (html-of-buffer `(document "p" (concat (vspace* "0.5fn")
+                                                   (document (concat "qq" ,table)))
+                                       "b"))
+      (check= (list (string-occurs? "class=\"tmhtml-p\"" s)
+                    (string-occurs? "style=\"margin-top: 0.5em\"" s)
+                    (occurrences "<div" s))
+              (list #t #t 2)))
+    (with s (html-of-buffer `(document "a" (with "par-par-sep" "0fn"
+                                                 (document "x" (concat "qq" ,table)
+                                                           "y"))
+                                       "b"))
+      (check= (list (string-occurs? "compact-block" s)
+                    (string-occurs? "<div class=\"tmhtml-p\">" s)
+                    (string-occurs? "margin" s))
+              (list #t #t #f)))
+    ;; the CSS of the export has the margins of the class, also where those
+    ;; of a <p> are changed
+    (with s (string-recompose
+             (list-filter (string-tokenize-by-char
+                           (string-replace
+                            (html-export-of-buffer `(document (concat "qq" ,table)))
+                            "\n" " ")
+                           #\space)
+                          (lambda (w) (!= w "")))
+             " ")
+      (for (rule '("div:where(.tmhtml-p) { margin-top: 1em; margin-bottom: 1em }"
+                   ".title-block p { margin: 0px }"
+                   ".title-block div:where(.tmhtml-p) { margin: 0px }"
+                   ".compact-block p { margin-top: 0px; margin-bottom: 0px }"
+                   ".compact-block div:where(.tmhtml-p) { margin-top: 0px; margin-bottom: 0px }"
+                   "dd p { padding-top: 0em; }"
+                   "dd div:where(.tmhtml-p) { padding-top: 0em; }"))
+        (check-true (string-occurs? rule s))))
+    ;; text alone stays in a <p>
+    (check-true (string-occurs? "<p>" (html-of-buffer '(document "a"))))))
+
+;; A serialization which failed left its text, indentation and flags to the
+;; next one, also to a LaTeX export after an HTML one (#902); ahash-with,
+;; around the conversion of a formula (:math in tmhtml-env), keeps its old
+;; value after an error
+(define (test-output-after-error)
+  (check-group "html and latex export after a failed serialization")
+  (let* ((html (lambda () (convert '(document "hello") "texmacs-stree"
+                                   "html-snippet")))
+         (latex (lambda () (convert '(document "hello") "texmacs-stree"
+                                    "latex-snippet")))
+         (html0 (html))
+         (latex0 (latex))
+         (bad '(p "AAA" (div "BBB" ((@ (style "s")) "CCC"))))
+         (fail (lambda ()
+                 (catch #t (lambda () (serialize-html bad) 'no-error)
+                   (lambda args 'error)))))
+    (check= (fail) 'error)
+    (check= (html) html0)
+    (check= (fail) 'error)
+    (check= (latex) latex0)
+    (check= (fail) 'error)
+    (check= (serialize-latex '(!document "x")) "x")
+    (check= (latex) latex0)))
+
+;; The LaTeX of a formula, also that of the formulas for MathJax in the
+;; HTML export, in a time linear in its size: the export of a macro which
+;; calls itself in a formula (a formula of 1 MB, which s7 converts whole)
+;; took minutes for MathJax.
+;;   - the text after the last space was made again with each piece added
+;;     to it, and copied again to look for a space (output.scm): quadratic
+;;     in the length of a text without a space;
+;;   - the arguments of a macro expanded by a macro of its body (!recurse)
+;;     were expanded again at each level of a nesting of such macros
+;;     (tmmathbf, latex-tools.scm). The macros of a body are now all in
+;;     !recurse (latex-define.scm): an expansion is complete, also outside
+;;     a bold formula, where \longequal and the like were left undefined;
+;;   - the brackets of each <concat> were looked for in all its descendants
+;;     (tmtm-brackets.scm).
+;; Each is timed on a size 10 times as large, which may take 20 times as
+;; long as the small one, or 4 s if that is more (10 s at most). Without the
+;; fixes, on a Mac M4 under s7: 16, 16 and 9 s (much more under Guile);
+;; with them 0.2 s under s7, 2 s under Guile. The nestings are wide rather
+;; than deep, 300 levels: with the limit of Guile on Linux, the smallest
+;; (init-guile.scm), the check of tmmathbf overflows its stack at 450.
+(define (latex-wide-nesting wrap n)
+  ;; @n levels of @wrap around a <!concat> of 400 groups
+  (deep-tree (lambda (t)
+               (wrap `(!concat ,@(make-list 400 '(!group "a")) ,t)))
+             n "leaf"))
+
+(define (wide-concat-nesting n leaf)
+  ;; @n levels of a <concat> of 400 <with>, and of one around the next level
+  (deep-tree (lambda (t)
+               `(concat ,@(make-list 400 '(with "color" "red" "a"))
+                        (with "color" "red" ,t)))
+             n leaf))
+
+(define (tree-occurrences tag t)
+  ;; the number of nodes @tag in @t (occurrences of a string in its LaTeX
+  ;; would copy the whole string at each one under Guile)
+  (if (npair? t) 0
+      (apply + (if (== (car t) tag) 1 0)
+             (map (cut tree-occurrences tag <>) (cdr t)))))
+
+(define (test-latex-linear)
+  (check-group "latex export: long and deep formulas, in linear time")
+  ;; a text without a space, of many pieces
+  (check-fast-sizes "latex output without spaces"
+                    (lambda (n)
+                      (lambda ()
+                        (string-length
+                         (serialize-latex
+                          `(!concat ,@(make-list n '(textbf "x")) "y")))))
+                    (lambda (n) (+ (* 10 n) 1)) 3000 30000 "pieces")
+  ;; the text, and the formulas which follow each other, made one
+  (check= (serialize-latex `(!concat ,@(make-list 3 '(textbf "x")) "y"))
+          "\\textbf{x}\\textbf{x}\\textbf{x}y")
+  (check= (serialize-latex '(!concat "x " (!math "a")
+                                     (!math (!concat "b" "+" "c"))
+                                     " y" (textbf "z") (!math "t")))
+          "x $a b + c$ y\\textbf{z}$t$")
+  ;; nested macros which expand their arguments again (!recurse)
+  (check-fast-sizes "nested tmmathbf"
+                    (lambda (n)
+                      (lambda ()
+                        (with r (latex-expand-macros
+                                 (latex-wide-nesting
+                                  (lambda (t) `(tmmathbf ,t)) n))
+                          (tree-occurrences 'boldsymbol r))))
+                    (lambda (n) n) 30 300 "levels")
+  ;; nested <concat> with brackets at the bottom
+  (check-fast-sizes "brackets of nested concat"
+                    (lambda (n)
+                      (lambda ()
+                        (tmtm-match-brackets
+                         (wide-concat-nesting n '(concat (left "(") "x")))))
+                    (lambda (n)
+                      (wide-concat-nesting n '(concat (left "(") "x"
+                                                      (right "."))))
+                    30 300 "levels")
+  ;; the macros which a macro uses are expanded too, also in a bold formula
+  ;; (whose arguments are no longer expanded twice)
+  (for (x '((!concat "a" (longdownequal) "b")
+            (tmmathbf (!concat "a" (longdownequal) (legeangle) "b"))
+            (skey (longhookuparrow))
+            (tmmathbf (!concat (longupminus) (geleangle)))))
+    (with s (serialize-latex (latex-expand-macros x))
+      (check= (list s (string-occurs? "rotatebox" s)
+                    (list-filter '("longequal" "longminus" "leangle"
+                                   "geangle" "longhook")
+                                 (cut string-occurs? <> s)))
+              (list s #t '()))))
+  ;; (footnotes, line notes and numbers)
+  (for (x '((renderfootnote "1" "note")
+            (tmlinenumber "1" "note")
+            (tmmathbf (tmlinenote "a" "b" "c"))))
+    (with s (serialize-latex (latex-expand-macros x))
+      (check= (list s (list-filter '("tmrsup" "tmdummy" "tmlinenote"
+                                     "tmparsep" "tmparmod")
+                                   (cut string-occurs? <> s)))
+              (list s '()))))
+  ;; the environments made of other environments
+  (for (e '("tmcompact" "tmcompressed" "tmamplified"))
+    (check= (serialize-latex (latex-expand-macros `((!begin ,e) "x")))
+            (string-append "\\begingroup\\setlength{\\parskip}{"
+                           (cadr (assoc e '(("tmcompact" "0em")
+                                            ("tmcompressed" "0.25em")
+                                            ("tmamplified" "0.75em"))))
+                           "}x\\endgroup")))
+  (for (e '(("tmjumpin" "-1.5em") ("tmindent" "0pt")))
+    (with s (serialize-latex (latex-expand-macros `((!begin ,(car e)) "x")))
+      (check= (list (string-starts? s "\\begin{list}")
+                    (string-occurs? (string-append "\\setlength{\\parindent}{"
+                                                   (cadr e) "}") s)
+                    (string-occurs? "\\item[]x" s)
+                    (string-occurs? "tmparmod" s))
+              (list #t #t #t #f)))))
 
 (define formula-label-samples
   ;; a document, the labels of its formulas, and the references to them
@@ -1020,6 +1807,136 @@
 
 ;; The other encodings: HTML entities, LaTeX accents, T2A (Cyrillic), the
 ;; source code (UTF-8, but the TeX ligatures of ASCII kept), iconv.
+;; Plain text and the Cork bytes 0x08-0x0A (#439, #866). In document text
+;; they are the glyphs of the breve, the macron and the dot accent (cork->utf8,
+;; the exports); in plain text (cork-text->utf8, the "Cork-text" source of
+;; string-convert) 0x09 and 0x0A are a tab and a newline. The import of
+;; plain text reads its tabs, newlines and backspaces before the conversion
+;; to Cork, and its export writes the glyphs of the document <#AF>, <#2D9>.
+(define (test-cork-text)
+  (define (dot) (u8 #x2D9))
+  (define (macron) (u8 #xAF))
+  (define (breve) (u8 #x2D8))
+  (define (paste s . opts) (apply import (cons* s "verbatim-snippet" opts)))
+  (define (verb t . opts) (apply export (cons* t "verbatim-snippet" opts)))
+  (check-group "cork text")
+  (check= (cork-text->utf8 "a\nb\tc") "a\nb\tc")
+  (check= (cork->utf8 "a\nb\tc") (string-append "a" (dot) "b" (macron) "c"))
+  ;; the other bytes are those of cork->utf8 (0x08 the breve, 0x0D U+201A)
+  (check= (cork-text->utf8 (string-append (cork 8 #x0d #xe9) "<#2D9><alpha>\n"))
+          (string-append (u8 #x2D8 #x201A #xE9 #x2D9 #x3B1) "\n"))
+  ;; (0xFF is the sharp s in Cork, 0xDF in Latin-1)
+  (check= (string-convert "a\nb\t\xff" "Cork-text" "UTF-8")
+          (string-append "a\nb\t" (u8 #xDF)))
+  (check= (string-convert "a\nb\t\xff" "Cork-text" "ISO-8859-1") "a\nb\t\xdf")
+  (check= (string-convert "a\nb\t<alpha>" "Cork-text" "SourceCode")
+          (string-append "a\nb\t" (u8 #x3B1)))
+  (check= (string-convert "a\nb\tc" "Cork" "UTF-8")
+          (string-append "a" (dot) "b" (macron) "c"))
+  (check= (string-convert "a\nb\tc" "Cork" "SourceCode")
+          (string-append "a" (dot) "b" (macron) "c"))
+  ;; raw HTML is text: its newlines and tabs are kept
+  (check= (export '(specific "html" "<less>p<gtr>\nx\ty") "html-snippet")
+          "<p>\nx\ty")
+  ;; the exports of a document keep the glyphs
+  (with s (string-append "a" (cork 9) "b" (cork 10) "c")
+    (check= (export s "html-snippet") "a&macr;b&#x02D9;c")
+    (check= (export s "latex-snippet") "a\\={}b\\.{}c")
+    (check= (export s "tmml-snippet") (string-append "a" (macron) "b" (dot) "c")))
+  (check-group "plain text import of the breve, macron and dot accent")
+  (check= (paste (dot)) (cork 10))
+  (check= (paste (macron)) (cork 9))
+  (check= (paste (breve)) (cork 8))
+  (check= (paste (string-append "x" (dot) "y" (macron) "z"))
+          (string-append "x" (cork 10) "y" (cork 9) "z"))
+  (check= (paste (string-append "a" (breve) "b")) (string-append "a" (cork 8) "b"))
+  ;; next to a real tab, newline and backspace (the encoding is given: a
+  ;; text with a backspace is not guessed to be UTF-8)
+  (check= (paste (string-append (dot) "\t" (macron) "\n" (breve)))
+          `(document ,(string-append (cork 10) "       " (cork 9)) ,(cork 8)))
+  (check= (paste (string-append (dot) "\t" (macron) "\n" (breve) "\nab" (cork 8) "c")
+                 (cons "verbatim->texmacs:encoding" "utf-8"))
+          `(document ,(string-append (cork 10) "       " (cork 9))
+                     ,(cork 8) "ac"))
+  (check= (paste (string-append "x\t" (dot) "\ny"))
+          `(document ,(string-append "x       " (cork 10)) "y"))
+  ;; the tabs go to the next multiple of 8 characters, not bytes
+  (check= (paste (string-append (u8 #x3B1) "\tx")) "<alpha>       x")
+  (check= (paste (string-append "a" (u8 #x3B1) (cork 8) "b")
+                 (cons "verbatim->texmacs:encoding" "utf-8"))
+          "ab")
+  ;; Latin-1 (0xAF is the macron) and a file of text
+  (check= (paste "\xaf\tx\nb" (cons "verbatim->texmacs:encoding" "iso-8859-1"))
+          `(document ,(string-append (cork 9) "       x") "b"))
+  ;; (the body of the document: its initial environment is tested in formats)
+  (check= (cadr (import (string-append "x" (dot)) "verbatim-document"))
+          `(body ,(string-append "x" (cork 10))))
+  (check-group "plain text export of the breve, macron and dot accent")
+  (check= (verb (cork 10 9 8)) (string-append (dot) (macron) (breve)))
+  (check= (verb `(document ,(string-append "a" (cork 10)) ,(string-append (cork 9) "b")))
+          (string-append "a" (dot) "\n" (macron) "b"))
+  (check= (verb (cork 10) (cons "texmacs->verbatim:encoding" "cork")) "<#2D9>")
+  (check= (verb (string-append "a" (cork 9 10))
+                (cons "texmacs->verbatim:encoding" "iso-8859-1"))
+          "a\xaf?")
+  (check= (verb (cork 10 9) (cons "texmacs->verbatim:encoding" "SourceCode"))
+          (string-append (dot) (macron)))
+  (check= (verb (cork 8) (cons "texmacs->verbatim:encoding" "cork")) "<#2D8>")
+  ;; the round trip export -> import keeps them, also in Cork, where the
+  ;; import keeps the names which the export writes (<less> for a <)
+  (with docs (list (cork 10 9 8)
+                   (string-append "x" (cork 10) "y" (cork 9) "z" (cork 8) "w")
+                   `(document ,(string-append "x" (cork 10) "y")
+                              ,(string-append (cork 9 8) "z") "")
+                   `(document ,(string-append "a<less>b<gtr><alpha>" (cork 9))
+                              "c"))
+    (for-each (lambda (d) (check= (paste (verb d)) d)) docs)
+    (with c (cons "texmacs->verbatim:encoding" "cork")
+      (for-each (lambda (d)
+                  (check= (paste (verb d c) (cons "verbatim->texmacs:encoding"
+                                                  "cork"))
+                          d))
+                docs)))
+  ;; a text in Cork with a bare < is still encoded
+  (check= (paste "a<b" (cons "verbatim->texmacs:encoding" "cork")) "a<less>b")
+  (check-group "plain text import of a long line with tabs")
+  ;; the column of the tabs is counted as the line is made: a line of
+  ;; 400 KB with a tab every 10 bytes took 29 s when it was counted again
+  ;; at each tab, and takes some 30 ms (the bound is generous for CI)
+  (let* ((line (apply string-append (make-list 40000 "abcdefghi\t")))
+         (r (timed (lambda () (paste line)))))
+    (check= (string-length (car r)) 640000)
+    (check= (substring (car r) 0 20) "abcdefghi       abcd")
+    (check-true (< (cdr r) 2000))))
+
+;; A plain text dropped on a document (#918): the interfaces give its UTF-8
+;; to dropped-text, which reads it as a pasted text. TMView and the SDL
+;; drops of Vue inserted utf8->cork of the text, QTMWidget its raw UTF-8:
+;; the newlines and tabs became dot accents and macrons, in one line.
+(define (test-dropped-text)
+  (define (dot) (u8 #x2D9))
+  (define (macron) (u8 #xAF))
+  (define (breve) (u8 #x2D8))
+  (define (drop s) (st (dropped-text s)))
+  (check-group "dropped plain text")
+  (check= (drop "abc") "abc")
+  (check= (drop "a\nb\tc") '(document "a" "b       c"))
+  ;; CR LF and CR are newlines, as in a paste (a CR was a low quote)
+  (check= (drop "a\r\nb\rc") '(document "a" "b" "c"))
+  (check= (drop (string-append "caf" (u8 #xE9) " " (u8 #x3B1)))
+          "caf\xe9 <alpha>")
+  ;; the dot accent, macron and breve stay characters, also next to a
+  ;; real newline and tab
+  (check= (drop (string-append "x" (dot) "y" (macron) "z" (breve)))
+          (string-append "x" (cork 10) "y" (cork 9) "z" (cork 8)))
+  (check= (drop (string-append (dot) "\t" (macron) "\n" (breve)))
+          `(document ,(string-append (cork 10) "       " (cork 9)) ,(cork 8)))
+  ;; the same tree as the paste of the same text
+  (for (s (list "a\nb\tc" (string-append (u8 #xE9) "\t" (dot) "\n\nz")))
+    (check= (drop s) (import s "verbatim-snippet")))
+  ;; a full file name stays one string, as dropped-documents reads it
+  (check= (drop (string-append "/tmp/caf" (u8 #xE9) ".tm")) "/tmp/caf\xe9.tm"))
+
 (define (test-other-encodings)
   (check-group "other encodings")
   (check= (utf8->html (string-append (u8 #xE9) "<&>" (u8 #x3B1 #x20AC #x221E)))
@@ -1778,7 +2695,7 @@
       (lambda ()
         (for (b (buffer-list))
           (when (nin? b before) (buffer-close b)))
-        (when (buffer-exists? old) (switch-to-buffer old))))))
+        (check-restore-buffer old)))))
 
 (define (test-compress-tables)
   (check-group "compression tables")
@@ -1935,7 +2852,7 @@
           (end)
           (for (b (buffer-list))
             (when (nin? b before) (buffer-close b)))
-          (when (buffer-exists? old) (switch-to-buffer old)))))
+          (check-restore-buffer old))))
     ;; the answers of the translation process in <p> (#526)
     (test-translate-paragraphs)
     ;; the translation process, whose request cannot be launched (an engine
@@ -1972,7 +2889,7 @@
               (ai-abort-translate)
               (for (b (buffer-list))
                 (when (nin? b before) (buffer-close b)))
-              (when (buffer-exists? old) (switch-to-buffer old))))
+              (check-restore-buffer old)))
           (check-false (process-running? 'translate)))))
     (check= (compress-table-size "") default)))
 
@@ -2188,31 +3105,35 @@
 (define (check-fast what make expect)
   ;; the thunk (make n) of a conversion of a document of @n paragraphs gives
   ;; (expect n), and the big run takes at most (scaling-limit small-time) ms
+  (check-fast-sizes what make expect scaling-small scaling-big "paragraphs"))
+
+(define (check-fast-sizes what make expect small big unit)
+  ;; check-fast with a small run of @small @unit and a big one of @big
   (let* ((rs (check-run (lambda ()
-                          (fastest-run (make scaling-small) 3
+                          (fastest-run (make small) 3
                                        (lambda (ms) #f)))))
          (limit (if (and (pair? rs) (integer? (cdr rs)))
                     (scaling-limit (cdr rs))
                     4000))
          (rb (check-run (lambda ()
-                          (fastest-run (make scaling-big) 3
+                          (fastest-run (make big) 3
                                        (lambda (ms) (< ms limit)))))))
     (cond ((and (pair? rs) (== (car rs) 'error))
            (check-report #f what (object->string rs)))
           ((and (pair? rb) (== (car rb) 'error))
            (check-report #f what (object->string rb)))
           (else
-           (check-report (equal? (car rs) (expect scaling-small))
+           (check-report (equal? (car rs) (expect small))
                          what "wrong result")
-           (check-report (equal? (car rb) (expect scaling-big))
+           (check-report (equal? (car rb) (expect big))
                          what "wrong result")
            (check-report (< (cdr rb) limit)
                          (string-append what " scales")
                          (string-append (number->string (cdr rb)) " ms for "
-                                        (number->string scaling-big)
-                                        " paragraphs, "
+                                        (number->string big)
+                                        " " unit ", "
                                         (number->string (cdr rs)) " ms for "
-                                        (number->string scaling-small)
+                                        (number->string small)
                                         ", limit "
                                         (number->string limit)))))))
 
@@ -2274,7 +3195,9 @@
 ;; of the links, which are read in the file. The buffer is exported as soon
 ;; as it is loaded, as texmacs -c does: its hyperlinks are in the PDF. The
 ;; title of a bookmark is a hexadecimal string (UTF-16BE) without escapes,
-;; and a URI a literal string in which ( ) and \ are escaped.
+;; and a URI a literal string in which ( ) and \ are escaped. The writer on
+;; MuPDF (the one of the Vue builds) leaves out the spaces and writes the
+;; title as a literal string, escaped as a URI is.
 (define (test-pdf-export)
   (check-group "pdf export")
   (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
@@ -2293,13 +3216,598 @@
         (export-buffer pdf)
         (for (b (buffer-list))
           (when (nin? b before) (buffer-close b)))
-        (when (buffer-exists? old) (switch-to-buffer old))
+        (check-restore-buffer old)
         (with s (if (url-exists? pdf) (string-load pdf) "")
           (define (has? what) (>= (string-search-forwards what 0 s) 0))
           (check-true (string-starts? s "%PDF-"))
-          (check-true (has? "/Title <FEFF003100200066002800780029>"))
-          (check-true (has? "/URI (https://example.org/a\\)b)"))
-          (check-true (has? "/URI (https://example.org/a\\\\b)"))))))
+          (check-true (or (has? "/Title <FEFF003100200066002800780029>")
+                          (has? "/Title(1 f\\(x\\))")))
+          (check-true (or (has? "/URI (https://example.org/a\\)b)")
+                          (has? "/URI(https://example.org/a\\)b)")))
+          (check-true (or (has? "/URI (https://example.org/a\\\\b)")
+                          (has? "/URI(https://example.org/a\\\\b)")))))))
+
+;; #945: a tagged PDF (PDF/UA-1), by the writer on MuPDF when it is asked
+;; for (TEXMACS_PDF_TAGGED=1, or the preference texmacs->pdf:tagged): a
+;; structure tree in the catalog, which says the PDF is marked and in which
+;; language, the headings, paragraphs, lists, formulas (with their LaTeX as
+;; alternate description) and links of the document as structure elements,
+;; and the links with a description and their place in the structure.
+(define (test-tagged-pdf-export)
+  (check-group "tagged pdf export")
+  (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
+      (images-skip "tagged pdf export" "no native PDF writer")
+      (let* ((tm (url-append (temp-dir) "tagged.tm"))
+             (pdf (url-append (temp-dir) "tagged.pdf"))
+             (old (current-buffer))
+             (before (buffer-list))
+             (env (getenv "TEXMACS_PDF_TAGGED"))
+             (body `(document
+                      (section "Title")
+                      (concat "See " (hlink "the site" "https://example.org")
+                              " and " (math "x+1") ".")
+                      (itemize (document (concat (item) "One")
+                                         (concat (item) "Two")))
+                      (with "image-alt" "A drawing"
+                        (image (tuple (raw-data ,(export-png)) "png")
+                               "1cm" "" "" "")))))
+        (string-save (serialize-texmacs (stree->tree (tmfile body))) tm)
+        (load-buffer tm :strict)
+        (system-setenv "TEXMACS_PDF_TAGGED" "1")
+        (export-buffer pdf)
+        (system-setenv "TEXMACS_PDF_TAGGED" (or env ""))
+        (for (b (buffer-list))
+          (when (nin? b before) (buffer-close b)))
+        (check-restore-buffer old)
+        (with s (if (url-exists? pdf) (string-load pdf) "")
+          ;; (the writers differ by their spaces: none is compared)
+          (define s* (string-replace
+                      (string-replace
+                       (string-replace (string-replace s " " "") "\t" "")
+                       "\r" "") "\n" ""))
+          (define (has? what)
+            (>= (string-search-forwards (string-replace what " " "") 0 s*) 0))
+          (check-true (string-starts? s "%PDF-"))
+          (check-true (has? "/StructTreeRoot"))
+          (check-true (has? "/MarkInfo<</Marked true>>"))
+          (check-true (has? "/Lang(en-US)"))
+          (check-true (has? "/DisplayDocTitle true"))
+          (check-true (has? "/Type/Metadata"))
+          (check-true (has? "/S/H1"))
+          (check-true (has? "/S/P"))
+          (check-true (has? "/S/L"))
+          (check-true (has? "/S/LI"))
+          (check-true (has? "/S/Lbl"))
+          (check-true (has? "/S/LBody"))
+          (check-true (has? "/S/Formula"))
+          (check-true (has? "/Alt(x + 1)"))
+          (check-true (has? "/S/Link"))
+          (check-true (has? "/Contents(https://example.org)"))
+          (check-true (has? "/S/Figure"))
+          (check-true (has? "/Alt(A drawing)"))
+          (check-true (has? "/StructParents 0"))
+          (check-true (has? "/Tabs/S"))))))
+
+;; An included document is tagged too: its content keeps its places while the
+;; tagged PDF is typeset (the body of the buffer, with the include replaced
+;; by what it includes, for that time), and the buffer is as it was after.
+(define (test-tagged-pdf-include)
+  (check-group "tagged pdf export: an included document")
+  (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
+      (images-skip "tagged pdf include" "no native PDF writer")
+      (let* ((part (url-append (temp-dir) "tagged-part.tm"))
+             (tm (url-append (temp-dir) "tagged-main.tm"))
+             (pdf (url-append (temp-dir) "tagged-main.pdf"))
+             (old (current-buffer))
+             (before (buffer-list))
+             (env (getenv "TEXMACS_PDF_TAGGED")))
+        (string-save (serialize-texmacs
+                      (stree->tree
+                       (tmfile `(document (section "Part")
+                                          (concat "So " (math "y+2") ".")))))
+                     part)
+        (string-save (serialize-texmacs
+                      (stree->tree
+                       (tmfile `(document (section "Main") "Main."
+                                          (include "tagged-part.tm")
+                                          "End."))))
+                     tm)
+        (load-buffer tm :strict)
+        (switch-to-buffer tm)
+        (update-forced)
+        (let ((body (tree->stree (buffer-tree)))
+              (parts (tree->stree (get-auxiliary "parts")))
+              (refs (sort (list-references* #f) string<?)))
+          (system-setenv "TEXMACS_PDF_TAGGED" "1")
+          (export-buffer pdf)
+          (system-setenv "TEXMACS_PDF_TAGGED" (or env ""))
+          (check-true (== (tree->stree (buffer-tree)) body))
+          ;; (the labels of the tags keep their numbers when the document
+          ;; is typeset again: the expanded body numbers them as the body)
+          (update-current-buffer)
+          (update-forced)
+          (check-true (== (sort (list-references* #f) string<?) refs))
+          ;; (the typesetting of the expanded body does not stay in the
+          ;; auxiliary data of the document, which a save would write)
+          (check-true (== (tree->stree (get-auxiliary "parts")) parts))
+          (check-false (buffer-modified? tm)))
+        (for (b (buffer-list))
+          (when (nin? b before) (buffer-close b)))
+        (check-restore-buffer old)
+        (with s (if (url-exists? pdf) (string-load pdf) "")
+          (define s* (string-replace
+                      (string-replace
+                       (string-replace (string-replace s " " "") "\t" "")
+                       "\r" "") "\n" ""))
+          (define (has? what)
+            (>= (string-search-forwards (string-replace what " " "") 0 s*) 0))
+          (check-true (has? "/StructTreeRoot"))
+          (check-true (has? "/S/H1"))
+          (check-true (has? "/Alt(y + 2)"))))))
+
+;; A document which includes itself (twice) is expanded once: the typesetter
+;; reports the cycle, as without tagging (the expansion grew as 2^16 before)
+;; A picture which is itself a tagged PDF, of no alternative text of the
+;; user's: its structure is grafted in place of its Figure (a Div), its
+;; marked content referred to in its form (/Stm, /StructParents); with an
+;; alternative text, it is a Figure (docs/pdf-tagging.md)
+(define (test-tagged-pdf-graft)
+  (check-group "tagged pdf export: a tagged picture")
+  (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
+      (images-skip "tagged pdf graft" "no native PDF writer")
+      (let* ((pic-tm (url-append (temp-dir) "graft-pic.tm"))
+             (pic (url-append (temp-dir) "graft-pic.pdf"))
+             (tm (url-append (temp-dir) "graft-main.tm"))
+             (pdf (url-append (temp-dir) "graft-main.pdf"))
+             (old (current-buffer))
+             (before (buffer-list))
+             (env (getenv "TEXMACS_PDF_TAGGED")))
+        (string-save (serialize-texmacs
+                      (stree->tree
+                       (tmfile `(document "A paragraph of the picture."
+                                          (itemize
+                                           (document (concat (item) "Item")))))))
+                     pic-tm)
+        (string-save (serialize-texmacs
+                      (stree->tree
+                       (tmfile `(document
+                                 "Main."
+                                 (big-figure (image "graft-pic.pdf" "6cm" ""
+                                                    "" "")
+                                             "Grafted.")
+                                 (with "image-alt" "A page"
+                                   (image "graft-pic.pdf" "3cm" "" "" ""))))))
+                     tm)
+        (system-setenv "TEXMACS_PDF_TAGGED" "1")
+        (load-buffer pic-tm :strict)
+        (export-buffer pic)
+        (load-buffer tm :strict)
+        (export-buffer pdf)
+        (system-setenv "TEXMACS_PDF_TAGGED" (or env ""))
+        (for (b (buffer-list))
+          (when (nin? b before) (buffer-close b)))
+        (check-restore-buffer old)
+        (with s (if (url-exists? pdf) (string-load pdf) "")
+          (define s* (string-replace
+                      (string-replace
+                       (string-replace (string-replace s " " "") "\t" "")
+                       "\r" "") "\n" ""))
+          (define (has? what)
+            (>= (string-search-forwards (string-replace what " " "") 0 s*) 0))
+          (check-true (has? "/StructParents 2000000"))
+          (check-true (has? "/Stm"))
+          (check-true (has? "/S/LBody"))
+          (check-true (has? "/Alt(A page)"))))))
+
+;; Tagged by default: TEXMACS_PDF_TAGGED=0 (or the preference off) gives
+;; a PDF of no structure
+(define (test-untagged-pdf-export)
+  (check-group "untagged pdf export")
+  (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
+      (images-skip "untagged pdf export" "no native PDF writer")
+      (let* ((tm (url-append (temp-dir) "untagged.tm"))
+             (pdf (url-append (temp-dir) "untagged.pdf"))
+             (old (current-buffer))
+             (before (buffer-list))
+             (env (getenv "TEXMACS_PDF_TAGGED")))
+        (string-save (serialize-texmacs
+                      (stree->tree (tmfile `(document (section "Title")
+                                                      "Text."))))
+                     tm)
+        (load-buffer tm :strict)
+        (system-setenv "TEXMACS_PDF_TAGGED" "0")
+        (export-buffer pdf)
+        (system-setenv "TEXMACS_PDF_TAGGED" (or env ""))
+        (for (b (buffer-list))
+          (when (nin? b before) (buffer-close b)))
+        (check-restore-buffer old)
+        (with s (if (url-exists? pdf) (string-load pdf) "")
+          (check-true (string-starts? s "%PDF-"))
+          (check-false (>= (string-search-forwards "StructTreeRoot" 0 s) 0))))))
+
+(define (test-tagged-pdf-cycle)
+  (check-group "tagged pdf export: an include cycle")
+  (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
+      (images-skip "tagged pdf cycle" "no native PDF writer")
+      (let* ((tm (url-append (temp-dir) "tagged-self.tm"))
+             (pdf (url-append (temp-dir) "tagged-self.pdf"))
+             (old (current-buffer))
+             (before (buffer-list))
+             (env (getenv "TEXMACS_PDF_TAGGED")))
+        (string-save (serialize-texmacs
+                      (stree->tree
+                       (tmfile `(document "Self." (include "tagged-self.tm")
+                                          (include "tagged-self.tm")))))
+                     tm)
+        (load-buffer tm :strict)
+        (system-setenv "TEXMACS_PDF_TAGGED" "1")
+        (export-buffer pdf)
+        (system-setenv "TEXMACS_PDF_TAGGED" (or env ""))
+        (for (b (buffer-list))
+          (when (nin? b before) (buffer-close b)))
+        (check-restore-buffer old)
+        (check-true (url-exists? pdf))
+        (check-true (< (url-size pdf) 1000000)))))
+
+;; Tools > Accessibility > Check for a tagged PDF (pdf-tag-check): the
+;; pictures which a tagged PDF describes by no alternative text of the
+;; user's, met by its tagger while the document is printed (not an image in
+;; a formula), those of the included files, the title and the language; and
+;; the export, tagged, warns of none of it (it used to say "2 images have no
+;; alternative text" in the window of the errors at each export, a report
+;; of the forum)
+(define (test-tagged-pdf-check)
+  (check-group "tagged pdf: the check of a document")
+  (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
+      (images-skip "tagged pdf check" "no native PDF writer")
+      (test-tagged-pdf-check*)))
+
+(define (test-tagged-pdf-check*)
+  (let* ((inc (url-append (temp-dir) "check-inc.tm"))
+         (tm (url-append (temp-dir) "check-main.tm"))
+         (pdf (url-append (temp-dir) "check-main.pdf"))
+         (old (current-buffer))
+         (before (buffer-list))
+         (env (getenv "TEXMACS_PDF_TAGGED"))
+         (img (lambda () `(image (tuple (raw-data ,(export-png)) "png")
+                                 "1cm" "" "" "")))
+         (errors (lambda () (tree-children (get-debug-messages "Errors"
+                                                               1000000)))))
+    (string-save (serialize-texmacs
+                  (stree->tree (tmfile `(document "Included." ,(img)))))
+                 inc)
+    (string-save (serialize-texmacs
+                  (stree->tree
+                   (tmfile `(document
+                             "Text."
+                             ,(img)
+                             (with "image-alt" "A drawing" ,(img))
+                             (concat "In a formula " (math ,(img)) ".")
+                             (big-figure ,(img) "A caption.")
+                             (include "check-inc.tm")))))
+                 tm)
+    (load-buffer tm :strict)
+    (let* ((r (pdf-tag-check))
+           (pics (assoc-ref r 'pictures))
+           (rp (tree->path (buffer-tree))))
+      (check-true (assoc-ref r 'tagged))
+      (check= (assoc-ref r 'drawn) 3)
+      (check= (assoc-ref r 'elsewhere) 0)
+      (check= (length pics) 2)
+      (check-false (buffer-modified? tm))
+      (check= pics (list (append rp '(1)) (append rp '(4 0))))
+      (check= (assoc-ref r 'included) '(("check-inc.tm" . 1)))
+      (check-false (assoc-ref r 'title))
+      (check-false (assoc-ref r 'language))
+      (check= (length (pdf-tag-check-lines r)) 5)
+      ;; the next picture after the cursor, then the first one again
+      (go-to (append rp '(0 0)))
+      (check= (pdf-tag-next-picture) (append rp '(1)))
+      (check= (pdf-tag-next-picture) (append rp '(4 0)))
+      (check= (pdf-tag-next-picture) (append rp '(1)))
+      ;; the export says nothing of them
+      (with n (length (errors))
+        (system-setenv "TEXMACS_PDF_TAGGED" "1")
+        (export-buffer pdf)
+        (system-setenv "TEXMACS_PDF_TAGGED" (or env ""))
+        (check-true (url-exists? pdf))
+        (check= (length (errors)) n)
+        (check-false (list-find (errors)
+                                (lambda (m) (string-occurs?
+                                             "alternative text"
+                                             (object->string (tm->stree m)))))))
+      ;; with the alternative texts, a title and a language which a PDF
+      ;; cannot say
+      (for (p pics) (image-set-alt (path->tree p) "A picture"))
+      (init-env "global-title" "A title")
+      (init-env "language" "arabic")
+      (let ((r2 (pdf-tag-check)))
+        (check= (assoc-ref r2 'pictures) '())
+        (check-true (assoc-ref r2 'title))
+        (check= (assoc-ref r2 'language) "arabic")
+        (check= (pdf-tag-next-picture) #f)
+        ;; a picture added after: Next checks again when none is left
+        (tree-insert! (buffer-tree) 0 (list (stree->tree (img))))
+        (update-forced) (apply-changes)
+        (check= (pdf-tag-next-picture) (append rp '(0))))
+      (init-env "language" "german")
+      (buffer-set-body tm (stree->tree '(document "Nothing to say.")))
+      (with r3 (pdf-tag-check)
+        (check= (pdf-tag-check-lines r3)
+                '("Nothing is missing for an accessible tagged PDF"))))
+    (buffer-pretend-saved tm)
+    (for (b (buffer-list))
+      (when (nin? b before) (buffer-close b)))
+    (check-restore-buffer old)))
+
+;; The pictures which the check reports are those of which the tagged export
+;; makes Figures without an alternative text of the user's ("Image f.png"),
+;; whatever decides what is printed: folded, hidden, ignore, specific, if
+;; and case (literal or computed conditions), a marginal note, a macro
+;; definition, an include. Next picture goes from one to the next also when
+;; the editor puts the cursor out of the picture (the end of the text before
+;; an image in a line, before a specific), and the alternative text set then
+;; goes to the picture in focus.
+
+(define (pdf-alt-images pdf)
+  ;; the files of the pictures described as "Image f.png" in @pdf (MuPDF
+  ;; writes "/Alt(Image ...)", Hummus, of the Qt builds, "/Alt (Image ...)")
+  (with s (if (url-exists? pdf) (string-load pdf) "")
+    (let loop ((i 0) (r '()))
+      (with j (string-search-forwards "/Alt" i s)
+        (if (< j 0) (reverse r)
+            (let* ((n (string-length s))
+                   (b (let skip ((b (+ j 4)))
+                        (if (and (< b n) (char-whitespace? (string-ref s b)))
+                            (skip (+ b 1)) b)))
+                   (h "(Image ")
+                   (e (+ b (string-length h))))
+              (if (and (<= e n) (== (substring s b e) h))
+                  (with k (string-search-forwards ")" e s)
+                    (loop k (cons (substring s e k) r)))
+                  (loop b r))))))))
+
+(define (picture-files l)
+  ;; the files of the images at the places @l
+  (map (lambda (p) (tree->string (tree-ref (path->tree p) 0))) l))
+
+(define (check-pictures-doc name style body files)
+  ;; save @body (images of the @files, written next to it), load it and
+  ;; check it, then export it as Export as PDF does: the check and the
+  ;; export, of the document loaded
+  (for (n files)
+    (string-save (export-png) (url-append (temp-dir) n)))
+  (with tm (url-append (temp-dir) (string-append name ".tm"))
+    (string-save (serialize-texmacs
+                  (stree->tree
+                   `(document (TeXmacs ,(texmacs-version)) (style ,style)
+                              (body ,body))))
+                 tm)
+    (load-buffer tm :strict)
+    (update-forced) (apply-changes)
+    (let* ((r (pdf-tag-check))
+           (pdf (url-append (temp-dir) (string-append name ".pdf")))
+           (env (getenv "TEXMACS_PDF_TAGGED")))
+      (system-setenv "TEXMACS_PDF_TAGGED" "1")
+      (wrapped-print-to-file pdf)
+      (system-setenv "TEXMACS_PDF_TAGGED" (or env ""))
+      (list tm r (pdf-alt-images pdf)))))
+
+(define (test-tagged-pdf-check-hidden)
+  (check-group "tagged pdf: the check prints what the export prints")
+  (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
+      (images-skip "tagged pdf check" "no native PDF writer")
+      (test-tagged-pdf-check-hidden*)))
+
+(define (test-tagged-pdf-check-hidden*)
+  (let* ((old (current-buffer))
+         (before (buffer-list))
+         (img (lambda (n) `(image ,(string-append n ".png") "1cm" "" "" "")))
+         (names '("a" "b" "c" "fold" "unfold" "ign" "scr" "prn" "iff" "ift"
+                  "ifc1" "ifc2" "mn" "case1" "case2" "case3" "case4" "mac"
+                  "inc" "inner"))
+         (files (map (lambda (n) (string-append n ".png")) names))
+         (shown '("a.png" "b.png" "c.png" "unfold.png" "prn.png" "ift.png"
+                  "ifc1.png" "mn.png" "case2.png" "case4.png")))
+    (string-save (serialize-texmacs
+                  (stree->tree (tmfile `(document "I." ,(img "inc")
+                                                  (include
+                                                   "check-hidden-inner.tm")))))
+                 (url-append (temp-dir) "check-hidden-inc.tm"))
+    (string-save (serialize-texmacs
+                  (stree->tree (tmfile `(document "J." ,(img "inner")))))
+                 (url-append (temp-dir) "check-hidden-inner.tm"))
+    (with (tm r alts)
+        (check-pictures-doc
+         "check-hidden" "generic"
+         `(document
+           (concat "Some text " ,(img "a") " more " ,(img "b") ".")
+           "Para."
+           (concat "x " ,(img "c"))
+           (folded "Summary" ,(img "fold"))
+           (unfolded "Summary" ,(img "unfold"))
+           (ignore ,(img "ign"))
+           (specific "screen" ,(img "scr"))
+           (specific "printer" ,(img "prn"))
+           (if "false" ,(img "iff"))
+           (if "true" ,(img "ift"))
+           (if (equal "a" "a") ,(img "ifc1") ,(img "ifc2"))
+           (concat "m" (marginal-note "normal" "c" ,(img "mn")))
+           (case "false" ,(img "case1") ,(img "case2"))
+           (case (equal "a" "b") ,(img "case3") ,(img "case4"))
+           (assign "logo" (macro ,(img "mac")))
+           (include "check-hidden-inc.tm"))
+         files)
+      (let* ((rp (tree->path (buffer-tree)))
+             (pics (assoc-ref r 'pictures))
+             (step (lambda ()
+                     (with p (pdf-tag-next-picture)
+                       (update-forced) (apply-changes)
+                       p))))
+        ;; the check and the export agree, picture by picture
+        (check= (picture-files pics) shown)
+        (check= alts (append shown '("inc.png" "inner.png")))
+        (check= (assoc-ref r 'drawn) (length alts))
+        ;; (the file which holds the picture, also in an included one)
+        (check= (assoc-ref r 'included) '(("check-hidden-inc.tm" . 1)
+                                          ("check-hidden-inner.tm" . 1)))
+        (check= (assoc-ref r 'elsewhere) 0)
+        (check-false (buffer-modified? tm))
+        ;; the steps, the editor typesetting between them (it puts the
+        ;; cursor at the end of "Some text " for the first picture)
+        (go-to (append rp '(0 0 0)))
+        (for (p pics) (check= (step) p))
+        (check= (step) (car pics))
+        ;; Focus > Alternative text, the cursor out of the picture
+        (set-current-image-alt "First")
+        (check= (picture-files (assoc-ref (pdf-tag-check) 'pictures))
+                (cdr shown))
+        (check= (step) (cadr pics))
+        (buffer-pretend-saved tm)))
+    (for (b (buffer-list))
+      (when (nin? b before) (buffer-close b)))
+    (check-restore-buffer old)))
+
+;; A presentation is printed with its slides made (wrapped-print-to-file):
+;; a folded part of a slide gives a slide more, whose pictures are copies
+;; of those of the document, each found by the mark which the check puts
+;; on the pictures of the copy before the slides are made
+;; (pdf-tag-mark-copy); a hidden slide is printed too. The document is left
+;; as it was. The same picture on several slides, with and without an
+;; alternative text, is found where it has none, each time; and the copy
+;; is closed when the making of the slides fails.
+(define (test-tagged-pdf-check-slides)
+  (check-group "tagged pdf: the check of a presentation")
+  (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
+      (images-skip "tagged pdf check" "no native PDF writer")
+      (let* ((old (current-buffer))
+             (before (buffer-list))
+             (img (lambda (n) `(image ,(string-append n ".png")
+                                      "1cm" "" "" ""))))
+        (with (tm r alts)
+            (check-pictures-doc
+             "check-slides" "beamer"
+             `(document
+               (screens (shown (document "S1" ,(img "s1")
+                                         (folded "x" ,(img "sfold"))))
+                        (hidden (document "S2" ,(img "s2")))))
+             '("s1.png" "sfold.png" "s2.png"))
+          (check= alts '("s1.png" "s1.png" "sfold.png" "s2.png"))
+          (check= (assoc-ref r 'drawn) 4)
+          (check= (picture-files (assoc-ref r 'pictures))
+                  '("s1.png" "sfold.png" "s2.png"))
+          (check= (assoc-ref r 'elsewhere) 0)
+          (check-false (buffer-modified? tm))
+          (check= (length (buffer-list)) (+ (length before) 1)))
+        (with (tm r alts)
+            (check-pictures-doc
+             "check-slides-same" "beamer"
+             `(document
+               (screens (shown (document "S1" ,(img "y")))
+                        (hidden (document "S2" ,(img "y")))
+                        (hidden (document "S3" (with "image-alt" "d"
+                                                 ,(img "z"))))
+                        (hidden (document "S4" ,(img "z")
+                                          (folded "f" "more")))))
+             '("y.png" "z.png"))
+          (let ((rp (tree->path (buffer-tree)))
+                (n (length (buffer-list))))
+            (check= alts '("y.png" "y.png" "z.png" "z.png"))
+            (check= (assoc-ref r 'drawn) 4)
+            (check= (assoc-ref r 'pictures)
+                    (map (lambda (p) (append rp p))
+                         '((0 0 0 1) (0 1 0 1) (0 3 0 1))))
+            (check= (assoc-ref r 'elsewhere) 0)
+            (check-false (buffer-modified? tm))
+            ;; a failure while the slides are made
+            (check-true
+             (catch #t
+               (lambda ()
+                 (wrapped-print-to-file
+                  (url-append (temp-dir) "check-slides-fail.pdf")
+                  (lambda () (error "check-slides-fail")))
+                 #f)
+               (lambda args #t)))
+            (check= (current-buffer) tm)
+            (check= (length (buffer-list)) n)))
+        ;; included documents in a presentation: no mark, the file which
+        ;; holds the picture
+        (string-save (serialize-texmacs
+                      (stree->tree (tmfile `(document "I." ,(img "i1")
+                                                      (include
+                                                       "check-slides-i2.tm")))))
+                     (url-append (temp-dir) "check-slides-i1.tm"))
+        (string-save (serialize-texmacs
+                      (stree->tree (tmfile `(document "J." ,(img "i2")))))
+                     (url-append (temp-dir) "check-slides-i2.tm"))
+        (with (tm r alts)
+            (check-pictures-doc
+             "check-slides-incl" "beamer"
+             `(document
+               (screens (shown (document "S1" ,(img "s1")
+                                         (include "check-slides-i1.tm")))))
+             '("s1.png" "i1.png" "i2.png"))
+          (check= alts '("s1.png" "i1.png" "i2.png"))
+          (check= (assoc-ref r 'drawn) 3)
+          (check= (picture-files (assoc-ref r 'pictures)) '("s1.png"))
+          (check= (assoc-ref r 'included) '(("check-slides-i1.tm" . 1)
+                                            ("check-slides-i2.tm" . 1)))
+          (check= (assoc-ref r 'elsewhere) 0))
+        (for (b (buffer-list))
+          (when (nin? b before) (buffer-close b)))
+        (check-restore-buffer old))))
+
+;; Next picture checks the document again when one of the pictures of the
+;; last check is no longer in the buffer (a picture moved: deleted and put
+;; elsewhere), and after a check which failed (the slides could not be made:
+;; dynamic-make-slides fails while check-slides-fail? is set), and says
+;; the error while the check fails.
+(define check-slides-fail? #f)
+
+(tm-define (dynamic-make-slides)
+  (:require check-slides-fail?)
+  (error "check-slides-fail"))
+
+(define (test-tagged-pdf-check-next)
+  (check-group "tagged pdf: next picture checks again")
+  (if (not (and (supports-native-pdf?) (get-boolean-preference "native pdf")))
+      (images-skip "tagged pdf check" "no native PDF writer")
+      (let* ((old (current-buffer))
+             (before (buffer-list))
+             (img (lambda (n) `(image ,(string-append n ".png")
+                                      "1cm" "" "" ""))))
+        ;; a picture moved
+        (with (tm r alts)
+            (check-pictures-doc "check-next" "generic"
+                                `(document "Text." ,(img "na") ,(img "nb"))
+                                '("na.png" "nb.png"))
+          (let ((rp (tree->path (buffer-tree))))
+            (check= (picture-files (assoc-ref r 'pictures))
+                    '("na.png" "nb.png"))
+            (image-set-alt (path->tree (append rp '(2))) "B")
+            (tree-remove! (buffer-tree) 1 1)
+            (tree-insert! (buffer-tree) 2 (list (stree->tree (img "na"))))
+            (update-forced) (apply-changes)
+            (check= (pdf-tag-next-picture) (append rp '(2)))
+            (buffer-pretend-saved tm)))
+        ;; a check which fails, then one which does not
+        (with (tm r alts)
+            (check-pictures-doc
+             "check-next-slides" "beamer"
+             `(document (screens (shown (document "S1" ,(img "nc")))))
+             '("nc.png"))
+          (let ((rp (tree->path (buffer-tree))))
+            (set! check-slides-fail? #t)
+            (with r2 (pdf-tag-check)
+              (check-true (string? (assoc-ref r2 'error)))
+              (check= (assoc-ref r2 'pictures) '()))
+            (check= (pdf-tag-next-picture) #f)
+            (set! check-slides-fail? #f)
+            (check= (pdf-tag-next-picture) (append rp '(0 0 0 1)))))
+        (set! check-slides-fail? #f)
+        (for (b (buffer-list))
+          (when (nin? b before) (buffer-close b)))
+        (check-restore-buffer old))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The images written by an export
@@ -2329,13 +3837,17 @@
 (define (has-text? what s)
   (>= (string-search-forwards what 0 s) 0))
 
+(define (has-image? s)
+  ;; an image in a PDF, as PDFHummus writes it or the writer on MuPDF
+  (or (has-text? "/Subtype /Image" s) (has-text? "/Subtype/Image" s)))
+
 (define (check-image-file u)
   ;; @u holds the picture
   (with s (if (url-exists? u) (string-load u) "")
     (cond ((== (eps-suffix) "eps") (check-true (string-starts? s "%!PS")))
           ((supports-native-pdf?)
            (check-true (string-starts? s "%PDF-"))
-           (check-true (has-text? "/Subtype /Image" s)))
+           (check-true (has-image? s)))
           (else (check-true (!= s ""))))))
 
 (define (check-latex-image root suffix)
@@ -2444,7 +3956,7 @@
       (export sample "html-snippet")
       (check= (length (folder-files dir)) before))
     (buffer-close doc)
-    (when (buffer-exists? old) (switch-to-buffer old)))
+    (check-restore-buffer old))
   (check-group "the name of an image in LaTeX stays as it is")
   (check= (slashes-of-name "D:\\a\\b\\x.pdf") "D:/a/b/x.pdf")
   (check= (slashes-of-name "/a/b c/x.pdf") "/a/b c/x.pdf")
@@ -2564,7 +4076,7 @@
         (system-remove file))
       (buffer-pretend-saved u)
       (buffer-close u))
-    (when (buffer-exists? old) (switch-to-buffer old)))
+    (check-restore-buffer old))
   (check-group "export: the name of an image, as it is (#706)")
   ;; an absolute name with spaces and an accented letter, long enough for the
   ;; line to be wrapped: the text has it whole (not h{\'e}, nor on two lines)
@@ -2629,7 +4141,7 @@
             (clipboard-clear "mouse")
             (buffer-pretend-saved doc)
             (buffer-close doc)
-            (when (buffer-exists? old) (switch-to-buffer old))))))
+            (check-restore-buffer old)))))
   (check-group "export: a target which cannot be written is an error")
   (with-sample-buffer (embedded-image-sample)
     (lambda (name)
@@ -2733,20 +4245,40 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (tm-define (convert-more-test-failures)
+  ;; (at the start of the body: Guile 1.8 rejects a define after expressions)
+  (define objstms (getenv "TEXMACS_PDF_OBJSTMS"))
   (check-suite "convert-more")
   (when (url-exists? (temp-dir)) (system-rmdir-recursive (temp-dir)))
   (system-mkdir (temp-dir))
+  ;; (the checks read the objects of the PDF files: none in compressed
+  ;; object streams, which a tagged PDF of MuPDF uses)
+  (system-setenv "TEXMACS_PDF_OBJSTMS" "0")
   (for-each run-group
             (list test-mathml-export test-mathml-html test-html-formula-labels
                   test-html-mathjax-formulas test-html-pattern-background
+                  test-html-include
+                  test-html-deep-recursion test-html-nested-lines
+                  test-html-weak-tabs test-html-blocks-and-tabs
+                  test-html-nested-documents test-html-margins-of-nested-paragraphs
+                  test-html-nested-blocks
+                  test-html-css-lengths test-html-paragraph-alignment
+                  test-html-tables-in-lines test-output-after-error
+                  test-latex-linear
                   test-mathml-import
                   test-mathml-round-trip test-xml-parser test-xml-names
                   test-tmml-special test-cork-table test-extra-symbols test-cork-symbols
-                  test-cork-bytes test-cork-unicode test-other-encodings
+                  test-cork-bytes test-cork-unicode test-cork-text test-dropped-text
+                  test-other-encodings
                   test-images test-image-formats test-code-formats
                   test-format-registry test-vernac test-json test-ai-answers
                   test-compress test-compress-tables
                   test-html-escape test-serialize-special test-big-document test-pdf-export
+                  test-tagged-pdf-export test-tagged-pdf-include
+                  test-tagged-pdf-cycle test-tagged-pdf-check
+                  test-tagged-pdf-check-hidden test-tagged-pdf-check-slides
+                  test-tagged-pdf-check-next
+                  test-tagged-pdf-graft test-untagged-pdf-export
                   test-export-images))
+  (system-setenv "TEXMACS_PDF_OBJSTMS" (or objstms ""))
   (when (url-exists? (temp-dir)) (system-rmdir-recursive (temp-dir)))
   (check-end))

@@ -42,7 +42,7 @@
       (when (and (pair? r) (== (car r) 'error))
         (check-report #f "the group" (object->string r)))
       (buffer-close u)
-      (when (buffer-exists? old) (switch-to-buffer old)))))
+      (check-restore-buffer old))))
 
 ;; (in a monospaced font, as the files of source code: a space is a glyph
 ;; there, and the lines all have the height of the font)
@@ -115,6 +115,57 @@
     (check= (car code) '(1 4))
     (check= code plain)
     (check= (length code) 7)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The spaces, in the font of source files
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The checks above get cmtt under "tt", whose space glyph is a cell. Source
+;; files are in Inconsolata (the preference "editor:code font"), a smart font
+;; made of an OpenType font, whose space glyph is not a cell (2363 units for
+;; cells of 2151 here, at 10pt) where a paragraph puts a space of the font
+;; (fn->spc), a cell: code_xpos (code_boxes.cpp) advances a space by fn->spc
+;; as well. Without it, "int a;" was 13115 units wide instead of 12903.
+
+(define code-font "Inconsolatazi4")
+
+(define (font-doc code? l)
+  (with body `(document ,@l)
+    `(document (with "font" ,code-font "language" "verbatim"
+                 ,(if code? `(with "code-lines" "true" ,body) body)))))
+
+(define (line-width code? i)
+  (with r (tree-bounding-rectangle
+           (path->tree (apply at (line-path code? i))))
+    (- (caddr r) (car r))))
+
+(define (test-code-font-spaces)
+  (check-group "a space is as wide as in a paragraph, in the font of sources")
+  (let ((plain #f) (code #f) (plain-moves #f) (code-moves #f))
+    (with-body (font-doc #f lines)
+      (lambda () (set! plain (rects #f)) (set! plain-moves (moves #f))))
+    (with-body (font-doc #t lines)
+      (lambda () (set! code (rects #t)) (set! code-moves (moves #t))))
+    (check-true (list? plain))
+    (check= code plain)
+    (check= code-moves plain-moves))
+  ;; the font is monospaced: a line is as wide with its spaces as with
+  ;; letters in their places, in a paragraph and in the lines of code
+  (let* ((sp "  b = 2;  c")
+         (xs "xxbx=x2;xxc")
+         (widths (lambda (code?)
+                   (with r #f
+                     (with-body (font-doc code? (list sp xs))
+                       (lambda ()
+                         (set! r (list (line-width code? 0)
+                                       (line-width code? 1)))))
+                     r))))
+    (with plain (widths #f)
+      (check-true (list? plain))
+      (check= (car plain) (cadr plain)))
+    (with code (widths #t)
+      (check-true (list? code))
+      (check= (car code) (cadr code)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Editing and export
@@ -663,7 +714,7 @@
                        (tree->stree (buffer-get-body u))))))
       (check= r '("true" (document "yxint a;" "int b;" "z"))))
     (buffer-close u)
-    (when (buffer-exists? prev) (switch-to-buffer prev))
+    (check-restore-buffer prev)
     (system-remove u)
     (code-lines-env old)))
 
@@ -778,7 +829,7 @@
         (check-true (in? '(associate "code-lines" "true")
                          (cdadr (assoc 'initial (cdr t))))))
       (system-remove u))
-    (when (buffer-exists? prev) (switch-to-buffer prev))
+    (check-restore-buffer prev)
     (code-lines-env old)))
 
 ;; Fixes of the audit of 14707e2593: the rectangles of lines with spaces
@@ -911,8 +962,8 @@
 ;; as paragraphs, and exec_until goes through it as such; it took code-lines
 ;; from the environment of exec_until and dropped its paragraphs)
 (define (test-audit-9)
-  (check-group "environments in blocks, without the fast environments")
   (define fast? (== (get-preference "fast environments") "on"))
+  (check-group "environments in blocks, without the fast environments")
   (set-fast-environments #f)
   (with-body '(document (with "code-lines" "true"
                           (document "a"
@@ -1532,6 +1583,7 @@
   (set! mismatches (typeset-check-mismatches))
   (test-places)
   (test-cursor)
+  (test-code-font-spaces)
   (test-editing)
   (test-odd-contents)
   (test-paper-edits)

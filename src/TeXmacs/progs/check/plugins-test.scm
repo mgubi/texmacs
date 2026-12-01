@@ -139,6 +139,15 @@
   (:launch "sh -c \"sleep 613 & sleep 614; cat\"")
   (:serializer ,raw-serialize))
 
+;; ends by itself after a line, leaving a program which ignores SIGTERM: what
+;; is left of its group is killed 2 s after its end (argument 617). It ignores
+;; SIGINT, as the other test plugins, so that connection-interrupt only reads
+;; it: else the interrupt ended the shell, and whether the status said so
+;; depended on when Qt saw that end (#874)
+(plugin-configure tmtestleft
+  (:launch "sh -c \"trap '' INT; (trap '' TERM; exec sleep 617) & read x; exit 0\"")
+  (:serializer ,raw-serialize))
+
 ;; cleans up when it is asked to terminate: it writes a file a little later
 ;; (the test finds its process by the argument 615)
 (define grace-file
@@ -538,6 +547,16 @@
 (define (char-codes s)
   (map char->integer (string->list s)))
 
+(define png-790x440-100dpi
+  ;; a blank PNG of 790 x 440 pixels, 1 bit grey, at 100 dpi (pHYs of 3937
+  ;; pixels per metre), as the plots of Sage
+  '(137 80 78 71 13 10 26 10 0 0 0 13 73 72 68 82 0 0 3 22 0 0 1 184 1 0 0
+    0 0 240 76 76 189 0 0 0 9 112 72 89 115 0 0 15 97 0 0 15 97 1 168 63
+    167 105 0 0 0 66 73 68 65 84 120 218 237 193 49 1 0 0 0 194 160 245 79
+    109 13 15 160 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    0 0 0 0 0 0 0 0 0 0 0 0 0 0 224 199 0 171 224 0 1 73 45 179 245 0 0 0
+    0 73 69 78 68 174 66 96 130))
+
 ;; The answer of a plugin is a stream of blocks DATA_BEGIN format: ...
 ;; DATA_END, possibly nested, or DATA_BEGIN channel# ... DATA_END, which
 ;; send their content to another channel (prompt, input, error...). The
@@ -597,6 +616,25 @@
           '(document "cm is not allowed, please pt, px or par!"))
   (check= (echo (blk "file:" "/tm-plugins-test-nothing.png?height=3par"))
           '(document "par is not allowed, please pt, px or pag!"))
+
+  (check-group "parse: the size of an image file")
+  ;; a PNG without ?width= gets its size in pixels, whatever its resolution
+  ;; and whatever the GUI (#969: without Qt it was pixels x 300 / dpi on
+  ;; macOS and pixels x 300 / 72 with MuPDF): here 790 x 440 at 100 dpi
+  (let* ((dir (url-append (url-temp-dir) "plugins-test-images"))
+         (png (url-append dir "plot.png")))
+    (when (url-exists? dir) (system-rmdir-recursive dir))
+    (system-mkdir dir)
+    (string-save (list->string (map integer->char png-790x440-100dpi)) png)
+    (check= (string-length (string-load png)) 144)
+    (with t (echo (blk "file:" (url->system png)))
+      (check= (and (pair? t) (pair? (cdr t)) (pair? (cadr t))
+                   (car (cadr t)))
+              'image)
+      (check= (and (pair? t) (pair? (cdr t)) (pair? (cadr t))
+                   (list-tail (cadr t) 2))
+              '("790px" "440px" "" "")))
+    (system-rmdir-recursive dir))
 
   (check-group "parse: nesting and escapes")
   (check= (echo (blk "verbatim:" "a" (blk "scheme:" "(strong \"b\")") "c"))
@@ -1076,12 +1114,13 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (file-forms u)
-  ;; the forms of the Scheme file @u
+  ;; the forms of the Scheme file @u (on Chez, read as Guile reads them)
+  (if (chez-scheme?) (tm-read-scheme-file (url-concretize u))
   (with-input-from-file (url-concretize u)
     (lambda ()
       (let loop ((acc '()))
         (with x (read)
-          (if (eof-object? x) (reverse acc) (loop (cons x acc))))))))
+          (if (eof-object? x) (reverse acc) (loop (cons x acc)))))))))
 
 (define (python-requirements)
   ;; the :require clauses of the installed plugins which use python-command
@@ -1336,6 +1375,48 @@
   (check-true (wait-until (lambda () (== (sleepers "614") 0)) 3000))
   (connection-stop "tmtestgroup" "plugins-test-group2")
   (check-true (wait-until (lambda () (== (sleepers "613") 0)) 3000))
+  ;; the same, once the link has read the end of the shell before the stop
+  ;; (which then does nothing: the link is dead): what is left of the group
+  ;; ends all the same. With Qt pipes it was left running, and the check
+  ;; above failed whenever the interrupt read that end itself (#769)
+  (check= (start* "tmtestgroup" "plugins-test-group3") "ok")
+  (check-true (wait-until (lambda () (and (== (sleepers "613") 1)
+                                          (== (sleepers "614") 1)))
+                          5000))
+  (connection-interrupt "tmtestgroup" "plugins-test-group3")
+  (check-true (poll "tmtestgroup" "plugins-test-group3"
+                    (lambda ()
+                      (== (connection-status "tmtestgroup"
+                                             "plugins-test-group3") 0))))
+  (check-true (wait-until (lambda () (== (sleepers "613") 0)) 3000))
+  (connection-stop "tmtestgroup" "plugins-test-group3")
+  ;; a session started again within the 2 s given to what is left of the
+  ;; group of its former program goes on: only that rest is killed (the new
+  ;; program was killed with it, when the rest ignored SIGTERM)
+  (check= (start* "tmtestleft" "plugins-test-left") "ok")
+  (check-true (wait-until (lambda () (== (sleepers "617") 1)) 5000))
+  (connection-write-string "tmtestleft" "plugins-test-left" "go\n")
+  (check-true (poll "tmtestleft" "plugins-test-left"
+                    (lambda ()
+                      (== (connection-status "tmtestleft"
+                                             "plugins-test-left") 0))))
+  (check= (start* "tmtestleft" "plugins-test-left") "ok")
+  (check-true (wait-until (lambda () (== (sleepers "617") 1)) 5000))
+  (pause "2.5")
+  ;; (a start reaps the programs whose time is up)
+  (check= (start* "tmtestecho" "plugins-test-left-other") "ok")
+  ;; (read twice, the second time 0.3 s later: also an end which Qt sees late)
+  (connection-interrupt "tmtestleft" "plugins-test-left")
+  (pause "0.3")
+  (connection-interrupt "tmtestleft" "plugins-test-left")
+  (check-true (!= (connection-status "tmtestleft" "plugins-test-left") 0))
+  (connection-stop "tmtestecho" "plugins-test-left-other")
+  (connection-stop "tmtestleft" "plugins-test-left")
+  ;; (what is left of it ignores SIGTERM: killed by a start 2 s later)
+  (pause "2.5")
+  (check= (start* "tmtestecho" "plugins-test-left-reap") "ok")
+  (connection-stop "tmtestecho" "plugins-test-left-reap")
+  (check-true (wait-until (lambda () (== (sleepers "617") 0)) 3000))
 
   (check-group "processes: a plugin which cleans up when stopped")
   ;; SIGTERM, then SIGKILL only 2 s later: the plugin has time to clean up

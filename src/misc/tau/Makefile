@@ -74,7 +74,7 @@ LIBDEPS  := $(MUPDF_LIB)/libmupdf.a $(MUPDF_LIB)/libmupdf-third.a
 # when that changes)
 LINK_FILE := $(OBJ)/.link
 ifneq ($(THORVG),)
-GPU_SOURCES := Plugins/Vue/vue_gpu.cpp Plugins/Vue/gpu_backend_gl.cpp Tau/tau_gpu.cpp
+GPU_SOURCES := Plugins/Vue/vue_gpu.cpp Plugins/Vue/gpu_backend_gl.cpp Plugins/Vue/gpu_backend_wg.cpp Tau/tau_gpu.cpp
 GPU_OBJECTS := $(patsubst %,$(OBJ)/%.o,$(basename $(GPU_SOURCES)))
 GPU_LINK    := $(THORVG)/lib/libthorvg-1.a -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
 GPU_FUNCS   := ,$$specialHTMLTargets

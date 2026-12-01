@@ -64,6 +64,69 @@
           (else (url-last-modified base)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Files changed on disk by another program (#818)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (file-changed-since-save? u)
+  ;; the date of the file of the buffer @u is not that of its last load,
+  ;; save or revert (buffer-last-save, which is always a date of the file):
+  ;; another program wrote it, also with an older date (cp -p, a backup)
+  (and-with mod-t (url-last-modified u)
+    (and-with save-t (buffer-last-save u)
+      (!= mod-t save-t))))
+
+(tm-define (buffer-changed-on-disk? u)
+  (:synopsis "Was the file of the buffer @u changed on disk since it was read?")
+  ;; the same test as the save (save-buffer-check-permissions): the date of
+  ;; the file is not that of the last load, save or revert of the buffer,
+  ;; which our own saves keep up to date.
+  ;; A participant of a shared file (docs/shared-files.md) never reads nor
+  ;; writes the file and never makes this test at its save (the host does):
+  ;; the host's saves reach it only later, by the message (saved), and its
+  ;; Revert would read the file and send it to everybody. The host, which
+  ;; writes the file and whose saves are its own, says it alone.
+  ;; (no stat for a web address: url-test? could download it again)
+  ;; A new document without a name has no file of its own: its autosave
+  ;; writes one (autosave-buffer) without making it a save, so that the
+  ;; date of the last save would never match it.
+  (and (url? u)
+       (not (url-scratch? u))
+       (not (url-rooted-tmfs? u))
+       (not (url-rooted-web? u))
+       (buffer-exists? u)
+       (not (shared-participant? u))
+       (url-test? u "fr")
+       (file-changed-since-save? u)))
+
+;; the last check, kept for a second: the footer asks at each update, and a
+;; file is looked at (stat) at most once a second
+(define disk-check-buffer #f)
+(define disk-check-time 0)
+(define disk-check-result #f)
+
+(tm-define (current-buffer-changed-on-disk?)
+  (with u (current-buffer)
+    (when (or (!= u disk-check-buffer)
+              (> (- (texmacs-time) disk-check-time) 1000))
+      (set! disk-check-buffer u)
+      (set! disk-check-time (texmacs-time))
+      (set! disk-check-result (and u (buffer-changed-on-disk? u))))
+    disk-check-result))
+
+(tm-define (disk-change-footer-text)
+  ;; what the footer says while the file of the current buffer was changed
+  ;; on disk since the buffer read or wrote it, or #f
+  (and (current-buffer-changed-on-disk?)
+       (translate
+        (if (buffer-modified? (current-buffer))
+            "changed on disk (and here): File > Revert takes the disk's version"
+            "changed on disk: File > Revert reloads it"))))
+
+(tm-define (disk-check-forget)
+  ;; the next footer looks at the file again
+  (set! disk-check-buffer #f))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Miscellaneous subroutines
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -270,6 +333,8 @@
 (define (save-buffer-save name opts)
   ;;(display* "save-buffer-save " name "\n")
   (save-buffer-save* name opts)
+  ;; (the footer looks at the file again: it is ours now, #818)
+  (disk-check-forget)
   (when (shared-files-in-use?) (shared-file-saved name)))
 
 (define (save-buffer-save* name opts)
@@ -287,14 +352,24 @@
           (tau-saved name)
           (save-buffer-post name opts)))))
 
+(define (save-buffer-check-nesting name thunk)
+  ;; a buffer whose file nested too deep (buffer-nesting-skipped?, #813)
+  (if (not (buffer-nesting-skipped? name)) (thunk)
+      (user-confirm (string-append "Parts of this document were nested too "
+                                   "deep to be loaded; saving loses them. "
+                                   "Really proceed?") #f
+        (lambda (answ) (when answ (thunk))))))
+
 (define (save-buffer-check-faithful name opts)
   ;;(display* "save-buffer-check-faithful " name "\n")
-  (if (has-faithful-format? name)
-      (save-buffer-save name opts)
-      (user-confirm "Save requires data conversion. Really proceed?" #f
-        (lambda (answ)
-          (when answ
-            (save-buffer-save name opts))))))
+  (save-buffer-check-nesting name
+    (lambda ()
+      (if (has-faithful-format? name)
+          (save-buffer-save name opts)
+          (user-confirm "Save requires data conversion. Really proceed?" #f
+            (lambda (answ)
+              (when answ
+                (save-buffer-save name opts))))))))
 
 (define (cannot-write? name action)
   (with vname `(verbatim ,(url->system name))
@@ -397,9 +472,7 @@
                  (save-buffer-check-permissions
                   name (cons :typeset-failed opts))))))
           ((and (url-test? name "fr")
-                (and-with mod-t (url-last-modified name)
-                  (and-with save-t (buffer-last-save name)
-                    (> mod-t save-t))))
+                (file-changed-since-save? name))
            (user-confirm "The file has changed on disk. Really save?" #f
              (lambda (answ)
                (when answ
@@ -432,6 +505,9 @@
   (when (shared-files-in-use?) (shared-file-leave name))
   (if (and (url-scratch? name) (url-exists? name)) (system-remove name))
   (buffer-rename name new-name)
+  (when (buffer-nesting-skipped? name)
+    (buffer-nesting-update name #f)
+    (buffer-nesting-update new-name #t))
   (buffer-pretend-modified new-name)
   (save-buffer-save new-name opts))
 
@@ -488,9 +564,12 @@
 
 (tm-define (save-buffer-as-main new-name . args)
   ;;(display* "save-buffer-as-main " new-name "\n")
-  (if (or (null? args) (not (url? (car args))))
-      (save-as-check-suffixed new-name (current-buffer) args)
-      (save-as-check-suffixed new-name (car args) (cdr args))))
+  (let ((name (if (or (null? args) (not (url? (car args))))
+                  (current-buffer) (car args)))
+        (opts (if (or (null? args) (not (url? (car args))))
+                  args (cdr args))))
+    (save-buffer-check-nesting name
+      (lambda () (save-as-check-suffixed new-name name opts)))))
 
 (tm-define (save-buffer-as new-name . args)
   (:argument new-name texmacs-file "Save as")
@@ -831,17 +910,44 @@
       (buffer-set-master name master)))
   (noop))
 
+(define (import-failed? t)
+  ;; the result of tree-import for a file which could not be read ("error")
+  ;; or converted ((error "bad format or data"), generic->texmacs): never
+  ;; a document, which would be empty
+  (or (== t (tm->tree "error")) (tm-func? t 'error)))
+
+(define (load-buffer-openable? name)
+  ;; the files of tmfs have formats of their own (tmfs-format)
+  (or (url-rooted-tmfs? name)
+      (format-openable? (url-format name))))
+
 (define (load-buffer-load name opts)
   ;;(display* "load-buffer-load " name ", " opts "\n")
   (with vname `(verbatim ,(url->system name))
     (cond ((buffer-exists? name)
            (load-buffer-open name opts))
+          ((not (load-buffer-openable? name))
+           ;; no converter to TeXmacs (an image, a pdf, a converter whose
+           ;; program is missing): a message, not an empty document (nor a
+           ;; new one, when the file does not exist)
+           (set-message (replace "Could not load %1: no converter from %2 to TeXmacs"
+                                 (url->system name)
+                                 (or (format-get-name (url-format name))
+                                     (url-format name)))
+                        "Load file"))
           ((url-exists? name)
-           (if (buffer-load name)
-               (set-message `(concat "Could not load " ,vname) "Load file")
-               (begin
-                 (typeset-failure-forget name)
-                 (load-buffer-open name opts))))
+           (with skipped (texmacs-skipped-nestings)
+             (if (buffer-load name)
+                 (set-message `(concat "Could not load " ,vname) "Load file")
+                 (begin
+                   (typeset-failure-forget name)
+                   (load-buffer-open name opts)
+                   (buffer-nesting-update
+                    name (> (texmacs-skipped-nestings) skipped))
+                   (when (buffer-nesting-skipped? name)
+                     (set-message `(concat "Parts of " ,vname " are nested "
+                                           "too deep and were not loaded")
+                                  "Load file"))))))
           (else
             (with uname (if (string? name) (string->url name) name)
               (buffer-set-body name '(document ""))
@@ -886,10 +992,21 @@
             (if answ
                 (let* ((autosave-name (autosave-propose name))
                        (format (url-format name))
+                       (skipped (texmacs-skipped-nestings))
                        (doc (tree-import autosave-name format)))
-                  (buffer-set name doc)
-                  (load-buffer-open name opts)
-                  (buffer-pretend-modified name))
+                  (if (import-failed? doc)
+                      ;; (the converter failed: the file itself, not an
+                      ;; empty document marked as the autosave)
+                      (begin
+                        (set-message "Could not load the autosave file"
+                                     "Load file")
+                        (load-buffer-check-permissions name opts))
+                      (begin
+                        (buffer-set name doc)
+                        (buffer-nesting-update
+                         name (> (texmacs-skipped-nestings) skipped))
+                        (load-buffer-open name opts)
+                        (buffer-pretend-modified name))))
                 (load-buffer-check-permissions name opts)))))
       (load-buffer-check-permissions name opts)))
 
@@ -913,14 +1030,16 @@
   ;; wildcards of the other roots (tmfs, web) are never completed.
   (with l (link-wildcard-candidates name #f)
     (cond ((null? l)
-           (set-message (replace "No file matches %1" (url->system name))
+           ;; the name of a file is UTF-8, a message Cork (#905)
+           (set-message (replace "No file matches %1"
+                                 (utf8->cork (url->system name)))
                         "Load file"))
           ((null? (cdr l))
            (apply load-buffer-main (cons (car l) opts)))
           (else
             (set-message (replace "%1 files match %2, none is loaded"
                                   (number->string (length l))
-                                  (url->system name))
+                                  (utf8->cork (url->system name)))
                          "Load file")))))
 
 (tm-define (load-buffer-main name . opts)
@@ -975,13 +1094,88 @@
   ;; the command runs, so several files given at once go one after the other:
   ;; the first takes the startup buffer, which it reserves for the rest
   ;; of the session (even if its load fails), the others get new windows.
+  ;; A file of a format which cannot be opened does not reserve it.
   (with b (current-buffer)
     (if (and (startup-buffer?) (!= b startup-reserved)
-             (not (buffer->place name)))
+             (not (buffer->place name))
+             ;; (a file which cannot be opened only gives a message)
+             (load-buffer-openable? (load-buffer-resolve-name name)))
         (begin
           (set! startup-reserved b)
           (load-buffer name))
         (load-buffer-in-new-place name))))
+
+;; The files dropped on a document are inserted, by their names or as images
+;; (mouse-drop-event in kbd-handlers.scm); documents which TeXmacs opens
+;; (document-formats: TeXmacs, Markdown, LaTeX, Html, BibTeX, Word...) are
+;; opened instead, as when the Finder or the Dock gives them. The interfaces
+;; give the files by their full names (TMView, QTMWidget), and a text which
+;; is dropped as a plain string: only full names of local files count, so
+;; that a dropped word is never taken for a file next to the document, and
+;; no web address is fetched (a dropped text which is the full name of a
+;; document opens it, as its file would).
+
+(define (dropped-file-name? s)
+  ;; a full local name: /a/b, or c:/a, c:\a (Windows)
+  (let* ((n (string-length s)))
+    (or (and (> n 1) (== (string-ref s 0) #\/))
+        (and (> n 2) (char-alphabetic? (string-ref s 0))
+             (== (string-ref s 1) #\:)
+             (in? (string-ref s 2) (list #\/ #\\))))))
+
+(tm-define (dropped-documents x)
+  (:synopsis "The files of the drop @x when all are documents, or #f")
+  (let* ((l (cond ((string? x) (list x))
+                  ((tm-func? x 'concat) (cdr x))
+                  (else (list x))))
+         ;; (several files are separated by spaces; the names are in the
+         ;; Cork encoding, as strings of the document)
+         (l (list-filter l (lambda (y)
+                             (not (and (string? y)
+                                       (== (tm-string-trim-both y) ""))))))
+         (sufs (document-format-suffixes))
+         (files (map (lambda (y)
+                       (and (string? y)
+                            (let* ((name (cork->utf8 y)))
+                              (and (dropped-file-name? name)
+                                   ;; the name as it is: a*b.tm, a:b.tm (#905)
+                                   (with u (system-literal->url name)
+                                     (and (in? (locase-all (url-suffix u)) sufs)
+                                          (url-exists? u)
+                                          (not (url-directory? u))
+                                          u))))))
+                     l)))
+    (and (nnull? files) (list-and files) files)))
+
+(tm-define (mouse-drop-event x y obj)
+  (with l (dropped-documents (tm->stree obj))
+    (if l
+        ;; (after the event: the drop is handled inside the event of an
+        ;; editor)
+        (exec-delayed (lambda () (for-each load-buffer-from-system l)))
+        (former x y obj))))
+
+(define (convert-file-source in)
+  ;; the buffer which (load-buffer in) loads, as load-buffer-main finds it:
+  ;; the one file which a wildcard matches (#790), or #f
+  (if (url-wildcard? in)
+      (with l (link-wildcard-candidates in #f)
+        (and (= (length l) 1) (load-buffer-resolve-name (car l))))
+      (load-buffer-resolve-name in)))
+
+(tm-define (convert-file in out)
+  (:synopsis "Convert the file @in to @out (texmacs -c), #f if it can't")
+  ;; the load succeeded when the buffer of @in is current and is a file of
+  ;; the disk (it may have been loaded already, by an earlier -c of the
+  ;; same file); a file which could not be read gives no buffer, and one
+  ;; which does not exist a new document, neither of which is converted
+  (with src (convert-file-source in)
+    (load-buffer in :strict)
+    ;; (src may be a string, as the name given: compared as file names)
+    (and src (current-buffer)
+         (== (url->system (current-buffer)) (url->system src))
+         (buffer-exists? src) (url-exists? src)
+         (begin (export-buffer out) #t))))
 
 (tm-define (load-browse-buffer name)
   (:synopsis "Load a buffer or switch to it if already open")
@@ -1007,12 +1201,25 @@
           (when (!= name (current-buffer))
             (switch-to-buffer name))
           (url-cache-invalidate name)
-          (with t (tree-import name (url-format name))
-            (if (== t (tm->tree "error"))
-                (set-message "Error: file not found" "Revert buffer")
+          (let* ((skipped (texmacs-skipped-nestings))
+                 (t (tree-import name (url-format name))))
+            (if (import-failed? t)
+                (set-message (if (url-exists? name)
+                                 (replace "Could not load %1" (url->system name))
+                                 "Error: file not found")
+                             "Revert buffer")
                 (begin
                   (typeset-failure-forget name)
-                  (buffer-set name t))))))))
+                  (buffer-set name t)
+                  (buffer-nesting-update
+                   name (> (texmacs-skipped-nestings) skipped))
+                  ;; (buffer-set marks it saved at the date of the file:
+                  ;; the footer looks at the file again, #818)
+                  (disk-check-forget)
+                  ;; in the host of a shared file, the participants get the
+                  ;; date of the file, as after a save (docs/shared-files.md)
+                  (when (shared-files-in-use?)
+                    (shared-file-reverted name)))))))))
 
 (tm-define (revert-buffer . l)
   (with name (if (null? l) (current-buffer) (car l))

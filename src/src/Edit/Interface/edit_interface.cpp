@@ -61,7 +61,8 @@ edit_interface_rep::edit_interface_rep ():
   anim_next (1.0e12),
   full_screen (false), got_focus (false),
   sh_s (""), sh_mark (0),
-  pre_edit_skip (false), pre_edit_s (""), pre_edit_mark (0),
+  pre_edit_skip (false), pre_edit_acc (""),
+  pre_edit_s (""), pre_edit_mark (0),
   popup_win (),
   message_l (""), message_r (""), last_l (""), last_r (""),
   zoomf (get_zoom (this, buf)),
@@ -235,6 +236,8 @@ edit_interface_rep::get_visible_height () {
 #include <QStyle>
 static SI
 scrollbar_width () {
+  // no QApplication, hence no style, under -headless (#923)
+  if (headless_mode) return 20 * PIXEL;
   return (qApp->style()->pixelMetric (QStyle::PM_ScrollBarExtent) + 2) * PIXEL;
 }
 #else
@@ -736,6 +739,16 @@ watch_full_typesets (const void* ed, url name, time_t last_event,
 void
 edit_interface_rep::notify_change (int env_set, int env_unset) {
   env_change= (env_change | env_set) & (~env_unset);
+  // the environments kept for get-env (cur, typeset_exec_until) were
+  // computed from the tree as it was: dropped at once after an edit, not
+  // only by apply_changes, which does not run without a window (headless)
+  // nor between the edits and the get-env of one command (#924). They are
+  // computed again from pre, which set_pre also drops them for. A change of
+  // the initial environment (init-env) does not make pre again: get-env
+  // sees it only after typeset_invalidate_all (update-current-buffer, or
+  // apply_changes, which calls it)
+  if ((env_set & (THE_TREE | THE_ENVIRONMENT)) != 0)
+    typeset_invalidate_env ();
   needs_update ();
   if ((env_set & (THE_TREE | THE_SELECTION | THE_CURSOR)) != 0)
     manual_focus_set (path (), (env_set & THE_TREE) != 0);
@@ -1026,7 +1039,11 @@ edit_interface_rep::apply_changes () {
   int sb= 1;
   bool zoomed= false;
   bool zoom_tree= false; // the tree changed only for the zoom
-  if (is_attached (this) && has_current_window ()) {
+  // (under -headless the window is a stand-in, to which the view is not
+  // attached: the zoom of the window is the document's all the same, but
+  // the stand-in has no size for an automatic page)
+  bool attached= is_attached (this);
+  if ((attached || headless_mode) && has_current_window ()) {
     tree new_zoom= as_string (zoomf);
     tree old_zoom= get_init_value (ZOOM_FACTOR);
     if (new_zoom == old_zoom) {
@@ -1056,7 +1073,8 @@ edit_interface_rep::apply_changes () {
       zoomed= true;
     }
   
-    if (get_init_string (PAGE_MEDIUM) == "automatic" && !zoom_waiting)
+    if (attached && get_init_string (PAGE_MEDIUM) == "automatic" &&
+        !zoom_waiting)
     {
       SI wx, wy;
       if (cvw == NULL) ::get_size (get_window (this), wx, wy);
@@ -1293,8 +1311,13 @@ edit_interface_rep::apply_changes () {
                        THE_CURSOR+THE_SELECTION+THE_FOCUS)) != 0 &&
         !zoom_layout)
       if (!inside_active_graphics ())
+        // a freeze (a resize, the focus, the mouse over a link) keeps the
+        // view where it is, but not when the cursor was moved since the
+        // last update: following a link to a label of another document,
+        // the canvas of the new document is resized and gets the focus
+        // before its first update (#816)
         if ((env_change & THE_FREEZE) == 0 ||
-            (env_change & THE_SELECTION) != 0)
+            (env_change & (THE_SELECTION + THE_MOVED)) != 0)
           cursor_visible ();
 
     SI dw= 0;
@@ -1542,8 +1565,12 @@ edit_interface_rep::apply_changes () {
 // not from within apply_changes (from Scheme which it calls)
 void
 edit_interface_rep::apply_pending_changes () {
-  if (applying_changes > 0 || headless_mode ||
-      !is_attached (this) || !has_current_window ()) return;
+  // under -headless the window is a stand-in (headless_widget), to
+  // which the view is never attached: apply the changes all the same,
+  // but only to a view in a window (with-buffer makes views without)
+  if (applying_changes > 0 || !has_current_window () ||
+      (!headless_mode && !is_attached (this)))
+    return;
   // at once: a zoom which waits for more steps (zoom_defers) is laid out,
   // also when nothing else changed (apply_changes would do nothing)
   zoom_time= 0;

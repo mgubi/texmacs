@@ -92,6 +92,15 @@ jobs:
       - name: Run the regression suites
         run: ../.github/scripts/run-tests.sh TeXmacs/bin/texmacs.bin
 
+      # the logs of the suites, kept when one failed (#1000)
+      - name: Logs of the suites
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-logs-linux-qt6
+          path: src/tests/build/scheme/*.log
+          retention-days: 14
+
       # the command line and the exit of TeXmacs after a script (#462), one
       # TeXmacs per case, under s7 (#562); fixes.yml runs them under Guile
       - name: The startup checks
@@ -258,6 +267,15 @@ jobs:
           BIN=TeXmacs/bin/texmacs.bin
           test -f "$BIN" || BIN=TeXmacs/bin/texmacs.bin.exe
           ../.github/scripts/run-tests.sh "$BIN"
+
+      # the logs of the suites, kept when one failed (#1000)
+      - name: Logs of the suites
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-logs-windows-qt6
+          path: src/tests/build/scheme/*.log
+          retention-days: 14
 
       # the command line and the exit after a script, one TeXmacs process per
       # case (a crash at the exit on Windows only, #783); also when a suite

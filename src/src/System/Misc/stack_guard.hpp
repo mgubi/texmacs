@@ -22,10 +22,42 @@ long stack_remaining ();
 
 #define STACK_MARGIN (1536L * 1024L)
 
+// The depth of the trees which the editor can take: the bridges, the
+// typesetter and the paths recurse on the levels of a tree, with up to about
+// 2 KB of stack for each (a <with> in a paragraph); 4 KB are counted, of the
+// stack which is left (or of 8 MB, if the system does not tell), about 2000
+// levels on the main thread. The readers of .tm files (fromtm.cpp) and the
+// conversions of Scheme lists to trees (glue.cpp) cut what is deeper, with an
+// error "nesting too deep" in its place (#813: deeper, the recursions of C++
+// on the tree crashed). Whatever the stack left, TREE_DEPTH_FLOOR levels are
+// always taken, so that a shallow tree is whole also when it is made deep in
+// a recursion (of Scheme: near the limit of Guile, the stack nearly full cut
+// trees 3 levels deep); reading them takes a few hundred bytes for each
+#define TREE_DEPTH_FLOOR 64
+int tree_max_depth ();
+
 inline bool
 stack_nearly_full () {
   long n= stack_remaining ();
   return n >= 0 && n < STACK_MARGIN;
 }
+
+// is a level @depth too deep, for a reader whose limit is @max (from
+// tree_max_depth)?
+inline bool
+tree_too_deep (int depth, int max) {
+  return depth >= max || (depth >= TREE_DEPTH_FLOOR && stack_nearly_full ());
+}
+
+// The Scheme interpreter may have a limit of its own for the stack it shares
+// with C++ (Guile 1.8 stops with "Stack overflow" when the stack is deeper
+// than its option stack, counted from where Guile started). It then sets this
+// hook, which gives the lowest address that a frame may reach for the
+// interpreter in the calling thread, or NULL when it has no limit there:
+// stack_remaining counts up to it, if it comes first, so that the guards stop
+// a recursion of C++ while the Scheme called from it (a message, a macro of
+// Scheme) can still run (#813: on Linux the stack is 16 MB, set in main, but
+// Guile stopped at 8 MB, in the message of the reader of a deep file)
+extern char* (*scheme_stack_low) ();
 
 #endif // STACK_GUARD_H

@@ -324,6 +324,11 @@
   (check= (symbol-procedure 'define-test-on%) define-test-on?)
   (check= (texmacs-mode-mode 'define-test-on?) 'define-test-on%)
   (check= (texmacs-mode-mode define-test-on?) 'define-test-on%)
+  ;; the modes of the lazy keyboards of init-texmacs have their predicate:
+  ;; without it, every lazy-keyboard-force raised and caught an error in
+  ;; texmacs-in-mode? (#947)
+  (check-true (procedure? (symbol-procedure 'in-active-graphics%)))
+  (check-true (procedure? graphics-wheel))
   ;; the modes are evaluated each time
   (set! define-test-flag #f)
   (check-false (define-test-flag?))
@@ -431,8 +436,9 @@
                    'define-test-pub)))
   ;; S7 modules see everything in the rootlet, where the public names are
   ;; published, and :use is not enforced (see src/docs/s7); the same for
-  ;; femtolisp, which has one global environment
-  (when (not (or (s7-scheme?) (femtolisp-scheme?)))
+  ;; femtolisp, which has one global environment, and for Chez, whose
+  ;; modules are compiled ahead of time and cannot be made at run time
+  (when (not (or (s7-scheme?) (femtolisp-scheme?) (chez-scheme?)))
     (test-texmacs-module)))
 
 (define (test-texmacs-module)

@@ -253,8 +253,11 @@ kill_buffer (url name) {
   array<url> vs= buffer_to_views (name);
   for (int i=0; i<N(vs); i++)
     // (a view in no window, as the view of an embedded widget, needs no
-    // other view: one made for it would never be shown nor deleted, #775)
-    if (!is_none (vs[i]) && !is_none (view_to_window (vs[i]))) {
+    // other view: one made for it would never be shown nor deleted, #775;
+    // in Tau such a view has a place of its own, of a negative number,
+    // which goes with the widget: it is not given another buffer either)
+    if (!is_none (vs[i]) && !is_none (view_to_window (vs[i])) &&
+        url_place (view_to_window (vs[i])) > 0) {
       url prev= get_recent_view (name, false, true, false, true);
       if (is_none (prev)) {
         prev= get_recent_view (name, false, true, false, false);

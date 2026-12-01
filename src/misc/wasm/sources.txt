@@ -87,6 +87,7 @@ Data/Tree/tree_select.cpp
 Data/Tree/tree_spell.cpp
 Data/Tree/tree_traverse.cpp
 Edit/Editor/edit_main.cpp
+Edit/Editor/edit_tagger.cpp
 Edit/Editor/edit_typeset.cpp
 Edit/Interface/edit_complete.cpp
 Edit/Interface/edit_cursor.cpp
@@ -165,6 +166,7 @@ Graphics/Renderer/basic_renderer.cpp
 Graphics/Renderer/brush.cpp
 Graphics/Renderer/page_type.cpp
 Graphics/Renderer/pencil.cpp
+Graphics/Renderer/pdf_tags.cpp
 Graphics/Renderer/printer.cpp
 Graphics/Renderer/renderer.cpp
 Graphics/Spacial/enlightened.cpp
@@ -218,6 +220,7 @@ Plugins/Freetype/adjust_termes.cpp
 Plugins/Freetype/free_type.cpp
 Plugins/Freetype/rubber_assemble_font.cpp
 Plugins/Freetype/rubber_stix_font.cpp
+Plugins/Freetype/pdf_font_subst.cpp
 Plugins/Freetype/rubber_unicode_font.cpp
 Plugins/Freetype/tt_analyze.cpp
 Plugins/Freetype/tt_face.cpp
@@ -243,6 +246,7 @@ Plugins/Metafont/tex_files.cpp
 Plugins/Metafont/tex_font.cpp
 Plugins/Metafont/tex_init.cpp
 Plugins/Metafont/tex_rubber_font.cpp
+Plugins/Metafont/tex_unicode.cpp
 Plugins/MuPDF/mupdf_attachments.cpp
 Plugins/MuPDF/mupdf_pdf_renderer.cpp
 Plugins/MuPDF/mupdf_picture.cpp
@@ -346,6 +350,7 @@ Texmacs/Window/tm_window.cpp
 Typeset/Boxes/Animate/animate_boxes.cpp
 Typeset/Boxes/Basic/basic_boxes.cpp
 Typeset/Boxes/Basic/boxes.cpp
+Typeset/Boxes/Basic/code_boxes.cpp
 Typeset/Boxes/Basic/font_debug_boxes.cpp
 Typeset/Boxes/Basic/rubber_boxes.cpp
 Typeset/Boxes/Basic/stretch_boxes.cpp
@@ -368,6 +373,7 @@ Typeset/Boxes/Modifier/modifier_boxes.cpp
 Typeset/Bridge/bridge.cpp
 Typeset/Bridge/bridge_argument.cpp
 Typeset/Bridge/bridge_auto.cpp
+Typeset/Bridge/bridge_code.cpp
 Typeset/Bridge/bridge_compound.cpp
 Typeset/Bridge/bridge_default.cpp
 Typeset/Bridge/bridge_docrange.cpp

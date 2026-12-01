@@ -37,11 +37,25 @@
 #   attack      oversize, bad and endless packets before the token
 #   agent       the host applies a mode (propose, direct, read-only) and the content
 #               rules to a participant that is an agent; proposals accepted, rejected, withdrawn
+#   agentversion  the person resolves the proposals with the Version tools: accepted
+#               or rejected (an insertion, a deletion, next to equal or empty
+#               paragraphs, several at once); a later comparison is not a proposal
+#   agentundo   the person undoes and redoes the resolution of proposals: pending
+#               again, then resolved again; the other proposals stay in their blocks
+#   agentredo   the person undoes past the change of the agent and redoes everything:
+#               the outcomes come back; two proposal blocks joined stay pending
+#   agentcross  undo of unrelated changes, a withdrawal after it, changes crossing a
+#               Keep, markup of another proposal pasted into a resolved block:
+#               nothing confidently wrong, nothing lost
 #   agentplain  a participant that is a person (marked so by the host) is not filtered
 #   agentmode   the mode chosen by the person is kept when the file is handed over and comes back
+#   agenthost   the person's process with proposals of the agent closes the file: the agent's
+#               process hosts with no record of them (#956), the markup stays in the document
 #   fuzz        random patches with hostile integers through the patch functions: no crash
 #   edfuzz      random patches applied to a real buffer (editor and typesetter): no crash
 #   malformed   patches and messages of a wrong shape are refused and the host goes on
+#   diskchange  the host's saves are not changes on disk; a write by another program
+#               is said by the host only; the host's Revert reaches the participant
 #
 # TM_SHARED_PREF=off runs them with the preference off (they must then fail,
 # except "off"). Every process is stopped above TM_TEST_RSS_KB (default 2 GB) of memory and
@@ -59,10 +73,15 @@ run="$base/run-$$"
 mkdir -p "$run" || exit 1
 export TEXMACS_PATH="$top/TeXmacs"
 export QT_QPA_PLATFORM=offscreen
+# the Cocoa build: the copies of the runs with a window go to a pasteboard of
+# their own, not to the clipboard of the user (#708); the Vue build keeps
+# them inside TeXmacs (#894)
+export TEXMACS_NS_PASTEBOARD=private
+export TEXMACS_VUE_CLIPBOARD=private
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset XDG_RUNTIME_DIR TEXMACS_SHARED_DIR
 
-[ $# -eq 0 ] && set -- basic concurrent conflict meta refuse save handover death takeover takeover-window off stale slow attack hostage corrupt late lockheld lockdel race seeksave diffdir dupe closeunconn lockerr agent agentplain malformed agentmode fuzz edfuzz
+[ $# -eq 0 ] && set -- basic concurrent conflict meta refuse save handover death takeover takeover-window off stale slow attack hostage corrupt late lockheld lockdel race seeksave diffdir dupe closeunconn lockerr agent agentversion agentundo agentredo agentcross agentplain malformed agentmode agenthost fuzz edfuzz diskchange
 status=0
 
 # wait for the processes (pids), stopping those which use too much memory or

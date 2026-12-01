@@ -29,6 +29,7 @@ typedef unsigned int uint;
 #include "typesetter.hpp" // get_typeset_check_mismatches
 #include "universal.hpp"
 #include "convert.hpp"
+#include "stack_guard.hpp"
 #include "file.hpp"
 #ifdef USE_GS
 #include "Ghostscript/gs_utilities.hpp"
@@ -139,6 +140,7 @@ get_bounding_rectangle (tree t) {
 }
 
 bool use_mupdf_pdf (); // edit_main.cpp
+bool use_pdf ();       // edit_main.cpp
 
 bool
 supports_native_pdf () {
@@ -155,6 +157,13 @@ supports_native_pdf () {
   return false;
 #endif
 #endif
+}
+
+// Is a PDF target written by the MuPDF renderer? (as print_doc and printer
+// decide; for pdf-encryption?, since only that renderer encrypts)
+bool
+mupdf_writes_pdf () {
+  return use_pdf () && use_mupdf_pdf ();
 }
 
 bool
@@ -472,6 +481,67 @@ tree_remove_node (tree r, int pos) {
 
 #define TMSCM_ASSERT_SCHEME_TREE(p,arg,rout)
 
+#ifdef USE_CHEZ
+/* Chez's copying GC does not scan the C stack: holding an unrooted tmscm tail
+   pointer across allocating or Scheme-calling conversions (e.g. Scall1 in
+   blackbox_to_tmscm) can lose or corrupt partially built lists.  Root the
+   accumulator on the permanently-locked shadow root stack (ChezRoot) and
+   build cons cells directly -- zero per-node locking, zero temporary
+   vectors, and zero C-to-Scheme callbacks. */
+template <typename Array, typename Conv>
+static tmscm
+chez_array_to_tmscm (Array& a, Conv conv) {
+  iptr n= N(a);
+  if (n == 0) return tmscm_null ();
+  if (n == 1) return Scons (conv (a[0]), tmscm_null ());
+  ChezRoot acc;
+  tmscm tail= Scons (conv (a[(int) (n - 1)]), tmscm_null ());
+  acc.set (tail);
+  for (iptr i= n - 2; i >= 1; i--) {
+    tmscm elem= conv (a[(int) i]);
+    tail= Scons (elem, acc.get ());
+    acc.set (tail);
+  }
+  tmscm first= conv (a[0]);
+  return Scons (first, acc.get ());
+}
+
+template <typename List, typename Conv>
+static tmscm
+chez_list_to_tmscm (List l, Conv conv) {
+  if (is_nil (l)) return tmscm_null ();
+  tmscm first= Scons (conv (l->item), tmscm_null ());
+  l= l->next;
+  if (is_nil (l)) return first;
+  ChezRoot head (first);
+  ChezRoot tail (first);
+  for (; !is_nil (l); l= l->next) {
+    tmscm elem= conv (l->item);
+    tmscm cell= Scons (elem, tmscm_null ());
+    Sset_cdr (tail.get (), cell);
+    if (!is_nil (l->next)) tail.set (cell);
+  }
+  return head.get ();
+}
+
+template <typename Map, typename KeyConv, typename ValConv>
+static tmscm
+chez_hashmap_to_tmscm (Map& t, KeyConv key_conv, ValConv val_conv) {
+  auto it= iterate (t);
+  if (!it->busy ()) return tmscm_null ();
+  ChezRoot acc (tmscm_null ());
+  ChezRoot key;
+  while (it->busy ()) {
+    auto s= it->next ();
+    key.set (key_conv (s));
+    tmscm val= val_conv (t[s]);
+    tmscm entry= Scons (key.get (), val);
+    acc.set (Scons (entry, acc.get ()));
+  }
+  return acc.get ();
+}
+#endif
+
 tmscm 
 scheme_tree_to_tmscm (scheme_tree t) {
   tmscm_builder building;
@@ -489,20 +559,60 @@ scheme_tree_to_tmscm (scheme_tree t) {
     return symbol_to_tmscm (s);
   }
   else {
+#ifdef USE_CHEZ
+    return chez_array_to_tmscm (t, scheme_tree_to_tmscm);
+#else
     int i;
     tmscm p= tmscm_null ();
     for (i=N(t)-1; i>=0; i--)
       p= tmscm_cons (scheme_tree_to_tmscm (t[i]), p);
     return p;
+#endif
   }
 }
 
-scheme_tree
-tmscm_to_scheme_tree (tmscm p) {
+/******************************************************************************
+* Lists of Scheme nested too deep
+******************************************************************************/
+
+// A list of Scheme made into a tree is cut at the depth which the editor can
+// take (tree_max_depth, as the reader of .tm files does): deeper, the
+// conversion itself, and then the recursions of C++ on the tree (the
+// typesetter, the paths, the converters...), overflowed the stack, a crash
+// under every Scheme (#813). What is deeper is an error "nesting too deep"
+// (in a table, a cell with the error: texmacs_nesting_error); one warning
+// for each conversion which cuts. The cuts are not counted with those of the
+// reader (texmacs-skipped-nestings, which marks a buffer whose file was cut):
+// a tree which the reader cut, converted to Scheme and back deeper in the
+// stack, is cut again a few levels higher, also while another buffer loads
+
+struct tmscm_depth_cap {
+  int max;  // deeper lists are cut
+  int cut;  // the number of lists cut
+  int at;   // the least depth at which a list was cut
+  tmscm_depth_cap (): max (tree_max_depth ()), cut (0), at (max) {}
+  bool too_deep (int depth) {
+    if (!tree_too_deep (depth, max)) return false;
+    if (depth < at) at= depth;
+    return true; }
+  void done (const char* what) {
+    if (cut == 0) return;
+    convert_warning << "Scheme " << what << " nested deeper than "
+                    << at << " levels cut" << LF; }
+};
+
+static scheme_tree
+tmscm_to_scheme_tree (tmscm p, int depth, tmscm_depth_cap& cap) {
   if (tmscm_is_list (p)) {
+    if (cap.too_deep (depth)) {
+      cap.cut++;
+      tmscm f= tmscm_is_pair (p)? tmscm_car (p): tmscm_null ();
+      string name= tmscm_is_symbol (f)? tmscm_to_symbol (f): string ("");
+      return tree_to_scheme_tree (texmacs_nesting_error (name));
+    }
     tree t (TUPLE);
     while (!tmscm_is_null (p)) {
-      t << tmscm_to_scheme_tree (tmscm_car (p));
+      t << tmscm_to_scheme_tree (tmscm_car (p), depth + 1, cap);
       p= tmscm_cdr (p);
     }
     return t;
@@ -517,19 +627,35 @@ tmscm_to_scheme_tree (tmscm p) {
   return "?";
 }
 
+scheme_tree
+tmscm_to_scheme_tree (tmscm p) {
+  tmscm_depth_cap cap;
+  scheme_tree t= tmscm_to_scheme_tree (p, 0, cap);
+  cap.done ("list");
+  return t;
+}
+
 /******************************************************************************
 * Content
 ******************************************************************************/
 
-bool
-tmscm_is_content (tmscm p) {
+static bool
+tmscm_is_content (tmscm p, int depth, tmscm_depth_cap& cap) {
   if (tmscm_is_string (p) || tmscm_is_tree (p)) return true;
   else if (!tmscm_is_pair (p) || !tmscm_is_symbol (tmscm_car (p))) return false;
+  // (what is deeper is not looked at: the conversion cuts it)
+  else if (cap.too_deep (depth)) return true;
   else {
     for (p= tmscm_cdr (p); tmscm_is_pair (p); p= tmscm_cdr (p))
-      if (!tmscm_is_content (tmscm_car (p))) return false;
+      if (!tmscm_is_content (tmscm_car (p), depth + 1, cap)) return false;
     return tmscm_is_null (p);
   }
+}
+
+bool
+tmscm_is_content (tmscm p) {
+  tmscm_depth_cap cap;
+  return tmscm_is_content (p, 0, cap);
 }
 
 #define content tree
@@ -537,21 +663,33 @@ tmscm_is_content (tmscm p) {
    TMSCM_ASSERT (tmscm_is_content (p), p, arg, rout)
 #define content_to_tmscm tree_to_tmscm
 
-tree
-tmscm_to_content (tmscm p) {
+static tree
+tmscm_to_content (tmscm p, int depth, tmscm_depth_cap& cap) {
   if (tmscm_is_string (p)) return tmscm_to_string (p);
   if (tmscm_is_tree (p)) return tmscm_to_tree (p);
   if (tmscm_is_pair (p)) {
     if (!tmscm_is_symbol (tmscm_car (p))) return "?";
+    if (cap.too_deep (depth)) {
+      cap.cut++;
+      return texmacs_nesting_error (tmscm_to_symbol (tmscm_car (p)));
+    }
     tree t (make_tree_label (tmscm_to_symbol (tmscm_car (p))));
     p= tmscm_cdr (p);
     while (!tmscm_is_null (p)) {
-      t << tmscm_to_content (tmscm_car (p));
+      t << tmscm_to_content (tmscm_car (p), depth + 1, cap);
       p= tmscm_cdr (p);
     }
     return t;
   }
   return "?";
+}
+
+tree
+tmscm_to_content (tmscm p) {
+  tmscm_depth_cap cap;
+  tree t= tmscm_to_content (p, 0, cap);
+  cap.done ("content");
+  return t;
 }
 
 tmscm 
@@ -577,16 +715,29 @@ TMSCM_ASSERT (tmscm_is_path (p), p, arg, rout)
 
 tmscm 
 path_to_tmscm (path p) {
+#ifdef USE_CHEZ
+  return chez_list_to_tmscm (p, int_to_tmscm);
+#else
   tmscm_builder building;
   if (is_nil (p)) return tmscm_null ();
   else return tmscm_cons (int_to_tmscm (p->item), path_to_tmscm (p->next));
+#endif
 }
 
 path
 tmscm_to_path (tmscm p) {
-  if (tmscm_is_null (p)) return path ();
-  else return path ((int) tmscm_to_int (tmscm_car (p)), 
-                          tmscm_to_path (tmscm_cdr (p)));
+  // (a loop: a recursion along the list overflowed the stack for long ones)
+  array<int> a;
+  for (; !tmscm_is_null (p); p= tmscm_cdr (p)) {
+#ifdef USE_CHEZ
+    // Chez's tmscm_car does not check its argument
+    if (!tmscm_is_pair (p) || !tmscm_is_int (tmscm_car (p))) return path ();
+#endif
+    a << (int) tmscm_to_int (tmscm_car (p));
+  }
+  path r;
+  for (int i= N(a) - 1; i >= 0; i--) r= path (a[i], r);
+  return r;
 }
 
 
@@ -718,6 +869,10 @@ tmscm_to_url (tmscm obj) {
 #else
   return tmscm_to_string (obj);
 #endif
+#ifdef USE_CHEZ
+  if (!tmscm_is_blackbox (obj) || (type_box (tmscm_to_blackbox (obj)) != type_helper<url>::id))
+    return url_none ();
+#endif
   return open_box<url> (tmscm_to_blackbox (obj));
 }
 
@@ -848,6 +1003,9 @@ TMSCM_ASSERT (tmscm_is_table_string_string (p), p, arg, rout)
 
 tmscm 
 table_string_string_to_tmscm (hashmap<string,string> t) {
+#ifdef USE_CHEZ
+  return chez_hashmap_to_tmscm (t, string_to_tmscm, string_to_tmscm);
+#else
   tmscm_builder building;
   tmscm p= tmscm_null ();
   iterator<string> it= iterate (t);
@@ -857,6 +1015,7 @@ table_string_string_to_tmscm (hashmap<string,string> t) {
     p= tmscm_cons (n, p);
   }
   return p;
+#endif
 }
 
 hashmap<string,string>
@@ -905,11 +1064,15 @@ TMSCM_ASSERT (tmscm_is_array_int (p), p, arg, rout)
 
 /* static */ tmscm 
 array_int_to_tmscm (array<int> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, int_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (int_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<int>
@@ -942,11 +1105,15 @@ TMSCM_ASSERT (tmscm_is_array_SI (p), p, arg, rout)
 
 /* static */ tmscm 
 array_SI_to_tmscm (array<SI> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, SI_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (SI_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<SI>
@@ -981,11 +1148,15 @@ TMSCM_ASSERT (tmscm_is_array_double (p), p, arg, rout)
 
 /* static */ tmscm 
 array_double_to_tmscm (array<double> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, double_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null();
   for (i=n-1; i>=0; i--) p= tmscm_cons (double_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<double>
@@ -1011,11 +1182,15 @@ TMSCM_ASSERT (tmscm_is_array_array_double (p), p, arg, rout)
 
 /* static */ tmscm 
 array_array_double_to_tmscm (array<array_double> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, array_double_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (array_double_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<array_double>
@@ -1041,11 +1216,15 @@ TMSCM_ASSERT (tmscm_is_array_array_array_double (p), p, arg, rout)
 
 /* static */ tmscm 
 array_array_array_double_to_tmscm (array<array_array_double> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, array_array_double_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (array_array_double_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<array_array_double>
@@ -1068,11 +1247,15 @@ TMSCM_ASSERT (tmscm_is_array_string (p), p, arg, rout)
 
 /* static */ tmscm 
 array_string_to_tmscm (array<string> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, string_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (string_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<string>
@@ -1098,11 +1281,15 @@ TMSCM_ASSERT (tmscm_is_array_tree (p), p, arg, rout)
 
 /* static */ tmscm 
 array_tree_to_tmscm (array<tree> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, tree_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (tree_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<tree>
@@ -1128,11 +1315,15 @@ TMSCM_ASSERT (tmscm_is_array_widget (p), p, arg, rout)
 
 /* static */ tmscm 
 array_widget_to_tmscm (array<widget> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, widget_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (widget_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<widget>
@@ -1159,11 +1350,15 @@ TMSCM_ASSERT (tmscm_is_array_url (p), p, arg, rout)
 
 /* static */ tmscm 
 array_url_to_tmscm (array<url> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, url_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (url_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<url>
@@ -1190,11 +1385,15 @@ TMSCM_ASSERT (tmscm_is_array_patch (p), p, arg, rout)
 
 /* static */ tmscm 
 array_patch_to_tmscm (array<patch> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, patch_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (patch_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<patch>
@@ -1220,11 +1419,15 @@ TMSCM_ASSERT (tmscm_is_array_path (p), p, arg, rout)
 
 /* static */ tmscm 
 array_path_to_tmscm (array<path> a) {
+#ifdef USE_CHEZ
+  return chez_array_to_tmscm (a, path_to_tmscm);
+#else
   tmscm_builder building;
   int i, n= N(a);
   tmscm p= tmscm_null ();
   for (i=n-1; i>=0; i--) p= tmscm_cons (path_to_tmscm (a[i]), p);
   return p;
+#endif
 }
 
 /* static */ array<path>
@@ -1256,17 +1459,25 @@ TMSCM_ASSERT (tmscm_is_list_string (p), p, arg, rout)
 
 tmscm 
 list_string_to_tmscm (list_string l) {
+#ifdef USE_CHEZ
+  return chez_list_to_tmscm (l, string_to_tmscm);
+#else
   tmscm_builder building;
   if (is_nil (l)) return tmscm_null ();
   return tmscm_cons (string_to_tmscm (l->item),
            list_string_to_tmscm (l->next));
+#endif
 }
 
 list_string
 tmscm_to_list_string (tmscm p) {
-  if (tmscm_is_null (p)) return list_string ();
-  return list_string (tmscm_to_string (tmscm_car (p)),
-            tmscm_to_list_string (tmscm_cdr (p)));
+  // (a loop: a recursion along the list overflowed the stack for long ones)
+  array<string> a;
+  for (; !tmscm_is_null (p); p= tmscm_cdr (p))
+    a << tmscm_to_string (tmscm_car (p));
+  list_string r;
+  for (int i= N(a) - 1; i >= 0; i--) r= list_string (a[i], r);
+  return r;
 }
 
 typedef list<tree> list_tree;
@@ -1284,17 +1495,25 @@ TMSCM_ASSERT (tmscm_is_list_tree (p), p, arg, rout)
 
 tmscm 
 list_tree_to_tmscm (list_tree l) {
+#ifdef USE_CHEZ
+  return chez_list_to_tmscm (l, tree_to_tmscm);
+#else
   tmscm_builder building;
   if (is_nil (l)) return tmscm_null ();
   return tmscm_cons (tree_to_tmscm (l->item),
            list_tree_to_tmscm (l->next));
+#endif
 }
 
 list_tree
 tmscm_to_list_tree (tmscm p) {
-  if (tmscm_is_null (p)) return list_tree ();
-  return list_tree (tmscm_to_tree (tmscm_car (p)),
-            tmscm_to_list_tree (tmscm_cdr (p)));
+  // (a loop: a recursion along the list overflowed the stack for long ones)
+  array<tree> a;
+  for (; !tmscm_is_null (p); p= tmscm_cdr (p))
+    a << tmscm_to_tree (tmscm_car (p));
+  list_tree r;
+  for (int i= N(a) - 1; i >= 0; i--) r= list_tree (a[i], r);
+  return r;
 }
 
 /******************************************************************************

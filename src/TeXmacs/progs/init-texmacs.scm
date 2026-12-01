@@ -261,7 +261,8 @@
 ;(display* "memory: " (texmacs-memory) " bytes\n")
 
 ;(display "Booting graphics mode\n")
-(lazy-keyboard (graphics graphics-kbd) in-active-graphics? graphics-wheel)
+(lazy-keyboard (graphics graphics-kbd) in-active-graphics?)
+(lazy-define (graphics graphics-kbd) graphics-wheel)
 (lazy-menu (graphics graphics-menu) graphics-icons
            graphics-focus-icons)
 (lazy-define (graphics graphics-object)
@@ -318,7 +319,7 @@
 
 ;(display "Booting documentation\n")
 (lazy-keyboard (doc tmdoc-kbd) in-manual?)
-(lazy-keyboard (doc apidoc-kbd) developer-mode?)
+(when developer-mode? (lazy-keyboard (doc apidoc-kbd) always?))
 (lazy-menu (doc tmdoc-menu) tmdoc-menu tmdoc-icons)
 (lazy-menu (doc help-menu) help-menu)
 ;; (they were found only once the help menu had been built, which the whole
@@ -383,7 +384,7 @@
 ;(display "Booting shared files\n")
 (lazy-define (utils relate shared-files) shared-file-try-join shared-file-opened
              shared-file-leave shared-file-participant? shared-file-save-request
-             shared-file-saved shared-file? shared-file-info shared-files-list
+             shared-file-saved shared-file-reverted shared-file? shared-file-info shared-files-list
              shared-set-interactive! shared-poll shared-pause! shared-stat shared-entry shared-entry-path shared-test-bad-base! shared-test-resend-last! shared-test-reset! shared-lock-path shared-files-in-use shared-set-agent! shared-agent? shared-agent-id? shared-file-stat shared-collect-mark shared-collect-restore!
              shared-agent-mode shared-set-agent-mode! shared-file-agents shared-proposals shared-proposal-resolve! shared-file-send-withdraw shared-file-verdict shared-changed-blocks shared-file-gate-stats shared-treat-as-person! shared-file-save-refused shared-file-not-joined shared-file-not-joined-stale? shared-file-held-elsewhere? shared-file-save-guard shared-file-footer-text shared-agents-focus? shared-agent-short shared-agent-connection shared-agent-connection-text shared-agents-focus-text shared-agent-check-connection shared-agent-check-report shared-agent-last-check shared-file-pending-count shared-proposal-at-cursor shared-proposal-go! shared-proposal-resolve-all! shared-proposal-resolve-here! shared-file-agent-info shared-sanitize-patch shared-test-send-peers! shared-body-patch shared-patch-acceptable?)
 (lazy-define (version version-compare) compare-versions version-normalize)
@@ -501,6 +502,34 @@
                       (stree->tree `(concat ,(tree->stree t*) "     " ,s))
                       t*))
                 t*)))))
+;; The footer says that the content of a slide is taller than the screen (page
+;; medium beamer), which the editor shows as a taller page and a presentation
+;; hides (#819): by how much, at the last typesetting
+(define (beamer-overflow-footer-text)
+  (and (== (get-init "page-medium") "beamer")
+       (with over (get-page-overflow)
+         (and (> over 0)
+              (with cm (/ (round (* 10.0 (/ over (length-decode "1cm")))) 10.0)
+                (string-append (translate "the slide overflows the screen by")
+                               " " (number->string cm) " cm"))))))
+(with previous footer-hook
+  (set! footer-hook
+        (lambda (t)
+          (with t* (previous t)
+            (with s (beamer-overflow-footer-text)
+              (if s
+                  (stree->tree `(concat ,(tree->stree t*) "     " ,s))
+                  t*))))))
+;; The footer says that the file of the document was changed on disk by
+;; another program, as long as it is (#818)
+(with previous footer-hook
+  (set! footer-hook
+        (lambda (t)
+          (with t* (previous t)
+            (with s (disk-change-footer-text)
+              (if s
+                  (stree->tree `(concat ,(tree->stree t*) "     " ,s))
+                  t*))))))
 ;(display* "time: " (- (texmacs-time) boot-start) "\n")
 ;(display* "memory: " (texmacs-memory) " bytes\n")
 

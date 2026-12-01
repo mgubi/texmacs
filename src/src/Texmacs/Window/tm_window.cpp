@@ -17,6 +17,7 @@
 #include "iterator.hpp"
 #include "boot.hpp"
 #include "drd_std.hpp"
+#include "patch.hpp"
 
 int geometry_w= 800, geometry_h= 600;
 int geometry_x= 0  , geometry_y= 0;
@@ -149,6 +150,54 @@ enrich_embedded_document (tree body, tree style) {
   return doc;
 }
 
+// the history version of the editor of a field after its last build, or -1
+// when the step on top is not the step of a build (#776)
+static hashmap<string,int> field_built (-1);
+
+static void
+set_embedded_content (tm_view vw, url name, tree doc) {
+  // A new content of a field made again is an edit which can be undone;
+  // when nothing was typed since the former build (a field which shows
+  // results), it joins the step of the former content instead of adding
+  // one, so that the history does not pile up the contents (#776, as in
+  // the other ports, where it is kept per opening of the field)
+  string key= as_string (name);
+  editor ed = vw->ed;
+  if (!field_built->contains (key)) {
+    // (a buffer made by Scheme before the field)
+    set_buffer_tree (name, doc);
+    ed->confirm_changes ();
+    field_built (key)= ed->history_version ();
+    return;
+  }
+  ed->confirm_changes ();
+  bool   typed = (ed->history_version () != field_built [key]);
+  double author= get_author ();
+  set_author (ed->this_author ());
+  if (typed) {
+    // a new step, unless the content is the same; in that case the step on
+    // top is still the typing, which a later build must not retract
+    int v= ed->history_version ();
+    set_buffer_tree (name, doc);
+    ed->confirm_changes ();
+    field_built (key)= (ed->history_version () != v)? ed->history_version (): -1;
+  }
+  else {
+    bool had= (ed->undo_possibilities () > 0);
+    if (had) ed->retract_change ();
+    int v= ed->history_version ();
+    set_buffer_tree (name, doc);
+    ed->confirm_changes ();
+    // (a field without history keeps none)
+    if (!had) ed->clear_undo_history ();
+    // the step on top is the step of this build, unless the new content
+    // undid the retracted step: the step on top is then an older one
+    field_built (key)= (!had || ed->history_version () != v)?
+                       ed->history_version (): -1;
+  }
+  set_author (author);
+}
+
 widget
 texmacs_input_widget (tree doc, tree style, url wname) {
   // the widget is the editor itself, which is a view as that of a pane
@@ -157,8 +206,8 @@ texmacs_input_widget (tree doc, tree style, url wname) {
   url       base = get_master_buffer (get_current_buffer ());
   tm_view   curvw= concrete_view (get_current_view ());
   url       name = embedded_name (wname);
-  if (contains (name, get_all_buffers ())) set_buffer_tree (name, doc);
-  else create_buffer (name, doc);
+  bool      exists= contains (name, get_all_buffers ());
+  if (!exists) create_buffer (name, doc);
   // the view of a widget made before with the same name (a texmacs-input
   // made again: an editor in a tool which is refreshed) is taken over, so
   // that its editor keeps its history, as the other ports do (there, the
@@ -173,6 +222,8 @@ texmacs_input_widget (tree doc, tree style, url wname) {
   if (is_none (u)) u= get_passive_view (name);
   else detach_view (u);
   tm_view   vw   = concrete_view (u);
+  if (exists) set_embedded_content (vw, name, doc);
+  else field_built (as_string (name))= vw->ed->history_version ();
   int       place= new_place (true);
   double    zoom = retina_zoom * get_doc_zoom_factor (doc);
   if (zoom > 0.0) set_place_zoom (place, zoom);
@@ -183,6 +234,43 @@ texmacs_input_widget (tree doc, tree style, url wname) {
   vw->ed->mvw= curvw;
   command close_cmd= tm_new<close_embedded_command_rep> (vw, name, place);
   return wrapped_widget (vw->ed, close_cmd);
+}
+
+/******************************************************************************
+* Openings of embedded widgets (#776)
+*
+* In the other ports, a named texmacs-input has one editor per opening of
+* the dialog or the tool which shows it (window_handle, the tool slots of a
+* window), and the refreshables are made again in the opening in which they
+* were made. The core of Tau has no windows and no tool slots: a field made
+* again takes over the view of the former field of its name (see
+* texmacs_input_widget), and its view goes with the place of its dialog
+* (close_embedded). The openings which Scheme asks for are kept only as
+* numbers: none of them ends, and nothing is done at their end.
+******************************************************************************/
+
+static int current_opening= 0;
+
+int
+embedded_opening () {
+  return current_opening;
+}
+
+bool
+embedded_opening_set (int op) {
+  current_opening= op;
+  return true;
+}
+
+int
+embedded_tool_opening (string tool) {
+  (void) tool;
+  return current_opening;
+}
+
+void
+embedded_opening_abort (int win) {
+  (void) win;
 }
 
 /******************************************************************************

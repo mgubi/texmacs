@@ -113,7 +113,7 @@
       (when (and (pair? r) (== (car r) 'error))
         (check-report #f "the group" (object->string r)))
       (buffer-close u)
-      (when (buffer-exists? old) (switch-to-buffer old)))))
+      (check-restore-buffer old))))
 
 (define (with-scratch-buffer thunk)
   ;; (@thunk u) in a new buffer u, which is closed afterwards, also when an
@@ -1257,6 +1257,42 @@
 ;; The text is not lost silently (#704): a copy of the document is saved
 ;; in the system folder of the home, and saving the buffer over its file
 ;; is asked first.
+;; Primitives of graphics with malformed children (text where a point, a
+;; matrix, an object, a tuple or a rubber arrow is expected, an effect on an
+;; argument which it does not have, a group without items, a 3D
+;; transformation which is not a matrix) are typeset as errors or as best
+;; they can, and the document is kept and can be edited: they crashed the
+;; typesetter or reset the document (#817)
+(define (test-malformed-graphics)
+  (check-group "malformed graphics")
+  (for (ex '((light-3d "k" "k")
+             (transform-3d "k" "k")
+             (transform-3d (object-3d) "k")
+             (gr-effect "1" "2")
+             (gr-effect "1" "2" "3")
+             (concat "a" (gr-effect "1" "2" "3"))
+             (gr-effect "1" "-1")
+             (calligraphy "k" "k" "k" "k")
+             (penscript "k" "k" "k" "k")
+             (calligraphy (point "0" "0") (point "1" "1") "k" (tuple "k"))
+             (long-arrow "k" "k")
+             (with "mode" "math" (long-arrow "<rubber-rightarrow>" "x"))
+             (gr-group)
+             (gr-group "k")
+             (with "gr-transformation" "k"
+               (triangle-3d (point "0" "0" "0") (point "1" "0" "0")
+                            (point "0" "1" "0") "red"))))
+    (let ((doc `(document "p" ,ex "q")))
+      (with-typeset-body doc
+        (lambda ()
+          (check= (tree->stree (buffer-tree)) doc)
+          (check-false (typeset-failed-buffer? (current-buffer)))
+          (go-to (append (tree->path (buffer-tree)) '(0 1)))
+          (insert "z")
+          (update-forced)
+          (check= (tree->stree (buffer-tree))
+                  `(document "pz" ,ex "q")))))))
+
 (define (test-typesetting-failure)
   (check-group "typesetting failure")
   (let* ((dir (url->url "$TEXMACS_HOME_PATH/system/recovered"))
@@ -2494,7 +2530,7 @@
             (set! bad (+ bad 1)))))
       (lambda ()
         (buffer-close u)
-        (when (buffer-exists? old) (switch-to-buffer old))))
+        (check-restore-buffer old)))
     bad))
 
 (define (test-random-documents)
@@ -3430,12 +3466,489 @@
                      "done"))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Very deep nesting without a macro
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The evaluator and the reader of .tm files recurse on the tree itself: a
+;; tree nested very deep, or a value which refers to itself, crashed them
+;; (#813, items 1, 2 and 5); the guard of stack_guard.hpp gives an error tree
+;; "nesting too deep" there too.
+
+(define (deep-leaf t)
+  ;; the last leaf of @t, without recursion
+  (if (or (tree-atomic? t) (== (tree-arity t) 0)) t
+      (deep-leaf (tree-ref t (- (tree-arity t) 1)))))
+
+(define (deep-with n . opt-leaf)
+  (let loop ((i 0) (t (if (null? opt-leaf) "x" (car opt-leaf))))
+    (if (= i n) t (loop (+ i 1) `(with "color" "red" ,t)))))
+
+(tm-define (typeset-test-deep-leaf) "y")
+
+(define (deep-with-tree n leaf)
+  ;; the tree of (deep-with n leaf), made level by level from trees: a list
+  ;; of Scheme is cut when it is made into a tree, at about 2000 levels
+  ;; (tree_max_depth), and the evaluator would not see the deeper levels
+  (let loop ((i 0) (t (stree->tree leaf)))
+    (if (= i n) t (loop (+ i 1) (tree 'with "color" "red" t)))))
+
+(define (expand-deep-leaf n leaf)
+  (tree->stree (deep-leaf (texmacs-expand (deep-with-tree n leaf)))))
+
+(define (with-guile-stack-limit words thunk)
+  ;; Guile 1.8 stops a program with "Stack overflow" when the stack is
+  ;; deeper than its option stack (in words, from the top): set to @words
+  ;; while @thunk runs; #f without that option (other Schemes)
+  (let ((opts (and (defined? 'debug-options) (debug-options))))
+    (and (list? opts) (memq 'stack opts)
+         (let ((old (cadr (memq 'stack opts))))
+           (debug-set! stack words)
+           (with r (catch #t thunk (lambda args (list 'caught args)))
+             (debug-set! stack old)
+             r)))))
+
+(define (repeat-string s n)
+  (apply string-append (make-list n s)))
+
+(define (test-deep-nesting)
+  (check-group "deep nesting without a macro")
+  ;; a value which refers to itself, expanded for LaTeX (the macros
+  ;; expanded, as by the export, a preference set in memory only)
+  (with-typeset-body '(document (assign "vs" (value "vs")) (vs))
+    (lambda ()
+      (let* ((key "texmacs->latex:expand-macros")
+             (had? (cpp-has-preference? key))
+             (old (get-preference key)))
+        (cpp-set-preference key "on")
+        (with r (tree->stree (latex-expand (buffer-tree)))
+          (if had? (cpp-set-preference key old) (cpp-reset-preference key))
+          (check= (cAr r) '(error "nesting too deep"))))))
+  ;; 20000 nested with: not a crash, but the text, or an error at the
+  ;; bottom if the stack is too small for them (it is 8 MB on macOS, 16 MB
+  ;; on Linux and Windows, and the frames differ with the compiler). In
+  ;; Tau, 1000: the core in WebAssembly has the stack of the engine too,
+  ;; about 1 MB, and the tree made level by level (which no reader cut) is
+  ;; deleted by recursion on its levels, which overflowed it at 20000
+  (in-buffer
+    (lambda ()
+      (check-true (in? (expand-deep-leaf (if (== (gui-version) "tau") 1000 20000)
+                                         "x")
+                       (list "x" "nesting too deep")))))
+  ;; the guard stops before the limit of Guile too, so that Scheme can
+  ;; still run below it: with a Guile limit of 3 MB, an extern at the
+  ;; bottom of 1000 to 6000 levels (about 1 KB each) gave "Stack overflow"
+  ;; in Guile, as the message of the reader did on Linux (#813: the stack
+  ;; is 16 MB there, the limit of Guile 8 MB); 20000 levels do not fit
+  (in-buffer
+    (lambda ()
+      (with leaf '(extern "typeset-test-deep-leaf")
+        (with r (with-guile-stack-limit 375000
+                  (lambda ()
+                    (map (lambda (n) (expand-deep-leaf n leaf))
+                         (list 10 1000 3000 6000 20000))))
+          (when r
+            (check= (car r) "y")
+            (check= (list-filter (cdr r)
+                                 (lambda (x)
+                                   (nin? x (list "y" "nesting too deep"))))
+                    '())
+            (check= (cAr r) "nesting too deep"))))))
+  ;; a .tm file nested 100000 levels deep, inline and as blocks: what is
+  ;; too deep is an error, and the reader goes on after it
+  (let* ((n 100000)
+         (head "<TeXmacs|2.1.5>\n\n<\\body>\n  before\n\n  ")
+         (tail "\n\n  after\n</body>\n")
+         (inline (string-append head (repeat-string "<with|color|red|" n) "x"
+                                (repeat-string ">" n) tail))
+         (block (string-append head (repeat-string "<\\with|color|red>\n" n)
+                               "x\n" (repeat-string "</with>\n" n) tail)))
+    (for (s (list inline block))
+      (let* ((t (convert s "texmacs-document" "texmacs-tree"))
+             (b (tree-ref t 1 0)))
+        (check= (tree->stree (tree-ref b 0)) "before")
+        (check= (tree->stree (tree-ref b 2)) "after")
+        (check= (tree->stree (deep-leaf (tree-ref b 1)))
+                "nesting too deep")
+        ;; and what was read is typeset: the bridges, the boxes and the
+        ;; paths recurse on its levels (read up to the full stack of Linux,
+        ;; 16 MB, it crashed the bridges)
+        (with-typeset-body (tree->stree b)
+          (lambda ()
+            (check-true (> (get-page-count) 0))))))
+    ;; such a file loaded in a buffer: the buffer is marked, so that a save
+    ;; asks first (save-buffer-check-nesting), and a file which is not too
+    ;; deep is not
+    (let* ((dir (url-append (url-temp-dir) "typeset-deep"))
+           (deep (url-append dir "deep.tm"))
+           (flat (url-append dir "flat.tm"))
+           (old (current-buffer)))
+      (when (url-exists? dir) (system-rmdir-recursive dir))
+      (system-mkdir dir)
+      (string-save inline deep)
+      (string-save (string-append head "x" tail) flat)
+      (for (u (list deep flat))
+        (load-buffer u)
+        (check= (and (buffer-nesting-skipped? u) #t) (== u deep))
+        (buffer-pretend-saved u)
+        (buffer-close u))
+      ;; Save and Save as of the marked buffer ask first (here the question
+      ;; is answered no: nothing is written); those of a plain buffer do not
+      (let* ((copy-deep (url-append dir "copy-deep.tm"))
+             (copy-flat (url-append dir "copy-flat.tm"))
+             (asked 0)
+             (no (lambda (prompt default cont)
+                   (set! asked (+ asked 1))
+                   (cont #f))))
+        (with-global user-confirm no
+          (load-buffer deep)
+          (save-buffer-as copy-deep deep)
+          (check= asked 1)
+          (check-false (url-exists? copy-deep))
+          (check-true (buffer-exists? deep))
+          (buffer-pretend-modified deep)
+          (save-buffer deep)
+          (check= asked 2)
+          (check= (string-length (string-load deep))
+                  (string-length inline))
+          (buffer-pretend-saved deep)
+          (buffer-close deep)
+          (load-buffer flat)
+          (save-buffer-as copy-flat flat)
+          (check= asked 2)
+          (check-true (url-exists? copy-flat)))
+        (for (u (list flat copy-flat))
+          (when (buffer-exists? u)
+            (buffer-pretend-saved u)
+            (buffer-close u))))
+      ;; the mark goes with the buffer: closed, then the file loaded again
+      ;; once it is flat; and a revert sets it or clears it
+      (load-buffer deep)
+      (buffer-pretend-saved deep)
+      (buffer-close deep)
+      (check-false (buffer-nesting-skipped? deep))
+      (string-save (string-append head "x" tail) deep)
+      (load-buffer deep)
+      (check-false (buffer-nesting-skipped? deep))
+      (string-save inline deep)
+      (revert-buffer-revert deep)
+      (check-true (buffer-nesting-skipped? deep))
+      (string-save (string-append head "x" tail) deep)
+      (revert-buffer-revert deep)
+      (check-false (buffer-nesting-skipped? deep))
+      (buffer-pretend-saved deep)
+      (buffer-close deep)
+      (check-restore-buffer old)
+      (system-rmdir-recursive dir))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Lists of Scheme nested very deep, made into trees
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A list of Scheme was made into a tree by a recursion as deep as the list,
+;; and the recursions of C++ on the tree (the typesetter, the paths, the
+;; converters) went as deep: 100000 levels crashed TeXmacs, under every
+;; Scheme (#813). The conversion now cuts the list at the depth which the
+;; editor takes, as the reader of .tm files does (tree_max_depth, about 2000
+;; levels with a stack of 8 MB), with an error "nesting too deep" there.
+;; In Tau, 2000 levels, still cut (at about 500 there): the garbage
+;; collector of s7 marks a list by recursion on its levels, which overflowed
+;; the stack of the engine of WebAssembly (about 1 MB) at 100000.
+
+(define deep-list-levels (if (== (gui-version) "tau") 2000 100000))
+
+(define (deep-with-cut? t)
+  ;; @t is a nesting of <with>, cut with the error at a depth the editor
+  ;; takes (a tree made of a list nested deeper than that)
+  (let loop ((t t) (n 0))
+    (cond ((tree-is? t 'with) (loop (tree-ref t 2) (+ n 1)))
+          ((tree-is? t 'error)
+           (and (== (tree->stree t) '(error "nesting too deep"))
+                (> n 100) (< n 20000)))
+          (else #f))))
+
+(define (test-deep-scheme-lists)
+  (check-group "deep lists of Scheme made into trees")
+  (with d (deep-with deep-list-levels "leaf")
+    ;; stree->tree (a scheme_tree), tm->tree (content), and the content of
+    ;; tree-set
+    (check-true (deep-with-cut? (stree->tree d)))
+    (check-true (deep-with-cut? (tree 'with "color" "red" d)))
+    (with t (stree->tree '(document "a"))
+      (tree-set t 0 d)
+      (check-true (deep-with-cut? (tree-ref t 0))))
+    ;; a list which is not too deep is whole (300 levels in Tau, which cuts
+    ;; at about 500)
+    (with t (stree->tree (deep-with (if (== (gui-version) "tau") 300 1000)
+                                    "leaf"))
+      (check= (tree->stree (deep-leaf t)) "leaf"))
+    ;; inserted in a buffer, and set as its body: the content is typeset
+    (with-typeset-body '(document "before" "after")
+      (lambda ()
+        (tree-go-to (buffer-tree) 0 0)
+        (insert d)
+        (update-forced)
+        (check-true (> (get-page-count) 0))
+        (check-true (deep-with-cut? (tree-ref (buffer-tree) 0 0)))
+        (buffer-set-body (current-buffer)
+                         (stree->tree `(document "before" ,d "after")))
+        (update-forced)
+        (check-true (> (get-page-count) 0))
+        (check= (tree->stree (tree-ref (buffer-tree) 2)) "after")
+        (check-true (deep-with-cut? (tree-ref (buffer-tree) 1)))))
+    ;; a table cut stays a table: the error is in a cell
+    (let* ((tab (let loop ((i 0) (t "leaf"))
+                  (if (= i (quotient deep-list-levels 4)) t
+                      (loop (+ i 1) `(tformat (table (row (cell ,t))))))))
+           (t (stree->tree tab))
+           (cell (let loop ((t t))
+                   (if (tree-is? t 'error) #f
+                       (with u (tree-ref t (- (tree-arity t) 1))
+                         (if (tree-is? u 'error) t (loop u)))))))
+      (check-true (and cell (tree-is? cell 'cell)))
+      (with-typeset-body `(document ,tab)
+        (lambda ()
+          (check-true (> (get-page-count) 0))))))
+  ;; a text of Scheme (the scheme: output of a plug-in, stm-snippet->texmacs,
+  ;; .stm files) is cut in the same way, and read on after the cut
+  (let* ((n deep-list-levels)
+         (deep (string-append (repeat-string "(with \"color\" \"red\" " n)
+                              "\"leaf\"" (repeat-string ")" n)))
+         (t (stm-snippet->texmacs
+             (string-append "(document " deep " \"after; (\\\")\" \"end\")")))
+         (tab (stm-snippet->texmacs
+               (string-append (repeat-string "(tformat (table (row (cell " (quotient n 4))
+                              "\"leaf\"" (repeat-string "))))" (quotient n 4))))))
+    (check-true (deep-with-cut? (stm-snippet->texmacs deep)))
+    (check= (tree-arity t) 3)
+    (check-true (deep-with-cut? (tree-ref t 0)))
+    (check= (tree->stree (tree-ref t 1)) "after; (\")")
+    (check= (tree->stree (tree-ref t 2)) "end")
+    (check-true (tree-is? (deep-leaf-parent tab) 'cell))
+    (check= (tree->stree (stm-snippet->texmacs
+                          "(concat \"a\" (with \"color\" \"red\" \"b\"))"))
+            '(concat "a" (with "color" "red" "b"))))
+  (test-stm-ends)
+  ;; a shallow tree is whole, also made into a tree from deep in a recursion
+  ;; of Scheme: near the limit of Guile, the stack nearly full, it was cut
+  ;; from its first level ((error "nesting too deep") for a <concat>); deeper
+  ;; still, Guile stops with stack-overflow
+  (let ((x '(concat "a" (with "color" "red" "b"))))
+    (for (n '(1000 2000 2500 2800 2900 3000 3050 3100 3150 3200 3250 3500))
+      (with r (catch #t
+                (lambda () (deep-call n (lambda () (tree->stree (stree->tree x)))))
+                (lambda args 'overflow))
+        (check-true (in? r (list x 'overflow)))))))
+
+;; The reader of Scheme text read past the end of a text which ended in a
+;; string or a comment: in a list cut too deep (the end of the text in the
+;; skipped part), and even without a cut, after a comment with no newline.
+;; It then added empty atoms to a list for ever, gigabytes in seconds. Its
+;; skipper also took a " or a ; inside an atom (ab"c, ab;c) for a string or
+;; a comment, and lost the text after the cut. The texts are read in a
+;; TeXmacs of its own, killed after 2 minutes or 400 MB, so that a reader
+;; which loops makes the checks fail instead of stopping the suite (here,
+;; when that TeXmacs cannot be started).
+
+(define stm-reading-source
+  ;; (the reading of a text, summarized: a nesting of <with> deeper than 60
+  ;; levels is deep, for the TeXmacs which reads it too)
+  "(define (stm-reading s)
+     (define (summ t)
+       (let loop ((t t) (d 0))
+         (cond ((and (tree-is? t 'with) (> (tree-arity t) 2) (< d 60))
+                (loop (tree-ref t 2) (+ d 1)))
+               ((>= d 60) 'deep)
+               ((> d 0) (list 'with d (tree->stree t)))
+               (else (tree->stree t)))))
+     (catch #t
+       (lambda ()
+         (let ((t (stm-snippet->texmacs s)))
+           (if (tree-compound? t)
+               (cons (tree-label t) (map summ (tree-children t)))
+               (tree->stree t))))
+       (lambda args 'error)))")
+
+(define (stm-reading s)
+  ;; (as stm-reading-source)
+  (define (summ t)
+    (let loop ((t t) (d 0))
+      (cond ((and (tree-is? t 'with) (> (tree-arity t) 2) (< d 60))
+             (loop (tree-ref t 2) (+ d 1)))
+            ((>= d 60) 'deep)
+            ((> d 0) (list 'with d (tree->stree t)))
+            (else (tree->stree t)))))
+  (catch #t
+    (lambda ()
+      (let ((t (stm-snippet->texmacs s)))
+        (if (tree-compound? t)
+            (cons (tree-label t) (map summ (tree-children t)))
+            (tree->stree t))))
+    (lambda args 'error)))
+
+(define stm-guard
+  ;; perl: the command in a process of its own, killed when it takes more
+  ;; than 400 MB or 2 minutes (exit 3)
+  (string-append
+   "$p=fork; if (!$p) { exec @ARGV; exit 127 } $n=0;"
+   " while (waitpid ($p, 1) == 0) {"
+   "  $r=`ps -o rss= -p $p`;"
+   "  if ($r > 409600 || $n > 2400) { kill 9, $p; waitpid ($p, 0); exit 3 }"
+   "  select (undef, undef, undef, 0.05); $n++ }"
+   " exit ($? >> 8)"))
+
+(define (stm-readings texts)
+  ;; the readings of @texts, in a TeXmacs of its own when it can be started;
+  ;; 'stopped if it was killed
+  (let* ((bin (url-concretize "$TEXMACS_PATH/bin/texmacs.bin"))
+         (dir (url-append (url-temp-dir) "typeset-stm"))
+         (in (url-append dir "read.scm"))
+         (out (url-append dir "read.out")))
+    (if (or (os-mingw?) (os-win32?) (not (url-exists? bin))
+            (not (url-exists-in-path? "perl")) (not (url-exists-in-path? "ps")))
+        (map stm-reading texts)
+        (begin
+          (when (url-exists? dir) (system-rmdir-recursive dir))
+          (system-mkdir dir)
+          (string-save
+           (string-append stm-reading-source
+                          "\n(string-save (object->string (map stm-reading (list "
+                          (apply string-append
+                                 (map (lambda (x) (string-append (object->string x) " "))
+                                      texts))
+                          "))) " (object->string (url->system out)) ")\n(exit 0)\n")
+           in)
+          (evaluate-system (list "perl" "-e" stm-guard (url->system bin) "-x"
+                                 (string-append "(load "
+                                                (object->string (url->system in))
+                                                ")")
+                                 "-q")
+                           '() '() '(1 2))
+          (with r (if (url-exists? out) (string->object (string-load out)) 'stopped)
+            (system-rmdir-recursive dir)
+            r)))))
+
+(define (test-stm-ends)
+  (let* ((w (lambda (n) (repeat-string "(with \"color\" \"red\" " n)))
+         (deep (string-append "(document " (w 3000) "\"x\" ; c\n ab\"c \"y\" "
+                              (repeat-string ")" 3000) " \"after\" ; t\n \"end\")"))
+         (n (string-length deep))
+         (texts (list
+                 ;; a string, a comment with no newline, in the cut list
+                 (string-append "(document " (w 3000) "\"abc")
+                 (string-append "(document " (w 3000) "\"x\" ; hi")
+                 ;; ab"c and ab;c are atoms, in the cut list and after it,
+                 ;; as without a cut
+                 (string-append "(document " (w 3000) "\"x\" ab\"c ab;c \"s ) (\" "
+                                (repeat-string ")" 3000) " \"after\" ab\"c ab;c)")
+                 (string-append "(document " (w 3) "\"x\" ab\"c ab;c \"s ) (\" "
+                                (repeat-string ")" 3) " \"after\" ab\"c ab;c)")
+                 ;; a comment at the end of a text, with no newline
+                 "(document (with \"c\" \"r\" \"x\" ; hi"
+                 (string-append "(document " (w 3000) "\"x\")))) ; hi")
+                 ;; the deep text, truncated
+                 (substring deep 0 30000) (substring deep 0 60020)
+                 (substring deep 0 (- n 12)) (substring deep 0 (- n 5))
+                 (substring deep 0 (- n 1)) deep))
+         (r (stm-readings texts)))
+    (check-true (list? r))
+    (when (list? r)
+      (check= (list-head r 3)
+              '((document deep) (document deep)
+                (document deep "after" "ab\"c" "ab;c")))
+      (check= (list-ref r 3)
+              '(document (with 3 "x") "after" "ab\"c" "ab;c"))
+      (check= (list-tail r 4)
+              '((document (with 1 "x")) (document deep)
+                (document deep) (document deep)
+                (document deep "after") (document deep "after" "\"")
+                (document deep "after" "end") (document deep "after" "end"))))))
+
+(define (deep-call n thunk)
+  ;; (thunk) at the bottom of @n frames of a recursion of Scheme
+  (if (= n 0) (thunk) (car (list (deep-call (- n 1) thunk)))))
+
+(define (deep-leaf-parent t)
+  ;; the node above the last leaf of @t, without recursion
+  (with u (tree-ref t (- (tree-arity t) 1))
+    (if (or (tree-atomic? u) (== (tree-arity u) 0) (tree-is? u 'error)) t
+        (deep-leaf-parent u))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (in-buffer thunk)
   ;; the evaluations take the environment of a fresh generic buffer
   (with-typeset-body '(document "") thunk))
+
+;; A slide whose content is taller than the screen (page medium beamer): the
+;; page is made taller (make_pages.cpp, papyrus_make), and by how much is
+;; kept for the editor (get-page-overflow) and said in the footer (#819)
+(define overflow-dir
+  (string-append (url->system (url-temp-dir)) "/typeset-overflow"))
+
+(define (overflow-file name)
+  (system->url (string-append overflow-dir "/" name)))
+
+(define (overflow-clear-dir)
+  (with d (system->url overflow-dir)
+    (when (url-exists? d)
+      (for (u (url-read-directory d "*"))
+        (system-remove u))
+      (system-rmdir d))))
+
+(define (overflow-write name medium space)
+  (tree-export
+   (stree->tree `(document (TeXmacs "2.1")
+                           (style (tuple "beamer"))
+                           (body (document
+                                  (screens (shown (document "first"
+                                                            (vspace ,space)
+                                                            "last")))))
+                           (initial (collection
+                                     (associate "page-medium" ,medium)))))
+   (overflow-file name) "texmacs"))
+
+(define (overflow-of name)
+  ;; the overflow of the document, in cm, and the text of the footer
+  (let* ((old (current-buffer))
+         (u (overflow-file name)))
+    (dynamic-wind
+      (lambda () (noop))
+      (lambda ()
+        (load-buffer u)
+        (switch-to-buffer* u)
+        (update-forced)
+        (list (/ (get-page-overflow) (length-decode "1cm"))
+              (beamer-overflow-footer-text)))
+      (lambda ()
+        (when (buffer-exists? u) (buffer-close u))
+        (switch-to-buffer* old)))))
+
+(define (test-beamer-overflow)
+  (check-group "the overflow of a slide")
+  (overflow-clear-dir)
+  (system-mkdir (system->url overflow-dir))
+  (overflow-write "fits.tm" "beamer" "1cm")
+  (overflow-write "tall.tm" "beamer" "20cm")
+  (overflow-write "taller.tm" "beamer" "25cm")
+  (overflow-write "paper.tm" "paper" "40cm")
+  (let ((fits (overflow-of "fits.tm"))
+        (tall (overflow-of "tall.tm"))
+        (taller (overflow-of "taller.tm"))
+        (paper (overflow-of "paper.tm")))
+    (check= (car fits) 0)
+    (check-false (cadr fits))
+    (check-true (> (car tall) 1.0))
+    ;; 5 cm more of content is 5 cm more beyond the screen
+    (check-true (< (abs (- (car taller) (car tall) 5.0)) 0.1))
+    (check-true (string? (cadr tall)))
+    (check-true (and (string? (cadr tall))
+                     (string-contains? (cadr tall) "overflows the screen")))
+    ;; on paper, the content goes on the next pages
+    (check= (car paper) 0)
+    (check-false (cadr paper)))
+  (overflow-clear-dir))
 
 (tm-define (typeset-test-failures)
   (:synopsis "Run the tests of the typesetter and return the number of failures")
@@ -3469,6 +3982,7 @@
   (test-pages-kept)
   (test-long-document-without-pages)
   (test-typesetting-failure)
+  (test-malformed-graphics)
   (test-hidden-documents)
   (test-derived-state)
   (test-renumbering-labels)
@@ -3493,4 +4007,7 @@
   (test-zoom)
   (test-included-files)
   (test-runaway-macro-recursion)
+  (test-deep-nesting)
+  (test-beamer-overflow)
+  (test-deep-scheme-lists)
   (check-end))

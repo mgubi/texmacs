@@ -728,6 +728,10 @@
             (lambda () (serial-items-list (cddr p) style bar?))))
           ((== tag 'cached)
            (serial-items-list (cdddr p) style bar?))
+          ((== tag 'opening)
+           ;; (a tool and its items: the core of Tau has no openings of
+           ;; tools, see embedded_tool_opening in tm_window.cpp)
+           (serial-items-list (cddr p) style bar?))
           ((in? tag '(input enum choice choices filtered-choice toggle
                       color-input tree-view setting-enum setting-toggle
                       setting-group texmacs-input texmacs-output

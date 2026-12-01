@@ -664,6 +664,69 @@ tmg_supports_native_pdfP () {
 }
 
 tmscm
+tmg_mupdf_writes_pdfP () {
+  // TMSCM_DEFER_INTS;
+  bool out= mupdf_writes_pdf ();
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
+tmg_pdf_tag_printedP () {
+  // TMSCM_DEFER_INTS;
+  bool out= pdf_tag_printed ();
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
+tmg_pdf_tag_printed_places () {
+  // TMSCM_DEFER_INTS;
+  array_path out= pdf_tag_printed_places ();
+  // TMSCM_ALLOW_INTS;
+
+  return array_path_to_tmscm (out);
+}
+
+tmscm
+tmg_pdf_tag_printed_images () {
+  // TMSCM_DEFER_INTS;
+  array_tree out= pdf_tag_printed_images ();
+  // TMSCM_ALLOW_INTS;
+
+  return array_tree_to_tmscm (out);
+}
+
+tmscm
+tmg_pdf_tag_printed_files () {
+  // TMSCM_DEFER_INTS;
+  array_string out= pdf_tag_printed_files ();
+  // TMSCM_ALLOW_INTS;
+
+  return array_string_to_tmscm (out);
+}
+
+tmscm
+tmg_pdf_tag_printed_sources () {
+  // TMSCM_DEFER_INTS;
+  array_string out= pdf_tag_printed_sources ();
+  // TMSCM_ALLOW_INTS;
+
+  return array_string_to_tmscm (out);
+}
+
+tmscm
+tmg_pdf_tag_printed_reset () {
+  // TMSCM_DEFER_INTS;
+  pdf_tag_printed_reset ();
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
 tmg_supports_ghostscriptP () {
   // TMSCM_DEFER_INTS;
   bool out= supports_ghostscript ();
@@ -1124,6 +1187,15 @@ tmg_texmacs_memory () {
   // TMSCM_ALLOW_INTS;
 
   return double_to_tmscm (out);
+}
+
+tmscm
+tmg_delete_deferred_widgets () {
+  // TMSCM_DEFER_INTS;
+  delete_deferred_widgets ();
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
 }
 
 tmscm
@@ -1745,6 +1817,15 @@ tmg_clear_debug_messages () {
   // TMSCM_ALLOW_INTS;
 
   return TMSCM_UNSPECIFIED;
+}
+
+tmscm
+tmg_texmacs_skipped_nestings () {
+  // TMSCM_DEFER_INTS;
+  int out= texmacs_skipped_nestings ();
+  // TMSCM_ALLOW_INTS;
+
+  return int_to_tmscm (out);
 }
 
 tmscm
@@ -5940,6 +6021,34 @@ tmg_tree_pointer_2tree (tmscm arg1) {
 }
 
 tmscm
+tmg_tree_note (tmscm arg1) {
+  TMSCM_ASSERT_TREE (arg1, TMSCM_ARG1, "tree-note");
+
+  tree in1= tmscm_to_tree (arg1);
+
+  // TMSCM_DEFER_INTS;
+  string out= tree_note (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return string_to_tmscm (out);
+}
+
+tmscm
+tmg_tree_set_note (tmscm arg1, tmscm arg2) {
+  TMSCM_ASSERT_TREE (arg1, TMSCM_ARG1, "tree-set-note");
+  TMSCM_ASSERT_STRING (arg2, TMSCM_ARG2, "tree-set-note");
+
+  tree in1= tmscm_to_tree (arg1);
+  string in2= tmscm_to_string (arg2);
+
+  // TMSCM_DEFER_INTS;
+  tree_set_note (in1, in2);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
 tmg_current_link_types () {
   // TMSCM_DEFER_INTS;
   list_string out= all_link_types ();
@@ -6597,6 +6706,19 @@ tmg_emoji_to_code_points (tmscm arg1) {
 
   // TMSCM_DEFER_INTS;
   string out= emoji_to_code_points (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return string_to_tmscm (out);
+}
+
+tmscm
+tmg_cork_text_2utf8 (tmscm arg1) {
+  TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "cork-text->utf8");
+
+  string in1= tmscm_to_string (arg1);
+
+  // TMSCM_DEFER_INTS;
+  string out= cork_text_to_utf8 (in1);
   // TMSCM_ALLOW_INTS;
 
   return string_to_tmscm (out);
@@ -8521,6 +8643,19 @@ tmg_system_2url (tmscm arg1) {
 
   // TMSCM_DEFER_INTS;
   url out= url_system (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return url_to_tmscm (out);
+}
+
+tmscm
+tmg_system_literal_2url (tmscm arg1) {
+  TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "system-literal->url");
+
+  string in1= tmscm_to_string (arg1);
+
+  // TMSCM_DEFER_INTS;
+  url out= url_system_literal (in1);
   // TMSCM_ALLOW_INTS;
 
   return url_to_tmscm (out);
@@ -12747,6 +12882,54 @@ tmg_alt_window_search (tmscm arg1) {
 }
 
 tmscm
+tmg_embedded_opening () {
+  // TMSCM_DEFER_INTS;
+  int out= embedded_opening ();
+  // TMSCM_ALLOW_INTS;
+
+  return int_to_tmscm (out);
+}
+
+tmscm
+tmg_embedded_opening_set (tmscm arg1) {
+  TMSCM_ASSERT_INT (arg1, TMSCM_ARG1, "embedded-opening-set");
+
+  int in1= tmscm_to_int (arg1);
+
+  // TMSCM_DEFER_INTS;
+  bool out= embedded_opening_set (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
+tmg_embedded_tool_opening (tmscm arg1) {
+  TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "embedded-tool-opening");
+
+  string in1= tmscm_to_string (arg1);
+
+  // TMSCM_DEFER_INTS;
+  int out= embedded_tool_opening (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return int_to_tmscm (out);
+}
+
+tmscm
+tmg_embedded_opening_abort (tmscm arg1) {
+  TMSCM_ASSERT_INT (arg1, TMSCM_ARG1, "embedded-opening-abort");
+
+  int in1= tmscm_to_int (arg1);
+
+  // TMSCM_DEFER_INTS;
+  embedded_opening_abort (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
 tmg_supports_bibtexP () {
   // TMSCM_DEFER_INTS;
   bool out= bibtex_present ();
@@ -13127,6 +13310,13 @@ initialize_glue_basic () {
   tmscm_install_procedure ("win32-display",  tmg_win32_display, 1, 0, 0);
   tmscm_install_procedure ("cpp-error",  tmg_cpp_error, 0, 0, 0);
   tmscm_install_procedure ("supports-native-pdf?",  tmg_supports_native_pdfP, 0, 0, 0);
+  tmscm_install_procedure ("mupdf-writes-pdf?",  tmg_mupdf_writes_pdfP, 0, 0, 0);
+  tmscm_install_procedure ("pdf-tag-printed?",  tmg_pdf_tag_printedP, 0, 0, 0);
+  tmscm_install_procedure ("pdf-tag-printed-places",  tmg_pdf_tag_printed_places, 0, 0, 0);
+  tmscm_install_procedure ("pdf-tag-printed-images",  tmg_pdf_tag_printed_images, 0, 0, 0);
+  tmscm_install_procedure ("pdf-tag-printed-files",  tmg_pdf_tag_printed_files, 0, 0, 0);
+  tmscm_install_procedure ("pdf-tag-printed-sources",  tmg_pdf_tag_printed_sources, 0, 0, 0);
+  tmscm_install_procedure ("pdf-tag-printed-reset",  tmg_pdf_tag_printed_reset, 0, 0, 0);
   tmscm_install_procedure ("supports-ghostscript?",  tmg_supports_ghostscriptP, 0, 0, 0);
   tmscm_install_procedure ("gs-executable",  tmg_gs_executable, 0, 0, 0);
   tmscm_install_procedure ("rescue-mode?",  tmg_rescue_modeP, 0, 0, 0);
@@ -13164,6 +13354,7 @@ initialize_glue_basic () {
   tmscm_install_procedure ("cpu-idle-time",  tmg_cpu_idle_time, 0, 0, 0);
   tmscm_install_procedure ("pretty-date",  tmg_pretty_date, 2, 0, 0);
   tmscm_install_procedure ("texmacs-memory",  tmg_texmacs_memory, 0, 0, 0);
+  tmscm_install_procedure ("delete-deferred-widgets",  tmg_delete_deferred_widgets, 0, 0, 0);
   tmscm_install_procedure ("bench-print",  tmg_bench_print, 1, 0, 0);
   tmscm_install_procedure ("bench-print-all",  tmg_bench_print_all, 0, 0, 0);
   tmscm_install_procedure ("system-wait",  tmg_system_wait, 2, 0, 0);
@@ -13213,6 +13404,7 @@ initialize_glue_basic () {
   tmscm_install_procedure ("debug-message",  tmg_debug_message, 2, 0, 0);
   tmscm_install_procedure ("get-debug-messages",  tmg_get_debug_messages, 2, 0, 0);
   tmscm_install_procedure ("clear-debug-messages",  tmg_clear_debug_messages, 0, 0, 0);
+  tmscm_install_procedure ("texmacs-skipped-nestings",  tmg_texmacs_skipped_nestings, 0, 0, 0);
   tmscm_install_procedure ("cout-buffer",  tmg_cout_buffer, 0, 0, 0);
   tmscm_install_procedure ("cout-unbuffer",  tmg_cout_unbuffer, 0, 0, 0);
   tmscm_install_procedure ("mark-new",  tmg_mark_new, 0, 0, 0);
@@ -13515,6 +13707,8 @@ initialize_glue_basic () {
   tmscm_install_procedure ("tree-observe",  tmg_tree_observe, 2, 0, 0);
   tmscm_install_procedure ("tree-pointer-detach",  tmg_tree_pointer_detach, 1, 0, 0);
   tmscm_install_procedure ("tree-pointer->tree",  tmg_tree_pointer_2tree, 1, 0, 0);
+  tmscm_install_procedure ("tree-note",  tmg_tree_note, 1, 0, 0);
+  tmscm_install_procedure ("tree-set-note",  tmg_tree_set_note, 2, 0, 0);
   tmscm_install_procedure ("current-link-types",  tmg_current_link_types, 0, 0, 0);
   tmscm_install_procedure ("get-locus-rendering",  tmg_get_locus_rendering, 1, 0, 0);
   tmscm_install_procedure ("set-locus-rendering",  tmg_set_locus_rendering, 2, 0, 0);
@@ -13564,6 +13758,7 @@ initialize_glue_basic () {
   tmscm_install_procedure ("emoji-latex-name",  tmg_emoji_latex_name, 1, 0, 0);
   tmscm_install_procedure ("emoji-from-latex",  tmg_emoji_from_latex, 1, 0, 0);
   tmscm_install_procedure ("emoji-to-code-points",  tmg_emoji_to_code_points, 1, 0, 0);
+  tmscm_install_procedure ("cork-text->utf8",  tmg_cork_text_2utf8, 1, 0, 0);
   tmscm_install_procedure ("utf8->t2a",  tmg_utf8_2t2a, 1, 0, 0);
   tmscm_install_procedure ("t2a->utf8",  tmg_t2a_2utf8, 1, 0, 0);
   tmscm_install_procedure ("utf8->html",  tmg_utf8_2html, 1, 0, 0);
@@ -13700,6 +13895,7 @@ initialize_glue_basic () {
   tmscm_install_procedure ("url->string",  tmg_url_2string, 1, 0, 0);
   tmscm_install_procedure ("url->stree",  tmg_url_2stree, 1, 0, 0);
   tmscm_install_procedure ("system->url",  tmg_system_2url, 1, 0, 0);
+  tmscm_install_procedure ("system-literal->url",  tmg_system_literal_2url, 1, 0, 0);
   tmscm_install_procedure ("url->system",  tmg_url_2system, 1, 0, 0);
   tmscm_install_procedure ("unix->url",  tmg_unix_2url, 1, 0, 0);
   tmscm_install_procedure ("url->unix",  tmg_url_2unix, 1, 0, 0);
@@ -14004,6 +14200,10 @@ initialize_glue_basic () {
   tmscm_install_procedure ("alt-window-get-position",  tmg_alt_window_get_position, 1, 0, 0);
   tmscm_install_procedure ("alt-window-set-position",  tmg_alt_window_set_position, 3, 0, 0);
   tmscm_install_procedure ("alt-window-search",  tmg_alt_window_search, 1, 0, 0);
+  tmscm_install_procedure ("embedded-opening",  tmg_embedded_opening, 0, 0, 0);
+  tmscm_install_procedure ("embedded-opening-set",  tmg_embedded_opening_set, 1, 0, 0);
+  tmscm_install_procedure ("embedded-tool-opening",  tmg_embedded_tool_opening, 1, 0, 0);
+  tmscm_install_procedure ("embedded-opening-abort",  tmg_embedded_opening_abort, 1, 0, 0);
   tmscm_install_procedure ("supports-bibtex?",  tmg_supports_bibtexP, 0, 0, 0);
   tmscm_install_procedure ("bibtex-run",  tmg_bibtex_run, 4, 0, 0);
   tmscm_install_procedure ("bib-add-period",  tmg_bib_add_period, 1, 0, 0);

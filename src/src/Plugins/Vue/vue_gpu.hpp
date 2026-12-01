@@ -40,7 +40,7 @@ bool vue_gpu_attach (SDL_Window* w);
 // the same without a window (the core of Tau in the browser: the backend has
 // a WebGL context of its own); false when it cannot
 bool vue_gpu_start ();
-void vue_gpu_present (SDL_Window* w);
+bool vue_gpu_present (SDL_Window* w);  // false: nothing was shown
 void vue_gpu_skip (SDL_Window* w);    // a frame drawn and not presented
 // attached, and presenting into the window would not wait for the screen
 // (Metal: the compositor does not hold too many of its frames); else the
@@ -86,17 +86,38 @@ bool is_gpu_renderer (renderer ren);
 // the canvases of the Cocoa port drawn by the GPU (Metal, unless
 // TEXMACS_NS_GPU=0): their backing stores (gpu_backing_picture) are shown in
 // a CAMetalLayer of their view (dw x dh pixels, scaled when the sizes
-// differ), and read back (premultiplied RGBA, rows from the top: the
-// snapshots, which draw the views)
+// differ; in_transaction: with the Core Animation transaction of the
+// thread, as the scroll which moved the view, see TMDocView), and read back
+// (premultiplied RGBA, rows from the top: the snapshots, which draw the
+// views)
 bool gpu_layers_enabled ();
-bool gpu_show_picture (void* metal_layer, picture p, int dw, int dh);
+// (false: nothing was shown)
+bool gpu_show_picture (void* metal_layer, picture p, int dw, int dh,
+                       bool in_transaction= false);
+bool gpu_read_picture (picture p, unsigned char* rgba);
+// whether a present shows the frame at once (Metal: IOSurfaces set as the
+// contents of a layer, unless TEXMACS_NS_PRESENT=metal in the Cocoa port
+// and TEXMACS_VUE_PRESENT=metal in the Vue port, issue #988): no pacing,
+// no display link, no repaint put off
+bool gpu_presents_at_once ();
+// the layer of a canvas of the Cocoa port when presents_at_once (a
+// CALayer, retained; NULL otherwise: a CAMetalLayer is made), and what to
+// do before it is released
+void* gpu_new_layer ();
+void gpu_forget_layer (void* layer);
+// what such a layer shows (w x h, premultiplied RGBA, rows from the top),
+// as Core Animation draws it, and how many surfaces it has (the tests)
+bool gpu_layer_pixels (void* layer, int w, int h, unsigned char* rgba,
+                       int& surfaces);
+// the pixels of the surface which it shows, its contentsScale and bounds
+bool gpu_layer_geometry (void* layer, int& pw, int& ph, double& scale,
+                         double& bw, double& bh);
 // the rectangle (x, y, w, h) of p alone, at its size (the core of Tau in the
 // browser: the layer is NULL, the canvas of the worker, see tau_gpu.cpp)
 bool gpu_show_part (void* layer, picture p, int x, int y, int w, int h);
 // several pictures shown at once, whole, each at its place (x, y from the
 // top left) on a screen of w x h
 bool gpu_show_parts (void* layer, int w, int h, picture* ps, int* xs, int* ys, int n);
-bool gpu_read_picture (picture p, unsigned char* rgba);
 // what is queued for p drawn, and the GPU waited for (a pixel read back)
 void gpu_sync_picture (picture p);
 

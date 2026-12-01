@@ -449,6 +449,11 @@ public:
   SI           page_right_margin;
   SI           page_top_margin;
   SI           page_bottom_margin;
+  // what the page made last by the pager of this environment has beyond the
+  // screen (page medium beamer: the content of a slide which is taller than
+  // the screen, which makes a taller page), 0 when it fits (#819); written
+  // by pager_rep::papyrus_make and pages_make, read by the editor
+  SI           page_overflow;
 
 private:
   tree exec_formatting (tree t, string v);
@@ -937,6 +942,7 @@ public:
   font   make_current_font (int sz);
   void   update_font ();
   void   update_color ();
+  color  adapt_color (color c);
   void   update_pattern_mode ();
   void   update_zoom ();
   void   update_mode ();
@@ -1041,6 +1047,13 @@ bool inclusion_busy (url u);
 void inclusion_enter (url u);
 void inclusion_leave (url u);
 void reset_inclusion (url u);
+// The include* which print_doc gives the document of their file, for a
+// tagged PDF (<include*|f|doc>): only those are typeset so, by identity,
+// never an include* of a document, which would choose its trust
+void given_inclusion_add (tree t);
+int  given_inclusions_count ();
+void given_inclusions_clear (int n);   // those after the first n
+bool is_given_inclusion (tree t);
 bool refresh_inclusions ();
 // (whether the typesetting looked up a picture, see edit_env_rep::picture_value)
 bool typeset_pictures_used ();

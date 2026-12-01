@@ -4,7 +4,7 @@
 glue: three checks run a program; there are no processes in WebAssembly
 git: runs git; there are no processes in WebAssembly
 plugins: starts the programs of plugins; in Tau a plugin is a Web Worker, which node does not start
-convert-more: converts EPS to PDF with Ghostscript, which Tau has not
+convert-more: converts EPS to PDF with Ghostscript, which Tau has not; since the merge of upsilon_texmacs of 2026-12-01, also: the characters which an encoding lacks come out as * and not ? (not looked into yet), and the export of a linked image next to the document (idem)
 typeset: expects the line breaks of the TeX fonts; "roman" is Latin Modern in Tau
 version: one width expected of the TeX fonts (25755 for 25754)
 parse: two Julia declarations are read back from the glyphs of an EPS file, which Tau writes with OpenType fonts (the check passes in maxs_texmacs, native and WebAssembly)
@@ -20,7 +20,7 @@ print: the preview of a document is a PDF opened by a program of the system
 fonts: ideographs and hangul of the fonts of the system, which Tau does not see
 read-only: a console is closed by the program (alt-window-delete), which in Tau takes its dialog away without its quit command (only the page closing it calls it)
 links: the checks make files not writable with (system "chmod a-w ..."), which does nothing without processes (the file stays writable: checked); the other failures of the part views (the style of the master, "changed on disk") follow from the save which was not refused
-editing: embedded buffers: Tau has no alternative windows (alt-window-create-* do nothing, tm_window.cpp) and a buffer in a dialog is embedded as soon as its view has a place (alt-window-search gives (1)); structure: as math-edit
+editing: embedded buffers: Tau has no alternative windows (alt-window-create-* do nothing, tm_window.cpp) and a buffer in a dialog is embedded as soon as its view has a place (alt-window-search gives (1)); structure: as math-edit; a dialog whose build fails: Tau's dialogs are made by tau-dialog-new, not window_handle, and the fields of a failed build do not end with it (embedded_opening_abort does nothing, tm_window.cpp)
 code-lines: the ink of a tab (the arrow of typeset_prog_tab, taller than the letters in Latin Modern, which the code lines leave out) and the rows of a shrunk fraction (Latin Modern Math) differ from those of the TeX fonts (cmtt, cmsy) which upsilon's checks get under "roman"
-kbd-menu: closing the only window quits in upsilon, while Tau keeps its last place (safely-kill-place, tm-server.scm); the menus in math and the entering of math fail as math-edit
-math-edit: after a source file was visited (the code suite before it), the bracket highlighting of programs (prog-highlight-brackets?, a hook of notify-cursor-moved) reads the mode at the cursor in the middle of an edit, before it is typeset; the editor keeps that environment (cur, typeset_exec_until) until apply_changes, which the checks do not call, and (make 'math) then gives get-env "mode" = "text" (passes alone; why upsilon is not affected is not known yet)
+kbd-menu: closing the only window quits in upsilon, while Tau keeps its last place (safely-kill-place, tm-server.scm)
+open-formats: the checks write and date files with (system "echo ...") and (system "touch ..."), which do nothing without processes

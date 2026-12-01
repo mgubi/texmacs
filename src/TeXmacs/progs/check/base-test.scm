@@ -540,8 +540,8 @@
     (ahash-table-invert h)
     (check= (sorted-alist h) '((a . 1) (b . 2) (c . 3)))))
 
-;; ahash-with binds a key during its body and puts the old value back; a key
-;; which was missing comes back bound to #f
+;; ahash-with binds a key during its body and puts the old value back, also
+;; after an error; a key which was missing comes back bound to #f
 (define (test-hash-with)
   (check-group "ahash-with")
   (let ((h (make-abc)))
@@ -550,7 +550,16 @@
     (check= (ahash-with h 'z 5 (+ (ahash-ref h 'z) (ahash-ref h 'b))) 7)
     (check= (ahash-ref h 'z) #f)
     (check= (ahash-with h 'a 2 (ahash-with h 'a 3 (ahash-ref h 'a))) 3)
-    (check= (ahash-ref h 'a) 1)))
+    (check= (ahash-ref h 'a) 1)
+    ;; also after an error in the body (#902)
+    (check= (catch #t (lambda () (ahash-with h 'a 10 (car '())))
+              (lambda args 'error))
+            'error)
+    (check= (ahash-ref h 'a) 1)
+    (check= (catch #t (lambda () (ahash-with h 'z 5 (ahash-with h 'a 3 (car '()))))
+              (lambda args 'error))
+            'error)
+    (check= (list (ahash-ref h 'a) (ahash-ref h 'z)) '(1 #f))))
 
 (define-table base-test-table
   (a . 1)
@@ -589,6 +598,86 @@
   (check= (ahash-ref base-test-collection 'w) #f))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Deep recursions and deep lists
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (deep-map-recursion n)
+  ;; @n levels of a recursion through map (a builtin of C under femtolisp)
+  (if (= n 0) 0
+      (car (map (lambda (x) (+ x (deep-map-recursion (- n 1)))) '(1)))))
+
+(define (call-return return x)
+  ;; a callback named return (LanguageTool, the AI translation...)
+  (return x))
+
+(define (deep-nest n wrap leaf)
+  ;; @leaf wrapped @n times by @wrap
+  (do ((i 0 (+ i 1)) (x leaf (wrap x))) ((= i n) x)))
+
+(define (nest-depth x unwrap)
+  ;; how many times @unwrap applies to @x (until it gives #f), and the leaf
+  (let loop ((x x) (n 0))
+    (let ((y (unwrap x)))
+      (if y (loop y (+ n 1)) (list n x)))))
+
+(define (deep-nest-survives-gc? n wrap unwrap)
+  ;; nesting @n deep through @wrap is still there after a collection
+  (let ((x (deep-nest n wrap "leaf")))
+    (gc)
+    (equal? (nest-depth x unwrap) (list n "leaf"))))
+
+(define (test-deep-recursions)
+  (check-group "deep recursions")
+  ;; a local variable named return is called (femtolisp made it its special
+  ;; form return, which gave its argument: the callbacks were never called)
+  (check= (call-return (lambda (y) (list 'called y)) 1) '(called 1))
+  (check= (let ((return (lambda (y) (* 2 y)))) (if #t (return 3) 0)) 6)
+  ;; a recursion too deep for the stack is the error 'stack-overflow, which
+  ;; the callers catch (the HTML export then cuts the tree, #813): Guile's
+  ;; key, which femtolisp gives too (it gave 'memory-error); s7, whose stack
+  ;; is on the heap, goes to the end
+  (check-true (in? (catch #t (lambda () (deep-map-recursion 200000) 'whole)
+                     (lambda (key . args) key))
+                   '(whole stack-overflow)))
+  ;; the collector of femtolisp copied the cars of the lists by a recursion
+  ;; of C as deep as their nesting: a crash past 150000 levels
+  (when (femtolisp-scheme?)
+    (let ((x (do ((i 0 (+ i 1)) (t "leaf" (list 'f t))) ((= i 1000000) t))))
+      (gc)
+      (check= (let loop ((t x) (n 0))
+                (if (pair? t) (loop (cadr t) (+ n 1)) (list n t)))
+              '(1000000 "leaf"))))
+  ;; and the other objects by a recursion of C too (#908): a crash for data
+  ;; nested deep through vectors, closures, the tails of improper lists,
+  ;; vectors in lists or hash tables (and the values of femtolisp's own
+  ;; gensyms, which TeXmacs does not make: its gensym interns its symbols)
+  (when (femtolisp-scheme?)
+    (check-true (deep-nest-survives-gc? 1000000
+                  (lambda (x) (vector x))
+                  (lambda (x) (and (vector? x) (vector-ref x 0)))))
+    (check-true (deep-nest-survives-gc? 1000000
+                  (lambda (x) (lambda () x))
+                  (lambda (x) (and (procedure? x) (x)))))
+    (check-true (deep-nest-survives-gc? 1000000
+                  (lambda (x) (cons 'f (vector x)))
+                  (lambda (x) (and (pair? x) (vector-ref (cdr x) 0)))))
+    (check-true (deep-nest-survives-gc? 1000000
+                  (lambda (x) (list (vector x)))
+                  (lambda (x) (and (pair? x) (vector-ref (car x) 0)))))
+    (check-true (deep-nest-survives-gc? 200000
+                  (lambda (x) (let ((h (make-ahash-table)))
+                                (ahash-set! h 'next x) h))
+                  (lambda (x) (and (hash-table? x) (ahash-ref x 'next))))))
+  ;; a hash table reachable from its own values is copied once by the
+  ;; collector of femtolisp (a crash, or two copies of the table)
+  (let ((h (make-ahash-table)))
+    (ahash-set! h 'self h)
+    (ahash-set! h 'list (list 1 h))
+    (gc)
+    (check-true (eq? (ahash-ref h 'self) h))
+    (check-true (eq? (cadr (ahash-ref h 'list)) h))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -615,4 +704,5 @@
   (test-hash-operations)
   (test-hash-with)
   (test-dictionaries)
+  (test-deep-recursions)
   (check-end))

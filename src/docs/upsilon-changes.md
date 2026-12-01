@@ -12,6 +12,752 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 1 December 2026
+
+- **Guile's own messages on Windows are complete and go where they
+  should** (desktop application, Windows, Guile build; #1006): the messages
+  of Guile itself (errors, "Unrecognized switch"...) printed garbage in
+  place of their arguments, sometimes with an extra empty line, and went
+  to the standard output even when meant for the error stream. They now
+  print their arguments, unchanged, to the intended stream. Also,
+  `texmacs > log` from cmd.exe keeps the log: TeXmacs no longer sends to
+  the console the streams which the command line redirected to a file or
+  a pipe, and a text too long for the console of an old Windows is written
+  as bytes instead of being lost.
+
+## 30 November 2026
+
+- **Long scripts use less memory in the Qt application** (desktop
+  application, Qt interface; #978): focus and resize events waiting for
+  the event loop kept the editors of closed views alive, about 1 MB each,
+  until TeXmacs quit, since a script run with `-x` (batch conversions, the
+  regression suites) never reaches the loop. The events now name their
+  widget by a serial number and are dropped when it is gone: after the
+  `links` and `typeset` suites one editor is left instead of 111, and the
+  whole regression run peaks at about 1.5 GB instead of 1.9 GB.
+- **A second segmentation fault is recovered too** (desktop applications,
+  Linux and macOS, #996): TeXmacs recovers from a segmentation fault by an
+  error message, but the signal stayed blocked afterwards, so the next
+  fault of the session ended the process at once and no crash report was
+  written. Every fault is now recovered. A fault outside the main thread,
+  or while the error of a fault is being handled, ends TeXmacs with a
+  message instead of hanging or recursing.
+- **The test suites no longer pass when they stop early**
+  (`tests/scheme/check.sh`, #995): a TeXmacs error which stopped a suite
+  left the run exiting with 0, and the suite was reported as ok. Each run
+  now prints a mark when the suite has returned, and a run without it is
+  reported as failed, with the last errors of its log.
+- **The messages of TeXmacs on Windows no longer stop at the first
+  non-ASCII character** (desktop application, Windows, #1000): a message
+  with a character such as a Greek letter or an emoji (e.g. the warning of
+  the LaTeX export about a character it cannot convert) silenced every
+  message after it, in a console as in a log file. Messages are now
+  written in UTF-8 to a file or a pipe, and shown whole in a console. This
+  had also hidden the end of the `latex` and `emoji` suites on Windows.
+
+## 28 November 2026
+
+- **Long scripts use much less memory in the Cocoa application** (desktop
+  application, Cocoa interface; #993): a script run with `-x` (batch
+  conversions, the regression suites, `-headless` runs) kept every view
+  it closed in memory until TeXmacs quit: its editor, its boxes and its
+  backing store, held by a resize event that waited for the event loop,
+  and the buttons and views which the windows dropped while making their
+  icon bars again. The `typeset` suite alone went over 2 GB; it now peaks
+  at about 1.25 GB.
+- **Wheel scrolling on macOS reaches the screen sooner in the Cocoa and Vue
+  applications** (desktop applications, macOS; a user on the forum found
+  it less responsive than in the Qt application, a follow-up of #971,
+  #988). A frame drawn by the GPU is now an IOSurface set as the contents
+  of a layer, as the Qt application does, instead of a Metal drawable
+  presented at the next refresh. Every repaint (a scroll, typing, a
+  selection) is shown with the event which caused it, and nothing waits
+  for the screen. The Cocoa application no longer alternates between
+  frames shown at once and frames shown one to three refreshes later. The
+  Vue application no longer paces its frames, nor puts a repaint off while
+  events are queued. `TEXMACS_NS_PRESENT=metal` and
+  `TEXMACS_VUE_PRESENT=metal` go back to the old way, to compare. The
+  Cocoa application now draws each window at the pixels of the screen it
+  is on, and again when the window is moved to a screen of another scale.
+  Before, the scale was chosen once at the start, from the screen which had
+  the keyboard focus: started from a terminal on an external screen of 1x,
+  its windows on a Retina screen were blurred.
+- **Tagged PDF: no warnings on export, a check in the Tools menu**
+  (desktop applications): since the PDF is tagged by default, every
+  export of a document with pictures lacking an alternative text opened
+  the window of the error messages ("94 images have no alternative
+  text..."), which a user on the forum found annoying. The export is still
+  tagged but warns of nothing (the notes on the fonts of pictures are
+  debugging output now). *Tools → Accessibility → Check for a tagged PDF*
+  says what the document lacks for an accessible PDF: the pictures without
+  an alternative text, exactly those which the tagged PDF describes by a
+  caption or a file name (the check prints the document as the export
+  does, to a file of its own), those of the included files, those drawn by
+  macros, a missing title and
+  a language which a PDF cannot name, or that nothing is missing; *Next
+  picture without alternative text* goes to each of them in turn, for
+  *Focus → Alternative text...*, which now also works on the picture in
+  focus when the cursor is next to it. A drawing is not reported (it
+  cannot be given an alternative text).
+- **Builds with femtolisp** (`--with-scheme=femtolisp`) work again: since
+  the Chez backend (21 November) the compiler flags of the vendored
+  femtolisp were set only in Chez builds, and `fl_core.c` did not find
+  `llt.h`.
+
+## 26 November 2026
+
+- **The macOS Qt packages run on macOS 13 again** (desktop applications,
+  Apple silicon): `texmacs-qt-macos-arm64.zip` and
+  `texmacs-qt-chez-macos-arm64.zip` needed macOS 15, as they bundled the
+  libraries of Homebrew, built for the macOS of the machine which made
+  them; they are now built as the Cocoa and Vue packages, with libraries
+  made for macOS 13, the official binaries of Qt 6.11 and, for the Chez one,
+  Chez Scheme built for macOS 13, and declare macOS 13.0 as their minimum,
+  checked against every bundled file (#972).
+- **Sessions: the size of an image without Qt**: a PNG which a session
+  sends without a size (the plots of Sage, gnuplot's PNG output) is
+  inserted at its size in pixels in the Vue and Cocoa applications too; it
+  was its size scaled to 300 dpi, three times too large for the 100-dpi
+  plots of Sage (790 x 440 pixels became 2367 x 1317). The effects on
+  pictures (blurs, shadows...) are computed on the picture at its size in
+  pixels, as with Qt, in the Vue and Cocoa applications and in the
+  browser: their radii are now relative to the real pixels (before, to the
+  picture enlarged to 300 dpi, about four times with MuPDF), and the
+  results made before are made again. The browser has no session which
+  sends a PNG file (its Python sends its figures as SVG), so only the
+  effects change there (#969).
+- **A window whose close was refused closes again**: after "The document
+  has not been saved. Really close it?" answered No (for instance on a
+  master document whose inclusions were expanded), the close button, Cmd-W
+  (the Close item of the Window menu of macOS) and the close box of the tab
+  did nothing on that window any more, also after a save; they now ask
+  again (Vue). A close request which comes after its window was closed by
+  other means no longer quits TeXmacs when one window is left (all the
+  interfaces) (#970).
+- **Linux and Windows: the mouse wheel and the touchpad scroll as in the
+  Qt interface** (desktop applications, Vue interface): a notch was eased
+  over a tenth of a second and fast notches could be taken for a touchpad;
+  now every event scrolls at once what Qt scrolls: three steps of a
+  sixteenth of the view per notch (on Windows, the number of lines set in
+  the system), a fraction of a notch for a wheel of high resolution or a
+  touchpad, with no glide after it; Ctrl+wheel zooms and Shift or Ctrl
+  with other keys pages, as in Qt (#971).
+- **macOS: the mouse wheel scrolls as in the Qt interface** (desktop
+  applications, Vue and Cocoa interfaces): a notch of a mouse wheel
+  scrolled 10 points in the Cocoa interface and was eased over a tenth of
+  a second in the Vue one, where notches turned fast were taken for a
+  trackpad and scrolled eight times less (#373 on macOS); now both scroll
+  as the Qt interface does, at once: three steps of a sixteenth of the
+  view per notch, whatever the acceleration, and a trackpad its movement
+  times a twentieth of that step (two and a half times the movement in a
+  view 800 points high), the momentum of the system included. In the Cocoa
+  interface the frame of a scroll drawn by the GPU is now shown with the
+  move of the view, which removes a flicker while scrolling; an editor at
+  its end passes the wheel to the scroll view around it (side tools,
+  dialogs), the margins beside the page scroll it too (in Qt they do
+  nothing), and the menus, lists and side tools scroll 60 points a notch,
+  as the scroll areas of Qt
+  (`TEXMACS_NS_SCROLL_SYNC=0` goes back to the next refresh,
+  `TEXMACS_NS_WHEEL=native` to the scrolling of AppKit) (#971).
+
+## 25 November 2026
+
+- **Keyboard: a key typed just after a dead key**: a key typed less than
+  100 ms after a dead key (or the end of an input method's composition)
+  could be lost or read with the wrong accent, because the end of the
+  composition was applied late; now the pending composition is ended
+  before the next key is handled (#955, desktop applications).
+
+## 24 November 2026
+
+- **Agents, propose mode: undo and redo of a proposal's resolution**: an
+  undo that brings back the markup of a proposal resolved with the Version
+  tools or Tools > Agents makes it pending again (the agent hears it, Tools >
+  Agents can resolve it); the undo of a block-level Keep no longer makes the
+  other pending proposals read `resolved`; after a redo, the outcome is
+  found from the block of the proposal only (`resolved` when it is gone).
+  For programs, `tree-note` and `tree-set-note` attach a string to a node,
+  which undo and redo bring back with it (part of #957).
+- **Shared files: an agent's process that takes over the file**: when the
+  person's TeXmacs, with proposals of an agent, closed or lost the file and
+  the agent's process took it over, an error was printed at every tick
+  ("shared file error: hash-table-ref"); now a new host starts with no
+  proposals, and a pending proposal stays in the document as version
+  markup, which Version > Retain resolves; the agent still hears the
+  outcomes of its proposals and is told once which pending ones are no
+  longer tracked, and the ids of proposals carry a tag of their host
+  (`p1.3fa0c2d1`), so that an old id does not name a new proposal (#956).
+- **Chez Scheme: `string-load` as with Guile and s7** (builds with Chez):
+  `string-load` is the routine of the C++ glue, no longer a copy in
+  Scheme, and a missing file is reported as with the other Schemes; a
+  bytevector is no longer taken for a string by the glue. The unused parts
+  of the C++/Scheme interface were removed (#947).
+- **Beamer: a slideshow stays a slideshow**: a presentation in expanded
+  form (a slideshow) was wrapped into one screen by the Screens button or
+  by choosing the beamer style again, and choosing another style kept only
+  its first slide; now it is left as it is, and another style keeps all
+  its slides (#872, savannah #68928).
+- **Dead keys in formulas** (macOS): a second or third dead tilde in a
+  formula (Option-N) gives `<approx>` and `<triplesim>` at once, not at the
+  next key (#870).
+
+## 23 November 2026
+
+- **Program code: the first and last characters of a string can be
+  deleted again**: in C++, Julia, Python and the other languages with a
+  syntax tree, Backspace after the last character of a string (or Delete
+  before its first one, also an interpolation such as `$x` in Julia)
+  selected the content of the string instead of deleting the character,
+  and the next key press deleted it all. Only the quotes select the whole
+  string now, as the brackets do, also with a prefix (`f"..."`, `rb'...'`,
+  `u8"..."`), triple quotes and the raw strings of Rust and R; an empty
+  string with a prefix (`f""`) loses its quotes and keeps its prefix, and
+  the values of YAML without quotes are plain text (#873).
+- **Agents: a proposal resolved with the Version tools is reported as
+  accepted or rejected**: when the person keeps the new or the old version
+  with Version > Differences (the Review bar, Retain) instead of the Accept
+  and Reject of the agents, `list_proposals` said `resolved`. The host now
+  records the version that the Version tools keep of the proposal's markup,
+  also for several proposals at once (a selection, Retain all); when the
+  markup disappears otherwise, it compares the blocks with their adjacent
+  strings joined, and recognizes a rejected insertion and an accepted
+  deletion; while the person's own comparison is in the document, it says
+  `resolved` rather than guess (#867).
+- **Chez Scheme: a smaller boot image, less memory at start-up** (builds
+  with Chez): the routines of the C++ glue are defined from a table in C++
+  when TeXmacs starts, as with Guile and s7, with one foreign call per number
+  of arguments; one compiled binding per routine (1402) made 5 MB of the
+  boot image. The boot image goes from 20.4 to 18.3 MB, and TeXmacs uses
+  17 MB less memory after start-up (#944).
+- **Chez Scheme: the strings cross between C++ and Scheme unchanged**
+  (builds with Chez): each call of a C++ routine from Scheme, and of
+  Scheme from C++, copied its strings into bytevectors and walked its
+  arguments and results to convert them back; the strings now pass as they
+  are, as with the other Schemes (#947).
+- **The keyboard of the graphics no longer slows down the menus**: until
+  the graphics keyboard was loaded, each building of a menu evaluated two
+  unknown modes and caught the errors (`in-active-graphics?`, and
+  `graphics-wheel`, a function given as a mode). The mode now exists, and
+  the keys of the documentation of the developers no longer use a variable
+  as a mode (#947).
+- **Chez Scheme: no error traces when the User Manual is built** (builds
+  with Chez): the shortcut `|` shown in the manual (keyboard of the large
+  delimiters) could not be read as a command by Chez, and each pass of the
+  manual printed an error; a command is now first looked up as it is
+  (#947).
+- **User Manual: the key of the small bar-separator** (Mathematics >
+  Keyboard > Large delimiters): the manual showed the key `|`, which makes
+  an absolute value; it now shows the key of the small separator.
+
+## 22 November 2026
+
+- **Tagged PDF, for accessibility (PDF/UA-1)** (desktop applications):
+  by default (*Preferences → Convert → Pdf → Tagged Pdf, for
+  accessibility* turns it off, as `TEXMACS_PDF_TAGGED=0`), Export as PDF
+  writes the
+  structure of the document for screen readers: headings, paragraphs,
+  lists, tables, footnotes, links and formulas, the formulas described by
+  their LaTeX, in the order of the document, with its language and title;
+  the headers, footers and page numbers are marked as artifacts. Included
+  documents are tagged too. A picture is described by its *alternative
+  text* (*Focus → Alternative text...*), else by its caption. The fonts
+  which a PDF picture (a plot) names without embedding them are embedded,
+  from the TeX Gyre fonts which TeXmacs ships. A picture which is itself a
+  tagged PDF brings its structure along, unless it has an alternative
+  text of its own. veraPDF
+  finds the PDF of the sample documents compliant with PDF/UA-1. The
+  author of a PDF is no longer garbled when it has accents (#945).
+- **TeXmacs works again with Guile 1.8** (builds with Guile): the table
+  of the program languages (`program-languages`...) was not visible from
+  the modules which use it, so the startup stopped with "Unbound variable:
+  previous-section" (the text menus), the plugin `ai` failed to initialize
+  and the test suites did not load. The editing of program code, and with
+  it many editing keys, failed too (`call-with-exit` and the functions of
+  the syntax trees were missing on Guile), and the Scheme tree-sitter had
+  definitions after expressions, which Guile refuses. All the regression
+  suites pass again with Guile.
+- **Qt: the icon bars keep their height** (Qt builds, desktop
+  applications, seen in the Linux AppImage): a tall button, such as a
+  section title of several lines shown in the focus bar, made the bar grow
+  for the rest of the session; the bar now follows the buttons it shows,
+  and the section titles in the focus bar and the menus are on one line
+  (#936).
+- **Export as PDF writes the PDF itself** (Vue builds, desktop
+  applications): the PDF was made by Ghostscript from PostScript, although
+  the application has its own PDF writer (on MuPDF), which the browser
+  version already used. The text of the PDF is now right where Ghostscript
+  lost it (Chinese and Japanese, the OpenType math fonts, the slides in
+  Fira), and so are the big operators and delimiters of the TeX math fonts
+  (sum, integral, large parentheses and braces were U+FFFD) and the minus
+  sign (a hyphen before), in every PDF writer. The ideographs are no longer
+  copied as the radicals of the same shape, the Cyrillic TeX fonts no
+  longer as accented Latin letters, the large delimiters and accents of
+  the OpenType math fonts are in the text, and a `<video>` (an animated GIF) is
+  embedded as a video, as in the Qt and Cocoa applications. A target which
+  cannot be written (a missing folder) is reported, a failed export leaves
+  the previous PDF in place, and an empty folder of the name of the target
+  is not replaced. The preference "Produce
+  Pdf using native export filter" (Preferences, Convert) off goes back to
+  Ghostscript, as `TEXMACS_PDF_MUPDF=0` does (#941).
+- **A macOS package with Chez Scheme** (desktop applications, Apple
+  silicon, macOS 15 or later): `texmacs-qt-chez-macos-arm64.zip` among the
+  [latest builds](https://mgubi.github.io/texmacs/), "TeXmacs Upsilon Qt
+  Chez", the Qt 6 application with Chez Scheme instead of s7, experimental.
+  It carries the compiled modules, the boot image and the heap images of
+  Chez (in the folder `boot` of TeXmacs, where TeXmacs now looks for them
+  first), and installs beside the other applications, with preferences of
+  its own. The CI of macOS builds it and runs the regression suites and the
+  startup checks on it.
+- **Scripts under `-headless` edit and move the cursor as with a window**
+  (desktop applications): a script run with `-headless` (batch editing,
+  the MCP server) left the changes of the document pending, so the cursor
+  moves after an edit (the arrow keys, `kbd-left`...) did nothing and the
+  environment at the cursor was out of date; `(apply-changes)` now applies
+  them, with the zoom of the window, and no longer writes `canvas() is
+  null` lines among the output of the script (#937).
+- **No crash under `-headless`** (Qt builds, desktop applications): TeXmacs
+  run with `-headless` (scripts, the regression suites, the MCP server)
+  crashed on a change of the theme of the interface, on Alt and a letter
+  under macOS and on Fit to screen (the width of the window); these now
+  work as without a window (#923).
+- **HTML export: the paragraphs which hold blocks keep the spacing of a
+  paragraph with a stylesheet**: such a paragraph is a `<div>` of the class
+  `tmhtml-p` (21 November), whose margins were only in the CSS that the
+  export writes. The stylesheets in `web/css` and `misc/web/css` now give it
+  the spacing of a `<p>` in each place: `tmdoc.css`, `mmxdoc.css`,
+  `tmweb2.css` (pages of the style `tmdoc-web2`) and `web-article.css`
+  with its dark and colored variants; the CSS written by the export now
+  gives way to a stylesheet linked after it, as for a `<p>`. The styles
+  `tmdoc`, `mmxdoc` and `mmxmanual` and the CSS stylesheet of the
+  preferences of the HTML export link to the copies on texmacs.org
+  (`tmdoc.css`, `mmxdoc.css`, `web-article*.css`, and `tmweb2.css` for the
+  pages of the site), which this does not change: until they are updated,
+  such a paragraph has no margin there (with `web-article*.css`, it is now
+  a little closer to its neighbours than a `<p>`) (#929).
+- **Chez Scheme as the Scheme of TeXmacs** (desktop applications, builds
+  with `./configure --with-scheme=chez`): beside s7, Guile and femtolisp,
+  TeXmacs can run its Scheme code on Chez Scheme 10.4, which compiles it to
+  machine code. `make` compiles the modules of `TeXmacs/progs` and packs
+  those of the start-up into a boot image (`TeXmacs/boot`); the code of the
+  other Schemes is unchanged. All the regression suites pass; a LaTeX
+  export runs about 3.7 times faster than on s7 and TeXmacs starts in
+  0.7 s instead of 0.9 s. Ported from the work of Joy Yang (nerd-qp/texmacs,
+  branch `wip-chez`); see `src/docs/chez`.
+
+## 21 November 2026
+
+- **HTML export: lengths, alignment and paragraphs which hold blocks**: a
+  length in pixels lost its unit in the CSS (and the largest of two lengths
+  depended on their order), a paragraph aligned to the right was exported
+  left-aligned, an error in one export left its state (counters, settings
+  of the bibliography) to the next one, and a paragraph which contains a
+  table or another block became a `<p>` around it, which browsers break
+  apart, losing its margins. Such a paragraph is now a `<div>` of the class
+  `tmhtml-p`, with the margins of a paragraph also in titles, compact lists
+  and descriptions (#901, #902, #903, #904).
+- **femtolisp: no crash of the collector on data nested deep or on a hash
+  table which contains itself** (builds with `--with-scheme=femtolisp`):
+  the collector copied vectors, closures, hash tables and the tails of
+  improper lists by a recursion of C as deep as their nesting, so data
+  nested some 100,000 levels deep through them crashed TeXmacs at the next
+  collection (only the lists nested in their cars were bounded, #888). Any
+  object past 1000 levels is now copied and its contents relocated later.
+  A hash table among its own values (directly or through a list) also
+  crashed it or was copied twice; it is now copied once. Collections are
+  not slower (#908).
+- **Files with a star or a colon in their name open from the Finder**
+  (desktop applications): a file given by the system (the Finder, the Dock,
+  `open`, the command line, the file dialogs of the system, a file dropped
+  on a window) was read as a name typed by the user, so that `a*b.tm` was a
+  pattern, which opened nothing when another file of its folder matched
+  it, and `a:b.tm` (shown as `a/b.tm` in the Finder) a list of two paths,
+  which opened the file `a` under a garbled name. The path is now taken as
+  it is, in the Cocoa, Qt and Vue interfaces, also in the Open Recent menu
+  (a name typed in the file chooser made by TeXmacs, which Vue shows when
+  the system has no dialog, is read as before) (#905).
+- **Plain text keeps the characters ˙, ¯ and ˘**: text pasted from other
+  applications, opened from a `.txt` file or printed by a plug-in session
+  turned a dot accent (˙) into a line break, a macron (¯) into a tab and a
+  breve (˘) into a backspace, which erased the character before it; they
+  now stay characters, and tabs after a symbol such as α are expanded to
+  the right column. *Export as verbatim* and the copy as text no longer
+  write a ˙ or ¯ of the document as a newline or a tab, so that the text
+  comes back as it was, also in the Cork encoding. A text field of the Vue
+  interface no longer turns a pasted ˙ into a space. The other plain texts
+  (the commit messages of svn and git, the labels and messages of the
+  widgets of Qt and Cocoa, raw HTML, the `TeXmacs.scheme` results and the
+  `web-javascript` code of the browser version) keep their newlines and
+  tabs instead of showing ˙ and ¯, while the text fields still show a ¯ or
+  ˙ typed in them; for developers, `cork-text->utf8` and the source
+  `"Cork-text"` of `string-convert` convert such text (#866, #439).
+- **A text dragged onto a document is inserted as it is pasted**: its lines
+  were inserted as one line with a ˙ in place of each line break and a ¯ in
+  place of each tab (Cocoa, Vue, also in the browser), and under Qt its
+  accented letters were garbled as well. It is now read as a pasted plain
+  text: its lines become paragraphs, its tabs spaces, and a ˙, ¯ or ˘ in it
+  stays a character. The title of a web link dropped under Qt keeps its
+  accented letters too (#918).
+- **Vue: the text fields of dialogs which change their content belong to
+  their dialog** (Vue interface, desktop and browser): the content of a
+  `refresh` or `refreshable` widget was made at its first layout, after the
+  window of its dialog, so that a `texmacs-input` in it (the headers and
+  footers of the page format dialog, for instance) belonged to no window,
+  and Close window or Close buffer in the field did not close the dialog.
+  The content is now made with the widget, as in Qt (#776).
+- **HTML export: a nested document with a vertical space in a paragraph
+  with one too**: the export stopped with an error (wrong-type-arg) when a
+  paragraph of a nested document had a vertical space and so did the
+  paragraph around it; the two margins are now merged, the larger one
+  winning, as for the flat paragraph (#897, #898).
+- **Trees nested too deep from Scheme are cut, not a crash**: a tree made in
+  Scheme (by a plug-in, a script or a converter) and handed to the editor,
+  or Scheme text read by the `scheme:` output of plug-ins, `.stm` files and
+  `stm->texmacs`, crashed TeXmacs when it nested some 45,000 levels deep.
+  It is now cut where the `.tm` reader cuts (about 2000 levels, after the
+  stack left), with `nesting too deep` in its place, which the HTML export
+  also shows; a comment at the very end of Scheme text no longer hangs the
+  reader (#813, #900).
+
+## 20 November 2026
+
+- **HTML export: deep inline markup and documents in paragraphs in linear
+  time**: inline markup around blocks, and paragraphs with documents in
+  them, were exported in a time quadratic in their depth (2000 levels: 7 to
+  20 s); they now take 0.2 s (#883, #896).
+- **HTML export: tabs as the typesetter stretches them**: the tabs which
+  cut a line are those the typesetter stretches (weak tabs `first` and
+  `last`, weights), so that `wide-centered` and the like are centered; a
+  weak tab alone in a `with` keeps its width, and a tab in a nested
+  concatenation cuts the line (#883, #896).
+
+- **Vue: the clipboard commands work in headless runs** (desktop, Vue
+  interface): a script or a test run with `-headless` lost what it copied
+  (copy then paste pasted nothing), since SDL has no clipboard without a
+  window. Without a window the copies now stay inside TeXmacs, as in Qt and
+  Cocoa, and the clipboard of the system is still never touched; a session
+  with a window uses the clipboard of the system as before. The regression
+  test runners keep the copies of their runs with a window inside TeXmacs too
+  (`TEXMACS_VUE_CLIPBOARD=private`), so that they no longer replace what
+  the user copied (#894).
+
+- **Cocoa: headless runs no longer replace the clipboard** (desktop, Cocoa
+  interface): a script or a test run with `-headless` put its copies on the
+  clipboard of macOS, replacing what the user had copied, and read it back
+  after a clear. Without a window the copies now stay inside TeXmacs, as in
+  Qt; a session with a window uses the clipboard of macOS as before. The
+  test runners give the runs with a window a clipboard of their own
+  (`TEXMACS_NS_PASTEBOARD=private`) (#708).
+
+- **Text fields of dialogs and side tools: each opening has its own
+  editor** (the macro editor, the search field, the fields of the side
+  tools): a field keeps its undo history while its dialog or tool is
+  refreshed or made again, starts with an empty history when the dialog or
+  tool is opened again, and the same tool in two windows has an editor in
+  each, where they shared one. Which editor a field has no longer depends
+  on when memory is reclaimed. Text typed in a field stays reachable by
+  undo however often the field is made again, and a field that shows
+  results no longer piles them up in its history. A dialog whose
+  construction fails no longer leaves its fields behind, which the next
+  dialog or tooltip could take over; a closed dialog closes the named
+  buffers of its fields which nothing else shows, and the grammar dialog
+  compressed into a toolbar keeps the buffer of its corrections (#776,
+  #838, #887).
+
+- **Cocoa: a buffer whose name has a star opens in a window** (desktop,
+  Cocoa interface): a window showing an auxiliary buffer such as
+  `tmfs://aux/x*y` stopped with "wildcards only implemented for files",
+  since the title bar looked the name up as a pattern of files. Only a file
+  on the disk, found by its name as it is, now gets the icon of the title;
+  other names get no icon and are not looked up (#790).
+
+## 19 November 2026
+
+- **femtolisp: LanguageTool, the AI translation and very deep documents**
+  (builds with `--with-scheme=femtolisp`): a function parameter named
+  `return` was taken for femtolisp's special form `return`, so the
+  callbacks named so were never called: the grammar check of LanguageTool,
+  the translation of AI and the silent evaluation of plugins did nothing.
+  A recursion too deep for the stack of C (through `map`, `for-each`...)
+  is now the error `stack-overflow`, as in Guile, so the HTML export of a
+  document which nests too deep is cut and written with "nesting too
+  deep" in red (it was an error and no file); and the collector copies
+  the lists nested deep without a recursion of C past 1000 levels (it
+  overflowed the stack and crashed TeXmacs, from 45000 levels during an
+  export, from 150000 levels otherwise).
+- **Dark mode and Programmer mode** (document themes, Document > Theme): two
+  new themes for a dark interface. *Dark mode* has a dark grey paper
+  (`#2a2a2e`, close to the interface but distinct from it) with light grey
+  text, and links, math, cursors, sessions, ornaments, source tags and the
+  title and comment boxes of style files in colors chosen for it;
+  *Programmer mode* is the same in the monospace font IBM Plex Mono (text,
+  code and most math symbols), shipped in `TeXmacs/fonts/truetype/plex`. The
+  code of the languages whose colors are fixed (tree-sitter, Python, Java,
+  R, ...) and the text colors set by hand (`<with|color|blue|...>`) are
+  lightened, with their hue, until they have a contrast of 4.5 with the
+  paper, by the new environment variable
+  `adapt-dark-colors` (set by these themes only: other documents, and the
+  other themes, are unchanged). They are style packages saved with the
+  document like the other themes; a PDF comes out dark, as with those.
+  Beamer and poster keep their own lists of themes. A screenshot of a
+  document in Dark mode is on the features page of the site
+  (`features.html`, section *Dark documents*) and in
+  `src/docs/upsilon-screenshots.md`.
+- **Markdown, LaTeX, Html, BibTeX, Word and OpenDocument files open from
+  the Finder** (desktop applications on macOS): the applications declared
+  only the TeXmacs files, so that the Finder did not offer TeXmacs in Open
+  With for the other documents, and the Dock refused them. They now declare
+  the documents of the formats of the Import menu (`.md`, `.tex`, `.html`,
+  `.bib`, `.docx`, `.odt`...), as an alternative application, never
+  the default one; the files open in their format, as with File > Open.
+- **Documents dropped on a document are opened** (desktop applications):
+  a Markdown, LaTeX, Html, BibTeX, Word, OpenDocument or TeXmacs file
+  dropped from the file manager on a window now
+  opens (in a window of its own, unless the window is still the untouched
+  one of the start), instead of its name being inserted; images, other
+  files and drops with other things in them are inserted as before.
+- **A file which TeXmacs cannot read gives a message, not an empty
+  document**: a pdf, an image, or a file whose converter failed (as one
+  whose program is missing) opened from File > Open, the Finder or the
+  Recent menu gave an empty document under its name; TeXmacs now says that
+  it could not load the file and opens nothing. Revert and the recovery
+  of an autosave file no longer empty the document when the file cannot be
+  converted (an empty file is still an empty document), and
+  `texmacs -c` no longer writes an empty document (or the document of the
+  previous `-c`) for such a file, or for a file which does not exist: it
+  says that it could not load it and goes on with the next command.
+- **LaTeX, and formulas for MathJax, in linear time**: the LaTeX of a
+  formula took a time quadratic in its length when it had long runs
+  without a space (`\textbf{x}\textbf{y}...`: 200 KB took nearly 2
+  minutes under Guile, now 0.5 s), and in its depth for nested bold
+  formulas or nested markup with brackets. The HTML export
+  for MathJax of a formula with a macro which calls itself (1 MB of
+  LaTeX, converted whole under s7) took nearly 4 minutes; it now takes
+  1.4 s. When the macros of TeXmacs are expanded (for MathJax, or with
+  the option of the LaTeX export), the macros made of other macros are
+  expanded whole: symbols as `<longdownequal>` or `<legeangle>` gave
+  `\longequal` and the like outside bold formulas (undefined for MathJax,
+  defined in the preamble of a LaTeX document), and line
+  notes and numbers, footnote marks and the compact, jump-in and indent
+  environments left inner macros too (#885).
+
+## 17 November 2026
+
+- **What is typed in a macro editor can be undone again after the side
+  tools are rebuilt**: a named editor in a widget (macro and shortcut
+  editors, fields of the side tools) which was made again, as when the
+  search tool opens, forgot its undo history, so that the text typed there
+  was lost for good. The history is now kept when something was typed
+  since the editor was last made; a new content which replaces a field
+  where nothing was typed is still not an undo step (#875).
+- **Very deep documents no longer crash TeXmacs**: a document nested too
+  deep for the stack (tens of thousands of levels, or a value which refers
+  to itself, as `<assign|vs|<value|vs>>`) gave a segmentation fault when it
+  was typeset or read. The evaluator now shows an error "nesting too deep"
+  in its place, and the reader of `.tm` files leaves out the parts which
+  nest too deep (beyond about 2000 levels, far more than any real
+  document; the limit follows the stack, also on Linux, where it is
+  larger, and leaves room for Scheme). TeXmacs then says that parts of the
+  file were not loaded, and Save and Save as ask before writing, so that
+  they are not lost without warning (#813).
+- **Malformed graphics no longer crash TeXmacs**: a 3D object, an effect,
+  a `calligraphy` or `penscript`, a `long-arrow`, an empty `gr-group` or a
+  `gr-transformation` with wrong children (from a file or a paste) crashed
+  the typesetter, hung it or emptied the document; they now show an error
+  box (part of #817).
+- **Mirrors in a document with two views**: with View > New view (or a
+  hidden view), a change to a mirror was not sent to the other mirrors,
+  and each tree with an identifier was listed once per view; each is now
+  listed once (#833).
+- **Replace with a filter is faster** when the occurrences are in the text
+  at the start of a paragraph (part of #618).
+- **LaTeX import of deeply nested lists**: 20000 nested `itemize` used
+  over 3 GB; the paragraphs are now made without copies (4000 levels:
+  144 MB instead of 2 GB), and environments nested deeper than 128 are
+  left out with a warning, as groups already are (#803).
+- **LaTeX import: more commands of formulas**: `\operatorname*` gives an
+  operator with limits, `\smash[t]` and `\smash[b]` smash only the top or
+  the bottom, the colour of `\textcolor` is read in formulas, `\iint`,
+  `\iiint`, `\oiint` and the like are big operators, and the two arguments
+  of `\xleftarrow[below]{above}` (and the other extensible arrows) are no
+  longer swapped, also in a round trip through LaTeX (part of #780).
+- **HTML export: a file included from another directory** keeps its
+  content: only the files of the directory of the document were expanded,
+  so that the headings, equations and theorems of the others were missing
+  and the later numbers shifted (#781).
+- **HTML export of a document which nests too deep** (desktop, Guile): a
+  macro which calls itself made a tree too deep for the conversion, which
+  overflowed the stack of Scheme and wrote no file. The document is now
+  converted again, cut at a depth the conversion takes, and the HTML is
+  written with "nesting too deep" in red where it was cut: it is either
+  whole or cut, never both, and a cut table stays a table (part of #813).
+  On Windows, Guile now has a stack limit (11.4 MB of the 16 MB stack),
+  so a recursion too deep is an error, which the export catches, not a
+  crash (CI of #863, #879).
+- **HTML export of deep nesting in linear time**: the weak tabs of a line,
+  the vertical spaces of a paragraph and the body of a block were looked
+  for through all the levels below each level of a nesting, so that 1000
+  nested `<surround>` took minutes; they are now looked for 64 levels
+  down. `exists?` ran its test twice on the element found, which made
+  inline markup around a block exponential in its depth (#880). Nested
+  documents are exported in a time linear in their depth too: 2000 levels
+  took 40 s, now 0.1 s (#882).
+- **HTML export: a weak tab `<htab|len|last>` alone in its line** is
+  exported as a tab; it was always dropped (#881).
+- **The option `-X`** is now in `texmacs -h`, in the manual page and in
+  the user documentation and the page of the Cocoa interface: in headless
+  mode it keeps TeXmacs running after the commands of `-x` and the files,
+  for scripts with delayed actions or a server (#841).
+- **Windows: no crash at exit** (desktop, Qt): a window deleted while
+  TeXmacs was already exiting could make it end with a crash instead of
+  its exit status (#776).
+- **LaTeX export keeps the non-ASCII characters of code**: in verbatim,
+  `alltt` and every code block, a Cyrillic, Greek or Chinese character
+  (and any other one outside ASCII) was dropped from the exported file.
+  It is now written in UTF-8, or as LaTeX writes it elsewhere with the
+  `cork` encoding (`{\cyra}`); the addresses of `\url` and `\href` keep
+  theirs in UTF-8 percent codes (#824).
+
+## 10 November 2026
+
+- **Presentations: the footer says when a slide is too tall** (#819, first
+  step): when the content of a slide (page medium beamer) is taller than
+  the screen, the editor showed a slightly longer page and the full-screen
+  presentation hid the rest. The footer now says "the slide overflows the
+  screen by 3.2 cm" while that slide is shown. The amount is measured when
+  the page is made, for the step of the slide which is shown; a mark of the
+  screen's limit on the page and a list of the slides which overflow are
+  to follow.
+- **The footer says when the file was changed on disk** (#818, first step):
+  when another program (an editor, `git checkout`, a sync client) changes
+  the file of the document, TeXmacs used to notice only when saving. The
+  footer now says "changed on disk: File > Revert reloads it" (or that
+  there are changes on both sides) as long as the date of the file is not
+  that of the document, looking at it at most once a second. A file put in
+  its place with an older date (a backup, `cp -p`) now counts too, also for
+  the question "The file has changed on disk. Really save?". For a file
+  shared by several TeXmacs windows, only the window that holds the file
+  (the one that writes it) says it; its saves, and the saves the others ask
+  it for, are not changes on disk, and its File > Revert updates the
+  others as a save does. When the file is held by a TeXmacs without a
+  window (an agent, a script), the others are not told.
+
+## 9 November 2026
+
+- **The programs started by a session plugin end with it** (desktop, Qt):
+  when a plugin such as a shell session ended by itself or after an
+  interrupt, the programs which its script had started in the background
+  kept running, because the end was noticed before the stop and the group
+  of the plugin was no longer known. Its process group is now kept until
+  nothing is left of it, and is ended at once (#769).
+- **Long lists are written in full**: `write`, `display` and
+  `object->string` gave only the first 40 elements of a list or a vector
+  and then `...`, as s7 does by default, so that the dump of a document
+  with `(write (tree->stree t) port)` lost its paragraphs after the 40th
+  without an error. They are now written in full, as in the Guile build of
+  TeXmacs (#840).
+- **Program code: an opening bracket left without its match is shown at
+  once**: when an edit below made the closing bracket of a line disappear
+  for the parser (an unclosed string before a `}`), the `{` kept its normal
+  colour until its own line was edited; it now takes the colour of errors
+  at once, and loses it when the edit is undone (#815).
+- **The file dialogs of Linux open inside their folder** (desktop, Vue,
+  Linux): the Open dialog (zenity, or the desktop portal) started in the
+  folder above, with the folder of the document or the home selected,
+  because SDL takes the last part of a location without a final slash for
+  a file name; the location now ends with a slash (#665, item 3).
+- **Vue: documents opened from the Finder open** (desktop, macOS): a
+  double-click on a document, a document dropped on the icon of the Dock
+  or `open -a` started the Vue version, or brought it to the front, but
+  the document did not open. SDL hands these files over as a drop without
+  a window, which was thrown away. They now open as in the Cocoa and Qt
+  versions: in the window of the untouched document of the start, else in
+  a new window (#768).
+- **Sessions on Windows without Qt** (desktop, Vue, Windows): the session
+  plugins started by a program (Maxima, Python, a shell...) started
+  nothing in the Vue build of Windows, whose pipes were not written. They
+  now run their program with pipes, as the command lines do; an interrupt
+  does nothing there, as with Qt (#446).
+- **An error which comes again no longer floods the terminal**:
+  each repeat of the same error printed its whole report, with the
+  backtrace, on the terminal, also when the console showed it once only;
+  an error raised at every update gave pages of output. The report is now
+  printed the first time, then one line at the 10th, 100th... time while
+  it keeps coming within 10 seconds (where the backtrace tells the place
+  of the error: not on Windows nor in the browser, which print every
+  report as before). With Cocoa, an error in the size of a
+  canvas moved to another window no longer keeps it from the focus
+  notifications of that window, and a bad position no longer hides a later
+  bad size in the warnings (#660).
+- **The artwork of the themes in the browser** (browser): the shadows,
+  frames, papers and textures of the styles (`tmfs://artwork/...`, used by
+  the remote file browser and the chat rooms, and by the themes) were asked
+  of www.texmacs.org, which does not let a page read them (CORS): only
+  their small thumbnails were shown, with a warning at each load. The site
+  now has a copy of them, next to the page (`artwork/`), which the browser
+  version reads; the desktop is unchanged (#322).
+- **Gnuplot without cairo** (desktop): without Ghostscript, the gnuplot
+  sessions make PNG plots with the `pngcairo` terminal; a gnuplot built
+  without cairo showed only the error "unknown or ambiguous terminal
+  type". The session now asks gnuplot for its terminals and uses `png`
+  (libgd) instead, else SVG, and its greeting says which (#709).
+- **A link to a label of another document shows the label** (desktop,
+  Cocoa): following a link such as `other.tm#thm:x` opened the document
+  with the cursor at the label, but most of the time the window stayed at
+  the start of the document. Before its first update, the canvas of the new
+  document was resized and got the focus, which keep the view where it is,
+  and this also cancelled the scroll to the cursor which was still to be
+  made. A cursor moved to another place is now always brought into view at
+  the next update (#816).
+- **No crash on an incomplete character at the end of a line**: moving the
+  cursor to the right over a line ending in `<#` or `<` without its `>`
+  (from a file or a script) stopped TeXmacs with `bad path`; the
+  unfinished character is now one character (#823).
+- **LaTeX export: link addresses in formulas**: the address of a link, a
+  `\url` or raw LaTeX inside a formula were split like math, so that a link
+  pointed to `https : / / example.org`; they are now written as in the text
+  (#821).
+- **A tilde in a formula is typed once** (desktop): in math mode, the dead
+  key of the tilde (Option-N on macOS) followed by another key, by Escape
+  or by a click gave a second tilde, stacked on the first (the sign
+  approx) or beside it. The editor now drops the accent which the system
+  sends again at the end of the composition, whatever the interface
+  (Cocoa, Vue, Qt) (#795).
+- **Live documents: typed text is no longer doubled** (desktop): in a live
+  document shown in a window, every other typed character was doubled and
+  the next one lost, and the window went apart from the live document of
+  the server. The two views of the document announced each change twice;
+  it is now kept once (#796).
+- **Side tools no longer keep their former contents**: each new content of
+  a side tool kept the former widgets, and a text field without a name in
+  it left a whole buffer behind (several MB each time). The former contents
+  are now let go and their buffers closed, in every interface (Qt, Cocoa,
+  Vue, also in the browser) (#776). And a side tool closed before its text
+  field was typeset no longer crashes the Qt interface (#825).
+
+## 8 November 2026
+
+- **Source files: a space is as wide as the other characters.** In a source
+  file (in Inconsolata, the font of source files, or another OpenType
+  monospaced font), a space was as wide as the space glyph of the font, which
+  is not a cell of the font: the lines were not as wide as the same text in a
+  document, and the cursor, the soft line breaks, the tabs and the columns
+  went elsewhere. A space is now a cell, as in a paragraph.
+- **Very tall documents in the browser** (browser version): the positions
+  are of 64 bits, as in the desktop applications. A document taller than
+  about 1300 pages of A4 wrapped around: its last lines were drawn and
+  placed elsewhere, and the arrow keys sent the cursor far away. The
+  browser build also builds again: the lines of source code
+  (`code_boxes.cpp`, `bridge_code.cpp`) were missing from its sources.
+- **Cocoa: Spotlight no longer shows the errors of the menus** (desktop,
+  Cocoa interface): on macOS 26, each opening of Spotlight computes the
+  menus of TeXmacs, and the error of a menu (such as Debug >
+  Miscellaneous > Provoke menu error) was shown in the Error messages
+  window each time, though no menu was opened. It is now only logged, and
+  shown when the user really opens that menu. And an error caught in a
+  menu is again 2 messages (the "caught in a menu" line, then the
+  exception with its report), not one message for each line of the
+  backtrace (#792).
+
 ## 5 November 2026
 
 - **HTML export: formulas as static pictures, typeset by TeXmacs** (desktop):
@@ -148,7 +894,9 @@ have the details, and the problems go to the
 - **Cocoa: `-headless` works** (desktop): the Cocoa build ignored the option,
   so `TeXmacs -headless -x ...` showed its windows and its icon in the Dock
   and quit only on `(quit-TeXmacs)`; it now runs without a window, as the Qt
-  and Vue builds do, and quits after the commands given with `-x` or `-c`;
+  and Vue builds do, and quits after the commands given with `-x` or `-c`
+  (use `-X` to keep TeXmacs running, for instance for a script with
+  delayed actions or a server, #841);
   a dialog or the print panel asked for by a headless script is answered as
   cancelled instead of waiting.
 - **Closing a program file** gives back the memory of its colours and its
@@ -208,6 +956,10 @@ have the details, and the problems go to the
   commit is read from git at each `make` (and each CMake build) and only the
   file `System/Boot/build_revision.cpp` depends on it; with no git or in a
   source tarball nothing changes (`Custom ...`).
+- **The revision in Help > About > Summary in every language** (#791): the
+  German, Spanish, French and Italian pages of the summary now have the
+  Revision row too (Revision, Revisión, Révision, Revisione), after the
+  version, as the English and Chinese ones since #753.
 - **Cocoa: the menus which macOS computes by itself** (desktop, Cocoa
   interface): when macOS computes all the menus without opening them
   (Spotlight, Apple Intelligence), the error of a menu, such as the

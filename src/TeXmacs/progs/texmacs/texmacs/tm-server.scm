@@ -332,8 +332,23 @@
 (tm-define (set-shared-files-in-use! flag)
   (set! shared-files-in-use flag))
 
+;; The buffers whose file nested too deep: the reader left parts of it out
+;; (an error "nesting too deep" in their place, #813), which a save loses.
+;; Set or cleared at each load, revert or rescue of the buffer
+;; (buffer-nesting-update), cleared when it is closed.
+(define nesting-skipped-buffers (make-ahash-table))
+
+(tm-define (buffer-nesting-skipped? name)
+  (ahash-ref nesting-skipped-buffers (url->string name)))
+
+(tm-define (buffer-nesting-update name skipped?)
+  (if skipped?
+      (ahash-set! nesting-skipped-buffers (url->string name) #t)
+      (ahash-remove! nesting-skipped-buffers (url->string name))))
+
 (tm-define (buffer-close name)
   (typeset-failure-forget name)
+  (buffer-nesting-update name #f)
   (when (shared-files-in-use?) (shared-file-leave name))
   (cpp-buffer-close name))
 
@@ -381,8 +396,16 @@
      (:idle 100)
      (close-buffer-if-no-place buf confirmed?))))
 
+(define (place-exists? u)
+  (and (list-find (place-list) (lambda (w) (== w u))) #t))
+
 (tm-define (safely-kill-place . opt-name)
-  (cond ((and (buffer-embedded? (current-buffer)) (null? opt-name))
+  (cond ((and (nnull? opt-name) (not (place-exists? (car opt-name))))
+         ;; the place is gone already (a close request queued by the
+         ;; interface which ran after the window was killed): nothing to
+         ;; do, and above all no quit when one place is left (#970)
+         (noop))
+        ((and (buffer-embedded? (current-buffer)) (null? opt-name))
          (alt-windows-delete (alt-window-search (current-buffer))))
         ((<= (places-number) 1)
          ;; Tau: the last place stays, the page has nothing else to show
@@ -392,7 +415,8 @@
              (user-confirm
                  (buffer-close-question (place->buffer (car opt-name))) #f
                (lambda (answ)
-                 (when answ (do-kill-place* (car opt-name) #t))))
+                 (when (and answ (place-exists? (car opt-name)))
+                   (do-kill-place* (car opt-name) #t))))
              (do-kill-place* (car opt-name) #f)))
         ((last-place-on-modified-buffer? (current-buffer))
          (user-confirm (buffer-close-question (current-buffer)) #f

@@ -43,13 +43,28 @@
            (logic-cmd `(logic-rules ,@rules))
            (arch1 `(set-symbol-procedure! ',mode ,pred))
            (arch2 `(set-symbol-procedure! ',pred ,pred)))
-      (if (== mode 'always%) (set! defn '(noop)))
-      (if (null? deps)
-          (list 'begin defn arch1 arch2)
-          (list 'begin defn arch1 arch2 logic-cmd)))))
+      (cond ((chez-scheme?)
+             ;; in a Chez module body, no definition may follow an
+             ;; expression: the side effects go into a dummy definition
+             (list 'begin
+                   (if (== mode 'always%)
+                       `(define ,(fresh-tm-dummy) (void))
+                       defn)
+                   `(define ,(fresh-tm-dummy)
+                      (begin ,arch1 ,arch2
+                             ,@(if (== mode 'always%) '()
+                                   ;; the name of the predicate (texmacs-mode-mode)
+                                   `((ahash-set! tm-defined-name ,pred ',pred)))
+                             ,@(if (null? deps) '() (list logic-cmd))
+                             (void)))))
+            (else
+             (if (== mode 'always%) (set! defn '(noop)))
+             (if (null? deps)
+                 (list 'begin defn arch1 arch2)
+                 (list 'begin defn arch1 arch2 logic-cmd)))))))
 
 (define-public-macro (texmacs-modes . l)
-  (if (s7-scheme?)
+  (if (or (s7-scheme?) (chez-scheme?))
       `(begin
          ,@(map texmacs-mode l))
       `(begin
@@ -62,10 +77,9 @@
 ;; Checking modes
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;FIXME: in-active-graphics% and developer-mode%
-; seems to be the only two modes which do not have the associated procedure
-; is the code below meaningful? why we need to do the eval?
-; I want maybe to have the catch inside the eval
+; Every mode given to lazy-keyboard has its predicate here; the eval is only
+; a fallback for a mode defined elsewhere, and raising and catching an error
+; there at every lazy-keyboard-force is slow (#947)
 
 (define-public (texmacs-in-mode? mode)
   (with proc (symbol-procedure mode)
@@ -237,6 +251,7 @@
   (in-plugin-with-converters%
    (plugin-supports-math-input-ref (get-env "prog-language")))
   (in-screens% (inside? 'screens))
+  (in-active-graphics% (and (in-graphics?) (== (get-env "preamble") "false")))
   (in-article% (style-has? "header-article-package"))
   (in-book% (style-has? "header-book-package"))
   (in-letter% (style-has? "header-letter-package"))
@@ -259,8 +274,14 @@
    (tree-in? (tree-up (cursor-tree)) '(hlink reference pageref label))))
 
 ;; in-<name>% and in-prog-<name>% for each program language
-;; (tm-program-languages.scm)
-(eval `(texmacs-modes ,@(program-language-mode-items)))
+;; (tm-program-languages.scm). On Chez the modes are made when the module is
+;; compiled, like the others of this file: the public names of a module are
+;; only global once it is loaded, so the eval would not find texmacs-mode.
+(define-macro (program-language-modes)
+  `(texmacs-modes ,@(program-language-mode-items)))
+(if (chez-scheme?)
+    (program-language-modes)
+    (eval `(texmacs-modes ,@(program-language-mode-items))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Language related
@@ -368,6 +389,8 @@
   (in-cyrillic-jcuken% (cyrillic-input-method? "jcuken") in-cyrillic%)
   (in-cyrillic-translit% (cyrillic-input-method? "translit") in-cyrillic%)
   (in-cyrillic-yawerty% (cyrillic-input-method? "yawerty") in-cyrillic%)
+  (in-cyrillic-koi8% (cyrillic-input-method? "koi8") in-cyrillic%)
+  (in-cyrillic-cp1251% (cyrillic-input-method? "cp1251") in-cyrillic%)
   (in-math-like-macos% #t in-math% like-macos%))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

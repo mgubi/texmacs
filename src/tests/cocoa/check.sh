@@ -27,6 +27,9 @@
 #            set, #656)
 #   headless -headless is parsed by the Cocoa build: (headless?) is true and
 #            TeXmacs quits by itself after the command line
+#   repeats  without a window (-headless -X): an error which comes again and
+#            again prints its report on the terminal once, then one line at
+#            its 10th time, and is shown once in the console (#660)
 #   sizes    two dialogs with a glue and a resize of negative sizes: the
 #            sizes given to AppKit are replaced, with one warning on
 #            debug-aqua for each place in all, and the dialogs are shown
@@ -54,13 +57,21 @@
 #            console, and of the other windows: false, not a "type
 #            mismatch" (#720)
 #   menus    the menus computed by macOS without opening them (-[NSMenu
-#            _simulateOpening:], Spotlight and Apple Intelligence) do not
-#            fill the console with their errors (Debug > Miscellaneous >
-#            Provoke menu error), and that menu, really opened (a tracking),
-#            shows its error in the console (#720)
+#            _simulateOpening:], Spotlight and Apple Intelligence; also
+#            with a tracking notification and a menuDidClose: for each
+#            menu, or within a tracking which has not ended, as macOS 26
+#            may do, #792) do not fill the console with
+#            their errors (Debug > Miscellaneous > Provoke menu error), and
+#            that menu, really opened (a tracking), shows its error in the
+#            console, as one error, not one for each line of its backtrace
+#            (#720, #792)
 #   console  the console opens at its end (a race before the fix: the end
 #            waited for an editor with the keyboard focus, so that this one
 #            failed now and then only) (#661)
+#   tools    side tools made again let their former contents go: the
+#            buffers of their texmacs-input without a name are closed (only
+#            the present one is left), a named one stays when its tool is
+#            closed (the drop command of the wrapped widgets, #776)
 #   quiet    a warning from a delayed command opens the console, without
 #            the focus: the document stays the key and main window and the
 #            current buffer, and gets the keys typed. A click gives the
@@ -99,11 +110,15 @@ else
 fi
 [ -x "$bin" ] || { echo "no $bin, build TeXmacs first" >&2; exit 1; }
 timeout=${TM_TEST_TIMEOUT:-60}
+# the Cocoa build: the copies of the runs with a window go to a pasteboard of
+# their own, not to the clipboard of the user (#708)
+export TEXMACS_NS_PASTEBOARD=private
 homes=${TM_TEST_HOME:-$out}
 mkdir -p "$out"
 
 total=0
 failed=0
+skipped=0
 
 # the errors which do not fail a case (extended regular expressions, one
 # per line): known harmless messages, none so far
@@ -114,10 +129,23 @@ $TM_COCOA_HARMLESS"
 # the errors which the next case provokes (set before its verdict)
 expected=''
 
+# TM_COCOA_CASES="<case> <case>...": only those cases are run and counted
+# (the runs and the verdicts of the others are skipped; the -headless
+# cases, colors, headless and repeats, still run, without a window). The names are
+# those of the list above, except canvas, which is three cases:
+# canvas-dark, canvas-light and canvas-live. A list which selects no case
+# fails.
+selected () {
+  [ -z "${TM_COCOA_CASES:-}" ] && return 0
+  case " $TM_COCOA_CASES " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
 # run <case> <language> <window test steps> <scheme expression> [<scheme
 # definitions>]: TeXmacs in a fresh home, the definitions at the start, the
 # expression after 2.5 s, the quit after 14 s (or quit_after ms, for this run)
 run () {
+  selected "$1" || { quit_after=; return 0; }
   name=$1; lang=$2; steps=$3; x=$4; defs=${5:-}
   home="$homes/$name-home"
   rm -rf "${homes:?}/$name-home"
@@ -141,6 +169,7 @@ run () {
 
 # verdict <case> <description> <condition (a command)>
 verdict () {
+  selected "$1" || { expected=''; return 0; }
   total=$((total + 1))
   log="$out/$1.log"
   why=""
@@ -180,9 +209,24 @@ title_ok () {
 }
 verdict title "a French dialog title with accents (#468)" title_ok
 
-# (close) messages of several kinds give the console several tabs
+# The cases which wait for a window made by their command line: the
+# command line comes 2.5 s after the start-up, which a slow runner (the
+# first start of a home loads the fonts and opens the Welcome) ends late,
+# so a step at a fixed time may come before the window (queries in run
+# 44642164389). Their window test waits for the window (wait:<title>, at
+# most 20 s), and ends with this quit; quit_after=30000 keeps the quit of
+# run (14 s by default) from cutting the wait, and stops TeXmacs if the
+# window test does not end. The steps of close and sizes after their
+# action last about as long as the 14 s did before (TeXmacs goes on, no
+# warning comes later); queries prints its answers at once
+step_quit='eval:(begin (display "CHECK alive\n") (quit-TeXmacs))'
+
+# (close) messages of several kinds give the console several tabs (the
+# window test waits for the console: without it, close: would close the
+# main window)
 msgs='(for-each (lambda (ch) (debug-message ch (string-append ch " line\n"))) (list "std-error" "std-warning" "debug-io" "debug-automatic"))'
-run close "" "windows;windows;windows;windows;close:Error messages;windows;windows" \
+quit_after=30000
+run close "" "windows;wait:Error messages;windows;windows;close:Error messages;windows;windows;windows;windows;windows;windows;windows;windows;$step_quit" \
     "(begin $msgs (open-error-messages))"
 close_ok () {
   fail="the console was not open"
@@ -262,13 +306,43 @@ headless_ok () {
 }
 verdict headless "-headless: TeXmacs runs without a window and quits after the command line" headless_ok
 
+# (repeats) the same error 12 times, from 12 commands: the report (with its
+# backtrace) is printed on the terminal the first time only, then one line
+# at the 10th time; the console has it once (ns_report_again). Before #660,
+# each time printed the whole report
+home="$homes/repeats-home"
+rm -rf "${homes:?}/repeats-home"
+mkdir -p "$home"
+HOME="$home" CFFIXED_USER_HOME="$home" TEXMACS_HOME_PATH="$home" \
+  perl -e 'alarm shift; exec @ARGV' "$timeout" "$bin" -headless -X -x \
+  "(begin (for-each (lambda (i) (exec-delayed (lambda () (cpp-error)))) (iota 12)) (delayed (:pause 3000) (display \"CHECK alive\\n\") (quit-TeXmacs)))" \
+  > "$out/repeats.log" 2>&1
+echo "exit status $?" >> "$out/repeats.log"
+expected='Throwing an error occurred
+Cocoa: an error was caught in a delayed command'
+repeats_ok () {
+  log="$out/repeats.log"
+  n=$(grep -ac '^Throwing an error occurred$' "$log")
+  r=$(grep -ac '^Backtrace of C++ stack' "$log")
+  fail="the report was printed $n times ($r backtraces), not once"
+  [ "$n" = 1 ] && [ "$r" = 1 ] || return 1
+  fail="no line for the 10th time: $(grep -a '^Throwing' "$log" | tail -1)"
+  grep -aq '^Throwing an error occurred again (10 times' "$log" || return 1
+  m=$(grep -ac 'failed-error, Exception, an error occurred' "$log")
+  fail="the error is $m times in the console, not once"
+  [ "$m" = 1 ]
+}
+verdict repeats "an error which comes again prints its report on the terminal once (#660)" repeats_ok
+
 # (sizes) the glue and the resize of two dialogs have negative sizes: the
 # lengths are replaced by 0 for AppKit, with one warning for each place
 # (ns_safe_length, ns_safe_size) in all the run, and the dialogs are shown.
 # (ns_decode_length also warns about the lengths of the resize, each time
-# they are decoded: not counted here)
+# they are decoded: not counted here). The window test waits for the
+# second dialog
 widget='(tm-widget (cocoa-check-sizes cmd) (resize "-100px" "-20px" (glue #f #f -10 -20)) (text "Bad sizes"))'
-run sizes "" "windows;windows;windows" \
+quit_after=30000
+run sizes "" "windows;wait:Bad sizes again;windows;windows;windows;windows;windows;windows;windows;windows;$step_quit" \
     '(begin (dialogue-window cocoa-check-sizes noop "Bad sizes") (dialogue-window cocoa-check-sizes noop "Bad sizes again"))' \
     "$widget"
 sizes_ok () {
@@ -305,7 +379,7 @@ columns_ok () {
   [ "$(echo "$low" | sed 's/.*pane \([0-9]*\)x.*/\1/')" -gt "$(echo "$high" | sed 's/.*pane \([0-9]*\)x.*/\1/')" ]
 }
 verdict columns "the scroller of the icon bars in columns is beside them (#683)" columns_ok
-grep -a 'NSTEST \(side-bars\|columns of\)' "$out/columns.log" | sed 's/^/         /'
+selected columns && grep -a 'NSTEST \(side-bars\|columns of\)' "$out/columns.log" | sed 's/^/         /'
 
 # (canvas) the colour around the pages, in the scroll views of the main
 # window too (the test aid "canvas" prints it): dark in the dark theme, mid
@@ -337,7 +411,7 @@ canvas_live_ok () {
 verdict canvas-dark "the surround of the pages is dark in the dark theme" canvas_dark_ok
 verdict canvas-light "the surround of the pages is mid grey in the light theme" canvas_light_ok
 verdict canvas-live "the surround of the pages follows a change of the theme while running" canvas_live_ok
-grep -ah 'NSTEST canvas' "$out"/canvas-*.log | sed 's/^/         /'
+{ selected canvas-dark || selected canvas-light || selected canvas-live; } && grep -ah 'NSTEST canvas' "$out"/canvas-*.log | sed 's/^/         /'
 
 # (raise) a command of the interface which throws a C++ error (cpp-error),
 # run by the update which -[TMDocView scrolled:] forces: the error is
@@ -401,22 +475,30 @@ header_ok () {
 verdict header "the window queries of a console, the View menu (#661)" header_ok
 
 # (queries) the widgets of the windows of TeXmacs answer false to the queries
-# of the View menu
-run queries "" "queries;queries" "(open-error-messages)"
+# of the View menu. The window test waits for the console: at the fifth
+# second, the console was not there yet in run 44642164389, and it comes
+# only 0.1 to 0.5 s before it on a Mac M4
+quit_after=30000
+run queries "" "queries;wait:Error messages;queries;$step_quit" \
+    "(open-error-messages)"
 queries_ok () {
-  fail="no answer for the console: $(grep -a "NSTEST queries" "$out/queries.log" | head -2 | tr '\n' ' ')"
+  fail="no answer for the console after the wait: $(sed -n '/NSTEST step wait:/,$p' "$out/queries.log" | grep -a "NSTEST queries" | tr '\n' ' ')"
   grep -aq "^NSTEST queries 'Error messages': 0 0 0 0 0 0 0 0 0 0 0$" "$out/queries.log" || return 1
   fail="a query failed: $(grep -a "NSTEST queries.*error" "$out/queries.log" | head -1)"
   ! grep -aq "NSTEST queries.*error" "$out/queries.log"
 }
 verdict queries "the window queries of the View menu answer false in every window (#720)" queries_ok
 
-# (menus) a scan of the menus by macOS (two times), then the menu of the
-# deliberate error really opened. The number of the messages of the console
-# is printed after each
+# (menus) a scan of the menus by macOS (two times, then two times with a
+# tracking and a close for each menu, then two times while a tracking began
+# and has not ended yet), then the menu of the deliberate error really
+# opened. The number of the messages of the console is printed after
+# each
 errdefs='(tm-define (cocoa-check-errors tag) (display* "CHECK errors " tag " " (length (cdr (tree->stree (get-debug-messages "Error messages" 100)))) "\n"))'
 debug_menu=1
-run menus "" "eval:(cocoa-check-errors 'before);scan;scan;eval:(cocoa-check-errors 'scanned);track:Debug/Miscellaneous/Provoke menu error;eval:(cocoa-check-errors 'opened)" \
+# (12 steps, one a second from the fourth: more than the 14 s of the quit)
+quit_after=22000
+run menus "" "eval:(cocoa-check-errors 'before);scan;scan;scan:close;scan:close;begin-tracking;scan;scan;end-tracking;eval:(cocoa-check-errors 'scanned);track:Debug/Miscellaneous/Provoke menu error;eval:(cocoa-check-errors 'opened)" \
     "(open-error-messages)" "$errdefs"
 debug_menu=
 menus_ok () {
@@ -437,12 +519,18 @@ menus_ok () {
   [ "$scanned" = "$before" ] || return 1
   fail="the menu really opened did not show its error: $scanned after the scan, $opened after"
   [ "$opened" -gt "$scanned" ] || return 1
+  # (the error, and the exception with its report: not one message for
+  # each line of the backtrace, #792)
+  fail="the error of the menu opened is more than 3 messages: $scanned after the scan, $opened after"
+  [ "$opened" -le $((scanned + 3)) ] || return 1
+  fail="a line of the backtrace is a message: $(grep -a 'failed-error, get_crash_report' "$out/menus.log" | head -1)"
+  ! grep -aq 'failed-error, .*get_crash_report' "$out/menus.log" || return 1
   n=$(grep -ac 'caught while a menu was computed' "$out/menus.log")
   fail="a scan logs without bound: $n lines"
   [ "$n" -le 6 ]
 }
 expected='Throwing |caught while a menu was computed|caught in a menu|widget expected'
-verdict menus "the errors of menus computed by macOS are not shown, those of menus opened are (#720)" menus_ok
+verdict menus "the errors of menus computed by macOS are not shown, those of menus opened are, as one error (#720, #792)" menus_ok
 
 # (console)
 lines='(for-each (lambda (i) (debug-message "std-warning" (string-append "line " (number->string i) "\n"))) (iota 80))'
@@ -454,6 +542,68 @@ console_ok () {
   echo "$last" | grep -aq 'at-end$'
 }
 verdict console "the console opens at its end (#661)" console_ok
+
+# (tools) as the case of tests/startup/check.sh for #776: the former
+# widgets are let go at garbage collections, then close their buffers from
+# the event queue (the drop command of ns_wrapped_widget_rep); the steps
+# wait for that, with a bound
+cat > "$out/tools.scm" <<'EOF'
+(define (later f)
+  (exec-delayed
+    (lambda ()
+      (catch #t f (lambda args (display* "CHECK error " args "\n"))))))
+(define (inputs)
+  (with prefix "tmfs://aux/TeXmacs-input-"
+    (length (list-filter (buffer-list)
+                         (lambda (u)
+                           (string-starts? (url->string u) prefix))))))
+(define (wait-until ok? n next)
+  (lambda ()
+    (gc)
+    (if (or (ok?) (= n 0)) (next) (later (wait-until ok? (- n 1) next)))))
+(define round 0)
+(tm-tool (cocoa-side-tool win)
+  (:name "cocoa side tool")
+  (text (number->string round))
+  (texmacs-input `(document ,(number->string round)) '(style "generic") #f))
+(define named (string->url "tmfs://aux/cocoa-side-named"))
+(tm-tool (cocoa-named-tool win)
+  (:name "cocoa named tool")
+  (texmacs-input '(document "named") '(style "generic") named)
+  (texmacs-input '(document "sentinel") '(style "generic") #f))
+(define (step)
+  (set! round (+ round 1))
+  (tool-select :right 'cocoa-side-tool)
+  (update-menus)
+  (later step2))
+(define (step2)
+  (update-forced)
+  (if (< round 6)
+      (later step)
+      (later (wait-until (lambda () (= (inputs) 1)) 100 step3))))
+(define (step3)
+  (display* "CHECK buffers left " (inputs) "\n")
+  (tool-select :right 'cocoa-named-tool)
+  (update-menus)
+  (later named-shown))
+(define (named-shown)
+  (update-forced)
+  (set-window-tools (current-window) :right '())
+  (update-menus)
+  (later (wait-until (lambda () (= (inputs) 0)) 100 named-closed)))
+(define (named-closed)
+  (display* "CHECK sentinels left " (inputs) "\n")
+  (display* "CHECK named buffer kept " (buffer-exists? named) "\n"))
+(later step)
+EOF
+quit_after=30000
+run tools "" "" "(load \"$out/tools.scm\")"
+tools_ok () {
+  got=$(grep -a '^CHECK \(buffers\|sentinels\|named\|error\)' "$out/tools.log" | tr '\n' ' ')
+  fail="got: $got"
+  [ "$got" = "CHECK buffers left 1 CHECK sentinels left 0 CHECK named buffer kept #t " ]
+}
+verdict tools "side tools made again close the buffers of their texmacs-input (#776)" tools_ok
 
 # (quiet, focused) the document comes a few seconds after the start, in the
 # window of the welcome message of a fresh home, and the console when TeXmacs
@@ -474,7 +624,7 @@ EOF
 focus_defs='(tm-define (cocoa-check-state) (display* "CHECK current " (url-tail (current-buffer)) " " (tree->stree (buffer-get-body (current-buffer))) "\n"))'
 focus_steps='wait:quiet.tm;front:quiet.tm;activate;windows'
 state='eval:(cocoa-check-state)'
-focus_quit='eval:(begin (display "CHECK alive\n") (quit-TeXmacs))'
+focus_quit=$step_quit
 on_actions=
 [ "${GITHUB_ACTIONS:-}" = true ] && on_actions=1
 case "${TM_COCOA_FOCUS:-}" in
@@ -488,9 +638,11 @@ esac
 # have been active each time the case looked (the step after the close of the
 # console is judged by the condition)
 focus_verdict () {
+  selected "$1" || return 0
   log="$out/$1.log"
   if [ -z "$focus_cases" ]; then
     echo "  skip   $2: set TM_COCOA_FOCUS=1"
+    skipped=$((skipped + 1))
   elif grep -aq '^CHECK alive' "$log" && grep -aq '^exit status 0$' "$log" &&
        sed '/NSTEST step close:/,/NSTEST step activate/d' "$log" |
          grep -aq '^NSTEST active no$'; then
@@ -500,6 +652,7 @@ focus_verdict () {
       echo "  FAILED $2: TeXmacs did not become the active application on this runner"
     else
       echo "  skip   $2: TeXmacs is not the active application"
+      skipped=$((skipped + 1))
     fi
   else
     verdict "$@"
@@ -566,4 +719,12 @@ focused_ok () {
 focus_verdict focused "a console opened by the user takes the focus (#679)" focused_ok
 
 echo "$failed of $total failed"
+if [ "$total" = 0 ]; then
+  if [ "$skipped" -gt 0 ]; then
+    echo "the cases selected by TM_COCOA_CASES='${TM_COCOA_CASES:-}' were all skipped"
+    exit 0
+  fi
+  echo "no case was selected by TM_COCOA_CASES='${TM_COCOA_CASES:-}'"
+  exit 1
+fi
 [ "$failed" = 0 ]

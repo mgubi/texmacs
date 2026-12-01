@@ -49,6 +49,9 @@
 #define THE_FREEZE ((int) 512)
 #define THE_TOOLTIP ((int) 1024)
 #define THE_SPELL_ERRORS ((int) 2048)
+// the cursor was moved to another place (go_to): the next update brings it
+// into view, even if a THE_FREEZE came in between (#816)
+#define THE_MOVED ((int) 4096)
 
 class tm_buffer_rep;
 class tm_view_rep;
@@ -321,6 +324,7 @@ public:
   virtual language get_env_language () = 0;
   virtual int      get_page_count () = 0;
   virtual SI       get_page_width (bool deco) = 0;
+  virtual SI       get_page_overflow () = 0;
   virtual SI       get_pages_width (bool deco) = 0;
   virtual SI       get_page_height (bool deco) = 0;
   virtual SI       get_total_width (bool deco) = 0;
@@ -389,6 +393,9 @@ public:
   virtual void notify_set_cursor (path p, tree data) = 0;
   virtual void post_notify (path p) = 0;
   virtual void clear_undo_history () = 0;
+  virtual void confirm_changes () = 0;   // the pending changes as a step
+  virtual bool retract_change () = 0;    // the last step pending again
+  virtual int  history_version () = 0;   // changes with the undo history
   virtual double this_author () = 0;
   virtual void archive_state () = 0;
   virtual void start_editing () = 0;
