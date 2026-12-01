@@ -265,10 +265,15 @@ where the error is thrown:
 * VM::throw_hook (vm.hpp), called by throw_scm before the throw: the
   binding sets it, and reads the stack when no catch of Scheme takes the
   error before the call from C++ (a lazy-catch or a throw handler does
-  not count). Each throw replaces or clears the stack read before; only
-  the rethrow of the same error by the evaluator, after the handler of a
-  lazy-catch or a throw handler returned (VM::rethrowing), keeps the stack
-  of the first throw. No hook inside VM::no_throw_hook (the expansion of
+  not count). While a handler of a lazy-catch or of a throw handler runs
+  for the error (a RethrowAfter frame with its key and arguments is in a
+  continuation of the CEK: the current one or one kept by an ExecMark;
+  or dispatch_throw runs it, VM::handled_errors), its rethrow (the same
+  key and arguments: (apply throw err) as wrap-catch, or the evaluator
+  after the handler, VM::rethrowing) keeps the stack of the first throw,
+  and the errors which a catch takes inside the handler change nothing.
+  Otherwise each throw replaces or clears the stack read before: a
+  handler which escaped by a continuation leaves nothing behind. No hook inside VM::no_throw_hook (the expansion of
   macros before compilation, whose errors a catch of C++ takes).
 * The VM synchronizes its state before the error stack-overflow (the cold
   path of ensure_stack and ensure_frames takes sync_gc): the backtrace of

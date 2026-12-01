@@ -704,6 +704,17 @@ public:
     SCM cek_app = SCM_BOOL_F;       // the last application of the CEK and
     SCM cek_app_cont = SCM_EOL;     // its continuation (roots)
     void (*throw_hook)(SCM key, SCM args, bool rethrow) = nullptr;
+    // the errors whose throw handler runs from dispatch_throw without a
+    // RethrowAfter frame (an outer throw handler), on the C stack: a
+    // throw_hook tells a rethrow from them (the other handlers of
+    // lazy-catch and throw handlers have a RethrowAfter frame in the
+    // continuation of the CEK, with the key and the arguments)
+    struct HandledError {
+        HandledError* prev;
+        SCM key;
+        SCM args;
+    };
+    HandledError* handled_errors = nullptr;
     bool rethrowing = false;
     int no_throw_hook = 0;
 

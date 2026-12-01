@@ -112,26 +112,75 @@ caught_in_scheme (VM& v, SCM key) {
   return false;
 }
 
-// the same error: the same key and the same list of arguments
+// the same error: the same key and the same arguments (a rethrow by
+// (apply throw err) makes a new list of them)
 static bool
 same_error (SCM key1, SCM args1, SCM key2, SCM args2) {
-  return key1 == key2 && args1 == args2;
+  if (key1 != key2) return false;
+  int n= 0;
+  while (guile::is_pair (args1) && guile::is_pair (args2) && n++ < 64) {
+    if (args1 == args2) return true;
+    if (guile::car (args1) != guile::car (args2)) return false;
+    args1= guile::cdr (args1); args2= guile::cdr (args2);
+  }
+  return args1 == args2;
 }
 
-// Each throw replaces the stack captured before (or clears it, when a catch
-// of Scheme takes it): a stack is never left for a later error, also when
-// the handler of a lazy-catch escapes by a continuation. Only a rethrow of
-// the same error by guile_cpp (after the handler of a lazy-catch or of a
-// throw handler returned) keeps the stack of the first throw.
+// a handler of a lazy-catch or of a throw handler runs for the error: in
+// a continuation of the CEK machine (the current one, or the one around a
+// run, kept by its mark) is the frame which throws it again after the
+// handler, or dispatch_throw runs the handler itself (handled_errors); a
+// handler which escaped by a continuation is in none of them
+static bool
+cont_handles (SCM cont, SCM key, SCM args, int& budget) {
+  for (SCM c= cont;
+       guile::is_a<guile::ContFrameObj> (c, guile::ObjTag::ContFrame) &&
+       budget-- > 0;
+       c= guile::as_obj<guile::ContFrameObj> (c)->next) {
+    guile::ContFrameObj* cf= guile::as_obj<guile::ContFrameObj> (c);
+    if (cf->kind == guile::ContKind::RethrowAfter &&
+        same_error (cf->aux, cf->aux2, key, args)) return true;
+  }
+  return false;
+}
+
+static bool
+error_being_handled (VM& v, SCM key, SCM args) {
+  for (VM::HandledError* h= v.handled_errors; h != NULL; h= h->prev)
+    if (same_error (h->key, h->args, key, args)) return true;
+  int budget= 100000;
+  if (cont_handles (v.current_cont, key, args, budget)) return true;
+  for (VM::ExecMark* m= v.exec_marks; m != NULL && budget > 0; m= m->prev)
+    if (cont_handles (m->outer_cont, key, args, budget)) return true;
+  return false;
+}
+
+static void
+clear_error_stack () {
+  error_stack= guile::SCM_BOOL_F;
+  error_key  = guile::SCM_BOOL_F;
+  error_args = guile::SCM_BOOL_F;
+}
+
+// The stack read for an error is kept while a handler of a lazy-catch or
+// of a throw handler runs for it (wrap-catch of debug.scm, the menus):
+// its rethrow, (apply throw err) or by the evaluator after the handler,
+// keeps the stack of the first throw, and the errors which a catch takes
+// inside the handler change nothing. Otherwise each throw replaces the
+// stack (or clears it, when a catch of Scheme takes it): a stack is never
+// left for a later error, also when the handler escapes by a continuation.
 static void
 error_throw_hook (SCM key, SCM args, bool rethrow) {
   VM& v= guile::vm ();
   if (in_throw_hook) return;
-  if (rethrow && error_stack.is_true () &&
-      same_error (key, args, error_key, error_args)) return;
-  error_stack= guile::SCM_BOOL_F;
-  error_key  = guile::SCM_BOOL_F;
-  error_args = guile::SCM_BOOL_F;
+  if (error_stack.is_true ()) {
+    bool handled= error_being_handled (v, error_key, error_args);
+    if (handled || rethrow) {
+      if (same_error (key, args, error_key, error_args)) return;
+      if (handled && caught_in_scheme (v, key)) return;
+    }
+  }
+  clear_error_stack ();
   if (key == v.sym_quit || caught_in_scheme (v, key)) return;
   in_throw_hook= true;
   try {
@@ -153,9 +202,7 @@ take_error_stack (SCM key, SCM args) {
   SCM stack= guile::SCM_BOOL_F;
   if (error_stack.is_true () && same_error (key, args, error_key, error_args))
     stack= error_stack;
-  error_stack= guile::SCM_BOOL_F;
-  error_key  = guile::SCM_BOOL_F;
-  error_args = guile::SCM_BOOL_F;
+  clear_error_stack ();
   return stack;
 }
 

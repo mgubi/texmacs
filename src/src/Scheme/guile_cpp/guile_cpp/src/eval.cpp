@@ -557,7 +557,15 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, SCM base_dw, i
                     (hargs << key);
                     SCM a = throw_args;
                     while (is_pair(a)) { (hargs << car(a)); a = cdr(a); }
+                    // (TeXmacs: the error which this handler handles, see
+                    // VM::handled_errors)
+                    struct Handled {
+                        VM::HandledError h;
+                        Handled(SCM k, SCM a) : h{vm().handled_errors, k, a} { vm().handled_errors = &h; }
+                        ~Handled() { vm().handled_errors = h.prev; }
+                    };
                     try {
+                        Handled handled(key, throw_args);
                         v.apply(dw->b, gcpp_data(hargs), static_cast<size_t>(N(hargs)));
                     } catch (const SchemeThrow& inner_ex) {
                         key = inner_ex.key;

@@ -817,6 +817,30 @@
     ;; a throw to another key
     (with r (error-report (lambda () (throw 'error-report-key 1)) #f)
       (check-true (found? "uncaught throw to error-report-key" r)))
+    ;; a handler which throws the error again (wrap-catch, which the menus
+    ;; use, or by hand), or which returns after a catch of its own: the
+    ;; position and the stack of the first throw
+    (with r (error-report (lambda () ((wrap-catch error-report-outer) 5)) #t)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):"))
+      (check-true (found? "error-report-inner" r)))
+    (with r (error-report
+             (lambda ()
+               (lazy-catch #t (lambda () (error-report-outer 5))
+                           (lambda err (apply throw err))))
+             #f)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):")))
+    (with r (error-report
+             (lambda ()
+               (lazy-catch #t (lambda () (error-report-outer 5))
+                           (lambda err
+                             (catch #t (lambda () (throw 'error-report-other))
+                                    (lambda args #f))
+                             #f)))
+             #f)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):")))
     ;; a later throw has its own stack, not the one of an escaped handler
     (check= (error-report (lambda () (error-report-escape)) #t) "")
     (with r (error-report (lambda () (error-report-throw)) #t)
