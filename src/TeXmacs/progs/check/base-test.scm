@@ -845,7 +845,7 @@
     (let ((a (list 1 3 5)))
       (check= (length (merge a (list 100 200) (circular-making-predicate a))) 5))
     (let ((a (list 1 3 5)))
-      (check-true (pair? (merge! a (list 100 200) (circular-making-predicate a)))))
+      (check= (length (merge! a (list 100 200) (circular-making-predicate a))) 5))
     ;; a circular list is an error (sort ate all the memory), as in Guile 1.8
     (let ((l (list 3 1 2)))
       (set-cdr! (cddr l) l)

@@ -271,11 +271,11 @@ Other fixes of guile_cpp
   bounded by the lengths measured at the start, as in Guile 1.8 (the
   predicate may make the list circular: sorted?, merge, merge!); a
   circular or improper list given is an error, as in Guile 1.8
-  (wrong-type-arg, but out-of-range for sorted?); () is sorted before the predicate is checked, merge and
-  merge! take an improper list as an error and share (merge) or link
-  (merge!) the pairs as Guile 1.8, and restricted-vector-sort! names the
-  bound which Guile 1.8 names (start out of [0, len], then end out of
-  [start, len]). It is about twice faster than std::stable_sort of libc++
+  (wrong-type-arg, but out-of-range for sorted?); () is sorted before
+  the predicate is checked, merge and merge! take an improper list as an
+  error and share (merge) or link (merge!) the pairs as Guile 1.8, and
+  restricted-vector-sort! names the bound which Guile 1.8 names (start
+  out of [0, len], then end out of [start, len]). It is about twice faster than std::stable_sort of libc++
   here (500000 numbers with <: 23 ms against 51).
 * A number too large for a double is +inf.0 or -inf.0 (string->number,
   the reader), as in Guile 1.8.
