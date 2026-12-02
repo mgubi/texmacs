@@ -45,34 +45,52 @@ make -C build-wasm -f ../misc/wasm/Makefile SCHEME=guile_cpp -j8 node web
 - The Scheme library of Guile 1.8 is in the boot package
   (`/texmacs/boot/guile_cpp`); the node build reads the one of
   `TeXmacs/boot/guile_cpp`, which the `node` target copies.
-- The collector cannot see the values which WebAssembly keeps in its
-  locals, so it collects only at safe points: at the start of a call from
-  C++ into Scheme which is not inside another one, nothing of Scheme
-  running, the arguments of the call rooted (`scheme_call` in the binding,
-  `Heap::safe_point`); an allocation which reaches the threshold only notes
-  the collection. The vendored `README` says why (no `--spill-pointers` for
-  i64 values, no ASYNCIFY with the exceptions of WebAssembly) and what it
-  costs: one call into Scheme which allocates much is not collected before
-  it returns (about 27 bytes a pair: 10 million pairs in one `-x` take
-  275 MB more). Natively, `GUILE_CPP_SAFE_POINTS=1` (or `=noscan`, without
-  the scan of the C stack) gives the same mode.
+- The collector runs at any allocation, as natively. WebAssembly keeps its
+  locals outside the linear memory, where the scan of the stack cannot see
+  them, so in this build (`__EMSCRIPTEN__` only) the compiler keeps every
+  Scheme value of C++ on the stack of Emscripten, in the memory which the
+  scan reads (`emscripten_stack_get_current` to `emscripten_stack_get_base`):
+  `SCM` has a user-provided copy constructor and its constructors let its
+  address escape (an empty `asm`), so it is passed by reference, returned
+  through memory and never promoted to a local of WebAssembly; the pointers
+  of `as_obj` and `Heap::alloc` are `obj_ptr<T>`, kept in memory the same
+  way (`auto x = as_obj<T> (v)`; `tools/check-roots.py` lists the raw
+  `T* x = ...`). The vendored `README` ("WebAssembly") says why (no
+  `--spill-pointers` for i64 values, no ASYNCIFY with the exceptions of
+  WebAssembly) and what it costs. Before (until 2 December 2026) the
+  collections were deferred to safe points, the start of a call from C++
+  into Scheme, and a single call which allocated much (a suite, the import
+  of a long Markdown text, a loop in a session) could exhaust the 2 GB;
+  `GUILE_CPP_SAFE_POINTS=1` keeps that mode as an option (natively too,
+  `=noscan` without the scan of the C stack).
+- A tail call of C++ with an `SCM` argument is no longer a jump there (the
+  callee gets the address of a temporary of the caller): a recursion on the
+  cdr of a list must be a loop, else a long list exceeds the stack of the
+  JavaScript engine (the predicates of lists of the glue).
 - The two stacks of the bytecode VM are 8 MB each there (about 260 000
   nested calls), not 256 MB.
-- State (1 December 2026): the node build boots (1.6 s with a warm home, as
-  S7), converts documents to PDF identical page for page to those of the
-  S7 build (the welcome page, a manual page of 84 pages: 4.3 s against
-  5.3 s). The regression suites, one TeXmacs per suite (`check.sh` on a
-  wrapper which runs the node build): 47 suites, the same results as S7
-  but for latex, open-formats, links and web-files, which pass with
-  guile_cpp and fail with S7, and markdown and treesit, which pass with S7
-  and with guile_cpp go past 2 GB (stopped by the watchdog of the tests):
-  a suite is one call into Scheme, which is never collected (office goes
-  past 2 GB too, and fails with S7 as well). The other suites take less
-  memory than with S7 (520 to 1100 MB against 630 to 1150). With
-  `GUILE_CPP_GC_STRESS=1`, 303 collections at the safe points of the
-  startup, the same PDF. The page runs in Chrome (headless): it starts
-  in 3.1 s as S7, with 307 MB of WebAssembly memory against 443, types
-  text and formulas, loads the 84-page document in 1.6 s (2.1 with S7).
+- State (2 December 2026): the node build boots in 1.6 s with a warm home,
+  as S7 and as before, and converts documents to PDF identical page for
+  page to those of S7 and of the build with safe points (the welcome page
+  of 21 pages, a manual page of 84, the change log of 33: the same times as
+  before, the typesetting dominates). A pure Scheme benchmark (lists, sort,
+  strings, hash tables, `fib`) is 25 to 45% slower than with the values in
+  locals, and more with the collections it now has inside the call (which
+  halve its memory: 500 MB against 970). 30 million `(list i i i)` in one
+  `-x`: 470 MB and 62 collections (the build with safe points went past
+  1.8 GB and aborted). The regression suites, one TeXmacs per suite
+  (`check.sh` on a wrapper which runs the node build): 44 suites, the same
+  results as with safe points, but markdown and treesit, which now pass
+  (1330 and 1560 MB; they went past 2 GB), and office, which now runs to
+  its end with the 12 failures of S7 (it went past 2 GB); every suite takes
+  less memory than with S7 but markdown (1330 MB against 1100). With
+  `GUILE_CPP_GC_STRESS=1000` (the freed cells poisoned with an address past
+  the memory of WebAssembly, where a load traps), 4215 collections at the
+  startup (with the escape of `SCM` removed, it traps at once); `=10000`,
+  the same PDF, and markdown, office, treesit, tm-define and logic without
+  a trap. The page runs in Chrome (headless): it starts in 3 s, with 307 MB
+  of WebAssembly memory, as before, types text and formulas, loads the
+  84-page document in 1.8 s (1.7 before).
 - Deep recursions of C++ (`equal?` or `write` of a list nested 10 000 deep)
   exceed the stack of the JavaScript engine and stop the program
   (RangeError), as with S7, where a Scheme recursion of 10 000 already
@@ -154,14 +172,10 @@ added or found unnecessary, and what remains of the standard library
 
 ## Open problems
 
-- No CMake build, no Windows. In the browser: the collections only at the
-  safe points (above), so that a long computation in one call (a suite,
-  the parse of a long Markdown text, a loop in a session) can exhaust the
-  2 GB of WebAssembly; safe points inside the bytecode VM (at its calls,
-  when it is the only invocation and no evaluator runs) would need an
-  audit of the C++ which calls it (`apply`, `eval_string` and the
-  evaluator, `primitive_load`), whose values are in locals. No CI or
-  published page with guile_cpp.
+- No CMake build, no Windows. In the browser: the Scheme values of C++ in
+  memory (above) cost 25 to 45% on pure Scheme code; the hot paths (the VM
+  loop, the accessors) could keep raw values where nothing allocates. No CI
+  or published page with guile_cpp.
 - `(debug-enable 'debug)` only with `DEBUG_ON` (the Guile backend sets it
   always): the evaluator then records the calls of subrs, which slows it
   down, and guile_cpp reads the stack of an error without it. A tail call

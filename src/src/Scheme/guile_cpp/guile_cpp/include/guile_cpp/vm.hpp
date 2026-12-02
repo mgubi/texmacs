@@ -261,9 +261,8 @@ public:
 
     void collect();
     void collect_now();
-    // TeXmacs: the collections only at safe points (WebAssembly, where the
-    // values which the compiled code keeps in its locals are not in the
-    // memory that the collector scans): a collection asked for by an
+    // TeXmacs: the collections only at safe points (an option of the
+    // binding, GUILE_CPP_SAFE_POINTS): a collection asked for by an
     // allocation or by (gc) is only noted, and made by safe_point (), which
     // the binding calls where no frame of C++ holds a Scheme value but those
     // it roots. scan_c_stack_ false leaves the C stack out of the marking
