@@ -105,7 +105,7 @@ copy () added (the value is changed later, or must be owned):
 * make-dynamic-state (fluids.cpp): the values of the parent state, which
   fluid-set! changes.
 * vector-copy (vectors.cpp): the elements (they were shared).
-* sort of a vector (sort.cpp): the elements, sorted in place.
+* sort of a vector (sort.cpp): the elements, sorted in a rooted copy.
 * get_array_info (arrays.cpp): the dimensions of the array.
 * make_input_string_port (ports.cpp): the characters (seek, truncate).
 * VM::make_string (string): the characters, as std::string did;
@@ -240,18 +240,39 @@ Other fixes of guile_cpp
   Guile 1.8. (A check at every call of a closure made the VM 20% slower
   on tak.) The collections made by the hook do not re-arm it.
 * Roots: the old buckets of hashx-set! while its Scheme hash function
-  runs, the paths of switch_dynwind while the thunks run. The sorts
-  (sort.cpp, sort_items) sort a rooted copy of the elements and keep them
-  all rooted in a second copy while the predicate runs: std::stable_sort
-  merges through a buffer of malloc, where an element may be alone
-  (restricted-vector-sort!, which sorted the vector in place, freed live
-  elements); an error of the predicate leaves the vector as it was. Every
-  sort is a stable merge sort (std::stable_sort), as the sort of lists of
-  Guile 1.8: std::sort, used by sort and sort!, needs a strict weak
-  ordering and ran off the end of its items with <=, string<=? or a
-  predicate always true (a crash, or #<unknown> in the result). sort! of a
-  list which the predicate cuts fills the pairs left. close-all-ports-except closes the
-  ports after its walk of the heap (a soft port runs Scheme).
+  runs, the paths of switch_dynwind while the thunks run.
+  close-all-ports-except closes the ports after its walk of the heap (a
+  soft port runs Scheme).
+* The sorts (sort.cpp) are a merge sort of their own, not std::sort or
+  std::stable_sort with a comparator which calls Scheme: those assume a
+  strict weak ordering which does not change, and with <=, string<=?, a
+  predicate always true, random or which changes the data, the unguarded
+  partition of libc++'s std::sort and the unguarded insertion of
+  libstdc++'s std::stable_sort ran off their buffers (a crash, #<unknown>
+  in the result, not a permutation); std::stable_sort also merges through
+  a buffer of malloc, which the collector does not scan
+  (restricted-vector-sort!, sorting the vector in place, freed live
+  elements). The elements are copied into a rooted array, sorted there
+  with a rooted scratch array (a merge writes into the scratch and copies
+  back after its last call of the predicate) and written back at the end:
+  any predicate gives a permutation of the input, an error of the
+  predicate leaves the sequence as it was, every index is bounded by
+  construction (tested apart with random, non-strict and inconsistent
+  comparators, with AddressSanitizer, by clang and g++). It is the
+  top-down stable merge sort of Guile 1.8 with its splits (n/2 for lists,
+  (n+1)/2 for vectors), so the order of the elements which <= does not
+  separate is the one of Guile 1.8 (sort, sort!, stable-sort, merge,
+  merge! and sorted? give the same results as Guile 1.8.7 on lists with
+  <= of keys); sort and sort! of vectors are stable too (Guile 1.8: a
+  quicksort). The list walks check their pairs after each call of the
+  predicate (which may cut the list: sort! fills the pairs left, sorted?
+  stops); a circular or improper list is an error (wrong-type-arg, as
+  Guile 1.8); () is sorted before the predicate is checked, merge and
+  merge! take an improper list as an error and share (merge) or link
+  (merge!) the pairs as Guile 1.8, and restricted-vector-sort! names the
+  bound which Guile 1.8 names (start out of [0, len], then end out of
+  [start, len]). It is about twice faster than std::stable_sort of libc++
+  here (500000 numbers with <: 23 ms against 51).
 * A number too large for a double is +inf.0 or -inf.0 (string->number,
   the reader), as in Guile 1.8.
 * dlerror is read once (dynamic-link of a missing file crashed).
@@ -439,7 +460,7 @@ where the error is thrown:
 Still from the standard library
 -------------------------------
 
-<algorithm> (std::sort and std::stable_sort with comparators, std::min /
+<algorithm> (std::sort of the collector's addresses, std::min /
 std::max on size_t and int64_t, std::reverse, std::find,
 std::binary_search), std::move / std::forward / std::swap, <complex>,
 <cmath>, <chrono> (GC times), <random> (std::mt19937, std::random_device),

@@ -67,18 +67,24 @@ make -C build-wasm -f ../misc/wasm/Makefile SCHEME=guile_cpp -j8 node web
   of a long Markdown text, a loop in a session) could exhaust the 2 GB;
   `GUILE_CPP_SAFE_POINTS=1` keeps that mode as an option (natively too,
   `=noscan` without the scan of the C stack).
-- `restricted-vector-sort!` sorted the vector in place with
-  `std::stable_sort`, which merges through a buffer of `malloc`: an element
-  which was only there while the Scheme predicate ran and collected was
-  freed (natively too; a Bus error with `GUILE_CPP_GC_STRESS=200`). The
-  sorts of `sort.cpp` now sort a rooted copy and keep all the elements
-  rooted in a second copy until the end (`sort_items`); a check of the
-  `base` suite collects inside the predicate. And every sort is a stable
-  merge sort: `sort` and `sort!` used `std::sort`, which needs a strict
-  order and ran off the end of the items with `<=`, `string<=?` or a
-  predicate always true (a crash or `#<unknown>`; menus of TeXmacs sort
-  with `<=`); `sort!` of a list which the predicate cuts no longer writes
-  past its end.
+- The sorts (`sort.cpp`) are a merge sort of guile_cpp's own, over a
+  rooted copy of the elements with a rooted scratch array, not
+  `std::sort`/`std::stable_sort` with a comparator which calls Scheme:
+  `restricted-vector-sort!` sorted the vector in place with
+  `std::stable_sort`, which merges through a buffer of `malloc`, and an
+  element which was only there while the predicate collected was freed
+  (natively too: a Bus error with `GUILE_CPP_GC_STRESS=200`); `std::sort`
+  (libc++) and `std::stable_sort` (libstdc++, the Linux builds) ran off
+  their buffers with `<=`, `string<=?` (menus of TeXmacs sort with `<=`),
+  a predicate always true or random. Now any predicate gives a permutation
+  of the input and never touches memory outside the buffers; it is the
+  merge sort of Guile 1.8 with its splits, so `<=` on equal keys gives the
+  order of Guile 1.8 (`sort`, `sort!`, `stable-sort`, `merge`, `merge!` and
+  `sorted?` on lists give the same results as Guile 1.8.7); the walks of
+  lists check their pairs after each call of the predicate; a circular
+  list is an error, as in Guile 1.8. About twice faster than before. Checks
+  in the `base` suite (a collection inside the predicate, non-strict and
+  random predicates, a predicate which cuts the list, a circular list).
 - A tail call of C++ with an `SCM` argument is no longer a jump there (the
   callee gets the address of a temporary of the caller): a recursion on the
   cdr of a list must be a loop, else a long list exceeds the stack of the
