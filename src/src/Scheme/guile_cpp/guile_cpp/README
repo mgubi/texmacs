@@ -243,10 +243,14 @@ Other fixes of guile_cpp
   runs, the paths of switch_dynwind while the thunks run. The sorts
   (sort.cpp, sort_items) sort a rooted copy of the elements and keep them
   all rooted in a second copy while the predicate runs: std::stable_sort
-  merges through a buffer of malloc and std::sort keeps its pivot in a
-  local, where an element may be alone (restricted-vector-sort!, which
-  sorted the vector in place, freed live elements); an error of the
-  predicate leaves the vector as it was. close-all-ports-except closes the
+  merges through a buffer of malloc, where an element may be alone
+  (restricted-vector-sort!, which sorted the vector in place, freed live
+  elements); an error of the predicate leaves the vector as it was. Every
+  sort is a stable merge sort (std::stable_sort), as the sort of lists of
+  Guile 1.8: std::sort, used by sort and sort!, needs a strict weak
+  ordering and ran off the end of its items with <=, string<=? or a
+  predicate always true (a crash, or #<unknown> in the result). sort! of a
+  list which the predicate cuts fills the pairs left. close-all-ports-except closes the
   ports after its walk of the heap (a soft port runs Scheme).
 * A number too large for a double is +inf.0 or -inf.0 (string->number,
   the reader), as in Guile 1.8.

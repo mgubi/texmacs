@@ -20,21 +20,22 @@ void VM::init_sort() {
     };
 
     // TeXmacs: sorts the rooted items with the Scheme predicate less.
-    // std::stable_sort merges through a buffer of malloc and std::sort
-    // keeps its pivot in a local: while less runs, an element may be only
-    // there, where the collector does not look (and less may change the
-    // sequence being sorted, which held the others). So all the elements
-    // stay rooted in a copy which nothing changes until the end.
-    auto sort_items = [this](ScmRootVec& items, SCM less, bool stable) {
+    // std::stable_sort merges through a buffer of malloc: while less runs,
+    // an element may be only there, where the collector does not look (and
+    // less may change the sequence being sorted, which held the others).
+    // So all the elements stay rooted in a copy which nothing changes until
+    // the end. Always a merge sort, stable as in Guile 1.8: std::sort needs
+    // a strict weak ordering, and with <=, string<=? or a predicate always
+    // true its unguarded partition ran off the end of the items.
+    auto sort_items = [this](ScmRootVec& items, SCM less) {
         ScmRootVec keep(heap_);
         keep.vec = copy(items.vec);
         keep.sync();
         auto cmp = [&](SCM a, SCM b) { return call2(less, a, b).is_true(); };
-        if (stable) std::stable_sort(begin(items.vec), end(items.vec), cmp);
-        else std::sort(begin(items.vec), end(items.vec), cmp);
+        std::stable_sort(begin(items.vec), end(items.vec), cmp);
     };
 
-    auto sort_impl = [this, validate_less, sort_items](SCM seq, SCM less, bool stable, bool destructive) -> SCM {
+    auto sort_impl = [this, validate_less, sort_items](SCM seq, SCM less, bool destructive) -> SCM {
         validate_less(less, destructive ? "sort!" : "sort");
         if (seq.is_null()) return SCM_EOL;
         if (is_pair(seq)) {
@@ -42,10 +43,12 @@ void VM::init_sort() {
             SCM cur = seq;
             while (is_pair(cur)) { (items << car(cur)); cur = cdr(cur); }
             if (!cur.is_null()) wrong_type_arg("sort", 1, seq, "proper list");
-            sort_items(items, less, stable);
+            sort_items(items, less);
             if (destructive) {
+                // (TeXmacs: the predicate may have cut the list: the
+                // pairs left get the first elements)
                 cur = seq;
-                for (size_t i = 0; i < static_cast<size_t>(N(items)); ++i) { set_car(cur, items[i]); cur = cdr(cur); }
+                for (size_t i = 0; i < static_cast<size_t>(N(items)) && is_pair(cur); ++i) { set_car(cur, items[i]); cur = cdr(cur); }
                 return seq;
             }
             return list_n(gcpp_data(items), static_cast<size_t>(N(items)));
@@ -55,7 +58,7 @@ void VM::init_sort() {
             ScmRootVec items(heap_);
             items.vec = copy(v->elts);  // (sorted in place: a copy)
             items.sync();
-            sort_items(items, less, stable);
+            sort_items(items, less);
             if (destructive) {
                 v->elts = items.vec;
                 return seq;
@@ -71,7 +74,7 @@ void VM::init_sort() {
                 for (int64_t i = 0; i < len; ++i) {
                     (items << (v->elts[static_cast<size_t>(ar->base_offset + i * ar->dims[0].inc)]));
                 }
-                sort_items(items, less, stable);
+                sort_items(items, less);
                 if (destructive) {
                     for (int64_t i = 0; i < len; ++i) {
                         v->elts[static_cast<size_t>(ar->base_offset + i * ar->dims[0].inc)] = items[static_cast<size_t>(i)];
@@ -84,21 +87,21 @@ void VM::init_sort() {
         wrong_type_arg("sort", 1, seq, "list or vector");
     };
 
-    define_proc("sort", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], false, false); });
-    define_proc("sort!", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], false, true); });
-    define_proc("stable-sort", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], true, false); });
-    define_proc("stable-sort!", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], true, true); });
+    define_proc("sort", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], false); });
+    define_proc("sort!", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], true); });
+    define_proc("stable-sort", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], false); });
+    define_proc("stable-sort!", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], true); });
 
     define_proc("restricted-vector-sort!", 4, 0, false, [this, sort_items](const SCM* a, size_t) -> SCM {
         if (!is_vector(a[0])) wrong_type_arg("restricted-vector-sort!", 1, a[0], "vector");
         auto v = as_obj<VectorObj>(a[0]);
         int64_t start = scm_to_int64(a[2], "restricted-vector-sort!", 3);
         int64_t end = scm_to_int64(a[3], "restricted-vector-sort!", 4);
-        if (start < 0 || end < start || static_cast<size_t>(end) > static_cast<size_t>(N(v->elts))) out_of_range("restricted-vector-sort!", a[2]);
+        if (start < 0 || end < start || static_cast<size_t>(end) > static_cast<size_t>(N(v->elts))) out_of_range("restricted-vector-sort!", start < 0 || end < start ? a[2] : a[3]);
         // (TeXmacs: sorted in a rooted copy, not in place: see sort_items)
         ScmRootVec items(heap_);
         for (int64_t i = start; i < end; ++i) (items << v->elts[static_cast<size_t>(i)]);
-        sort_items(items, a[1], true);
+        sort_items(items, a[1]);
         if (static_cast<size_t>(end) <= static_cast<size_t>(N(v->elts))) {
             for (int64_t i = start; i < end; ++i) v->elts[static_cast<size_t>(i)] = items[static_cast<size_t>(i - start)];
         }

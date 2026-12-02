@@ -73,7 +73,12 @@ make -C build-wasm -f ../misc/wasm/Makefile SCHEME=guile_cpp -j8 node web
   freed (natively too; a Bus error with `GUILE_CPP_GC_STRESS=200`). The
   sorts of `sort.cpp` now sort a rooted copy and keep all the elements
   rooted in a second copy until the end (`sort_items`); a check of the
-  `base` suite collects inside the predicate.
+  `base` suite collects inside the predicate. And every sort is a stable
+  merge sort: `sort` and `sort!` used `std::sort`, which needs a strict
+  order and ran off the end of the items with `<=`, `string<=?` or a
+  predicate always true (a crash or `#<unknown>`; menus of TeXmacs sort
+  with `<=`); `sort!` of a list which the predicate cuts no longer writes
+  past its end.
 - A tail call of C++ with an `SCM` argument is no longer a jump there (the
   callee gets the address of a temporary of the caller): a recursion on the
   cdr of a list must be a loop, else a long list exceeds the stack of the

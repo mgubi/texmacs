@@ -750,13 +750,52 @@
                            (string? (cadr e)) (string=? (cadr e) "aaa"))
                       bad (+ bad 1))))))))
 
+(define (sort-or-error seq less)
+  (catch #t (lambda () (sort seq less)) (lambda args 'error)))
+
+(define (sorted-strings n m)
+  ;; @n strings of numbers below @m (many equal) sorted by string<=?
+  (sort (map (lambda (i) (number->string (modulo (* i 7) m))) (iota n))
+        string<=?))
+
 (define (test-sort-collections)
   (check-group "sorting and the collector")
+  ;; (the sorts of Guile 1.8 and of guile_cpp: restricted-vector-sort! is
+  ;; theirs)
   (when (defined? 'restricted-vector-sort!)
     (check= (sort-with-collections 2000) 0)
     (let ((v (vector 5 3 9 1 7 2)))
       (restricted-vector-sort! v < 1 5)
-      (check= v #(5 1 3 7 9 2)))))
+      (check= v #(5 1 3 7 9 2)))
+    ;; predicates which are not strict orders (<=, string<=?, always true,
+    ;; as menus of TeXmacs use): guile_cpp's std::sort ran off the end of
+    ;; its items (a crash, or #<unknown> in the result)
+    (check= (sort (make-list 5000 7) <=) (make-list 5000 7))
+    ;; (the quicksort of vectors of Guile 1.8 may refuse such a predicate:
+    ;; an error, but not a wrong result)
+    (check-true (in? (sort-or-error (make-vector 5000 7) <=)
+                     (list (make-vector 5000 7) 'error)))
+    (check-true (in? (sort-or-error (make-vector 1000 1) (lambda (a b) #t))
+                     (list (make-vector 1000 1) 'error)))
+    (check= (apply + (sort (iota 3000) (lambda (a b) #t))) (apply + (iota 3000)))
+    (check= (sort (list 3 1 2 1 3) <=) '(1 1 2 3 3))
+    (for-each (lambda (n)
+                (check= (sorted-strings n 5)
+                        (sort (map (lambda (i) (number->string (modulo (* i 7) 5)))
+                                   (iota n))
+                              string<?)))
+              '(30 100 1000))
+    ;; sort is stable on lists, as in Guile 1.8
+    (let* ((l (map (lambda (i) (cons (modulo i 3) i)) (iota 1200)))
+           (key<? (lambda (a b) (< (car a) (car b))))
+           (by-key (append-map (lambda (k) (list-filter l (lambda (p) (= (car p) k))))
+                               '(0 1 2))))
+      (check= (sort l key<?) by-key)
+      (check= (stable-sort (list->vector l) key<?) (list->vector by-key)))
+    ;; a predicate which cuts the list sort! writes into (a crash)
+    (let ((l (list 5 4 3 2 1 0)))
+      (sort! l (lambda (a b) (set-cdr! l '()) (< a b)))
+      (check-true (list? l)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The reports of the errors
