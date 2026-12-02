@@ -259,7 +259,7 @@ SCM VM::module_variable(SCM mod, SCM sym) {
     if (GCPP_LIKELY(mod_search_depth == 0)) {
         uint32_t stamp = ++mod_visit_stamp;
         if (stamp == 0) {
-            for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {
+            for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {  // (not a root: the walk allocates nothing)
                 if (cur->tag == ObjTag::Struct) static_cast<StructObj*>(cur)->visit_stamp = 0;
             }
             stamp = ++mod_visit_stamp;

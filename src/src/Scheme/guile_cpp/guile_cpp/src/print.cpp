@@ -46,7 +46,7 @@ void print_obj(SCM obj, SCM port_scm, PortObj* p, bool display_mode, int depth) 
         return;
     }
 
-    Obj* o = obj.to_obj();
+    Obj* o = obj.to_obj();  // (not a root: the SCM obj keeps it)
     switch (o->tag) {
     case ObjTag::Pair: {
         port_putc(p, '(');

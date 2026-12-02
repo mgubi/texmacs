@@ -726,6 +726,38 @@
     (check-true (eq? (ahash-ref h 'self) h))
     (check-true (eq? (cadr (ahash-ref h 'list)) h))))
 
+;; restricted-vector-sort! of guile_cpp sorted the vector in place with
+;; std::stable_sort, which merges through a buffer of malloc: an element
+;; which was only there while the predicate ran (and collected) was freed
+;; (sort.cpp). The predicate collects every 1500 calls and allocates, so
+;; that the freed cells are used again.
+(define (sort-with-collections n)
+  ;; the elements left at the wrong place or damaged after the sort
+  (let* ((k 0)
+         (v (list->vector (map (lambda (i) (list i (make-string 3 #\a)))
+                               (iota n)))))
+    (restricted-vector-sort!
+     v (lambda (a b)
+         (set! k (+ k 1))
+         (when (= (modulo k 1500) 0) (gc) (make-list 2000 'x) (make-string 100))
+         (> (car a) (car b)))
+     0 n)
+    (let loop ((i 0) (bad 0))
+      (if (= i n) bad
+          (let ((e (vector-ref v i)))
+            (loop (+ i 1)
+                  (if (and (pair? e) (integer? (car e)) (= (car e) (- n 1 i))
+                           (string? (cadr e)) (string=? (cadr e) "aaa"))
+                      bad (+ bad 1))))))))
+
+(define (test-sort-collections)
+  (check-group "sorting and the collector")
+  (when (defined? 'restricted-vector-sort!)
+    (check= (sort-with-collections 2000) 0)
+    (let ((v (vector 5 3 9 1 7 2)))
+      (restricted-vector-sort! v < 1 5)
+      (check= v #(5 1 3 7 9 2)))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The reports of the errors
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -920,5 +952,6 @@
   (test-hash-with)
   (test-dictionaries)
   (test-deep-recursions)
+  (test-sort-collections)
   (test-error-reports)
   (check-end))

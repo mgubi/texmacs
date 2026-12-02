@@ -52,7 +52,7 @@ void seed_rstate(RandomStateObj* st, uint64_t seed) {
     st->has_normal = false;
 }
 
-RandomStateObj* get_rstate(const SCM* a, size_t nargs, size_t idx, const char* subr) {
+obj_ptr<RandomStateObj> get_rstate(const SCM* a, size_t nargs, size_t idx, const char* subr) {
     SCM rs = (nargs > idx && !a[idx].is_undefined()) ? a[idx] : as_obj<VariableObj>(vm().random_state_var)->value;
     if (!is_random_state(rs)) vm().wrong_type_arg(subr, static_cast<int>(idx + 1), rs, "random-state");
     return as_obj<RandomStateObj>(rs);
@@ -73,7 +73,7 @@ void VM::init_random() {
         return SCM::from_obj(rs);
     });
     define_proc("copy-random-state", 0, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
-        auto* src = get_rstate(a, nargs, 0, "copy-random-state");
+        auto src = get_rstate(a, nargs, 0, "copy-random-state");
         auto dst = heap_.alloc<RandomStateObj>();
         *dst = *src;
         dst->gc_next = nullptr;
@@ -98,7 +98,7 @@ void VM::init_random() {
     });
 
     define_proc("random", 1, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
-        auto* rs = get_rstate(a, nargs, 1, "random");
+        auto rs = get_rstate(a, nargs, 1, "random");
         if (is_exact_integer(a[0])) {
             if (a[0].is_fixnum()) {
                 int64_t n = a[0].to_fixnum();
@@ -134,7 +134,7 @@ void VM::init_random() {
         return make_real(-std::log(1.0 - u));
     });
     define_proc("random:normal-vector!", 1, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
-        auto* rs = get_rstate(a, nargs, 1, "random:normal-vector!");
+        auto rs = get_rstate(a, nargs, 1, "random:normal-vector!");
         if (is_vector(a[0])) {
             auto v = as_obj<VectorObj>(a[0]);
             for (SCM& e : v->elts) e = make_real(rstate_normal(rs));

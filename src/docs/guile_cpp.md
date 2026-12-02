@@ -55,7 +55,11 @@ make -C build-wasm -f ../misc/wasm/Makefile SCHEME=guile_cpp -j8 node web
   through memory and never promoted to a local of WebAssembly; the pointers
   of `as_obj` and `Heap::alloc` are `obj_ptr<T>`, kept in memory the same
   way (`auto x = as_obj<T> (v)`; `tools/check-roots.py` lists the raw
-  `T* x = ...`). The vendored `README` ("WebAssembly") says why (no
+  pointers to objects: `T* x = ...` and `auto* x = ...` from `as_obj`,
+  `alloc`, `to_obj` or a function which returns an object, `x = ...` into a
+  raw pointer declared before, `alloc_raw` outside the allocator,
+  `static_cast<T*> (x.to_obj ())` outside `as_obj` and `obj_raw`; a line
+  which is safe says why, `not a root: ...`). The vendored `README` ("WebAssembly") says why (no
   `--spill-pointers` for i64 values, no ASYNCIFY with the exceptions of
   WebAssembly) and what it costs. Before (until 2 December 2026) the
   collections were deferred to safe points, the start of a call from C++
@@ -63,6 +67,13 @@ make -C build-wasm -f ../misc/wasm/Makefile SCHEME=guile_cpp -j8 node web
   of a long Markdown text, a loop in a session) could exhaust the 2 GB;
   `GUILE_CPP_SAFE_POINTS=1` keeps that mode as an option (natively too,
   `=noscan` without the scan of the C stack).
+- `restricted-vector-sort!` sorted the vector in place with
+  `std::stable_sort`, which merges through a buffer of `malloc`: an element
+  which was only there while the Scheme predicate ran and collected was
+  freed (natively too; a Bus error with `GUILE_CPP_GC_STRESS=200`). The
+  sorts of `sort.cpp` now sort a rooted copy and keep all the elements
+  rooted in a second copy until the end (`sort_items`); a check of the
+  `base` suite collects inside the predicate.
 - A tail call of C++ with an `SCM` argument is no longer a jump there (the
   callee gets the address of a temporary of the caller): a recursion on the
   cdr of a list must be a loop, else a long list exceeds the stack of the

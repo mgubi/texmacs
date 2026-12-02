@@ -178,7 +178,7 @@ public:
     // (obj_ptr: kept in memory under __EMSCRIPTEN__, see value.hpp)
     template <typename T, typename... Args>
     inline obj_ptr<T> alloc(Args&&... args) {
-        return alloc_raw<T>(std::forward<Args>(args)...);
+        return alloc_raw<T>(std::forward<Args>(args)...);  // (not a root: the allocator)
     }
 
     template <typename T, typename... Args>
@@ -234,7 +234,7 @@ public:
 
     template <typename T, typename... Args>
     inline SCM alloc_scm(Args&&... args) {
-        return SCM::from_obj(alloc_raw<T>(std::forward<Args>(args)...));
+        return SCM::from_obj(alloc_raw<T>(std::forward<Args>(args)...));  // (not a root: the allocator)
     }
 
     void add_root(SCM* slot);

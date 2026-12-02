@@ -225,12 +225,12 @@ using obj_ptr = T*;
 
 template <typename T>
 inline T* obj_raw(SCM x) noexcept {
-    return static_cast<T*>(x.to_obj());
+    return static_cast<T*>(x.to_obj());  // (not a root: obj_raw itself)
 }
 
 template <typename T>
 inline obj_ptr<T> as_obj(SCM x) noexcept {
-    return static_cast<T*>(x.to_obj());
+    return static_cast<T*>(x.to_obj());  // (not a root: as_obj itself)
 }
 
 // ============================================================================

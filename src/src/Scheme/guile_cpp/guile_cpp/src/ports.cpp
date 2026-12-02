@@ -764,7 +764,7 @@ void VM::init_ports() {
     });
     define_proc("port-for-each", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         ScmRootVec ports(heap_);
-        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {
+        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {  // (not a root: the walk allocates nothing)
             if (cur->tag == ObjTag::Port && !static_cast<PortObj*>(cur)->closed) {
                 (ports << SCM::from_obj(cur));
             }
@@ -774,13 +774,14 @@ void VM::init_ports() {
     });
     define_proc("close-all-ports-except", 0, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         SCM keep = nargs > 0 ? a[0] : SCM_EOL;
-        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {
-            if (cur->tag == ObjTag::Port) {
-                SCM ps = SCM::from_obj(cur);
-                if (scm_memq(ps, keep).is_false()) {
-                    port_close(static_cast<PortObj*>(cur));
-                }
-            }
+        // (TeXmacs: the ports first, rooted: closing a soft port runs its
+        // close thunk, which may collect while the walk is in the heap)
+        ScmRootVec ports(heap_);
+        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {  // (not a root: the walk allocates nothing)
+            if (cur->tag == ObjTag::Port) (ports << SCM::from_obj(cur));
+        }
+        for (size_t i = 0; i < static_cast<size_t>(N(ports)); ++i) {
+            if (scm_memq(ports[i], keep).is_false()) port_close(as_obj<PortObj>(ports[i]));
         }
         return SCM_UNSPECIFIED;
     });

@@ -19,7 +19,22 @@ void VM::init_sort() {
         }
     };
 
-    auto sort_impl = [this, validate_less](SCM seq, SCM less, bool stable, bool destructive) -> SCM {
+    // TeXmacs: sorts the rooted items with the Scheme predicate less.
+    // std::stable_sort merges through a buffer of malloc and std::sort
+    // keeps its pivot in a local: while less runs, an element may be only
+    // there, where the collector does not look (and less may change the
+    // sequence being sorted, which held the others). So all the elements
+    // stay rooted in a copy which nothing changes until the end.
+    auto sort_items = [this](ScmRootVec& items, SCM less, bool stable) {
+        ScmRootVec keep(heap_);
+        keep.vec = copy(items.vec);
+        keep.sync();
+        auto cmp = [&](SCM a, SCM b) { return call2(less, a, b).is_true(); };
+        if (stable) std::stable_sort(begin(items.vec), end(items.vec), cmp);
+        else std::sort(begin(items.vec), end(items.vec), cmp);
+    };
+
+    auto sort_impl = [this, validate_less, sort_items](SCM seq, SCM less, bool stable, bool destructive) -> SCM {
         validate_less(less, destructive ? "sort!" : "sort");
         if (seq.is_null()) return SCM_EOL;
         if (is_pair(seq)) {
@@ -27,9 +42,7 @@ void VM::init_sort() {
             SCM cur = seq;
             while (is_pair(cur)) { (items << car(cur)); cur = cdr(cur); }
             if (!cur.is_null()) wrong_type_arg("sort", 1, seq, "proper list");
-            auto cmp = [&](SCM a, SCM b) { return call2(less, a, b).is_true(); };
-            if (stable) std::stable_sort(begin(items.vec), end(items.vec), cmp);
-            else std::sort(begin(items.vec), end(items.vec), cmp);
+            sort_items(items, less, stable);
             if (destructive) {
                 cur = seq;
                 for (size_t i = 0; i < static_cast<size_t>(N(items)); ++i) { set_car(cur, items[i]); cur = cdr(cur); }
@@ -42,9 +55,7 @@ void VM::init_sort() {
             ScmRootVec items(heap_);
             items.vec = copy(v->elts);  // (sorted in place: a copy)
             items.sync();
-            auto cmp = [&](SCM a, SCM b) { return call2(less, a, b).is_true(); };
-            if (stable) std::stable_sort(begin(items.vec), end(items.vec), cmp);
-            else std::sort(begin(items.vec), end(items.vec), cmp);
+            sort_items(items, less, stable);
             if (destructive) {
                 v->elts = items.vec;
                 return seq;
@@ -60,9 +71,7 @@ void VM::init_sort() {
                 for (int64_t i = 0; i < len; ++i) {
                     (items << (v->elts[static_cast<size_t>(ar->base_offset + i * ar->dims[0].inc)]));
                 }
-                auto cmp = [&](SCM a, SCM b) { return call2(less, a, b).is_true(); };
-                if (stable) std::stable_sort(begin(items.vec), end(items.vec), cmp);
-                else std::sort(begin(items.vec), end(items.vec), cmp);
+                sort_items(items, less, stable);
                 if (destructive) {
                     for (int64_t i = 0; i < len; ++i) {
                         v->elts[static_cast<size_t>(ar->base_offset + i * ar->dims[0].inc)] = items[static_cast<size_t>(i)];
@@ -80,14 +89,19 @@ void VM::init_sort() {
     define_proc("stable-sort", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], true, false); });
     define_proc("stable-sort!", 2, 0, false, [sort_impl](const SCM* a, size_t) -> SCM { return sort_impl(a[0], a[1], true, true); });
 
-    define_proc("restricted-vector-sort!", 4, 0, false, [this](const SCM* a, size_t) -> SCM {
+    define_proc("restricted-vector-sort!", 4, 0, false, [this, sort_items](const SCM* a, size_t) -> SCM {
         if (!is_vector(a[0])) wrong_type_arg("restricted-vector-sort!", 1, a[0], "vector");
         auto v = as_obj<VectorObj>(a[0]);
         int64_t start = scm_to_int64(a[2], "restricted-vector-sort!", 3);
         int64_t end = scm_to_int64(a[3], "restricted-vector-sort!", 4);
         if (start < 0 || end < start || static_cast<size_t>(end) > static_cast<size_t>(N(v->elts))) out_of_range("restricted-vector-sort!", a[2]);
-        std::stable_sort(begin(v->elts) + start, begin(v->elts) + end,
-                         [&](SCM x, SCM y) { return call2(a[1], x, y).is_true(); });
+        // (TeXmacs: sorted in a rooted copy, not in place: see sort_items)
+        ScmRootVec items(heap_);
+        for (int64_t i = start; i < end; ++i) (items << v->elts[static_cast<size_t>(i)]);
+        sort_items(items, a[1], true);
+        if (static_cast<size_t>(end) <= static_cast<size_t>(N(v->elts))) {
+            for (int64_t i = start; i < end; ++i) v->elts[static_cast<size_t>(i)] = items[static_cast<size_t>(i - start)];
+        }
         return a[0];
     });
 

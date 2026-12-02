@@ -191,9 +191,10 @@ Other fixes of guile_cpp
   the data of a failed flush are dropped and close-port closes the port
   before raising, so the error is raised once.
 * tools/check-roots.py lists the containers of objects which are not
-  rooted (python3 tools/check-roots.py; --self-test runs it on the cases
-  of tools/selftest/, planted by an audit, and compares the lines found
-  with the planted ones).
+  rooted, and the raw pointers to objects (see "WebAssembly" below)
+  (python3 tools/check-roots.py; --self-test runs it on the cases of
+  tools/selftest/, planted by audits, and compares the lines found with
+  the planted ones).
 
 * Roots (the rule of this version). The collector scans the C stack and
   the registers (in WebAssembly the stack of Emscripten, where the SCM and
@@ -239,7 +240,14 @@ Other fixes of guile_cpp
   Guile 1.8. (A check at every call of a closure made the VM 20% slower
   on tak.) The collections made by the hook do not re-arm it.
 * Roots: the old buckets of hashx-set! while its Scheme hash function
-  runs, the paths of switch_dynwind while the thunks run.
+  runs, the paths of switch_dynwind while the thunks run. The sorts
+  (sort.cpp, sort_items) sort a rooted copy of the elements and keep them
+  all rooted in a second copy while the predicate runs: std::stable_sort
+  merges through a buffer of malloc and std::sort keeps its pivot in a
+  local, where an element may be alone (restricted-vector-sort!, which
+  sorted the vector in place, freed live elements); an error of the
+  predicate leaves the vector as it was. close-all-ports-except closes the
+  ports after its walk of the heap (a soft port runs Scheme).
 * A number too large for a double is +inf.0 or -inf.0 (string->number,
   the reader), as in Guile 1.8.
 * dlerror is read once (dynamic-link of a missing file crashed).
@@ -281,7 +289,15 @@ WebAssembly (the browser version, SCHEME=guile_cpp of misc/wasm/Makefile)
   for the arguments of calls); the locals are declared `auto x = as_obj<T>
   (v)`, never `T* x = ...` (tools/check-roots.py lists those), the
   dangerous case being an object allocated, then filled with values which
-  allocate. car, cdr and the accessors which allocate nothing use obj_raw
+  allocate. The checker also lists `auto* x` and `T* x` from to_obj, obj_raw
+  or a function which returns an object (compile_lambda_proto and
+  get_rstate return obj_ptr, all_objects and to_obj a raw pointer: found
+  from their declarations), `auto x` from those which return a raw pointer,
+  an assignment `x = p` or `x = as_obj<T> (...)` to a raw pointer declared
+  before, alloc_raw outside the allocator and static_cast<T*> (x.to_obj ())
+  outside obj_raw and as_obj; the lines which are safe (the collector, the
+  walks of the heap which allocate nothing, a pointer whose SCM is kept)
+  say so ("not a root: ..."). car, cdr and the accessors which allocate nothing use obj_raw
   (a raw pointer). The closure and the bytecode of the VM loop are obj_ptr
   too (a collection may come before sync_gc publishes cl). The destructor
   of SCM stays trivial (a literal type; SlabPool and the arrays of SCM

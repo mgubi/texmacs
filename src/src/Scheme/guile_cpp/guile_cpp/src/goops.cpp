@@ -1589,7 +1589,7 @@ static SCM init_goops_builtins_impl() {
         if (static_cast<size_t>(N(n->slots)) > SI_VTABLE) n->slots[SI_VTABLE] = a[1].bits;
         // Redirect existing instances of `old` to point to the old-class snapshot `new`
         // (mirrors Guile 1.8 where instances hold a pointer to the malloc'd vtable data block).
-        for (Obj* cur = vm().heap().all_objects(); cur; cur = cur->gc_next) {
+        for (Obj* cur = vm().heap().all_objects(); cur; cur = cur->gc_next) {  // (not a root: the walk allocates nothing)
             if (cur->tag == ObjTag::Struct && cur != o && cur != n) {
                 auto* st = static_cast<StructObj*>(cur);
                 if (st->vtable == a[0]) st->vtable = a[1];

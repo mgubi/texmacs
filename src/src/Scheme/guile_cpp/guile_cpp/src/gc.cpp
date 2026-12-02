@@ -82,7 +82,7 @@ Heap::~Heap() {
     while (cur) {
         Obj* nxt = cur->gc_next;
         destroy_obj(cur);
-        cur = nxt;
+        cur = nxt;  // (not a root: the heap is destroyed)
     }
     head_ = nullptr;
 }
@@ -105,7 +105,7 @@ void Heap::add_permanent(SCM val) {
 
 void Heap::mark_scm(SCM x, array<Obj*>& worklist) {  // (not a root: inside the collector)
     if (!x.is_heap()) return;
-    Obj* obj = x.to_obj();
+    Obj* obj = x.to_obj();  // (not a root: inside the collector)
     if (!obj || obj->gc_mark) return;
     obj->gc_mark = 1;
     wl_push(worklist, obj);
@@ -455,17 +455,17 @@ void Heap::drain_worklist(array<Obj*>& worklist) {  // (not a root: inside the c
             SCM a = p->car;
             SCM d = p->cdr;
             if (a.is_heap()) {
-                Obj* ao = a.to_obj();
+                Obj* ao = a.to_obj();  // (not a root: inside the collector)
                 if (ao && !ao->gc_mark) {
                     ao->gc_mark = 1;
                     wl_push(worklist, ao);
                 }
             }
             if (!d.is_heap()) goto next_item;
-            Obj* dobj = d.to_obj();
+            Obj* dobj = d.to_obj();  // (not a root: inside the collector)
             if (!dobj || dobj->gc_mark) goto next_item;
             dobj->gc_mark = 1;
-            obj = dobj;
+            obj = dobj;  // (not a root: inside the collector)
         }
         trace_obj(obj, worklist);
     next_item:;
@@ -555,7 +555,7 @@ void Heap::process_guardians(array<Obj*>& worklist) {  // (not a root: inside th
         for (int i = 0; i < N(files); i++) {
             SCM f = files[i];
             if (f.is_heap()) {
-                Obj* fo = f.to_obj();
+                Obj* fo = f.to_obj();  // (not a root: inside the collector)
                 if (fo && !fo->gc_mark) {
                     fo->gc_mark = 1;
                     wl_push(worklist, fo);

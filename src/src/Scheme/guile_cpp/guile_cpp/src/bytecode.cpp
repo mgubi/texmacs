@@ -1019,7 +1019,7 @@ struct FnCompiler {
                         if (!is_pair(arg_exprs) || !is_pair(cdr(arg_exprs))) { failed = true; return false; }
                         SCM formals = car(arg_exprs);
                         SCM lbody = cdr(arg_exprs);
-                        auto* child_bc = compile_lambda_proto(formals, lbody, this);
+                        auto child_bc = compile_lambda_proto(formals, lbody, this);
                         if (!child_bc) { failed = true; return false; }
                         uint32_t cidx = add_const(SCM::from_obj(child_bc));
                         emit(enc_u24(OP_MAKE_CLOSURE, cidx));
@@ -1214,8 +1214,8 @@ struct FnCompiler {
                         for (size_t i = 0; i < static_cast<size_t>(N(inits)); ++i) {
                             if (prealloc_bcs[i]) {
                                 SCM arg_e = cdr(inits[i]);
-                                auto* child_bc = compile_lambda_proto(car(arg_e), cdr(arg_e), this,
-                                                                      SCM_BOOL_F, nullptr, prealloc_bcs[i]);
+                                auto child_bc = compile_lambda_proto(car(arg_e), cdr(arg_e), this,
+                                                                     SCM_BOOL_F, nullptr, prealloc_bcs[i]);
                                 if (!child_bc) { failed = true; return false; }
                                 uint32_t cidx = add_const(SCM::from_obj(child_bc));
                                 emit(enc_u24(OP_MAKE_CLOSURE, cidx));
@@ -1522,7 +1522,7 @@ struct FnCompiler {
         return true;
     }
 
-    static BytecodeObj* compile_lambda_proto(SCM formals, SCM body, FnCompiler* parent_c,
+    static obj_ptr<BytecodeObj> compile_lambda_proto(SCM formals, SCM body, FnCompiler* parent_c,
                                              SCM eval_clo = SCM_BOOL_F,
                                              array<OuterCekBinding>* cek_outer = nullptr,  // (not a root: points to the rooted_array of bytecode_compile_closure)
                                              BytecodeObj* prealloc_bc = nullptr) {
@@ -4224,7 +4224,7 @@ bool bytecode_compile_closure(ClosureObj* cl) {
         e = cdr(e);
     }
 
-    auto* bc = FnCompiler::compile_lambda_proto(cl->formals, expanded_body, nullptr, eval_clo, &cek_outer.a);
+    auto bc = FnCompiler::compile_lambda_proto(cl->formals, expanded_body, nullptr, eval_clo, &cek_outer.a);
     if (!bc) {
         cl->bytecode = SCM_BOOL_T; // mark uncompilable -> CEK fallback
         return false;
