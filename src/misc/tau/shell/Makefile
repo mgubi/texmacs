@@ -31,7 +31,8 @@ N        := $(W)/shell
 PREFIX   ?= /opt/homebrew
 OBJ      := obj
 
-SOURCES  := $(filter-out Tau/% Plugins/TreeSitter/%,$(shell grep -v "^\#" $(W)/sources.txt)) Plugins/Vue/vue_gui.cpp Plugins/Vue/vue_widget.cpp Plugins/Vue/vue_gpu.cpp Plugins/Vue/gpu_backend_gl.cpp Plugins/Vue/gpu_backend_wg.cpp Plugins/Vue/clay.c Plugins/Vue/vue_mac.mm Tau/tau_shell.cpp
+SOURCES  := $(filter-out Tau/% Plugins/TreeSitter/%,$(shell grep -v "^\#" $(W)/sources.txt)) Plugins/Vue/vue_gui.cpp Plugins/Vue/vue_widget.cpp Plugins/Vue/vue_gpu.cpp Plugins/Vue/gpu_backend_gl.cpp Plugins/Vue/gpu_backend_wg.cpp Plugins/Vue/clay.c Plugins/Vue/vue_mac.mm \
+  Tau/tau_link.cpp Tau/tau_shell_view.cpp Tau/tau_shell_glue.cpp Tau/tau_shell_main.cpp
 OBJECTS   = $(patsubst %,$(OBJ)/%.o,$(basename $(SOURCES)))
 
 INCLUDE_DIRS := System System/Boot System/Classes System/Files System/Link \

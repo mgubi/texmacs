@@ -11,7 +11,7 @@
 #include "vue_gui.hpp"
 
 // The window of TeXmacs which is current. The shell of Tau (misc/tau/shell)
-// has Vue without the windows of TeXmacs: its one window (tau_shell.cpp)
+// has Vue without the windows of TeXmacs: its one window (tau_shell_main.cpp)
 #ifdef TAU_SHELL
 widget tau_shell_window ();
 #define VUE_CURRENT_WINDOW tau_shell_window ()

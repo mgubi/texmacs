@@ -1368,7 +1368,7 @@ from 16 to 1024 pixels. As in the page of TeXmacs Vue
   commands has a number for each boldness.
 - **The renderer in C++** (2026-10-16). The plan: the core in the worker
   draws its own commands with the renderer of the shell (`vue_gpu.cpp`,
-  protocol 3 replayed as `tau_shell.cpp` does), on a WebGL 2 context of the
+  protocol 3 replayed as `tau_shell_view.cpp` does), on a WebGL 2 context of the
   worker, and gives the page what it drew; one renderer for the shell and
   the page, its glyphs and pictures kept in the core (which can forget a
   picture and draw it again). `gl.mjs` stays, for the cores built without
@@ -1381,7 +1381,7 @@ from 16 to 1024 pixels. As in the page of TeXmacs Vue
   coverage (the atlas) and a moved rectangle into a target and reads them
   back, right in Firefox and Safari 26 (the browser test "the GPU renderer
   of the core"). The commands of the views are drawn so in the worker
-  (`replay-bench.mjs --native`, `tau_gpu_frame`: as `tau_shell.cpp` draws
+  (`replay-bench.mjs --native`, `tau_gpu_frame`: as `tau_shell_view.cpp` draws
   them, into a target of each view).
   The user manual, ms a frame (shift + calls + the GPU waited for, a pixel
   read back), two runs each (a target of each view shifted, not shown):
@@ -1398,7 +1398,7 @@ from 16 to 1024 pixels. As in the page of TeXmacs Vue
   it, and Safari copies all of a texture which changes so (as it did with
   the atlas of the 2D canvas); and each of them ended a batch (50 draws a
   view). `gpu_place_coverage` puts all of them first: one draw a frame, the
-  shell too (`tau_shell.cpp`).
+  shell too (`tau_shell_view.cpp`).
 - **Shown** (`?coregl`, 2026-10-16): the worker draws each view into its
   target and gives the page what changed, as an ImageBitmap with the
   message of the frame in place of the commands (`gpu_show_part`: the
@@ -1553,7 +1553,7 @@ from 16 to 1024 pixels. As in the page of TeXmacs Vue
   events (7000 lines) serves as it is. Or the page itself in a web view,
   which is days and keeps the interface which exists.
 
-- **Vue for the interface** (chosen 2026-10-13; `src/Tau/tau_shell.cpp`,
+- **Vue for the interface** (chosen 2026-10-13; `src/Tau/tau_shell_*.cpp`,
   `misc/tau/shell`). The widgets of TeXmacs (`widget.hpp`), which Vue
   implements, are what `menu-widget.scm` made and what the serialiser of
   Tau describes instead: a description is made into widgets node by
@@ -1880,11 +1880,44 @@ in `check-master`: what Scheme writes for the page) and
 `misc/tau/native/Makefile`: the native core without the shell and without
 a display, driven by the messages of the shell).
 
-Not done yet: the desktop shell (`tau_shell.cpp`) still builds its menus
-and dialogs from the JSON in C++. Moving them to the Scheme of the shell
-(which has the `widget-*` primitives of the glue) needs its tests
-(`shell-test.mjs`), which open windows: under the dummy video driver of
+**The desktop shell** (`src/Tau/tau_shell.hpp` lists its files) has
+the kernel of Scheme of TeXmacs (`init-s7-kernel.scm`, without the
+editor) and makes its interface there, in `TeXmacs/progs/tau-shell/`:
+
+- `shell-menus.scm`: a description of the core (the same JSON as for the
+  page) made into the widgets of TeXmacs (`widget-hmenu`,
+  `widget-menu-button`, `widget-input`...), with closures which say the
+  numbers of the actions and the answers to the core; a submenu asks for
+  its contents when it opens and waits for them a little.
+- `shell-chrome.scm`: the parts of the window (with the logo of Tau before
+  the menus), the tools which take the keyboard, the parts which are sent
+  again, the dialogs, the menu of a view, the tooltips, the files.
+- `shell-panes.scm`: the places of the core as panes side by side, the
+  pane which has the keyboard, the documents as tabs.
+- `shell-messages.scm`: what each message of the core does
+  (`shell-message`, which the C++ calls with the JSON as data).
+- `shell-stubs.scm`: what Vue asks of the editor, which is in the core.
+
+| File | What |
+|---|---|
+| `tau_link.cpp` | the core as a process: its pipes, the threads which read and write them, the frames, the contents of a submenu waited for, the end and the start again. Nothing of TeXmacs: the system, SDL and the standard library |
+| `tau_shell_view.cpp` | a view of the core: a canvas of Vue which shows its pixels or replays its commands on the GPU, and sends the keys, the pointer, the wheel and the scroll bars, one request with the core at a time |
+| `tau_shell_glue.cpp` | the primitives of the Scheme of the shell (`shell-say`, `shell-expand`, `shell-view-new`, `shell-slot`, `shell-frame-set`, `shell-window`...), and the JSON of the core as data of Scheme (`json_to_tree`) |
+| `tau_shell_main.cpp` | the window, the turn of the loop of Vue, the frames given to the views and to Scheme, a core which is busy, the quit |
+
+The views stay in C++ (they are what is fast), as do the process, a busy
+core (pings, the footer which says "Working") and the end. In lines:
+`tau_shell.cpp` had 2668; the C++ of the shell has 2557 in six files
+(`tau_shell_glue.cpp`, 733, is mostly the checks of the arguments of its
+primitives), and its Scheme 914. `shell-test.mjs` (`make shell-check` in
+`misc/tau/shell/Makefile`) opens windows: under the dummy video driver of
 SDL the scripted events do not reach them.
+
+The trial program (`misc/tau/native/tau_trial.cpp`) keeps its own reader
+of the frames: it links nothing of TeXmacs and measures the transport, and
+the queue of `tau_link.cpp` (paints dropped when a whole one follows,
+frames put aside while a submenu is waited for) would change what it
+measures.
 
 ## Order of the work
 

@@ -11,7 +11,7 @@
 * A trial (docs/tau-design.md, "On the desktop"). In the page the core is in
 * a worker and its messages are those of the worker. Built for the machine
 * (misc/tau/native/Makefile) it is a process of its own, started by the
-* program which has the windows (src/Tau/tau_shell.cpp, built by
+* program which has the windows (src/Tau/tau_shell_main.cpp, built by
 * misc/tau/shell/Makefile), and the same messages go over two pipes:
 *
 * - what the other side says comes on the standard input, a line for each
@@ -65,7 +65,7 @@
 #include "typesetter.hpp" // edit_profile_now
 
 // the version of the messages: the shell says nothing to a core which has
-// another one (tau_shell.cpp)
+// another one (tau_link.cpp)
 #define TAU_PROTOCOL 3
 
 // the messages of the other side, as the worker of the page calls them
@@ -94,7 +94,7 @@ static int  in_fd= 0;         // what the other side says (see the loop)
 // Asked to end by a signal (see the loop)
 static volatile sig_atomic_t stop_asked= 0;
 
-// The largest frame: the other side takes none larger (tau_shell.cpp)
+// The largest frame: the other side takes none larger (tau_link.cpp)
 #define TAU_FRAME_MAX ((size_t) 1 << 30)
 
 static int

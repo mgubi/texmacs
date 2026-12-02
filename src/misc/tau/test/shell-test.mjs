@@ -1,4 +1,4 @@
-// The desktop program of Tau (src/Tau/tau_shell.cpp) with its core
+// The desktop program of Tau (src/Tau/tau_shell_main.cpp) with its core
 // (src/Tau/tau_native.cpp): what the two processes do together, and when
 // one of them fails. Each test starts the shell with a script of Vue
 // (TEXMACS_VUE_SCRIPT: the keys, the clicks, the waits) and a command of

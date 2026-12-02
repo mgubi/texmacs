@@ -12,7 +12,7 @@
 # of the page, built for the machine, which talks to another process over
 # pipes (src/Tau/tau_native.cpp), and a window of SDL which is that other
 # process (tau_trial.cpp: no menus, to try and measure the transport;
-# the program of Tau is src/Tau/tau_shell.cpp, misc/tau/shell). From the top of the source tree:
+# the program of Tau is src/Tau/tau_shell_main.cpp, misc/tau/shell). From the top of the source tree:
 #
 #   mkdir -p build-tau-native
 #   make -C build-tau-native -f ../misc/tau/native/Makefile -j8

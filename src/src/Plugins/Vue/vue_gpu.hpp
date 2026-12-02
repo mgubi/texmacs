@@ -124,7 +124,7 @@ void gpu_sync_picture (picture p);
 // a glyph given as its coverage (a byte a pixel, rows from the top), kept
 // in the atlas under key and drawn with its top left corner at the device
 // pixel (left, top) in the colour c: the commands of the core of Tau
-// (tau_shell.cpp); false when ren is not a renderer of the GPU
+// (tau_shell_view.cpp); false when ren is not a renderer of the GPU
 bool gpu_draw_coverage (renderer ren, int key, int w, int h,
                         const unsigned char* cov, int left, int top, color c);
 // a transformation (the matrix which set_transformation computes: in the

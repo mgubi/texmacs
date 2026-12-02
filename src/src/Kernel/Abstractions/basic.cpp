@@ -469,7 +469,7 @@ default_look_and_feel_impl () {
   // In the browser, that of the platform of the browser (web-pre.js), so
   // that the shortcuts of TeXmacs and of the browser agree (Cmd+V on a
   // Mac); the core of Tau on the desktop is told in the same way by the
-  // program which has the windows and knows the machine (tau_shell.cpp)
+  // program which has the windows and knows the machine (tau_link.cpp)
   string web= get_env ("TEXMACS_WEB_PLATFORM");
   if (web == "macos") return "macos";
   if (web == "windows") return "windows";

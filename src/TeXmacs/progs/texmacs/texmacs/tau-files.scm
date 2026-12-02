@@ -206,7 +206,7 @@
 ;; The preferences of the interface, on the desktop
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; The program which has the windows (tau_shell.cpp) is another process:
+;; The program which has the windows (tau_shell_main.cpp) is another process:
 ;; the preferences are here, and those which it reads are said to it, all
 ;; when it asks (tau-say-preferences) and each when it changes.
 

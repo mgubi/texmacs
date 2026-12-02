@@ -14,7 +14,7 @@
 ;; The first part of the initialization of TeXmacs on s7 (init-s7.scm): it
 ;; sets up s7, loads the module system and the kernel's compatibility module,
 ;; then the common init-kernel.scm. The desktop program of Tau, which has no
-;; editor (src/Tau/tau_shell.cpp), loads only this.
+;; editor (src/Tau/tau_shell_main.cpp), loads only this.
 
 (define boot-start (texmacs-time))
 

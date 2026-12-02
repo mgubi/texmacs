@@ -1088,7 +1088,7 @@ texmacs_entrypoint (int argc, char** argv) {
 //  test_environments ();
 //#endif
 #ifdef TAU_SHELL
-  // the desktop program of Tau (src/Tau/tau_shell.cpp): the interface
+  // the desktop program of Tau (src/Tau/tau_shell_main.cpp): the interface
   // only, the editor is in another process
   void tau_shell_main (int argc, char** argv);
   start_scheme (argc, argv, tau_shell_main);

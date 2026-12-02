@@ -69,7 +69,7 @@ tau_gpu_check () {
 
 /******************************************************************************
 * The commands of the views drawn in the worker, as the shell draws them
-* (tau_shell.cpp, commands), into a target of each view, which a scroll
+* (tau_shell_view.cpp, commands), into a target of each view, which a scroll
 * shifts as the core shifts its pixels (the rectangle which the core says
 * is drawn has a margin which the commands do not draw: the pixels which
 * were there, shifted). The rectangle alone goes to the page, which puts it

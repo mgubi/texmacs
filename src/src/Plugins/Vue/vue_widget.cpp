@@ -218,7 +218,7 @@ public:
     show_context_menu (make_menu_widget (eval ("'(vertical (link texmacs-popup-menu))")), x, y);
 #else
     // (in the shell of Tau the menu is the core's, which is asked for it
-    // and shown where the pointer is: tau_shell.cpp)
+    // and shown where the pointer is: tau_shell_glue.cpp)
     void tau_shell_footer_popup ();
     tau_shell_footer_popup ();
 #endif
@@ -6546,7 +6546,7 @@ footer_menu (object& current, vue_widget& w, string menu, object key) {
 }
 
 #ifdef TAU_SHELL
-// The shell of Tau (src/Tau/tau_shell.cpp) has the menus of the footer
+// The shell of Tau (TeXmacs/progs/tau-shell) has the menus of the footer
 // from the core, made into widgets: they are given here, with whether the
 // footer shows them. And the room which the tags have, for the core.
 void
