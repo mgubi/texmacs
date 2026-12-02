@@ -704,10 +704,9 @@ contentP (tmscm t) {
 
 bool
 tmscm_is_path (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_int (tmscm_car (p)) &&
-    tmscm_is_path (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_int (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_PATH(p,arg,rout) \
@@ -987,15 +986,14 @@ typedef hashmap<string,string> table_string_string;
 
 bool
 tmscm_is_table_string_string (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else if (!tmscm_is_pair (p)) return false;
-  else {
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  for (; tmscm_is_pair (p); p= tmscm_cdr (p)) {
     tmscm f= tmscm_car (p);
-    return tmscm_is_pair (f) &&
-    tmscm_is_string (tmscm_car (f)) &&
-    tmscm_is_string (tmscm_cdr (f)) &&
-    tmscm_is_table_string_string (tmscm_cdr (p));
+    if (!(tmscm_is_pair (f) &&
+          tmscm_is_string (tmscm_car (f)) &&
+          tmscm_is_string (tmscm_cdr (f)))) return false;
   }
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_TABLE_STRING_STRING(p,arg,rout) \
@@ -1053,10 +1051,9 @@ typedef array<array<array<double> > > array_array_array_double;
 
 static bool
 tmscm_is_array_int (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_int (tmscm_car (p)) &&
-    tmscm_is_array_int (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_int (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_INT(p,arg,rout) \
@@ -1093,10 +1090,9 @@ tmscm_to_array_int (tmscm p) {
 /* NOTE: not yet needed
 static bool
 tmscm_is_array_SI (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_SI (tmscm_car (p)) &&
-    tmscm_is_array_SI (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_SI (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_SI(p,arg,rout) \
@@ -1128,19 +1124,17 @@ tmscm_to_array_SI (tmscm p) {
 
 /* static */ bool
 tmscm_is_array_string (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) && 
-    tmscm_is_string (tmscm_car (p)) &&
-    tmscm_is_array_string (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_string (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 
 /* static */ bool
 tmscm_is_array_double (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_double (tmscm_car (p)) &&
-    tmscm_is_array_double (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_double (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_DOUBLE(p,arg,rout) \
@@ -1171,10 +1165,9 @@ tmscm_to_array_double (tmscm p) {
 
 static bool
 tmscm_is_array_array_double (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_array_double (tmscm_car (p)) &&
-    tmscm_is_array_array_double (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_array_double (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_ARRAY_DOUBLE(p,arg,rout) \
@@ -1205,10 +1198,9 @@ tmscm_to_array_array_double (tmscm p) {
 
 static bool
 tmscm_is_array_array_array_double (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_array_array_double (tmscm_car (p)) &&
-    tmscm_is_array_array_array_double (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_array_array_double (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_ARRAY_ARRAY_DOUBLE(p,arg,rout) \
@@ -1270,10 +1262,9 @@ tmscm_to_array_string (tmscm p) {
 
 static bool
 tmscm_is_array_tree (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) && 
-    tmscm_is_tree (tmscm_car (p)) &&
-    tmscm_is_array_tree (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_tree (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_TREE(p,arg,rout) \
@@ -1304,10 +1295,9 @@ tmscm_to_array_tree (tmscm p) {
 
 static bool
 tmscm_is_array_widget (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_widget (tmscm_car (p)) &&
-    tmscm_is_array_widget (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_widget (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_WIDGET(p,arg,rout) \
@@ -1338,10 +1328,9 @@ tmscm_to_array_widget (tmscm p) {
 
 static bool
 tmscm_is_array_url (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_url (tmscm_car (p)) &&
-    tmscm_is_array_url (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_url (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 
@@ -1373,10 +1362,9 @@ tmscm_to_array_url (tmscm p) {
 
 static bool
 tmscm_is_array_patch (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_patch (tmscm_car (p)) &&
-    tmscm_is_array_patch (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_patch (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 
@@ -1408,10 +1396,9 @@ tmscm_to_array_patch (tmscm p) {
 
 static bool
 tmscm_is_array_path (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_path (tmscm_car (p)) &&
-    tmscm_is_array_path (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_path (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_PATH(p,arg,rout) \
@@ -1448,10 +1435,9 @@ typedef list<string> list_string;
 
 bool
 tmscm_is_list_string (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_string (tmscm_car (p)) &&
-    tmscm_is_list_string (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_string (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_LIST_STRING(p,arg,rout) \
@@ -1484,10 +1470,9 @@ typedef list<tree> list_tree;
 
 bool
 tmscm_is_list_tree (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_tree (tmscm_car (p)) &&
-    tmscm_is_list_tree (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_tree (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_LIST_TREE(p,arg,rout) \
