@@ -2452,6 +2452,9 @@ core_alive (int& status, bool& known) {
 
 static void
 shell_turn () {
+  // the delayed commands of the Scheme of the shell (the scripts of the
+  // tests, gui_test_start), which the server runs in TeXmacs
+  exec_pending_commands ();
   busy_check ();
   footer_budget ();
   if (focus_pending) {
@@ -2576,6 +2579,11 @@ tau_shell_defaults (const char* argv0) {
 void
 tau_shell_main (int argc, char** argv) {
   initialize_scheme ();
+  // The kernel of the Scheme of TeXmacs (its modules, tm-define, the
+  // markup of the interface), without the editor, which is in the core:
+  // what the scripts of the tests are run by (check gui-script, started by
+  // gui_test_start), and where the interface of the shell is to be written
+  exec_file ("$TEXMACS_PATH/progs/init-s7-kernel.scm");
   // what Vue asks of Scheme, which is in the core here
   eval ("(begin"
         " (define (lazy-initialize-force) #t)"
