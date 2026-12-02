@@ -32,8 +32,8 @@ void VM::init_regex() {
                 rest = cdr(rest);
             }
         }
-        auto* rx = heap_.alloc<RegexpObj>();
-        StringObj* psv_o = as_obj<StringObj>(a[0]); const char* psv = psv_o->chars(); size_t psv_n = psv_o->len;
+        auto rx = heap_.alloc<RegexpObj>();
+        auto psv_o = as_obj<StringObj>(a[0]); const char* psv = psv_o->chars(); size_t psv_n = psv_o->len;
         if (view_find(psv, psv_n, '\0') != static_cast<size_t>(-1)) {
             misc_error("make-regexp", "string contains #\\nul character: ~S", list1(a[0]));
         }
@@ -52,8 +52,8 @@ void VM::init_regex() {
     define_proc("regexp-exec", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_regexp(a[0])) wrong_type_arg("regexp-exec", 1, a[0], "regexp");
         if (!is_string(a[1])) wrong_type_arg("regexp-exec", 2, a[1], "string");
-        auto* rx = as_obj<RegexpObj>(a[0]);
-        StringObj* sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto rx = as_obj<RegexpObj>(a[0]);
+        auto sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         if (view_find(sv, sv_n, '\0') != static_cast<size_t>(-1)) {
             misc_error("regexp-exec", "string contains #\\nul character: ~S", list1(a[1]));
         }
@@ -72,7 +72,7 @@ void VM::init_regex() {
             error(make_symbol("regular-expression-syntax"), "regexp-exec", errbuf, SCM_EOL);
         }
         // Guile 1.8.8 match vector: #(original-string (start0 . end0) (start1 . end1) ...)
-        auto* vec = heap_.alloc<VectorObj>(nmatch + 1, SCM_BOOL_F);
+        auto vec = heap_.alloc<VectorObj>(nmatch + 1, SCM_BOOL_F);
         vec->elts[0] = a[1];
         for (size_t i = 0; i < nmatch; ++i) {
             if (matches[i].rm_so >= 0) {

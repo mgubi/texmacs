@@ -210,10 +210,10 @@ static SCM copy_tree_rec(SCM obj, hashset<SCM>& visiting, int depth) {  // (not 
             vm().error(vm().sym_syntax_error, "copy-tree", "Bad expression: circular vector");
         }
         visiting->insert(obj);
-        auto* vec = as_obj<VectorObj>(obj);
+        auto vec = as_obj<VectorObj>(obj);
         size_t n = static_cast<size_t>(N(vec->elts));
         SCM nv = vm().make_vector(n, SCM_UNSPECIFIED);
-        auto* nvec = as_obj<VectorObj>(nv);
+        auto nvec = as_obj<VectorObj>(nv);
         for (size_t i = 0; i < n; ++i) {
             nvec->elts[i] = copy_tree_rec(vec->elts[i], visiting, depth + 1);
         }

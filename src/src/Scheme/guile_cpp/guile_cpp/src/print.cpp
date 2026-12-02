@@ -236,7 +236,7 @@ void print_obj(SCM obj, SCM port_scm, PortObj* p, bool display_mode, int depth) 
         }
         SCM vt = st->vtable;
         if (is_struct(vt)) {
-            auto* vto = as_obj<StructObj>(vt);
+            auto vto = as_obj<StructObj>(vt);
             if (static_cast<size_t>(N(vto->slots)) > VTABLE_INDEX_PRINTER) {
                 SCM printer = SCM(vto->slots[VTABLE_INDEX_PRINTER]);
                 if (vm().is_procedure(printer)) {

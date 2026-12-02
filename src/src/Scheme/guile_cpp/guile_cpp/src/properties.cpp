@@ -186,7 +186,7 @@ SCM VM::procedure_properties(SCM proc) {
         return head;
     }
     if (is_subr(proc)) {
-        auto* s = as_obj<SubrObj>(proc);
+        auto s = as_obj<SubrObj>(proc);
         SCM p = s->props;
         // Ensure arity and name are present if queried
         if (scm_assq(sym_name, p).is_false() && !(N(s->name) == 0)) {
@@ -199,7 +199,7 @@ SCM VM::procedure_properties(SCM proc) {
         return p;
     }
     if (is_closure(proc)) {
-        auto* c = as_obj<ClosureObj>(proc);
+        auto c = as_obj<ClosureObj>(proc);
         SCM p = c->props;
         SCM sym_arity = make_symbol("arity");
         if (scm_assq(sym_arity, p).is_false()) {
@@ -320,7 +320,7 @@ void VM::init_properties() {
     define_proc("procedure-source", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_procedure(a[0])) wrong_type_arg("procedure-source", 1, a[0], "procedure");
         if (is_closure(a[0])) {
-            auto* c = as_obj<ClosureObj>(a[0]);
+            auto c = as_obj<ClosureObj>(a[0]);
             return cons(sym_lambda, cons(c->formals, c->body));
         }
         return SCM_BOOL_F;
@@ -369,7 +369,7 @@ void VM::init_properties() {
     define_proc("add-hook!", 2, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_hook(a[0])) wrong_type_arg("add-hook!", 1, a[0], "hook");
         if (!is_procedure(a[1])) wrong_type_arg("add-hook!", 2, a[1], "procedure");
-        auto* hk = as_obj<HookObj>(a[0]);
+        auto hk = as_obj<HookObj>(a[0]);
         // Check procedure arity compatibility with hook arity
         if (is_closure(a[1])) {
             int req = 0; bool rst = false;
@@ -380,7 +380,7 @@ void VM::init_properties() {
                 wrong_type_arg("add-hook!", 2, a[1], "procedure with matching arity");
             }
         } else if (is_subr(a[1])) {
-            auto* s = as_obj<SubrObj>(a[1]);
+            auto s = as_obj<SubrObj>(a[1]);
             if (hk->arity < s->req || (!s->rst && hk->arity > s->req + s->opt)) {
                 wrong_type_arg("add-hook!", 2, a[1], "procedure with matching arity");
             }
@@ -407,7 +407,7 @@ void VM::init_properties() {
     });
     define_proc("remove-hook!", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_hook(a[0])) wrong_type_arg("remove-hook!", 1, a[0], "hook");
-        auto* hk = as_obj<HookObj>(a[0]);
+        auto hk = as_obj<HookObj>(a[0]);
         SCM cur = hk->procs, head = SCM_EOL, tail = SCM_EOL;
         while (is_pair(cur)) {
             if (car(cur) != a[1]) {
@@ -431,7 +431,7 @@ void VM::init_properties() {
     });
     define_proc("run-hook", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_hook(a[0])) wrong_type_arg("run-hook", 1, a[0], "hook");
-        auto* hk = as_obj<HookObj>(a[0]);
+        auto hk = as_obj<HookObj>(a[0]);
         SCM arg_list = nargs > 1 ? a[1] : SCM_EOL;
         if (scm_ilength(arg_list) != hk->arity) {
             misc_error("run-hook", "Hook ~S requires ~A arguments", list2(a[0], make_integer(hk->arity)));
@@ -470,7 +470,7 @@ void VM::init_properties() {
     });
     define_proc("destroy-guardian!", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_guardian(a[0])) wrong_type_arg("destroy-guardian!", 1, a[0], "guardian");
-        auto* g = as_obj<GuardianObj>(a[0]);
+        auto g = as_obj<GuardianObj>(a[0]);
         g->destroyed = true;
         gcpp_clear(g->live);
         return SCM_UNSPECIFIED;
@@ -482,14 +482,14 @@ void VM::init_properties() {
     });
     define_proc("try-arbiter", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_arbiter(a[0])) wrong_type_arg("try-arbiter", 1, a[0], "arbiter");
-        auto* ar = as_obj<ArbiterObj>(a[0]);
+        auto ar = as_obj<ArbiterObj>(a[0]);
         if (ar->locked) return SCM_BOOL_F;
         ar->locked = true;
         return SCM_BOOL_T;
     });
     define_proc("release-arbiter", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_arbiter(a[0])) wrong_type_arg("release-arbiter", 1, a[0], "arbiter");
-        auto* ar = as_obj<ArbiterObj>(a[0]);
+        auto ar = as_obj<ArbiterObj>(a[0]);
         if (!ar->locked) return SCM_BOOL_F;
         ar->locked = false;
         return SCM_BOOL_T;

@@ -8,7 +8,7 @@ namespace {
 void env_notify(SCM env_scm);
 
 SCM env_add_observer(SCM env_scm, SCM proc_or_parent, bool weak) {
-    auto* en = as_obj<EnvironmentObj>(env_scm);
+    auto en = as_obj<EnvironmentObj>(env_scm);
     SCM tok = vm().heap().alloc_scm<ObserverObj>(env_scm, proc_or_parent, weak);
     if (weak) (en->weak_observers << tok);
     else (en->strong_observers << tok);
@@ -17,11 +17,11 @@ SCM env_add_observer(SCM env_scm, SCM proc_or_parent, bool weak) {
 
 void env_remove_observer(SCM tok_scm) {
     if (!is_observer(tok_scm)) return;
-    auto* obs = as_obj<ObserverObj>(tok_scm);
+    auto obs = as_obj<ObserverObj>(tok_scm);
     if (!obs->active) return;
     obs->active = false;
     if (is_environment(obs->env)) {
-        auto* en = as_obj<EnvironmentObj>(obs->env);
+        auto en = as_obj<EnvironmentObj>(obs->env);
         auto& vec = obs->weak ? en->weak_observers : en->strong_observers;
         vec = array_remove(vec, tok_scm);
     }
@@ -31,7 +31,7 @@ void env_remove_observer(SCM tok_scm) {
 
 void env_notify(SCM env_scm) {
     if (!is_environment(env_scm)) return;
-    auto* en = as_obj<EnvironmentObj>(env_scm);
+    auto en = as_obj<EnvironmentObj>(env_scm);
     // Snapshot active observers so mutations during callbacks don't invalidate iteration
     ScmRootVec snapshot(vm().heap());
     for (SCM o : en->strong_observers) (snapshot << o);
@@ -45,7 +45,7 @@ void env_notify(SCM env_scm) {
     for (size_t i = 0; i < static_cast<size_t>(N(snapshot)); ++i) {
         SCM o = snapshot[i];
         if (!is_observer(o)) continue;
-        auto* obs = as_obj<ObserverObj>(o);
+        auto obs = as_obj<ObserverObj>(o);
         if (!obs->active) continue;
         try {
             if (is_environment(obs->proc)) {
@@ -99,7 +99,7 @@ bool export_allows(SCM sig, SCM sym) {
 }
 
 SCM env_cell_opt(SCM env_scm, SCM sym, bool for_write) {
-    auto* en = as_obj<EnvironmentObj>(env_scm);
+    auto en = as_obj<EnvironmentObj>(env_scm);
     switch (en->env_kind) {
     case EnvKind::Leaf: {
         SCM handle = hash_get_handle(en->table, sym, 0);
@@ -143,7 +143,7 @@ SCM env_ref_opt(SCM env_scm, SCM sym) {
 }
 
 void env_define_op(SCM env_scm, SCM sym, SCM val) {
-    auto* en = as_obj<EnvironmentObj>(env_scm);
+    auto en = as_obj<EnvironmentObj>(env_scm);
     switch (en->env_kind) {
     case EnvKind::Leaf: {
         // Always allocate a FRESH cell pair on define!
@@ -162,7 +162,7 @@ void env_define_op(SCM env_scm, SCM sym, SCM val) {
 }
 
 void env_undefine_op(SCM env_scm, SCM sym) {
-    auto* en = as_obj<EnvironmentObj>(env_scm);
+    auto en = as_obj<EnvironmentObj>(env_scm);
     switch (en->env_kind) {
     case EnvKind::Leaf: {
         SCM handle = hash_get_handle(en->table, sym, 0);
@@ -194,14 +194,14 @@ struct EnvBinding {
 };
 
 void env_collect_bindings(SCM env_scm, array<EnvBinding>& out, array<SCM>& seen) {  // (not a root: a parameter, the container of the caller)
-    auto* en = as_obj<EnvironmentObj>(env_scm);
+    auto en = as_obj<EnvironmentObj>(env_scm);
     auto has_seen = [&](SCM sym) {
         for (SCM s : seen) if (s == sym) return true;
         return false;
     };
     switch (en->env_kind) {
     case EnvKind::Leaf: {
-        auto* ht = as_obj<HashTableObj>(en->table);
+        auto ht = as_obj<HashTableObj>(en->table);
         for (SCM b : ht->buckets) {
             SCM p = b;
             while (is_pair(p)) {
@@ -337,7 +337,7 @@ void VM::init_environments() {
 
     // Leaf environments
     def_doc("make-leaf-environment", 0, 0, false, [this](const SCM*, size_t) -> SCM {
-        auto* en = heap_.alloc<EnvironmentObj>(EnvKind::Leaf);
+        auto en = heap_.alloc<EnvironmentObj>(EnvKind::Leaf);
         en->table = make_hashtable(31);
         return SCM::from_obj(en);
     }, "Create a new leaf environment, containing no bindings.");
@@ -350,7 +350,7 @@ void VM::init_environments() {
     def_doc("make-eval-environment", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_environment(a[0])) wrong_type_arg("make-eval-environment", 1, a[0], "environment");
         if (!is_environment(a[1])) wrong_type_arg("make-eval-environment", 2, a[1], "environment");
-        auto* en = heap_.alloc<EnvironmentObj>(EnvKind::Eval);
+        auto en = heap_.alloc<EnvironmentObj>(EnvKind::Eval);
         en->local = a[0];
         en->imported = a[1];
         SCM self = SCM::from_obj(en);
@@ -375,7 +375,7 @@ void VM::init_environments() {
             wrong_type_arg("eval-environment-set-local!", 1, a[0], "eval-environment");
         }
         if (!is_environment(a[1])) wrong_type_arg("eval-environment-set-local!", 2, a[1], "environment");
-        auto* en = as_obj<EnvironmentObj>(a[0]);
+        auto en = as_obj<EnvironmentObj>(a[0]);
         env_remove_observer(en->child_obs_1);
         en->local = a[1];
         en->child_obs_1 = env_add_observer(a[1], a[0], true);
@@ -395,7 +395,7 @@ void VM::init_environments() {
             wrong_type_arg("eval-environment-set-imported!", 1, a[0], "eval-environment");
         }
         if (!is_environment(a[1])) wrong_type_arg("eval-environment-set-imported!", 2, a[1], "environment");
-        auto* en = as_obj<EnvironmentObj>(a[0]);
+        auto en = as_obj<EnvironmentObj>(a[0]);
         env_remove_observer(en->child_obs_2);
         en->imported = a[1];
         en->child_obs_2 = env_add_observer(a[1], a[0], true);
@@ -411,7 +411,7 @@ void VM::init_environments() {
             cur = cdr(cur);
         }
         if (!cur.is_null()) wrong_type_arg("make-import-environment", 1, a[0], "list of environments");
-        auto* en = heap_.alloc<EnvironmentObj>(EnvKind::Import);
+        auto en = heap_.alloc<EnvironmentObj>(EnvKind::Import);
         en->local = scm_list_copy(a[0]);
         en->imported = a[1];
         SCM self = SCM::from_obj(en);
@@ -440,7 +440,7 @@ void VM::init_environments() {
         if (!is_environment(a[0]) || as_obj<EnvironmentObj>(a[0])->env_kind != EnvKind::Import) {
             wrong_type_arg("import-environment-set-imports!", 1, a[0], "import-environment");
         }
-        auto* en = as_obj<EnvironmentObj>(a[0]);
+        auto en = as_obj<EnvironmentObj>(a[0]);
         SCM old = en->child_obs_2;
         while (is_pair(old)) { env_remove_observer(car(old)); old = cdr(old); }
         en->local = scm_list_copy(a[1]);
@@ -458,7 +458,7 @@ void VM::init_environments() {
     // Export environments
     def_doc("make-export-environment", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_environment(a[0])) wrong_type_arg("make-export-environment", 1, a[0], "environment");
-        auto* en = heap_.alloc<EnvironmentObj>(EnvKind::Export);
+        auto en = heap_.alloc<EnvironmentObj>(EnvKind::Export);
         en->local = a[0];
         en->imported = a[1];
         SCM self = SCM::from_obj(en);
@@ -482,7 +482,7 @@ void VM::init_environments() {
             wrong_type_arg("export-environment-set-private!", 1, a[0], "export-environment");
         }
         if (!is_environment(a[1])) wrong_type_arg("export-environment-set-private!", 2, a[1], "environment");
-        auto* en = as_obj<EnvironmentObj>(a[0]);
+        auto en = as_obj<EnvironmentObj>(a[0]);
         env_remove_observer(en->child_obs_1);
         en->local = a[1];
         en->child_obs_1 = env_add_observer(a[1], a[0], true);

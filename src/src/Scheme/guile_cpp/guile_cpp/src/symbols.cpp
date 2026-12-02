@@ -21,7 +21,7 @@ SCM VM::make_uninterned_symbol(string name) {
 
 SCM VM::make_keyword(SCM sym) {
     if (!is_symbol(sym)) wrong_type_arg("symbol->keyword", 1, sym, "symbol");
-    auto* so = as_obj<SymbolObj>(sym);
+    auto so = as_obj<SymbolObj>(sym);
     if (so->keyword.is_false()) {
         so->keyword = heap_.alloc_scm<KeywordObj>(sym);
     }

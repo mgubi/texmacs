@@ -842,12 +842,12 @@ inline bool is_dynamic_state(SCM x) noexcept { return is_a<DynamicStateObj>(x, O
 inline bool is_hashtable(SCM x) noexcept { return is_a<HashTableObj>(x, ObjTag::HashTable); }
 inline bool is_struct(SCM x) noexcept { return is_a<StructObj>(x, ObjTag::Struct); }
 inline uint32_t struct_class_flags(SCM cls) noexcept {
-    return is_struct(cls) ? as_obj<StructObj>(cls)->vtable_flags : 0u;
+    return is_struct(cls) ? obj_raw<StructObj>(cls)->vtable_flags : 0u;
 }
 inline uint32_t obj_class_flags(SCM obj) noexcept {
     if (!is_struct(obj)) return 0u;
-    SCM vt = as_obj<StructObj>(obj)->vtable;
-    return is_struct(vt) ? as_obj<StructObj>(vt)->vtable_flags : 0u;
+    SCM vt = obj_raw<StructObj>(obj)->vtable;
+    return is_struct(vt) ? obj_raw<StructObj>(vt)->vtable_flags : 0u;
 }
 inline bool is_goops_instance(SCM x) noexcept {
     return is_struct(x) && ((obj_class_flags(x) & CLASSF_GOOPS) != 0);
@@ -883,10 +883,10 @@ inline bool is_number(SCM x) noexcept {
     return x.is_fixnum() || is_bignum(x) || is_fraction(x) || is_real_obj(x) || is_complex_obj(x);
 }
 
-inline SCM car(SCM x) noexcept { return as_obj<PairObj>(x)->car; }
-inline SCM cdr(SCM x) noexcept { return as_obj<PairObj>(x)->cdr; }
-inline void set_car(SCM x, SCM v) noexcept { as_obj<PairObj>(x)->car = v; }
-inline void set_cdr(SCM x, SCM v) noexcept { as_obj<PairObj>(x)->cdr = v; }
+inline SCM car(SCM x) noexcept { return obj_raw<PairObj>(x)->car; }
+inline SCM cdr(SCM x) noexcept { return obj_raw<PairObj>(x)->cdr; }
+inline void set_car(SCM x, SCM v) noexcept { obj_raw<PairObj>(x)->car = v; }
+inline void set_cdr(SCM x, SCM v) noexcept { obj_raw<PairObj>(x)->cdr = v; }
 
 // C++ exception used for Scheme throw & error propagation
 struct SchemeThrow {

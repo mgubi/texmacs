@@ -14,7 +14,7 @@ void VM::init_sort() {
             if (!f.is_null()) rst = true;
             if (req > 2 || (!rst && req < 2)) wrong_type_arg(subr, 2, less, "2-argument procedure");
         } else if (is_subr(less)) {
-            auto* s = as_obj<SubrObj>(less);
+            auto s = as_obj<SubrObj>(less);
             if (s->req > 2 || (!s->rst && s->req + s->opt < 2)) wrong_type_arg(subr, 2, less, "2-argument procedure");
         }
     };
@@ -38,7 +38,7 @@ void VM::init_sort() {
             return list_n(gcpp_data(items), static_cast<size_t>(N(items)));
         }
         if (is_vector(seq)) {
-            auto* v = as_obj<VectorObj>(seq);
+            auto v = as_obj<VectorObj>(seq);
             ScmRootVec items(heap_);
             items.vec = copy(v->elts);  // (sorted in place: a copy)
             items.sync();
@@ -52,9 +52,9 @@ void VM::init_sort() {
             return heap_.alloc_scm<VectorObj>(items.vec);
         }
         if (is_array(seq)) {
-            auto* ar = as_obj<ArrayObj>(seq);
+            auto ar = as_obj<ArrayObj>(seq);
             if (static_cast<size_t>(N(ar->dims)) == 1 && is_vector(ar->base_vec)) {
-                auto* v = as_obj<VectorObj>(ar->base_vec);
+                auto v = as_obj<VectorObj>(ar->base_vec);
                 int64_t len = ar->dims[0].ubnd - ar->dims[0].lbnd + 1;
                 ScmRootVec items(heap_);
                 for (int64_t i = 0; i < len; ++i) {
@@ -82,7 +82,7 @@ void VM::init_sort() {
 
     define_proc("restricted-vector-sort!", 4, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_vector(a[0])) wrong_type_arg("restricted-vector-sort!", 1, a[0], "vector");
-        auto* v = as_obj<VectorObj>(a[0]);
+        auto v = as_obj<VectorObj>(a[0]);
         int64_t start = scm_to_int64(a[2], "restricted-vector-sort!", 3);
         int64_t end = scm_to_int64(a[3], "restricted-vector-sort!", 4);
         if (start < 0 || end < start || static_cast<size_t>(end) > static_cast<size_t>(N(v->elts))) out_of_range("restricted-vector-sort!", a[2]);
@@ -102,16 +102,16 @@ void VM::init_sort() {
             return SCM_BOOL_T;
         }
         if (is_vector(a[0])) {
-            auto* v = as_obj<VectorObj>(a[0]);
+            auto v = as_obj<VectorObj>(a[0]);
             for (size_t i = 1; i < static_cast<size_t>(N(v->elts)); ++i) {
                 if (call2(a[1], v->elts[i], v->elts[i - 1]).is_true()) return SCM_BOOL_F;
             }
             return SCM_BOOL_T;
         }
         if (is_array(a[0])) {
-            auto* ar = as_obj<ArrayObj>(a[0]);
+            auto ar = as_obj<ArrayObj>(a[0]);
             if (static_cast<size_t>(N(ar->dims)) == 1 && is_vector(ar->base_vec)) {
-                auto* v = as_obj<VectorObj>(ar->base_vec);
+                auto v = as_obj<VectorObj>(ar->base_vec);
                 int64_t len = ar->dims[0].ubnd - ar->dims[0].lbnd + 1;
                 for (int64_t i = 1; i < len; ++i) {
                     SCM cur_e = v->elts[static_cast<size_t>(ar->base_offset + i * ar->dims[0].inc)];

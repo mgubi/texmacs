@@ -37,12 +37,12 @@ void VM::init_vectors() {
     define_proc("vector-ref", 2, 0, false, [this](const SCM* args, size_t) -> SCM {
         int64_t k = scm_to_int64(args[1], "vector-ref", 2);
         if (is_vector(args[0])) {
-            auto* v = as_obj<VectorObj>(args[0]);
+            auto v = as_obj<VectorObj>(args[0]);
             if (k < 0 || static_cast<size_t>(k) >= static_cast<size_t>(N(v->elts))) out_of_range("vector-ref", args[1]);
             return v->elts[static_cast<size_t>(k)];
         }
         if (is_weak_vector(args[0])) {
-            auto* v = as_obj<WeakVectorObj>(args[0]);
+            auto v = as_obj<WeakVectorObj>(args[0]);
             if (k < 0 || static_cast<size_t>(k) >= static_cast<size_t>(N(v->elts))) out_of_range("vector-ref", args[1]);
             return v->elts[static_cast<size_t>(k)];
         }
@@ -52,13 +52,13 @@ void VM::init_vectors() {
     define_proc("vector-set!", 3, 0, false, [this](const SCM* args, size_t) -> SCM {
         int64_t k = scm_to_int64(args[1], "vector-set!", 2);
         if (is_vector(args[0])) {
-            auto* v = as_obj<VectorObj>(args[0]);
+            auto v = as_obj<VectorObj>(args[0]);
             if (k < 0 || static_cast<size_t>(k) >= static_cast<size_t>(N(v->elts))) out_of_range("vector-set!", args[1]);
             v->elts[static_cast<size_t>(k)] = args[2];
             return SCM_UNSPECIFIED;
         }
         if (is_weak_vector(args[0])) {
-            auto* v = as_obj<WeakVectorObj>(args[0]);
+            auto v = as_obj<WeakVectorObj>(args[0]);
             if (k < 0 || static_cast<size_t>(k) >= static_cast<size_t>(N(v->elts))) out_of_range("vector-set!", args[1]);
             v->elts[static_cast<size_t>(k)] = args[2];
             return SCM_UNSPECIFIED;
@@ -68,21 +68,21 @@ void VM::init_vectors() {
 
     define_proc("vector->list", 1, 0, false, [this](const SCM* args, size_t) -> SCM {
         if (is_vector(args[0])) {
-            auto* v = as_obj<VectorObj>(args[0]);
+            auto v = as_obj<VectorObj>(args[0]);
             SCM res = SCM_EOL;
             for (size_t i = static_cast<size_t>(N(v->elts)); i > 0; --i) res = cons(v->elts[i - 1], res);
             return res;
         }
         if (is_weak_vector(args[0])) {
-            auto* v = as_obj<WeakVectorObj>(args[0]);
+            auto v = as_obj<WeakVectorObj>(args[0]);
             SCM res = SCM_EOL;
             for (size_t i = static_cast<size_t>(N(v->elts)); i > 0; --i) res = cons(v->elts[i - 1], res);
             return res;
         }
         if (is_array(args[0])) {
-            auto* ar = as_obj<ArrayObj>(args[0]);
+            auto ar = as_obj<ArrayObj>(args[0]);
             if (static_cast<size_t>(N(ar->dims)) == 1 && ar->dims[0].lbnd == 0 && is_vector(ar->base_vec)) {
-                auto* v = as_obj<VectorObj>(ar->base_vec);
+                auto v = as_obj<VectorObj>(ar->base_vec);
                 SCM res = SCM_EOL;
                 for (int64_t i = ar->dims[0].ubnd; i >= 0; --i) {
                     int64_t idx = ar->base_offset + i * ar->dims[0].inc;
@@ -109,12 +109,12 @@ void VM::init_vectors() {
 
     define_proc("vector-fill!", 2, 0, false, [this](const SCM* args, size_t) -> SCM {
         if (is_vector(args[0])) {
-            auto* v = as_obj<VectorObj>(args[0]);
+            auto v = as_obj<VectorObj>(args[0]);
             for (SCM& e : v->elts) e = args[1];
             return SCM_UNSPECIFIED;
         }
         if (is_weak_vector(args[0])) {
-            auto* v = as_obj<WeakVectorObj>(args[0]);
+            auto v = as_obj<WeakVectorObj>(args[0]);
             for (SCM& e : v->elts) e = args[1];
             return SCM_UNSPECIFIED;
         }
@@ -123,15 +123,15 @@ void VM::init_vectors() {
 
     define_proc("vector-copy", 1, 0, false, [this](const SCM* args, size_t) -> SCM {
         if (!is_vector(args[0])) wrong_type_arg("vector-copy", 1, args[0], "vector");
-        auto* v = as_obj<VectorObj>(args[0]);
+        auto v = as_obj<VectorObj>(args[0]);
         return heap_.alloc_scm<VectorObj>(copy(v->elts));  // (a copy: not shared)
     });
 
     define_proc("vector-move-left!", 5, 0, false, [this](const SCM* args, size_t) -> SCM {
         if (!is_vector(args[0])) wrong_type_arg("vector-move-left!", 1, args[0], "vector");
         if (!is_vector(args[3])) wrong_type_arg("vector-move-left!", 4, args[3], "vector");
-        auto* v1 = as_obj<VectorObj>(args[0]);
-        auto* v2 = as_obj<VectorObj>(args[3]);
+        auto v1 = as_obj<VectorObj>(args[0]);
+        auto v2 = as_obj<VectorObj>(args[3]);
         int64_t s1 = scm_to_int64(args[1], "vector-move-left!", 2);
         int64_t e1 = scm_to_int64(args[2], "vector-move-left!", 3);
         int64_t s2 = scm_to_int64(args[4], "vector-move-left!", 5);
@@ -148,8 +148,8 @@ void VM::init_vectors() {
     define_proc("vector-move-right!", 5, 0, false, [this](const SCM* args, size_t) -> SCM {
         if (!is_vector(args[0])) wrong_type_arg("vector-move-right!", 1, args[0], "vector");
         if (!is_vector(args[3])) wrong_type_arg("vector-move-right!", 4, args[3], "vector");
-        auto* v1 = as_obj<VectorObj>(args[0]);
-        auto* v2 = as_obj<VectorObj>(args[3]);
+        auto v1 = as_obj<VectorObj>(args[0]);
+        auto v2 = as_obj<VectorObj>(args[3]);
         int64_t s1 = scm_to_int64(args[1], "vector-move-right!", 2);
         int64_t e1 = scm_to_int64(args[2], "vector-move-right!", 3);
         int64_t s2 = scm_to_int64(args[4], "vector-move-right!", 5);
@@ -177,7 +177,7 @@ void VM::init_vectors() {
             int64_t n = scm_ilength(lst);
             if (n < 0) wrong_type_arg("weak-vector", 1, lst, "list");
             SCM wv = heap_.alloc_scm<WeakVectorObj>(static_cast<size_t>(n), SCM_BOOL_F, WeakKind::Vector);
-            auto* o = as_obj<WeakVectorObj>(wv);
+            auto o = as_obj<WeakVectorObj>(wv);
             size_t i = 0;
             while (is_pair(lst)) { o->elts[i++] = car(lst); lst = cdr(lst); }
             return wv;
@@ -186,7 +186,7 @@ void VM::init_vectors() {
             int64_t n = scm_ilength(args[0]);
             if (n < 0) wrong_type_arg("list->weak-vector", 1, args[0], "proper list");
             SCM wv = heap_.alloc_scm<WeakVectorObj>(static_cast<size_t>(n), SCM_BOOL_F, WeakKind::Vector);
-            auto* o = as_obj<WeakVectorObj>(wv);
+            auto o = as_obj<WeakVectorObj>(wv);
             SCM lst = args[0];
             size_t i = 0;
             while (is_pair(lst)) { o->elts[i++] = car(lst); lst = cdr(lst); }

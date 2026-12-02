@@ -22,7 +22,7 @@ namespace guile {
 static SCM stat_to_vector(const struct stat& st) {
     // Guile 1.8.8 stat vector has 15 elements:
     // 0:dev 1:ino 2:mode 3:nlink 4:uid 5:gid 6:rdev 7:size 8:atime 9:mtime 10:ctime 11:blksize 12:blocks 13:atime_nsec 14:mtime_nsec
-    auto* v = vm().heap().alloc<VectorObj>(15, SCM::from_fixnum(0));
+    auto v = vm().heap().alloc<VectorObj>(15, SCM::from_fixnum(0));
     v->elts[0] = vm().make_integer(static_cast<int64_t>(st.st_dev));
     v->elts[1] = vm().make_uinteger(static_cast<uint64_t>(st.st_ino));
     v->elts[2] = vm().make_integer(static_cast<int64_t>(st.st_mode));
@@ -59,7 +59,7 @@ void VM::init_posix() {
             string p = as_obj<StringObj>(a[0])->str();
             if (::stat(((char*) c_string(p)), &st) != 0) syserror("stat", errno, p);
         } else if (is_port(a[0])) {
-            auto* pt = as_obj<PortObj>(a[0]);
+            auto pt = as_obj<PortObj>(a[0]);
             if (::fstat(pt->fd, &st) != 0) syserror("stat", errno);
         } else {
             int fd = static_cast<int>(scm_to_int64(a[0], "stat", 1));
@@ -233,7 +233,7 @@ void VM::init_posix() {
     });
     define_proc("mkstemp!", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("mkstemp!", 1, a[0], "string");
-        auto* so = as_obj<StringObj>(a[0]);
+        auto so = as_obj<StringObj>(a[0]);
         string tmpl = so->str();
         array<char> buf = array_from<char>(str_data(tmpl), N(tmpl));
         (buf << '\0');
@@ -292,7 +292,7 @@ void VM::init_posix() {
     });
     define_proc("readdir", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_dir(a[0])) wrong_type_arg("readdir", 1, a[0], "directory stream");
-        auto* d = as_obj<DirObj>(a[0]);
+        auto d = as_obj<DirObj>(a[0]);
         if (d->closed || !d->dir) misc_error("readdir", "Directory stream is closed");
         struct dirent* ent = ::readdir(d->dir);
         if (!ent) return SCM_EOF;
@@ -300,14 +300,14 @@ void VM::init_posix() {
     });
     define_proc("rewinddir", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_dir(a[0])) wrong_type_arg("rewinddir", 1, a[0], "directory stream");
-        auto* d = as_obj<DirObj>(a[0]);
+        auto d = as_obj<DirObj>(a[0]);
         if (d->closed || !d->dir) misc_error("rewinddir", "Directory stream is closed");
         ::rewinddir(d->dir);
         return SCM_UNSPECIFIED;
     });
     define_proc("closedir", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_dir(a[0])) wrong_type_arg("closedir", 1, a[0], "directory stream");
-        auto* d = as_obj<DirObj>(a[0]);
+        auto d = as_obj<DirObj>(a[0]);
         if (!d->closed && d->dir) { ::closedir(d->dir); d->dir = nullptr; d->closed = true; }
         return SCM_UNSPECIFIED;
     });
@@ -461,7 +461,7 @@ void VM::init_posix() {
         gid_t gids[128];
         int n = ::getgroups(128, gids);
         if (n < 0) syserror("getgroups", errno);
-        auto* v = heap_.alloc<VectorObj>(static_cast<size_t>(n), SCM::from_fixnum(0));
+        auto v = heap_.alloc<VectorObj>(static_cast<size_t>(n), SCM::from_fixnum(0));
         for (int i = 0; i < n; ++i) v->elts[static_cast<size_t>(i)] = make_integer(gids[i]);
         return SCM::from_obj(v);
     });
@@ -475,7 +475,7 @@ void VM::init_posix() {
         else if (is_string(a[0])) { pw = ::getpwnam(((char*) c_string(as_obj<StringObj>(a[0])->str()))); }
         else { pw = ::getpwuid(static_cast<uid_t>(scm_to_int64(a[0], "getpw", 1))); }
         if (!pw) misc_error("getpw", "entry not found");
-        auto* v = heap_.alloc<VectorObj>(7, SCM_BOOL_F);
+        auto v = heap_.alloc<VectorObj>(7, SCM_BOOL_F);
         v->elts[0] = make_string(pw->pw_name ? pw->pw_name : "");
         v->elts[1] = make_string(pw->pw_passwd ? pw->pw_passwd : "");
         v->elts[2] = make_integer(pw->pw_uid);
@@ -491,7 +491,7 @@ void VM::init_posix() {
         else if (is_string(a[0])) { gr = ::getgrnam(((char*) c_string(as_obj<StringObj>(a[0])->str()))); }
         else { gr = ::getgrgid(static_cast<gid_t>(scm_to_int64(a[0], "getgr", 1))); }
         if (!gr) misc_error("getgr", "entry not found");
-        auto* v = heap_.alloc<VectorObj>(4, SCM_BOOL_F);
+        auto v = heap_.alloc<VectorObj>(4, SCM_BOOL_F);
         v->elts[0] = make_string(gr->gr_name ? gr->gr_name : "");
         v->elts[1] = make_string(gr->gr_passwd ? gr->gr_passwd : "");
         v->elts[2] = make_integer(gr->gr_gid);
@@ -505,7 +505,7 @@ void VM::init_posix() {
     define_proc("uname", 0, 0, false, [this](const SCM*, size_t) -> SCM {
         struct utsname u{};
         if (::uname(&u) != 0) syserror("uname", errno);
-        auto* v = heap_.alloc<VectorObj>(5, SCM_BOOL_F);
+        auto v = heap_.alloc<VectorObj>(5, SCM_BOOL_F);
         v->elts[0] = make_string(u.sysname);
         v->elts[1] = make_string(u.nodename);
         v->elts[2] = make_string(u.release);
@@ -716,7 +716,7 @@ void VM::init_posix() {
 
         auto item_fd = [this](SCM x, int pos) -> int {
             if (is_port(x)) {
-                auto* pt = as_obj<PortObj>(x);
+                auto pt = as_obj<PortObj>(x);
                 if (pt->closed || pt->fd < 0) wrong_type_arg("select", pos, x, "open file port");
                 return pt->fd;
             }

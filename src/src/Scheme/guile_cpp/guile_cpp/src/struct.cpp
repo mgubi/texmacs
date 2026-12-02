@@ -40,14 +40,14 @@ SCM struct_vtable(SCM s) {
 SCM struct_layout(SCM s) {
     SCM vt = struct_vtable(s);
     if (!is_struct(vt)) return SCM_BOOL_F;
-    auto* vto = as_obj<StructObj>(vt);
+    auto vto = as_obj<StructObj>(vt);
     if ((N(vto->slots) == 0)) return SCM_BOOL_F;
     return SCM(vto->slots[VTABLE_INDEX_LAYOUT]);
 }
 
 bool is_struct_vtable(SCM x) {
     if (!is_struct(x)) return false;
-    auto* st = as_obj<StructObj>(x);
+    auto st = as_obj<StructObj>(x);
     // A struct is a vtable if its own vtable's layout starts with "prsrpw"
     // AND slot 0 (layout) is a symbol and slot 1 is self!
     SCM my_layout = struct_layout(x);
@@ -122,7 +122,7 @@ SCM make_struct_impl(SCM vtable, size_t tail_len, SCM init_list) {
     if (!is_struct_vtable(vtable)) {
         vm().wrong_type_arg("make-struct", 1, vtable, "vtable");
     }
-    auto* vto = as_obj<StructObj>(vtable);
+    auto vto = as_obj<StructObj>(vtable);
     SCM layout = SCM(vto->slots[VTABLE_INDEX_LAYOUT]);
     if (!is_symbol(layout)) {
         vm().misc_error("make-struct", "invalid vtable layout");
@@ -133,7 +133,7 @@ SCM make_struct_impl(SCM vtable, size_t tail_len, SCM init_list) {
         vm().misc_error("make-struct", "tail array not allowed unless layout ends with R, W, or O");
     }
 
-    auto* st = vm().heap().alloc<StructObj>();
+    auto st = vm().heap().alloc<StructObj>();
     SCM handle = SCM::from_obj(st);
     st->vtable = vtable;
     if (vto->vtable_flags & 1U) {
@@ -158,7 +158,7 @@ SCM make_vtable_vtable_impl(SCM extra_fields, size_t tail_len, SCM init_list) {
     validate_layout_string(full_desc, full_str);
     SCM layout_sym = vm().make_symbol(full_desc);
 
-    auto* vt = vm().heap().alloc<StructObj>();
+    auto vt = vm().heap().alloc<StructObj>();
     SCM handle = SCM::from_obj(vt);
     vt->vtable = handle; // A vtable-vtable is its own vtable!
     SCM all_inits = vm().cons(layout_sym, init_list);
@@ -168,7 +168,7 @@ SCM make_vtable_vtable_impl(SCM extra_fields, size_t tail_len, SCM init_list) {
 
 SCM struct_ref(SCM handle, size_t p) {
     if (!is_struct(handle)) vm().wrong_type_arg("struct-ref", 1, handle, "struct");
-    auto* st = as_obj<StructObj>(handle);
+    auto st = as_obj<StructObj>(handle);
     SCM layout = struct_layout(handle);
     string desc = as_obj<SymbolObj>(layout)->name;
     size_t layout_len = static_cast<size_t>(N(desc));
@@ -204,7 +204,7 @@ SCM struct_ref(SCM handle, size_t p) {
 
 void struct_set(SCM handle, size_t p, SCM val) {
     if (!is_struct(handle)) vm().wrong_type_arg("struct-set!", 1, handle, "struct");
-    auto* st = as_obj<StructObj>(handle);
+    auto st = as_obj<StructObj>(handle);
     SCM layout = struct_layout(handle);
     string desc = as_obj<SymbolObj>(layout)->name;
     size_t layout_len = static_cast<size_t>(N(desc));
@@ -266,8 +266,8 @@ void set_struct_vtable_name(SCM vt, SCM name) {
 
 bool struct_equal(SCM a, SCM b) {
     if (a == b) return true;
-    auto* sa = as_obj<StructObj>(a);
-    auto* sb = as_obj<StructObj>(b);
+    auto sa = as_obj<StructObj>(a);
+    auto sb = as_obj<StructObj>(b);
     if (sa->vtable != sb->vtable) return false;
     if (static_cast<size_t>(N(sa->slots)) != static_cast<size_t>(N(sb->slots))) return false;
     SCM layout = struct_layout(a);
@@ -393,7 +393,7 @@ void VM::init_struct() {
     });
     define_proc("set-object-procedure!", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_struct(a[0])) wrong_type_arg("set-object-procedure!", 1, a[0], "entity");
-        auto* st = as_obj<StructObj>(a[0]);
+        auto st = as_obj<StructObj>(a[0]);
         uint32_t cf = struct_class_flags(a[0]);
         uint32_t of = obj_class_flags(a[0]);
         bool is_ent = (of & CLASSF_ENTITY) != 0 || st->is_entity;
@@ -418,7 +418,7 @@ void VM::init_struct() {
     });
     define_proc("object-procedure", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_struct(a[0])) wrong_type_arg("object-procedure", 1, a[0], "entity");
-        auto* st = as_obj<StructObj>(a[0]);
+        auto st = as_obj<StructObj>(a[0]);
         uint32_t of = obj_class_flags(a[0]);
         uint32_t cf = struct_class_flags(a[0]);
         if ((of & CLASSF_ENTITY) != 0 || st->is_entity) return st->entity_proc;
@@ -438,7 +438,7 @@ void VM::init_struct() {
     define_proc("make-subclass-object", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_struct(a[0])) wrong_type_arg("make-subclass-object", 1, a[0], "struct");
         if (!is_string(a[1])) wrong_type_arg("make-subclass-object", 2, a[1], "string");
-        auto* st = as_obj<StructObj>(a[0]);
+        auto st = as_obj<StructObj>(a[0]);
         SCM pl = SCM(st->slots[VTABLE_INDEX_LAYOUT]);
         string combined = as_obj<SymbolObj>(pl)->name * as_obj<StringObj>(a[1])->str();
         SCM combined_str = make_string(combined);

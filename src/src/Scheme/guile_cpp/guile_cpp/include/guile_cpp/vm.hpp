@@ -175,8 +175,14 @@ public:
     void set_stack_base(void* base) noexcept { stack_base_ = base; }
     void* stack_base() const noexcept { return stack_base_; }
 
+    // (obj_ptr: kept in memory under __EMSCRIPTEN__, see value.hpp)
     template <typename T, typename... Args>
-    inline T* alloc(Args&&... args) {
+    inline obj_ptr<T> alloc(Args&&... args) {
+        return alloc_raw<T>(std::forward<Args>(args)...);
+    }
+
+    template <typename T, typename... Args>
+    inline T* alloc_raw(Args&&... args) {
         if (GCPP_UNLIKELY(gc_enabled_ && alloc_since_gc_ >= gc_threshold_)) {
             collect();
         }
@@ -228,7 +234,7 @@ public:
 
     template <typename T, typename... Args>
     inline SCM alloc_scm(Args&&... args) {
-        return SCM::from_obj(alloc<T>(std::forward<Args>(args)...));
+        return SCM::from_obj(alloc_raw<T>(std::forward<Args>(args)...));
     }
 
     void add_root(SCM* slot);

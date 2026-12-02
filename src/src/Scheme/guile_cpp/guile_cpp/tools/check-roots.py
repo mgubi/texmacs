@@ -3,7 +3,9 @@
 # Scheme objects and are not rooted_array (see ../README, "Roots"): TeXmacs
 # array, hashmap, hashset, list, pair, tuple, std::vector of SCM, of
 # pointers to heap objects (*Obj*), or of the structures of guile_cpp which
-# hold them; also new SCM[...] and auto copies of arrays. The members of
+# hold them; also new SCM[...] and auto copies of arrays, and the raw
+# pointers declared from as_obj or alloc (T* x = as_obj<T> (...), auto* x:
+# in WebAssembly only an obj_ptr is in memory, value.hpp). The members of
 # the heap objects (struct ...Obj : Obj in scm.hpp, traced by the
 # collector) are not listed. A container which is kept says why on its
 # line, "not a root: <reason>". DIR is the folder of the binding (default:
@@ -53,6 +55,7 @@ for f in files:
         if re.search(r'\bnew\s+SCM\s*\[',c): hit=True
         if re.search(r'\bauto\s*[&*]?\s*\w+\s*=\s*(array_from|array_fill|array_list|array_splice|copy)\b',c): hit=True
         if re.search(r'\bauto\s*[&*]?\s*\w+\s*=\s*[\w.>-]*\.vec\b',c): hit=True
+        if re.search(r'(\bauto|\b\w*Obj)\s*\*\s*\w+\s*=\s*[\w.:>()-]*\b(as_obj|alloc)\s*<',c): hit=True
         if hit:
             bad+=1; found.add((os.path.basename(f),n))
             if not selftest: print('%s:%d: %s'%(os.path.relpath(f,top),n,l.strip()))

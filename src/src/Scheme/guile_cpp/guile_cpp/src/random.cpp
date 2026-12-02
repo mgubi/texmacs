@@ -61,20 +61,20 @@ RandomStateObj* get_rstate(const SCM* a, size_t nargs, size_t idx, const char* s
 } // namespace
 
 void VM::init_random() {
-    auto* def_rs = heap_.alloc<RandomStateObj>();
+    auto def_rs = heap_.alloc<RandomStateObj>();
     seed_rstate(def_rs, 0x123456789abcdef0ULL);
     random_state_var = define("*random-state*", SCM::from_obj(def_rs));
 
     define_proc("random-state?", 1, 0, false, [](const SCM* a, size_t) -> SCM { return SCM::from_bool(is_random_state(a[0])); });
     define_proc("seed->random-state", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
-        auto* rs = heap_.alloc<RandomStateObj>();
+        auto rs = heap_.alloc<RandomStateObj>();
         uint64_t h = scm_ihash(a[0], UINT64_MAX);
         seed_rstate(rs, h);
         return SCM::from_obj(rs);
     });
     define_proc("copy-random-state", 0, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
         auto* src = get_rstate(a, nargs, 0, "copy-random-state");
-        auto* dst = heap_.alloc<RandomStateObj>();
+        auto dst = heap_.alloc<RandomStateObj>();
         *dst = *src;
         dst->gc_next = nullptr;
         return SCM::from_obj(dst);
@@ -82,18 +82,18 @@ void VM::init_random() {
     define_proc("random-state-from-platform", 0, 0, false, [this](const SCM*, size_t) -> SCM {
         std::random_device rd;
         uint64_t seed = (static_cast<uint64_t>(rd()) << 32) ^ rd();
-        auto* rs = heap_.alloc<RandomStateObj>();
+        auto rs = heap_.alloc<RandomStateObj>();
         seed_rstate(rs, seed);
         return SCM::from_obj(rs);
     });
     define_proc("datum->random-state", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
-        auto* rs = heap_.alloc<RandomStateObj>();
+        auto rs = heap_.alloc<RandomStateObj>();
         seed_rstate(rs, scm_ihash(a[0], UINT64_MAX));
         return SCM::from_obj(rs);
     });
     define_proc("random-state->datum", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_random_state(a[0])) wrong_type_arg("random-state->datum", 1, a[0], "random-state");
-        auto* rs = as_obj<RandomStateObj>(a[0]);
+        auto rs = as_obj<RandomStateObj>(a[0]);
         return list4(make_uinteger(rs->s[0]), make_uinteger(rs->s[1]), make_uinteger(rs->s[2]), make_uinteger(rs->s[3]));
     });
 
@@ -136,7 +136,7 @@ void VM::init_random() {
     define_proc("random:normal-vector!", 1, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
         auto* rs = get_rstate(a, nargs, 1, "random:normal-vector!");
         if (is_vector(a[0])) {
-            auto* v = as_obj<VectorObj>(a[0]);
+            auto v = as_obj<VectorObj>(a[0]);
             for (SCM& e : v->elts) e = make_real(rstate_normal(rs));
             return SCM_UNSPECIFIED;
         }

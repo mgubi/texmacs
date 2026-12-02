@@ -24,8 +24,14 @@ void VM::init(void* stack_base, bool load_boot) {
         long n = std::strtol(st, nullptr, 10);
         if (n > 0) {
             heap_.set_gc_stress(static_cast<size_t>(n));
+#ifdef __EMSCRIPTEN__
+            // (mmap gives memory which can be read there: an address past
+            // the 2 GB of WebAssembly memory, where a load traps)
+            gc_poison_bits = 0xFFFF0000ULL;
+#else
             void* page = ::mmap(nullptr, 65536, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
             if (page != MAP_FAILED) gc_poison_bits = reinterpret_cast<uint64_t>(page) + 4096;
+#endif
         }
     }
 

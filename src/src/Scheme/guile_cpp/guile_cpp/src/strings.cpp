@@ -26,13 +26,13 @@ SCM VM::make_string(string s, bool read_only) {
 }
 
 SCM make_shared_substring(SCM str, size_t start, size_t end, bool read_only) {
-    auto* s = as_obj<StringObj>(str);
+    auto s = as_obj<StringObj>(str);
     return vm().heap().alloc_scm<StringObj>(s->buf, s->buf_read_only, s->start + start, end - start, read_only || s->read_only);
 }
 
 static void check_mutable_string(SCM s, const char* subr, int pos) {
     if (!is_string(s)) vm().wrong_type_arg(subr, pos, s, "string");
-    auto* so = as_obj<StringObj>(s);
+    auto so = as_obj<StringObj>(s);
     if (so->read_only || so->buf_read_only) {
         vm().misc_error(subr, "string is read-only: ~S", vm().list1(s));
     }
@@ -103,7 +103,7 @@ void VM::init_strings() {
 
     define_proc("string->list", 1, 2, false, [this](const SCM* args, size_t nargs) -> SCM {
         if (!is_string(args[0])) wrong_type_arg("string->list", 1, args[0], "string");
-        StringObj* sv_o = as_obj<StringObj>(args[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(args[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         int64_t start = (nargs >= 2 && !args[1].is_undefined()) ? scm_to_int64(args[1], "string->list", 2) : 0;
         int64_t end = (nargs >= 3 && !args[2].is_undefined()) ? scm_to_int64(args[2], "string->list", 3) : static_cast<int64_t>(sv_n);
         if (start < 0 || end < start || static_cast<size_t>(end) > sv_n) out_of_range("string->list", args[1]);
@@ -122,7 +122,7 @@ void VM::init_strings() {
     define_proc("string-ref", 2, 0, false, [this](const SCM* args, size_t) -> SCM {
         if (!is_string(args[0])) wrong_type_arg("string-ref", 1, args[0], "string");
         int64_t k = scm_to_int64(args[1], "string-ref", 2);
-        StringObj* sv_o = as_obj<StringObj>(args[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(args[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         if (k < 0 || static_cast<size_t>(k) >= sv_n) out_of_range("string-ref", args[1]);
         return SCM::from_char(static_cast<unsigned char>(sv[static_cast<size_t>(k)]));
     });
@@ -131,7 +131,7 @@ void VM::init_strings() {
         check_mutable_string(args[0], "string-set!", 1);
         int64_t k = scm_to_int64(args[1], "string-set!", 2);
         if (!args[2].is_char()) wrong_type_arg("string-set!", 3, args[2], "char");
-        auto* so = as_obj<StringObj>(args[0]);
+        auto so = as_obj<StringObj>(args[0]);
         if (k < 0 || static_cast<size_t>(k) >= so->len) out_of_range("string-set!", args[1]);
         so->mutable_data()[k] = static_cast<char>(args[2].to_char());
         return SCM_UNSPECIFIED;
@@ -140,7 +140,7 @@ void VM::init_strings() {
     auto substring_impl = [this](const char* name, bool shared, bool ro) {
         define_proc(name, 2, 1, false, [this, name, shared, ro](const SCM* args, size_t nargs) -> SCM {
             if (!is_string(args[0])) wrong_type_arg(name, 1, args[0], "string");
-            auto* so = as_obj<StringObj>(args[0]);
+            auto so = as_obj<StringObj>(args[0]);
             int64_t start = scm_to_int64(args[1], name, 2);
             int64_t end = (nargs >= 3 && !args[2].is_undefined()) ? scm_to_int64(args[2], name, 3) : static_cast<int64_t>(so->len);
             if (start < 0 || end < start || static_cast<size_t>(end) > so->len) out_of_range(name, args[1]);
@@ -159,7 +159,7 @@ void VM::init_strings() {
 
     define_proc("string-copy", 1, 2, false, [this](const SCM* args, size_t nargs) -> SCM {
         if (!is_string(args[0])) wrong_type_arg("string-copy", 1, args[0], "string");
-        StringObj* sv_o = as_obj<StringObj>(args[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(args[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         int64_t start = (nargs >= 2 && !args[1].is_undefined()) ? scm_to_int64(args[1], "string-copy", 2) : 0;
         int64_t end = (nargs >= 3 && !args[2].is_undefined()) ? scm_to_int64(args[2], "string-copy", 3) : static_cast<int64_t>(sv_n);
         if (start < 0 || end < start || static_cast<size_t>(end) > sv_n) out_of_range("string-copy", args[1]);
@@ -193,7 +193,7 @@ void VM::init_strings() {
     define_proc("string-fill!", 2, 2, false, [this](const SCM* args, size_t nargs) -> SCM {
         check_mutable_string(args[0], "string-fill!", 1);
         if (!args[1].is_char()) wrong_type_arg("string-fill!", 2, args[1], "char");
-        auto* so = as_obj<StringObj>(args[0]);
+        auto so = as_obj<StringObj>(args[0]);
         int64_t start = (nargs >= 3 && !args[2].is_undefined()) ? scm_to_int64(args[2], "string-fill!", 3) : 0;
         int64_t end = (nargs >= 4 && !args[3].is_undefined()) ? scm_to_int64(args[3], "string-fill!", 4) : static_cast<int64_t>(so->len);
         if (start < 0 || end < start || static_cast<size_t>(end) > so->len) out_of_range("string-fill!", args[2]);
@@ -204,8 +204,8 @@ void VM::init_strings() {
     define_proc("substring-move!", 5, 0, false, [this](const SCM* args, size_t) -> SCM {
         if (!is_string(args[0])) wrong_type_arg("substring-move!", 1, args[0], "string");
         check_mutable_string(args[3], "substring-move!", 4);
-        auto* s1 = as_obj<StringObj>(args[0]);
-        auto* s2 = as_obj<StringObj>(args[3]);
+        auto s1 = as_obj<StringObj>(args[0]);
+        auto s2 = as_obj<StringObj>(args[3]);
         int64_t st1 = scm_to_int64(args[1], "substring-move!", 2);
         int64_t en1 = scm_to_int64(args[2], "substring-move!", 3);
         int64_t st2 = scm_to_int64(args[4], "substring-move!", 5);
@@ -240,7 +240,7 @@ void VM::init_strings() {
     define_proc("string-split", 2, 0, false, [this](const SCM* args, size_t) -> SCM {
         if (!is_string(args[0])) wrong_type_arg("string-split", 1, args[0], "string");
         if (!args[1].is_char()) wrong_type_arg("string-split", 2, args[1], "char");
-        StringObj* sv_o = as_obj<StringObj>(args[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(args[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         char sep = static_cast<char>(args[1].to_char());
         SCM res = SCM_EOL;
         size_t end = sv_n;

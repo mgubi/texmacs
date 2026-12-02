@@ -6,12 +6,12 @@ SCM VM::make_fluid(SCM def) {
     size_t id = next_fluid_id++;
     SCM fl = heap_.alloc_scm<FluidObj>(id, def);
     if (is_dynamic_state(default_dynamic_state)) {
-        auto* ds = as_obj<DynamicStateObj>(default_dynamic_state);
+        auto ds = as_obj<DynamicStateObj>(default_dynamic_state);
         if (static_cast<size_t>(N(ds->values)) <= id) gcpp_resize(ds->values, id + 1, SCM_UNDEFINED);
         ds->values[id] = def;
     }
     if (is_dynamic_state(current_dyn_state) && current_dyn_state != default_dynamic_state) {
-        auto* ds = as_obj<DynamicStateObj>(current_dyn_state);
+        auto ds = as_obj<DynamicStateObj>(current_dyn_state);
         if (static_cast<size_t>(N(ds->values)) <= id) gcpp_resize(ds->values, id + 1, SCM_UNDEFINED);
         ds->values[id] = def;
     }
@@ -20,9 +20,9 @@ SCM VM::make_fluid(SCM def) {
 
 SCM VM::fluid_ref(SCM fluid) {
     if (!is_fluid(fluid)) wrong_type_arg("fluid-ref", 1, fluid, "fluid");
-    auto* f = as_obj<FluidObj>(fluid);
+    auto f = as_obj<FluidObj>(fluid);
     if (is_dynamic_state(current_dyn_state)) {
-        auto* ds = as_obj<DynamicStateObj>(current_dyn_state);
+        auto ds = as_obj<DynamicStateObj>(current_dyn_state);
         if (f->id < static_cast<size_t>(N(ds->values)) && !ds->values[f->id].is_undefined()) {
             return ds->values[f->id];
         }
@@ -32,16 +32,16 @@ SCM VM::fluid_ref(SCM fluid) {
 
 void VM::fluid_set(SCM fluid, SCM val) {
     if (!is_fluid(fluid)) wrong_type_arg("fluid-set!", 1, fluid, "fluid");
-    auto* f = as_obj<FluidObj>(fluid);
+    auto f = as_obj<FluidObj>(fluid);
     if (is_dynamic_state(current_dyn_state)) {
-        auto* ds = as_obj<DynamicStateObj>(current_dyn_state);
+        auto ds = as_obj<DynamicStateObj>(current_dyn_state);
         if (static_cast<size_t>(N(ds->values)) <= f->id) gcpp_resize(ds->values, f->id + 1, SCM_UNDEFINED);
         ds->values[f->id] = val;
     }
 }
 
 SCM VM::make_dynamic_state(SCM parent) {
-    auto* ds = heap_.alloc<DynamicStateObj>();
+    auto ds = heap_.alloc<DynamicStateObj>();
     SCM src = parent.is_true() ? parent : default_dynamic_state;
     if (is_dynamic_state(src)) {
         ds->values = copy(as_obj<DynamicStateObj>(src)->values);  // (owned: fluid-set! changes it)

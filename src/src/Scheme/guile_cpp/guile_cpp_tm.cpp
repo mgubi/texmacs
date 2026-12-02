@@ -20,6 +20,9 @@
 #include <signal.h>
 #include <unistd.h>
 #include <stdlib.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/stack.h>
+#endif
 
 #include "blackbox.hpp"
 #include "file.hpp"
@@ -67,17 +70,19 @@ struct root_pair {
 static bool scheme_started= false;
 static size_t blackbox_smob_type= (size_t) -1;
 
-// The safe points of the collector. In WebAssembly the values which the
-// compiled code keeps in its locals are not in the memory, and the scan of
-// the C stack cannot see them: the collector only notes the collections
-// which the allocations ask for (Heap::safe_points_only_), and makes them at
-// the start of a call from C++ into Scheme which is not inside another one,
-// with nothing of Scheme running. There, the frames of C++ hold no Scheme
-// value but the arguments of the call, rooted here: those of TeXmacs keep
-// theirs in objects (rooted by object-stack), raw values are only used by
-// the Scheme layer (object.cpp, the glue) between such calls. Natively,
-// GUILE_CPP_SAFE_POINTS=1 gives the same mode and =noscan also leaves the
-// C stack out of the marking, to check the safe points with GC stress
+// The safe points of the collector, an option (GUILE_CPP_SAFE_POINTS=1,
+// natively and in WebAssembly; =noscan also leaves the C stack out of the
+// marking, to check the safe points with GC stress): the collector only
+// notes the collections which the allocations ask for
+// (Heap::safe_points_only_), and makes them at the start of a call from C++
+// into Scheme which is not inside another one, with nothing of Scheme
+// running. There, the frames of C++ hold no Scheme value but the arguments
+// of the call, rooted here: those of TeXmacs keep theirs in objects (rooted
+// by object-stack), raw values are only used by the Scheme layer
+// (object.cpp, the glue) between such calls. By default the collector runs
+// at any allocation, also in WebAssembly, where the Scheme values of C++
+// are kept in memory (value.hpp: SCM, obj_ptr) and the scan of the stack
+// of Emscripten sees them
 static int scheme_calls= 0;
 struct scheme_call {
   scheme_call (const SCM* args, size_t n) {
@@ -187,7 +192,7 @@ caught_in_scheme (VM& v, SCM key) {
        guile::is_a<guile::DynWindObj> (d, guile::ObjTag::DynWind) &&
        d != entry_dynwind && limit-- > 0;
        d= guile::as_obj<guile::DynWindObj> (d)->parent) {
-    guile::DynWindObj* dw= guile::as_obj<guile::DynWindObj> (d);
+    auto dw = guile::as_obj<guile::DynWindObj> (d);
     if (dw->kind == guile::DynWindKind::Catch &&
         (dw->a == guile::SCM_BOOL_T || dw->a == key)) return true;
   }
@@ -223,7 +228,7 @@ cont_handler (SCM cont, running_handler& h, int& budget) {
        guile::is_a<guile::ContFrameObj> (c, guile::ObjTag::ContFrame) &&
        budget-- > 0;
        c= guile::as_obj<guile::ContFrameObj> (c)->next) {
-    guile::ContFrameObj* cf= guile::as_obj<guile::ContFrameObj> (c);
+    auto cf = guile::as_obj<guile::ContFrameObj> (c);
     if (cf->kind == guile::ContKind::RethrowAfter) {
       h.key= cf->aux; h.args= cf->aux2;
       h.serial= cf->aux3.is_fixnum ()? (uint64_t) cf->aux3.to_fixnum (): 0;
@@ -323,7 +328,7 @@ frame_file (SCM fr) {
 static void
 display_error_backtrace (SCM stack, SCM errp) {
   VM& v= guile::vm ();
-  guile::StackObj* st= guile::as_obj<guile::StackObj> (stack);
+  auto st = guile::as_obj<guile::StackObj> (stack);
   int i, n= N(st->frames);
   if (n == 0) return;
   port_write (errp, "Backtrace:\n");
@@ -333,7 +338,7 @@ display_error_backtrace (SCM stack, SCM errp) {
   string file= "";
   for (i= n-1; i >= 0; i--) {
     SCM fr= st->frames[i];
-    guile::FrameObj* f= guile::as_obj<guile::FrameObj> (fr);
+    auto f = guile::as_obj<guile::FrameObj> (fr);
     string ff= frame_file (fr);
     if (ff != file) { port_write (errp, "In " * ff * ":\n"); file= ff; }
     string line= position_string (f->source, false);
@@ -362,7 +367,7 @@ display_scheme_error (SCM key, SCM args, SCM stack) {
   // the expression of the error: the innermost frame which has one
   SCM expr= guile::SCM_BOOL_F;
   if (guile::is_stack (stack)) {
-    guile::StackObj* st= guile::as_obj<guile::StackObj> (stack);
+    auto st = guile::as_obj<guile::StackObj> (stack);
     for (int i= 0; i < N(st->frames) && i < 2 && !guile::is_pair (expr); i++)
       expr= guile::as_obj<guile::FrameObj> (st->frames[i])->source;
     if (v.debug_opts.backtrace) display_error_backtrace (stack, errp);
@@ -568,7 +573,7 @@ tmscm_wrong_type_arg (const char* subr, int pos, tmscm arg) {
 
 static void
 free_blackbox_smob (SCM obj) {
-  SmobObj* sm= guile::as_obj<SmobObj> (obj);
+  auto sm = guile::as_obj<SmobObj> (obj);
   blackbox* ptr= (blackbox*) sm->user_data;
   if (ptr != NULL) {
     sm->user_data= NULL;
@@ -660,14 +665,14 @@ tmscm_is_blackbox (tmscm obj) {
 
 tmscm
 blackbox_to_tmscm (blackbox b) {
-  SmobObj* sm= guile::vm ().heap ().alloc<SmobObj> (blackbox_smob_type);
+  auto sm = guile::vm ().heap ().alloc<SmobObj> (blackbox_smob_type);
   sm->user_data= (void*) tm_new<blackbox> (b);
   return SCM::from_obj (sm);
 }
 
 blackbox
 tmscm_to_blackbox (tmscm obj) {
-  SmobObj* sm= guile::as_obj<SmobObj> (obj);
+  auto sm = guile::as_obj<SmobObj> (obj);
   return *((blackbox*) sm->user_data);
 }
 
@@ -725,15 +730,19 @@ start_scheme (int argc, char** argv, void (*call_back) (int, char**)) {
   v.heap ().set_initial_gc_threshold (1500000);
 
   v.heap ().fatal_hook= collector_failed;
-#ifdef __EMSCRIPTEN__
-  v.heap ().safe_points_only_= true;
-#else
   string sp= get_env ("GUILE_CPP_SAFE_POINTS");
   if (sp != "" && sp != "0") v.heap ().safe_points_only_= true;
   if (sp == "noscan") v.heap ().scan_c_stack_= false;
+#ifdef __EMSCRIPTEN__
+  // the scan of the stack goes to the base of the stack of Emscripten: in
+  // the page main returns, and the later calls from the browser run from
+  // there, above stack_anchor
+  void* stack_base= (void*) emscripten_stack_get_base ();
+#else
+  void* stack_base= (void*) &stack_anchor;
 #endif
   try {
-    v.init ((int*) &stack_anchor, true);
+    v.init (stack_base, true);
   }
   catch (...) {
     handle_exception (guile::SCM_EOL);
