@@ -50,8 +50,9 @@ SOURCES  := $(filter-out Scheme/S7/%,$(SOURCES)) \
   Scheme/Femtolisp/femtolisp_tm.cpp
 endif
 # guile_cpp (SCHEME=guile_cpp: Guile 1.8 in C++, src/Scheme/guile_cpp and
-# src/docs/guile_cpp.md), its objects in obj-guile_cpp; its collector only
-# runs at the safe points of the binding in the browser (see the README of
+# src/docs/guile_cpp.md), its objects in obj-guile_cpp; its collector sees
+# the Scheme values of C++, which the compiler keeps on the stack of
+# Emscripten there (see "WebAssembly" in the README of
 # src/Scheme/guile_cpp/guile_cpp)
 GCPP     := Scheme/guile_cpp/guile_cpp
 ifeq ($(SCHEME),guile_cpp)

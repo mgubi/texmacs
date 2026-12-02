@@ -22,11 +22,39 @@ struct Obj;
 //   bits & 0xFF == 0x0C      : Character (uint32_t(bits >> 8))
 // ============================================================================
 
+#ifdef __EMSCRIPTEN__
+// WebAssembly keeps the values of its locals outside the linear memory,
+// where the scan of the C stack (gc.cpp) does not see them. So, there, every
+// SCM is kept in memory, on the C stack of Emscripten, which the scan reads:
+// - its copy constructor is user-provided, so the ABI passes an SCM by
+//   reference and returns it through a slot of the caller (sret), and
+//   materializes the temporaries in memory;
+// - each constructor lets the address of the object escape (an empty asm
+//   which takes it as an operand), so the optimizer cannot promote a local
+//   SCM to a WebAssembly local: across each call (each allocation, each
+//   collection) its value is in memory.
+// The destructor stays trivial (SCM is a literal type, SlabPool and the
+// arrays of SCM need no destructor). Natively SCM stays trivial, the scan
+// of the registers and of the stack sees the values there.
+inline void scm_escape (const void* p) noexcept { asm volatile ("" :: "r" (p)); }
+#define GUILE_CPP_SCM_ESCAPE \
+    { if (!__builtin_is_constant_evaluated ()) scm_escape (this); }
+#else
+#define GUILE_CPP_SCM_ESCAPE {}
+#endif
+
 struct SCM {
     uint64_t bits = 0;
 
+#ifdef __EMSCRIPTEN__
+    constexpr SCM() noexcept GUILE_CPP_SCM_ESCAPE
+    constexpr SCM(const SCM& o) noexcept : bits(o.bits) GUILE_CPP_SCM_ESCAPE
+    constexpr SCM& operator=(const SCM& o) noexcept { bits = o.bits; return *this; }
+    explicit constexpr SCM(uint64_t b) noexcept : bits(b) GUILE_CPP_SCM_ESCAPE
+#else
     constexpr SCM() noexcept = default;
     explicit constexpr SCM(uint64_t b) noexcept : bits(b) {}
+#endif
 
     constexpr bool operator==(const SCM& o) const noexcept { return bits == o.bits; }
     constexpr bool operator!=(const SCM& o) const noexcept { return bits != o.bits; }
@@ -165,9 +193,44 @@ inline bool is_a(SCM x, ObjTag t) noexcept {
     return x.is_heap() && x.to_obj()->tag == t;
 }
 
+// A pointer to a heap object which C++ keeps while it allocates must be seen
+// by the collector, as an SCM is. Under __EMSCRIPTEN__ the pointers which
+// as_obj and Heap::alloc return are obj_ptr, kept in memory as SCM is (see
+// above): a local is declared `auto x = as_obj<T> (v)` or `auto x = alloc<T>
+// (...)`, never `T* x = ...` (tools/check-roots.py), which would keep the
+// pointer in a local of WebAssembly (the dangerous case: an object allocated,
+// then filled with values which allocate). An obj_ptr converts to T*, for the
+// arguments of a call (the obj_ptr of the caller stays in memory during the
+// call) and for comparisons. Natively obj_ptr<T> is T*. obj_raw<T> gives the
+// raw pointer at once (car, cdr, the accessors which allocate nothing).
+#ifdef __EMSCRIPTEN__
 template <typename T>
-inline T* as_obj(SCM x) noexcept {
-    return static_cast<T*>(x.to_obj());
+struct obj_ptr {
+    T* p;
+    obj_ptr() noexcept : p(nullptr) { scm_escape (this); }
+    obj_ptr(T* q) noexcept : p(q) { scm_escape (this); }
+    obj_ptr(const obj_ptr& o) noexcept : p(o.p) { scm_escape (this); }
+    template <typename U, typename = decltype(static_cast<T*>((U*) nullptr))>
+    obj_ptr(const obj_ptr<U>& o) noexcept : p(o.p) { scm_escape (this); }
+    obj_ptr& operator=(const obj_ptr& o) noexcept { p = o.p; return *this; }
+    obj_ptr& operator=(T* q) noexcept { p = q; return *this; }
+    T* operator->() const noexcept { return p; }
+    T& operator*() const noexcept { return *p; }
+    operator T*() const noexcept { return p; }
+};
+#else
+template <typename T>
+using obj_ptr = T*;
+#endif
+
+template <typename T>
+inline T* obj_raw(SCM x) noexcept {
+    return static_cast<T*>(x.to_obj());  // (not a root: obj_raw itself)
+}
+
+template <typename T>
+inline obj_ptr<T> as_obj(SCM x) noexcept {
+    return static_cast<T*>(x.to_obj());  // (not a root: as_obj itself)
 }
 
 // ============================================================================

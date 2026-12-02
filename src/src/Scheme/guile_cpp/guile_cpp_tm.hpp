@@ -32,11 +32,11 @@ inline tmscm tmscm_true () { return guile::SCM_BOOL_T; }
 inline tmscm tmscm_false () { return guile::SCM_BOOL_F; }
 inline void
 tmscm_set_car (tmscm a, tmscm b) {
-  guile::as_obj<guile::PairObj> (a)->car= b;
+  guile::obj_raw<guile::PairObj> (a)->car= b;
 }
 inline void
 tmscm_set_cdr (tmscm a, tmscm b) {
-  guile::as_obj<guile::PairObj> (a)->cdr= b;
+  guile::obj_raw<guile::PairObj> (a)->cdr= b;
 }
 
 bool tmscm_is_equal (tmscm o1, tmscm o2);
@@ -61,11 +61,11 @@ struct tmscm_builder {
 tmscm tmscm_cons (tmscm o1, tmscm o2);
 inline tmscm
 tmscm_car (tmscm obj) {
-  return guile::as_obj<guile::PairObj> (obj)->car;
+  return guile::obj_raw<guile::PairObj> (obj)->car;
 }
 inline tmscm
 tmscm_cdr (tmscm obj) {
-  return guile::as_obj<guile::PairObj> (obj)->cdr;
+  return guile::obj_raw<guile::PairObj> (obj)->cdr;
 }
 inline tmscm tmscm_caar (tmscm obj) { return tmscm_car (tmscm_car (obj)); }
 inline tmscm tmscm_cadr (tmscm obj) { return tmscm_car (tmscm_cdr (obj)); }

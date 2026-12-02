@@ -3,13 +3,22 @@
 # Scheme objects and are not rooted_array (see ../README, "Roots"): TeXmacs
 # array, hashmap, hashset, list, pair, tuple, std::vector of SCM, of
 # pointers to heap objects (*Obj*), or of the structures of guile_cpp which
-# hold them; also new SCM[...] and auto copies of arrays. The members of
-# the heap objects (struct ...Obj : Obj in scm.hpp, traced by the
-# collector) are not listed. A container which is kept says why on its
-# line, "not a root: <reason>". DIR is the folder of the binding (default:
-# the one of this script); exit status 1 if anything is listed.
+# hold them; also new SCM[...] and auto copies of arrays. And the raw
+# pointers to heap objects (in WebAssembly only an obj_ptr is in memory,
+# value.hpp): declared from as_obj, alloc, alloc_raw, obj_raw, to_obj or a
+# function which returns a pointer to an object (T* x = as_obj<T> (...),
+# auto* x = ..., auto x = f (...) when f returns a raw pointer); assigned
+# later to a raw pointer declared before (T* x; ... x = ...); any use of
+# alloc_raw (only the allocator itself) or of static_cast<T*> (x.to_obj ())
+# (only obj_raw and as_obj). The members of the heap objects (struct
+# ...Obj : Obj in scm.hpp, traced by the collector) are not listed. A line
+# which is kept says why, "not a root: <reason>". DIR is the folder of the
+# binding (default: the one of this script); exit status 1 if anything is
+# listed.
 # --self-test: check that the cases of selftest/ (planted by an audit) are
-# all found, but the two which are not roots
+# all found, but those which are not roots: in planted.cpp the lines which
+# declare a container or use auto, but notroot and "not a root:"; in the
+# files whose first line says "self-test: markers", the lines marked bad
 import os,re,sys,glob
 here=os.path.dirname(os.path.abspath(__file__))
 selftest = len(sys.argv)>1 and sys.argv[1]=='--self-test'
@@ -28,11 +37,30 @@ def targs(s,i):
             d-=1
             if d==0: return s[i+1:j], j+1
     return None, len(s)
+# the functions which return a pointer to a heap object, raw (T*) or
+# obj_ptr<T>: their results must not go into a raw pointer (obj_raw,
+# as_obj, alloc and alloc_raw are templates: listed by name)
+retfn=re.compile(r'(\b\w*Obj\s*\*|\bobj_ptr\s*<[^;()=]*>)\s*(?:\w+::)*(\w+)\s*\(')
+raw_fns=set(); ptr_fns=set()
+for f in files:
+    for l in open(f).read().split('\n'):
+        for m in retfn.finditer(l.split('//')[0]):
+            if m.group(2) in ('operator','if','while','for','switch','return','sizeof'): continue
+            (ptr_fns if m.group(1).startswith('obj_ptr') else raw_fns).add(m.group(2))
+raw_fns-= {'obj_raw','as_obj','alloc','alloc_raw'}
+def alt(names): return '|'.join(sorted(names)) or 'NO_FUNCTION'
+pre=r'(?:static_cast\s*<[^;]*?>\s*\(\s*)?[\w.:>()-]*?'
+# what gives a pointer to an object (into a declared raw pointer)
+src_any=re.compile(pre+r'\b((as_obj|alloc|alloc_raw|obj_raw)\s*<|(to_obj|'+alt(raw_fns|ptr_fns)+r')\s*\()')
+# what gives a raw pointer even to auto
+src_raw=re.compile(pre+r'\b((alloc_raw|obj_raw)\s*<|(to_obj|'+alt(raw_fns)+r')\s*\()')
+rawdecl=re.compile(r'(?<![\w:<])(\w*Obj)\s*\*\s*(?:const\s+)?([A-Za-z_]\w*)\s*(=[^=]|;)|(?<![\w:<])auto\s*\*\s*(?:const\s+)?([A-Za-z_]\w*)\s*=[^=]')
 bad=0
 found=set()
 for f in files:
     lines=open(f).read().split('\n')
     depth=0; obj_depth=None
+    raw_names=[]  # (name, depth of its block): the raw pointers declared
     for n,l in enumerate(lines,1):
         code=l.split('//')[0]
         m=re.search(r'\bstruct\s+\w*Obj\b[^;{]*:\s*Obj\b',code)
@@ -40,7 +68,15 @@ for f in files:
         in_obj = obj_depth is not None and depth>obj_depth or (m is not None)
         depth+=code.count('{')-code.count('}')
         if obj_depth is not None and depth<=obj_depth and not m: obj_depth=None
-        if 'not a root:' in l or in_obj: continue
+        d0=depth-(code.count('{')-code.count('}'))  # the depth before the line
+        if not in_obj:
+            for mm in rawdecl.finditer(code):
+                pfx=code[:mm.start()]
+                raw_names.append((mm.group(2) or mm.group(4),d0+pfx.count('{')-pfx.count('}')))
+        # (a name goes out of scope when its block closes)
+        raw_names=[(nm,d) for (nm,d) in raw_names if d<=depth]
+        if in_obj: continue
+        if 'not a root:' in l: continue
         c=re.sub(r'rooted_array\s*<[^;]*?>\s*\w+','',code)
         hit=False
         for mm in cont.finditer(c):
@@ -53,6 +89,21 @@ for f in files:
         if re.search(r'\bnew\s+SCM\s*\[',c): hit=True
         if re.search(r'\bauto\s*[&*]?\s*\w+\s*=\s*(array_from|array_fill|array_list|array_splice|copy)\b',c): hit=True
         if re.search(r'\bauto\s*[&*]?\s*\w+\s*=\s*[\w.>-]*\.vec\b',c): hit=True
+        # a raw pointer declared from an object
+        for mm in re.finditer(r'(?<![\w:<])(auto|\w*Obj)\s*\*\s*(?:const\s+)?\w+\s*=\s*',c):
+            if src_any.match(c,mm.end()): hit=True
+        if re.search(r'\bauto\s*&?\s*\w+\s*=\s*',c):
+            mm=re.search(r'\bauto\s*&?\s*\w+\s*=\s*',c)
+            if src_raw.match(c,mm.end()): hit=True
+        # assigned to a raw pointer declared before: an object, an obj_ptr
+        # or another variable (raw = p)
+        for nm,_ in raw_names:
+            for mm in re.finditer(r'(?<![\w.>:*&])'+re.escape(nm)+r'\s*=(?!=)\s*',c):
+                if re.search(r'(\*|\bauto)\s*(const\s+)?$',c[:mm.start()]): continue  # its declaration
+                if src_any.match(c,mm.end()) or re.match(r'(obj_ptr\b|[A-Za-z_]\w*\s*[;,)])',c[mm.end():]) \
+                   and not re.match(r'(nullptr|NULL)\b',c[mm.end():]): hit=True
+        if re.search(r'\balloc_raw\s*<',c): hit=True
+        if re.search(r'static_cast\s*<\s*\w+\s*\*\s*>\s*\([^;]*\bto_obj\s*\(',c): hit=True
         if hit:
             bad+=1; found.add((os.path.basename(f),n))
             if not selftest: print('%s:%d: %s'%(os.path.relpath(f,top),n,l.strip()))
@@ -61,8 +112,12 @@ if selftest:
     # (no Scheme value) and the one which says why it is not a root
     expected=set()
     for f in files:
-        for n,l in enumerate(open(f).read().split('\n'),1):
-            if re.search(r'array|hashmap|hashset|list<|tuple<|vector<|new SCM|auto',l) \
+        ls=open(f).read().split('\n')
+        markers='self-test: markers' in ls[0]
+        for n,l in enumerate(ls,1):
+            if markers:
+                if re.search(r'//.*\bbad\b',l): expected.add((os.path.basename(f),n))
+            elif re.search(r'array|hashmap|hashset|list<|tuple<|vector<|new SCM|auto',l) \
                and 'notroot' not in l and 'not a root:' not in l:
                 expected.add((os.path.basename(f),n))
     missed=sorted(expected-found); extra=sorted(found-expected)

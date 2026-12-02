@@ -34,7 +34,7 @@ socklen_t fill_sockaddr(const SCM* args, size_t nargs, struct sockaddr_storage* 
     std::memset(ss, 0, sizeof(*ss));
     rooted_array<SCM> fields;
     if (nargs == 1 && is_vector(args[0])) {
-        auto* vec = as_obj<VectorObj>(args[0]);
+        auto vec = as_obj<VectorObj>(args[0]);
         fields = vec->elts;
     } else {
         fields = array_from<SCM>(args, nargs);
@@ -85,7 +85,7 @@ SCM sockaddr_to_scm(const struct sockaddr* sa, socklen_t len) {
     if (!sa || len == 0) return v.make_vector(1, v.make_integer(AF_UNSPEC));
     if (sa->sa_family == AF_INET) {
         const auto* sin = reinterpret_cast<const struct sockaddr_in*>(sa);
-        auto* vec = v.heap().alloc<VectorObj>(3, SCM_BOOL_F);
+        auto vec = v.heap().alloc<VectorObj>(3, SCM_BOOL_F);
         vec->elts[0] = v.make_integer(AF_INET);
         vec->elts[1] = v.make_uinteger(ntohl(sin->sin_addr.s_addr));
         vec->elts[2] = v.make_uinteger(ntohs(sin->sin_port));
@@ -93,7 +93,7 @@ SCM sockaddr_to_scm(const struct sockaddr* sa, socklen_t len) {
     }
     if (sa->sa_family == AF_INET6) {
         const auto* sin6 = reinterpret_cast<const struct sockaddr_in6*>(sa);
-        auto* vec = v.heap().alloc<VectorObj>(5, SCM_BOOL_F);
+        auto vec = v.heap().alloc<VectorObj>(5, SCM_BOOL_F);
         vec->elts[0] = v.make_integer(AF_INET6);
         vec->elts[1] = ipv6_bytes_to_scm(sin6->sin6_addr.s6_addr);
         vec->elts[2] = v.make_uinteger(ntohs(sin6->sin6_port));
@@ -103,7 +103,7 @@ SCM sockaddr_to_scm(const struct sockaddr* sa, socklen_t len) {
     }
     if (sa->sa_family == AF_UNIX) {
         const auto* sun = reinterpret_cast<const struct sockaddr_un*>(sa);
-        auto* vec = v.heap().alloc<VectorObj>(2, SCM_BOOL_F);
+        auto vec = v.heap().alloc<VectorObj>(2, SCM_BOOL_F);
         vec->elts[0] = v.make_integer(AF_UNIX);
         size_t max_len = (len > offsetof(struct sockaddr_un, sun_path)) ? (len - offsetof(struct sockaddr_un, sun_path)) : 0;
         size_t slen = ::strnlen(sun->sun_path, max_len);
@@ -349,7 +349,7 @@ void VM::init_socket() {
         int fd = port_or_fd(a[0], "recv!", 1);
         if (!is_string(a[1])) wrong_type_arg("recv!", 2, a[1], "string");
         int flags = (nargs >= 3 && !a[2].is_undefined()) ? static_cast<int>(scm_to_int64(a[2], "recv!", 3)) : 0;
-        auto* so = as_obj<StringObj>(a[1]);
+        auto so = as_obj<StringObj>(a[1]);
         ssize_t n = ::recv(fd, so->mutable_data(), so->len, flags);
         if (n < 0) syserror("recv!", errno);
         return make_integer(n);
@@ -371,7 +371,7 @@ void VM::init_socket() {
         else if (is_string(a[0])) pe = ::getprotobyname(((char*) c_string(as_obj<StringObj>(a[0])->str())));
         else pe = ::getprotobynumber(static_cast<int>(scm_to_int64(a[0], "getproto", 1)));
         if (!pe) misc_error("getproto", "protocol not found");
-        auto* v = heap_.alloc<VectorObj>(3, SCM_BOOL_F);
+        auto v = heap_.alloc<VectorObj>(3, SCM_BOOL_F);
         v->elts[0] = make_string(pe->p_name ? pe->p_name : "");
         SCM al = SCM_EOL;
         if (pe->p_aliases) for (char** p = pe->p_aliases; *p; ++p) al = cons(make_string(*p), al);
@@ -388,7 +388,7 @@ void VM::init_socket() {
             he = ::gethostbyaddr(&addr, sizeof(addr), AF_INET);
         }
         if (!he) misc_error("gethost", "host not found");
-        auto* v = heap_.alloc<VectorObj>(5, SCM_BOOL_F);
+        auto v = heap_.alloc<VectorObj>(5, SCM_BOOL_F);
         v->elts[0] = make_string(he->h_name ? he->h_name : "");
         SCM al = SCM_EOL;
         if (he->h_aliases) for (char** p = he->h_aliases; *p; ++p) al = cons(make_string(*p), al);

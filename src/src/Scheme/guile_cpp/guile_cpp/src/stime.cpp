@@ -34,7 +34,7 @@ struct ScopedTZ {
 static SCM tm_to_vector(const struct tm& t, long gmtoff, const char* zone) {
     // Guile 1.8.8 tm vector (11 elements):
     // 0:sec 1:min 2:hour 3:mday 4:mon 5:year 6:wday 7:yday 8:isdst 9:gmtoff 10:zone
-    auto* v = vm().heap().alloc<VectorObj>(11, SCM_BOOL_F);
+    auto v = vm().heap().alloc<VectorObj>(11, SCM_BOOL_F);
     v->elts[0] = vm().make_integer(t.tm_sec);
     v->elts[1] = vm().make_integer(t.tm_min);
     v->elts[2] = vm().make_integer(t.tm_hour);
@@ -53,7 +53,7 @@ static struct tm vector_to_tm(SCM vec, const char* subr) {
     if (!is_vector(vec) || static_cast<size_t>(N(as_obj<VectorObj>(vec)->elts)) < 9) {
         vm().wrong_type_arg(subr, 1, vec, "tm vector");
     }
-    auto* v = as_obj<VectorObj>(vec);
+    auto v = as_obj<VectorObj>(vec);
     struct tm t{};
     t.tm_sec   = static_cast<int>(scm_to_int64(v->elts[0], subr, 1));
     t.tm_min   = static_cast<int>(scm_to_int64(v->elts[1], subr, 1));
@@ -98,7 +98,7 @@ void VM::init_stime() {
     define_proc("times", 0, 0, false, [this](const SCM*, size_t) -> SCM {
         struct tms t{};
         clock_t real = ::times(&t);
-        auto* v = heap_.alloc<VectorObj>(5, SCM::from_fixnum(0));
+        auto v = heap_.alloc<VectorObj>(5, SCM::from_fixnum(0));
         v->elts[0] = make_integer(real);
         v->elts[1] = make_integer(t.tms_utime);
         v->elts[2] = make_integer(t.tms_stime);

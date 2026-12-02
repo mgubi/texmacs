@@ -293,7 +293,7 @@ SCM read_sharp(PortObj* p, SCM port_scm) {
     case '*': {
         // Bitvector #*010110
         string bits = read_token(p);
-        auto* bv = vm().heap().alloc<BitVectorObj>(static_cast<size_t>(N(bits)), false);
+        auto bv = vm().heap().alloc<BitVectorObj>(static_cast<size_t>(N(bits)), false);
         for (size_t i = 0; i < static_cast<size_t>(N(bits)); ++i) {
             if (bits[i] == '1') bv->set(i, true);
             else if (bits[i] != '0') read_error(p, "invalid bitvector digit");
@@ -413,14 +413,14 @@ SCM read_sharp(PortObj* p, SCM port_scm) {
             SCM arr = vm().call3(as_obj<VariableObj>(var)->value, type_sym, vm().make_integer(rank), body);
             if (!(N(lbnds) == 0)) {
                 if (is_array(arr)) {
-                    auto* ar = as_obj<ArrayObj>(arr);
+                    auto ar = as_obj<ArrayObj>(arr);
                     for (size_t d = 0; d < static_cast<size_t>(N(lbnds)) && d < static_cast<size_t>(N(ar->dims)); ++d) {
                         int64_t len = ar->dims[d].ubnd - ar->dims[d].lbnd + 1;
                         ar->dims[d].lbnd = lbnds[d];
                         ar->dims[d].ubnd = lbnds[d] + len - 1;
                     }
                 } else if (rank == 1 && (is_vector(arr) || is_uniform_vector(arr) || is_bitvector(arr) || is_string(arr))) {
-                    auto* ar = vm().heap().alloc<ArrayObj>();
+                    auto ar = vm().heap().alloc<ArrayObj>();
                     ar->base_vec = arr;
                     ar->base_offset = 0;
                     size_t len = is_vector(arr) ? static_cast<size_t>(N(as_obj<VectorObj>(arr)->elts))

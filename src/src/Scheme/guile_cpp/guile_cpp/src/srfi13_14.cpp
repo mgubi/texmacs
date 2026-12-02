@@ -28,7 +28,7 @@ bool match_char_pred(SCM pred, unsigned char c) {
 }
 
 SCM make_cs_from_pred(bool (*p)(unsigned char)) {
-    auto* cs = vm().heap().alloc<CharSetObj>();
+    auto cs = vm().heap().alloc<CharSetObj>();
     for (int i = 0; i < 256; ++i) {
         if (p(static_cast<unsigned char>(i))) cs->add(static_cast<uint8_t>(i));
     }
@@ -49,11 +49,11 @@ void VM::init_srfi13_14() {
         if (!is_pair(lst)) return SCM_BOOL_T;
         SCM first = car(lst);
         if (!is_charset(first)) wrong_type_arg("char-set=", 1, first, "char-set");
-        auto* c0 = as_obj<CharSetObj>(first);
+        auto c0 = as_obj<CharSetObj>(first);
         lst = cdr(lst);
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set=", 2, car(lst), "char-set");
-            auto* ci = as_obj<CharSetObj>(car(lst));
+            auto ci = as_obj<CharSetObj>(car(lst));
             if (std::memcmp(c0->bits, ci->bits, sizeof(c0->bits)) != 0) return SCM_BOOL_F;
             lst = cdr(lst);
         }
@@ -68,8 +68,8 @@ void VM::init_srfi13_14() {
         while (is_pair(lst)) {
             SCM cur = car(lst);
             if (!is_charset(cur)) wrong_type_arg("char-set<=", 2, cur, "char-set");
-            auto* a0 = as_obj<CharSetObj>(prev);
-            auto* b0 = as_obj<CharSetObj>(cur);
+            auto a0 = as_obj<CharSetObj>(prev);
+            auto b0 = as_obj<CharSetObj>(cur);
             for (int i = 0; i < 4; ++i) {
                 if ((a0->bits[i] & ~b0->bits[i]) != 0) return SCM_BOOL_F;
             }
@@ -82,18 +82,18 @@ void VM::init_srfi13_14() {
         if (!is_charset(a[0])) wrong_type_arg("char-set-hash", 1, a[0], "char-set");
         uint64_t bound = (nargs >= 2 && !a[1].is_undefined() && scm_to_int64(a[1], "char-set-hash", 2) > 0)
                          ? scm_to_uint64(a[1], "char-set-hash", 2) : 871ULL;
-        auto* cs = as_obj<CharSetObj>(a[0]);
+        auto cs = as_obj<CharSetObj>(a[0]);
         uint64_t h = cs->bits[0] ^ (cs->bits[1] * 31) ^ (cs->bits[2] * 131) ^ (cs->bits[3] * 1313);
         return make_uinteger(h % bound);
     });
     define_proc("char-set-copy", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-copy", 1, a[0], "char-set");
-        auto* n = heap_.alloc<CharSetObj>();
+        auto n = heap_.alloc<CharSetObj>();
         std::memcpy(n->bits, as_obj<CharSetObj>(a[0])->bits, sizeof(n->bits));
         return SCM::from_obj(n);
     });
     define_proc("char-set", 0, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
-        auto* cs = heap_.alloc<CharSetObj>();
+        auto cs = heap_.alloc<CharSetObj>();
         SCM lst = nargs > 0 ? a[0] : SCM_EOL;
         while (is_pair(lst)) {
             if (!car(lst).is_char()) wrong_type_arg("char-set", 1, car(lst), "char");
@@ -103,7 +103,7 @@ void VM::init_srfi13_14() {
         return SCM::from_obj(cs);
     });
     define_proc("list->char-set", 1, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
-        auto* cs = heap_.alloc<CharSetObj>();
+        auto cs = heap_.alloc<CharSetObj>();
         if (nargs >= 2 && !a[1].is_undefined()) {
             if (!is_charset(a[1])) wrong_type_arg("list->char-set", 2, a[1], "char-set");
             std::memcpy(cs->bits, as_obj<CharSetObj>(a[1])->bits, sizeof(cs->bits));
@@ -118,7 +118,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("list->char-set!", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[1])) wrong_type_arg("list->char-set!", 2, a[1], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[1]);
+        auto cs = as_obj<CharSetObj>(a[1]);
         SCM lst = a[0];
         while (is_pair(lst)) {
             if (!car(lst).is_char()) wrong_type_arg("list->char-set!", 1, car(lst), "char");
@@ -129,7 +129,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("string->char-set", 1, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("string->char-set", 1, a[0], "string");
-        auto* cs = heap_.alloc<CharSetObj>();
+        auto cs = heap_.alloc<CharSetObj>();
         if (nargs >= 2 && !a[1].is_undefined()) {
             if (!is_charset(a[1])) wrong_type_arg("string->char-set", 2, a[1], "char-set");
             std::memcpy(cs->bits, as_obj<CharSetObj>(a[1])->bits, sizeof(cs->bits));
@@ -140,13 +140,13 @@ void VM::init_srfi13_14() {
     define_proc("string->char-set!", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("string->char-set!", 1, a[0], "string");
         if (!is_charset(a[1])) wrong_type_arg("string->char-set!", 2, a[1], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[1]);
+        auto cs = as_obj<CharSetObj>(a[1]);
         for (unsigned char c : as_obj<StringObj>(a[0])->str()) cs->add(c);
         return a[1];
     });
     define_proc("char-set->list", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set->list", 1, a[0], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[0]);
+        auto cs = as_obj<CharSetObj>(a[0]);
         SCM res = SCM_EOL;
         for (int i = 255; i >= 0; --i) {
             if (cs->contains(static_cast<uint8_t>(i))) res = cons(SCM::from_char(static_cast<uint32_t>(i)), res);
@@ -155,7 +155,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set->string", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set->string", 1, a[0], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[0]);
+        auto cs = as_obj<CharSetObj>(a[0]);
         string res;
         for (int i = 0; i < 256; ++i) {
             if (cs->contains(static_cast<uint8_t>(i))) (res << static_cast<char>(i));
@@ -164,7 +164,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-size", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-size", 1, a[0], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[0]);
+        auto cs = as_obj<CharSetObj>(a[0]);
         int cnt = 0;
         for (int i = 0; i < 4; ++i) cnt += __builtin_popcountll(cs->bits[i]);
         return make_integer(cnt);
@@ -176,7 +176,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-count", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[1])) wrong_type_arg("char-set-count", 2, a[1], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[1]);
+        auto cs = as_obj<CharSetObj>(a[1]);
         int cnt = 0;
         for (int i = 0; i < 256; ++i) {
             if (cs->contains(static_cast<uint8_t>(i)) && call1(a[0], SCM::from_char(static_cast<uint32_t>(i))).is_true()) ++cnt;
@@ -185,7 +185,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-every", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[1])) wrong_type_arg("char-set-every", 2, a[1], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[1]);
+        auto cs = as_obj<CharSetObj>(a[1]);
         SCM last = SCM_BOOL_T;
         for (int i = 0; i < 256; ++i) {
             if (cs->contains(static_cast<uint8_t>(i))) {
@@ -197,7 +197,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-any", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[1])) wrong_type_arg("char-set-any", 2, a[1], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[1]);
+        auto cs = as_obj<CharSetObj>(a[1]);
         for (int i = 0; i < 256; ++i) {
             if (cs->contains(static_cast<uint8_t>(i))) {
                 SCM v = call1(a[0], SCM::from_char(static_cast<uint32_t>(i)));
@@ -208,7 +208,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-fold", 3, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[2])) wrong_type_arg("char-set-fold", 3, a[2], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[2]);
+        auto cs = as_obj<CharSetObj>(a[2]);
         SCM acc = a[1];
         for (int i = 0; i < 256; ++i) {
             if (cs->contains(static_cast<uint8_t>(i))) acc = call2(a[0], SCM::from_char(static_cast<uint32_t>(i)), acc);
@@ -217,7 +217,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-for-each", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[1])) wrong_type_arg("char-set-for-each", 2, a[1], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[1]);
+        auto cs = as_obj<CharSetObj>(a[1]);
         for (int i = 0; i < 256; ++i) {
             if (cs->contains(static_cast<uint8_t>(i))) call1(a[0], SCM::from_char(static_cast<uint32_t>(i)));
         }
@@ -225,8 +225,8 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-map", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[1])) wrong_type_arg("char-set-map", 2, a[1], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[1]);
-        auto* out = heap_.alloc<CharSetObj>();
+        auto cs = as_obj<CharSetObj>(a[1]);
+        auto out = heap_.alloc<CharSetObj>();
         for (int i = 0; i < 256; ++i) {
             if (cs->contains(static_cast<uint8_t>(i))) {
                 SCM c = call1(a[0], SCM::from_char(static_cast<uint32_t>(i)));
@@ -238,8 +238,8 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-filter", 2, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[1])) wrong_type_arg("char-set-filter", 2, a[1], "char-set");
-        auto* src = as_obj<CharSetObj>(a[1]);
-        auto* out = heap_.alloc<CharSetObj>();
+        auto src = as_obj<CharSetObj>(a[1]);
+        auto out = heap_.alloc<CharSetObj>();
         if (nargs >= 3 && !a[2].is_undefined()) {
             if (!is_charset(a[2])) wrong_type_arg("char-set-filter", 3, a[2], "char-set");
             std::memcpy(out->bits, as_obj<CharSetObj>(a[2])->bits, sizeof(out->bits));
@@ -254,8 +254,8 @@ void VM::init_srfi13_14() {
     define_proc("char-set-filter!", 3, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[1])) wrong_type_arg("char-set-filter!", 2, a[1], "char-set");
         if (!is_charset(a[2])) wrong_type_arg("char-set-filter!", 3, a[2], "char-set");
-        auto* src = as_obj<CharSetObj>(a[1]);
-        auto* out = as_obj<CharSetObj>(a[2]);
+        auto src = as_obj<CharSetObj>(a[1]);
+        auto out = as_obj<CharSetObj>(a[2]);
         for (int i = 0; i < 256; ++i) {
             if (src->contains(static_cast<uint8_t>(i)) && call1(a[0], SCM::from_char(static_cast<uint32_t>(i))).is_true()) {
                 out->add(static_cast<uint8_t>(i));
@@ -267,7 +267,7 @@ void VM::init_srfi13_14() {
         int64_t lo = scm_to_int64(a[0], "ucs-range->char-set", 1);
         int64_t hi = scm_to_int64(a[1], "ucs-range->char-set", 2);
         if (lo < 0 || hi < lo) out_of_range("ucs-range->char-set", a[0]);
-        auto* cs = heap_.alloc<CharSetObj>();
+        auto cs = heap_.alloc<CharSetObj>();
         if (nargs >= 4 && !a[3].is_undefined()) {
             if (!is_charset(a[3])) wrong_type_arg("ucs-range->char-set", 4, a[3], "char-set");
             std::memcpy(cs->bits, as_obj<CharSetObj>(a[3])->bits, sizeof(cs->bits));
@@ -279,19 +279,19 @@ void VM::init_srfi13_14() {
         int64_t lo = scm_to_int64(a[0], "ucs-range->char-set!", 1);
         int64_t hi = scm_to_int64(a[1], "ucs-range->char-set!", 2);
         if (!is_charset(a[3])) wrong_type_arg("ucs-range->char-set!", 4, a[3], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[3]);
+        auto cs = as_obj<CharSetObj>(a[3]);
         for (int64_t i = lo; i < hi && i < 256; ++i) cs->add(static_cast<uint8_t>(i));
         return a[3];
     });
     define_proc("char-set-cursor", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-cursor", 1, a[0], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[0]);
+        auto cs = as_obj<CharSetObj>(a[0]);
         for (int i = 0; i < 256; ++i) if (cs->contains(static_cast<uint8_t>(i))) return make_integer(i);
         return make_integer(-1);
     });
     define_proc("char-set-ref", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-ref", 1, a[0], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[0]);
+        auto cs = as_obj<CharSetObj>(a[0]);
         int64_t c = scm_to_int64(a[1], "char-set-ref", 2);
         if (c < 0 || c > 255 || !cs->contains(static_cast<unsigned char>(c))) {
             misc_error("char-set-ref", "invalid character set cursor: ~S", list1(a[1]));
@@ -301,7 +301,7 @@ void VM::init_srfi13_14() {
     define_proc("char-set-cursor-next", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-cursor-next", 1, a[0], "char-set");
         int64_t cur = scm_to_int64(a[1], "char-set-cursor-next", 2);
-        auto* cs = as_obj<CharSetObj>(a[0]);
+        auto cs = as_obj<CharSetObj>(a[0]);
         for (int64_t i = cur + 1; i < 256; ++i) if (cs->contains(static_cast<uint8_t>(i))) return make_integer(i);
         return make_integer(-1);
     });
@@ -312,23 +312,23 @@ void VM::init_srfi13_14() {
     // Char-set algebra
     define_proc("char-set-complement", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-complement", 1, a[0], "char-set");
-        auto* out = heap_.alloc<CharSetObj>();
-        auto* in = as_obj<CharSetObj>(a[0]);
+        auto out = heap_.alloc<CharSetObj>();
+        auto in = as_obj<CharSetObj>(a[0]);
         for (int i = 0; i < 4; ++i) out->bits[i] = ~in->bits[i];
         return SCM::from_obj(out);
     });
     define_proc("char-set-complement!", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-complement!", 1, a[0], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[0]);
+        auto cs = as_obj<CharSetObj>(a[0]);
         for (int i = 0; i < 4; ++i) cs->bits[i] = ~cs->bits[i];
         return a[0];
     });
     define_proc("char-set-union", 0, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
-        auto* out = heap_.alloc<CharSetObj>();
+        auto out = heap_.alloc<CharSetObj>();
         SCM lst = nargs > 0 ? a[0] : SCM_EOL;
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set-union", 1, car(lst), "char-set");
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) out->bits[i] |= c->bits[i];
             lst = cdr(lst);
         }
@@ -336,23 +336,23 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-union!", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-union!", 1, a[0], "char-set");
-        auto* out = as_obj<CharSetObj>(a[0]);
+        auto out = as_obj<CharSetObj>(a[0]);
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set-union!", 2, car(lst), "char-set");
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) out->bits[i] |= c->bits[i];
             lst = cdr(lst);
         }
         return a[0];
     });
     define_proc("char-set-intersection", 0, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
-        auto* out = heap_.alloc<CharSetObj>();
+        auto out = heap_.alloc<CharSetObj>();
         for (int i = 0; i < 4; ++i) out->bits[i] = ~0ULL;
         SCM lst = nargs > 0 ? a[0] : SCM_EOL;
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set-intersection", 1, car(lst), "char-set");
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) out->bits[i] &= c->bits[i];
             lst = cdr(lst);
         }
@@ -360,11 +360,11 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-intersection!", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-intersection!", 1, a[0], "char-set");
-        auto* out = as_obj<CharSetObj>(a[0]);
+        auto out = as_obj<CharSetObj>(a[0]);
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set-intersection!", 2, car(lst), "char-set");
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) out->bits[i] &= c->bits[i];
             lst = cdr(lst);
         }
@@ -372,12 +372,12 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-difference", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-difference", 1, a[0], "char-set");
-        auto* out = heap_.alloc<CharSetObj>();
+        auto out = heap_.alloc<CharSetObj>();
         std::memcpy(out->bits, as_obj<CharSetObj>(a[0])->bits, sizeof(out->bits));
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set-difference", 2, car(lst), "char-set");
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) out->bits[i] &= ~c->bits[i];
             lst = cdr(lst);
         }
@@ -385,22 +385,22 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-difference!", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-difference!", 1, a[0], "char-set");
-        auto* out = as_obj<CharSetObj>(a[0]);
+        auto out = as_obj<CharSetObj>(a[0]);
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set-difference!", 2, car(lst), "char-set");
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) out->bits[i] &= ~c->bits[i];
             lst = cdr(lst);
         }
         return a[0];
     });
     define_proc("char-set-xor", 0, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
-        auto* out = heap_.alloc<CharSetObj>();
+        auto out = heap_.alloc<CharSetObj>();
         SCM lst = nargs > 0 ? a[0] : SCM_EOL;
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set-xor", 1, car(lst), "char-set");
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) out->bits[i] ^= c->bits[i];
             lst = cdr(lst);
         }
@@ -408,11 +408,11 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-xor!", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-xor!", 1, a[0], "char-set");
-        auto* out = as_obj<CharSetObj>(a[0]);
+        auto out = as_obj<CharSetObj>(a[0]);
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set-xor!", 2, car(lst), "char-set");
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) out->bits[i] ^= c->bits[i];
             lst = cdr(lst);
         }
@@ -420,7 +420,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-adjoin", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-adjoin", 1, a[0], "char-set");
-        auto* out = heap_.alloc<CharSetObj>();
+        auto out = heap_.alloc<CharSetObj>();
         std::memcpy(out->bits, as_obj<CharSetObj>(a[0])->bits, sizeof(out->bits));
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
@@ -432,7 +432,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-adjoin!", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-adjoin!", 1, a[0], "char-set");
-        auto* out = as_obj<CharSetObj>(a[0]);
+        auto out = as_obj<CharSetObj>(a[0]);
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
             if (!car(lst).is_char()) wrong_type_arg("char-set-adjoin!", 2, car(lst), "char");
@@ -443,7 +443,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-delete", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-delete", 1, a[0], "char-set");
-        auto* out = heap_.alloc<CharSetObj>();
+        auto out = heap_.alloc<CharSetObj>();
         std::memcpy(out->bits, as_obj<CharSetObj>(a[0])->bits, sizeof(out->bits));
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
@@ -455,7 +455,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-delete!", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-delete!", 1, a[0], "char-set");
-        auto* out = as_obj<CharSetObj>(a[0]);
+        auto out = as_obj<CharSetObj>(a[0]);
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
             if (!car(lst).is_char()) wrong_type_arg("char-set-delete!", 2, car(lst), "char");
@@ -466,13 +466,13 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-diff+intersection", 1, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0])) wrong_type_arg("char-set-diff+intersection", 1, a[0], "char-set");
-        auto* diff = heap_.alloc<CharSetObj>();
-        auto* inter = heap_.alloc<CharSetObj>();
+        auto diff = heap_.alloc<CharSetObj>();
+        auto inter = heap_.alloc<CharSetObj>();
         std::memcpy(diff->bits, as_obj<CharSetObj>(a[0])->bits, sizeof(diff->bits));
         SCM lst = nargs > 1 ? a[1] : SCM_EOL;
         while (is_pair(lst)) {
             if (!is_charset(car(lst))) wrong_type_arg("char-set-diff+intersection", 2, car(lst), "char-set");
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) {
                 inter->bits[i] |= (diff->bits[i] & c->bits[i]);
                 diff->bits[i] &= ~c->bits[i];
@@ -483,8 +483,8 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-diff+intersection!", 2, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_charset(a[0]) || !is_charset(a[1])) wrong_type_arg("char-set-diff+intersection!", 1, a[0], "char-set");
-        auto* cs1 = as_obj<CharSetObj>(a[0]);
-        auto* cs2 = as_obj<CharSetObj>(a[1]);
+        auto cs1 = as_obj<CharSetObj>(a[0]);
+        auto cs2 = as_obj<CharSetObj>(a[1]);
         uint64_t inter_bits[4];
         for (int i = 0; i < 4; ++i) {
             inter_bits[i] = cs1->bits[i] & cs2->bits[i];
@@ -492,7 +492,7 @@ void VM::init_srfi13_14() {
         }
         SCM lst = nargs > 2 ? a[2] : SCM_EOL;
         while (is_pair(lst)) {
-            auto* c = as_obj<CharSetObj>(car(lst));
+            auto c = as_obj<CharSetObj>(car(lst));
             for (int i = 0; i < 4; ++i) {
                 inter_bits[i] |= (cs1->bits[i] & c->bits[i]);
                 cs1->bits[i] &= ~c->bits[i];
@@ -503,7 +503,7 @@ void VM::init_srfi13_14() {
         return make_values(list2(a[0], a[1]));
     });
     define_proc("char-set-unfold", 4, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
-        auto* cs = heap_.alloc<CharSetObj>();
+        auto cs = heap_.alloc<CharSetObj>();
         if (nargs >= 5 && !a[4].is_undefined()) std::memcpy(cs->bits, as_obj<CharSetObj>(a[4])->bits, sizeof(cs->bits));
         SCM seed = a[3];
         while (call1(a[0], seed).is_false()) {
@@ -516,7 +516,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("char-set-unfold!", 5, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_charset(a[4])) wrong_type_arg("char-set-unfold!", 5, a[4], "char-set");
-        auto* cs = as_obj<CharSetObj>(a[4]);
+        auto cs = as_obj<CharSetObj>(a[4]);
         SCM seed = a[3];
         while (call1(a[0], seed).is_false()) {
             SCM c = call1(a[1], seed);
@@ -528,7 +528,7 @@ void VM::init_srfi13_14() {
     });
     define_proc("->char-set", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (is_charset(a[0])) return a[0];
-        auto* cs = heap_.alloc<CharSetObj>();
+        auto cs = heap_.alloc<CharSetObj>();
         if (a[0].is_char()) { cs->add(static_cast<uint8_t>(a[0].to_char())); return SCM::from_obj(cs); }
         if (is_string(a[0])) {
             for (unsigned char c : as_obj<StringObj>(a[0])->str()) cs->add(c);
@@ -569,7 +569,7 @@ void VM::init_srfi13_14() {
     define_proc("string-any-c-code", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[1], a, nargs, 2, "string-any", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         for (size_t i = s; i < e; ++i) {
             if (is_procedure(a[0])) {
                 SCM r = call1(a[0], SCM::from_char(static_cast<unsigned char>(sv[i])));
@@ -583,7 +583,7 @@ void VM::init_srfi13_14() {
     define_proc("string-every-c-code", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[1], a, nargs, 2, "string-every", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         SCM last = SCM_BOOL_T;
         for (size_t i = s; i < e; ++i) {
             if (is_procedure(a[0])) {
@@ -649,7 +649,7 @@ void VM::init_srfi13_14() {
         int64_t tstart = scm_to_int64(a[1], "string-copy!", 2);
         size_t s = 0, e = 0;
         parse_str_bounds(a[2], a, nargs, 3, "string-copy!", s, e);
-        auto* dst = as_obj<StringObj>(a[0]);
+        auto dst = as_obj<StringObj>(a[0]);
         auto src = as_obj<StringObj>(a[2])->str();
         if (tstart < 0 || static_cast<size_t>(tstart) + (e - s) > dst->len) out_of_range("string-copy!", a[1]);
         std::memmove(dst->mutable_data() + tstart, gcpp_data(src) + s, e - s);
@@ -659,28 +659,28 @@ void VM::init_srfi13_14() {
     define_proc("string-take", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("string-take", 1, a[0], "string");
         int64_t n = scm_to_int64(a[1], "string-take", 2);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         if (n < 0 || static_cast<size_t>(n) > sv_n) out_of_range("string-take", a[1]);
         return make_string(view_sub(sv, sv_n, 0, static_cast<size_t>(n)));
     });
     define_proc("string-take-right", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("string-take-right", 1, a[0], "string");
         int64_t n = scm_to_int64(a[1], "string-take-right", 2);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         if (n < 0 || static_cast<size_t>(n) > sv_n) out_of_range("string-take-right", a[1]);
         return make_string(view_sub(sv, sv_n, sv_n - static_cast<size_t>(n)));
     });
     define_proc("string-drop", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("string-drop", 1, a[0], "string");
         int64_t n = scm_to_int64(a[1], "string-drop", 2);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         if (n < 0 || static_cast<size_t>(n) > sv_n) out_of_range("string-drop", a[1]);
         return make_string(view_sub(sv, sv_n, static_cast<size_t>(n)));
     });
     define_proc("string-drop-right", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("string-drop-right", 1, a[0], "string");
         int64_t n = scm_to_int64(a[1], "string-drop-right", 2);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         if (n < 0 || static_cast<size_t>(n) > sv_n) out_of_range("string-drop-right", a[1]);
         return make_string(view_sub(sv, sv_n, 0, sv_n - static_cast<size_t>(n)));
     });
@@ -713,7 +713,7 @@ void VM::init_srfi13_14() {
             size_t s = 0, e = 0;
             parse_str_bounds(a[0], a, nargs, 2, name, s, e);
             SCM pred = (nargs >= 2 && !a[1].is_undefined()) ? a[1] : SCM_UNDEFINED;
-            StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+            auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
             auto is_trim = [&](unsigned char c) {
                 return pred.is_undefined() ? (std::isspace(c) != 0) : match_char_pred(pred, c);
             };
@@ -729,7 +729,7 @@ void VM::init_srfi13_14() {
     define_proc("string-index", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[0], a, nargs, 2, "string-index", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         for (size_t i = s; i < e; ++i) {
             if (match_char_pred(a[1], static_cast<unsigned char>(sv[i]))) return make_uinteger(i);
         }
@@ -738,7 +738,7 @@ void VM::init_srfi13_14() {
     define_proc("string-rindex", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[0], a, nargs, 2, "string-rindex", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         for (size_t i = e; i > s; --i) {
             if (match_char_pred(a[1], static_cast<unsigned char>(sv[i - 1]))) return make_uinteger(i - 1);
         }
@@ -747,7 +747,7 @@ void VM::init_srfi13_14() {
     define_proc("string-index-right", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[0], a, nargs, 2, "string-index-right", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         for (size_t i = e; i > s; --i) {
             if (match_char_pred(a[1], static_cast<unsigned char>(sv[i - 1]))) return make_uinteger(i - 1);
         }
@@ -756,7 +756,7 @@ void VM::init_srfi13_14() {
     define_proc("string-skip", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[0], a, nargs, 2, "string-skip", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         for (size_t i = s; i < e; ++i) {
             if (!match_char_pred(a[1], static_cast<unsigned char>(sv[i]))) return make_uinteger(i);
         }
@@ -765,7 +765,7 @@ void VM::init_srfi13_14() {
     define_proc("string-skip-right", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[0], a, nargs, 2, "string-skip-right", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         for (size_t i = e; i > s; --i) {
             if (!match_char_pred(a[1], static_cast<unsigned char>(sv[i - 1]))) return make_uinteger(i - 1);
         }
@@ -774,7 +774,7 @@ void VM::init_srfi13_14() {
     define_proc("string-count", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[0], a, nargs, 2, "string-count", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         size_t cnt = 0;
         for (size_t i = s; i < e; ++i) {
             if (match_char_pred(a[1], static_cast<unsigned char>(sv[i]))) ++cnt;
@@ -787,8 +787,8 @@ void VM::init_srfi13_14() {
             size_t s1 = 0, e1 = 0, s2 = 0, e2 = 0;
             parse_str_bounds(a[0], a, nargs, 2, name, s1, e1);
             parse_str_bounds(a[1], a, nargs, 4, name, s2, e2);
-            StringObj* v1_o = as_obj<StringObj>(a[0]); const char* v1 = v1_o->chars(); size_t v1_n = v1_o->len; (void) v1_n;
-            StringObj* v2_o = as_obj<StringObj>(a[1]); const char* v2 = v2_o->chars(); size_t v2_n = v2_o->len; (void) v2_n;
+            auto v1_o = as_obj<StringObj>(a[0]); const char* v1 = v1_o->chars(); size_t v1_n = v1_o->len; (void) v1_n;
+            auto v2_o = as_obj<StringObj>(a[1]); const char* v2 = v2_o->chars(); size_t v2_n = v2_o->len; (void) v2_n;
             size_t n2 = e2 - s2;
             if (n2 == 0) return make_uinteger(s1);
             if (n2 > e1 - s1) return SCM_BOOL_F;
@@ -880,7 +880,7 @@ void VM::init_srfi13_14() {
         for (size_t i = static_cast<size_t>(N(parts)); i > 0; --i) str_append(res, parts[i - 1]);
         if (nargs >= 2 && !a[1].is_undefined()) {
             if (!is_string(a[1])) wrong_type_arg("string-concatenate-reverse", 2, a[1], "string");
-            StringObj* tail_o = as_obj<StringObj>(a[1]); const char* tail = tail_o->chars(); size_t tail_n = tail_o->len;
+            auto tail_o = as_obj<StringObj>(a[1]); const char* tail = tail_o->chars(); size_t tail_n = tail_o->len;
             size_t end = (nargs >= 3 && !a[2].is_undefined()) ? static_cast<size_t>(scm_to_int64(a[2], "string-concatenate-reverse", 3)) : tail_n;
             if (end > tail_n) out_of_range("string-concatenate-reverse", a[2]);
             str_append(res, view_sub(tail, tail_n, 0, end));
@@ -899,7 +899,7 @@ void VM::init_srfi13_14() {
         if (!is_procedure(a[0])) wrong_type_arg("string-map", 1, a[0], "procedure");
         size_t s = 0, e = 0;
         parse_str_bounds(a[1], a, nargs, 2, "string-map", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         string res;
         (void) 0;
         for (size_t i = s; i < e; ++i) {
@@ -913,7 +913,7 @@ void VM::init_srfi13_14() {
         if (!is_procedure(a[0])) wrong_type_arg("string-map!", 1, a[0], "procedure");
         size_t s = 0, e = 0;
         parse_str_bounds(a[1], a, nargs, 2, "string-map!", s, e);
-        auto* so = as_obj<StringObj>(a[1]);
+        auto so = as_obj<StringObj>(a[1]);
         for (size_t i = s; i < e; ++i) {
             SCM c = call1(a[0], SCM::from_char(static_cast<unsigned char>(so->chars()[i])));
             if (!c.is_char()) wrong_type_arg("string-map!", 1, c, "char");
@@ -924,7 +924,7 @@ void VM::init_srfi13_14() {
     define_proc("string-fold", 3, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[2], a, nargs, 3, "string-fold", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[2]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[2]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         SCM acc = a[1];
         for (size_t i = s; i < e; ++i) acc = call2(a[0], SCM::from_char(static_cast<unsigned char>(sv[i])), acc);
         return acc;
@@ -932,7 +932,7 @@ void VM::init_srfi13_14() {
     define_proc("string-fold-right", 3, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[2], a, nargs, 3, "string-fold-right", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[2]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[2]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         SCM acc = a[1];
         for (size_t i = e; i > s; --i) acc = call2(a[0], SCM::from_char(static_cast<unsigned char>(sv[i - 1])), acc);
         return acc;
@@ -941,7 +941,7 @@ void VM::init_srfi13_14() {
         if (!is_procedure(a[0])) wrong_type_arg("string-for-each", 1, a[0], "procedure");
         size_t s = 0, e = 0;
         parse_str_bounds(a[1], a, nargs, 2, "string-for-each", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[1]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         for (size_t i = s; i < e; ++i) call1(a[0], SCM::from_char(static_cast<unsigned char>(sv[i])));
         return SCM_UNSPECIFIED;
     });
@@ -955,7 +955,7 @@ void VM::init_srfi13_14() {
     define_proc("string-filter", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[0], a, nargs, 2, "string-filter", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         string res;
         for (size_t i = s; i < e; ++i) {
             if (match_char_pred(a[1], static_cast<unsigned char>(sv[i]))) (res << sv[i]);
@@ -965,7 +965,7 @@ void VM::init_srfi13_14() {
     define_proc("string-delete", 2, 2, false, [this](const SCM* a, size_t nargs) -> SCM {
         size_t s = 0, e = 0;
         parse_str_bounds(a[0], a, nargs, 2, "string-delete", s, e);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len; (void) sv_n;
         string res;
         for (size_t i = s; i < e; ++i) {
             if (!match_char_pred(a[1], static_cast<unsigned char>(sv[i]))) (res << sv[i]);
@@ -976,7 +976,7 @@ void VM::init_srfi13_14() {
         size_t s = 0, e = 0;
         parse_str_bounds(a[0], a, nargs, 2, "string-tokenize", s, e);
         SCM cs = (nargs >= 2 && !a[1].is_undefined()) ? a[1] : SCM_UNDEFINED;
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         auto in_tok = [&](unsigned char c) {
             return cs.is_undefined() ? (std::isgraph(c) != 0) : match_char_pred(cs, c);
         };
@@ -993,8 +993,8 @@ void VM::init_srfi13_14() {
     define_proc("string-replace", 2, 4, false, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("string-replace", 1, a[0], "string");
         if (!is_string(a[1])) wrong_type_arg("string-replace", 2, a[1], "string");
-        StringObj* v1_o = as_obj<StringObj>(a[0]); const char* v1 = v1_o->chars(); size_t v1_n = v1_o->len;
-        StringObj* v2_o = as_obj<StringObj>(a[1]); const char* v2 = v2_o->chars(); size_t v2_n = v2_o->len;
+        auto v1_o = as_obj<StringObj>(a[0]); const char* v1 = v1_o->chars(); size_t v1_n = v1_o->len;
+        auto v2_o = as_obj<StringObj>(a[1]); const char* v2 = v2_o->chars(); size_t v2_n = v2_o->len;
         int64_t st1 = (nargs >= 3 && !a[2].is_undefined()) ? scm_to_int64(a[2], "string-replace", 3) : 0;
         int64_t en1 = (nargs >= 4 && !a[3].is_undefined()) ? scm_to_int64(a[3], "string-replace", 4) : static_cast<int64_t>(v1_n);
         int64_t st2 = (nargs >= 5 && !a[4].is_undefined()) ? scm_to_int64(a[4], "string-replace", 5) : 0;
@@ -1010,7 +1010,7 @@ void VM::init_srfi13_14() {
     define_proc("xsubstring", 2, 3, false, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("xsubstring", 1, a[0], "string");
         int64_t from = scm_to_int64(a[1], "xsubstring", 2);
-        StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+        auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
         size_t s = (nargs >= 4 && !a[3].is_undefined()) ? static_cast<size_t>(scm_to_int64(a[3], "xsubstring", 4)) : 0;
         size_t e = (nargs >= 5 && !a[4].is_undefined()) ? static_cast<size_t>(scm_to_int64(a[4], "xsubstring", 5)) : sv_n;
         auto sub = view_sub(sv, sv_n, s, e - s);
@@ -1037,7 +1037,7 @@ void VM::init_srfi13_14() {
         for (size_t i = 4; i < nargs; ++i) (xs_args << a[i]);
         SCM rep = apply(as_obj<VariableObj>(lookup("xsubstring"))->value, gcpp_data(xs_args), static_cast<size_t>(N(xs_args)));
         auto rv = as_obj<StringObj>(rep)->str();
-        auto* dst = as_obj<StringObj>(a[0]);
+        auto dst = as_obj<StringObj>(a[0]);
         if (tstart < 0 || static_cast<size_t>(tstart) + static_cast<size_t>(N(rv)) > dst->len) out_of_range("string-xcopy!", a[1]);
         std::memcpy(dst->mutable_data() + tstart, gcpp_data(rv), static_cast<size_t>(N(rv)));
         return SCM_UNSPECIFIED;
@@ -1113,8 +1113,8 @@ void VM::init_srfi13_14() {
             size_t s1 = 0, e1 = 0, s2 = 0, e2 = 0;
             parse_str_bounds(a[0], a, nargs, 5, name, s1, e1);
             parse_str_bounds(a[1], a, nargs, 7, name, s2, e2);
-            StringObj* v1_o = as_obj<StringObj>(a[0]); const char* v1 = v1_o->chars(); size_t v1_n = v1_o->len; (void) v1_n;
-            StringObj* v2_o = as_obj<StringObj>(a[1]); const char* v2 = v2_o->chars(); size_t v2_n = v2_o->len; (void) v2_n;
+            auto v1_o = as_obj<StringObj>(a[0]); const char* v1 = v1_o->chars(); size_t v1_n = v1_o->len; (void) v1_n;
+            auto v2_o = as_obj<StringObj>(a[1]); const char* v2 = v2_o->chars(); size_t v2_n = v2_o->len; (void) v2_n;
             size_t i = s1, j = s2;
             while (i < e1 && j < e2) {
                 unsigned char c1 = static_cast<unsigned char>(v1[i]);
@@ -1138,8 +1138,8 @@ void VM::init_srfi13_14() {
             size_t s1 = 0, e1 = 0, s2 = 0, e2 = 0;
             parse_str_bounds(a[0], a, nargs, 2, name, s1, e1);
             parse_str_bounds(a[1], a, nargs, 4, name, s2, e2);
-            StringObj* v1_o = as_obj<StringObj>(a[0]); const char* v1 = v1_o->chars(); size_t v1_n = v1_o->len; (void) v1_n;
-            StringObj* v2_o = as_obj<StringObj>(a[1]); const char* v2 = v2_o->chars(); size_t v2_n = v2_o->len; (void) v2_n;
+            auto v1_o = as_obj<StringObj>(a[0]); const char* v1 = v1_o->chars(); size_t v1_n = v1_o->len; (void) v1_n;
+            auto v2_o = as_obj<StringObj>(a[1]); const char* v2 = v2_o->chars(); size_t v2_n = v2_o->len; (void) v2_n;
             size_t i = s1, j = s2;
             int cmp = 0;
             while (i < e1 && j < e2) {

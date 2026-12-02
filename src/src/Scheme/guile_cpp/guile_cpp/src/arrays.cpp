@@ -152,7 +152,7 @@ void uniform_vector_set(UniformVectorObj* uv, size_t i, SCM val) {
 SCM read_uniform_vector_body(UniformType ut, SCM list_val) {
     int64_t n = scm_ilength(list_val);
     if (n < 0) vm().wrong_type_arg("list->uvec", 1, list_val, "proper list");
-    auto* uv = vm().heap().alloc<UniformVectorObj>(ut, static_cast<size_t>(n));
+    auto uv = vm().heap().alloc<UniformVectorObj>(ut, static_cast<size_t>(n));
     SCM cur = list_val;
     size_t i = 0;
     while (is_pair(cur)) {
@@ -203,7 +203,7 @@ static void base_vec_set(SCM bv, size_t idx, SCM val) {
 
 static void get_array_info(SCM arr, SCM& base, int64_t& offset, array<ArrayDim>& dims) {
     if (is_array(arr)) {
-        auto* a = as_obj<ArrayObj>(arr);
+        auto a = as_obj<ArrayObj>(arr);
         base = a->base_vec;
         offset = a->base_offset;
         dims = copy(a->dims);  // (callers may change their dims)
@@ -260,7 +260,7 @@ static SCM make_base_vec_for_type(SCM type_sym, size_t total_len, SCM fill) {
         }
         UniformType ut;
         if (parse_uniform_type_sym(type_sym, ut)) {
-            auto* uv = vm().heap().alloc<UniformVectorObj>(ut, total_len);
+            auto uv = vm().heap().alloc<UniformVectorObj>(ut, total_len);
             if (!fill.is_undefined() && !fill.is_unspecified()) {
                 for (size_t i = 0; i < total_len; ++i) uniform_vector_set(uv, i, fill);
             }
@@ -302,7 +302,7 @@ void VM::init_arrays() {
         define_proc("make-" * pfx * "vector", 1, 1, false, [this, ut, pfx](const SCM* a, size_t nargs) -> SCM {
             int64_t n = scm_to_int64(a[0], ((char*) c_string(("make-" * pfx * "vector"))), 1);
             if (n < 0) out_of_range(((char*) c_string(("make-" * pfx * "vector"))), a[0]);
-            auto* uv = heap_.alloc<UniformVectorObj>(ut, static_cast<size_t>(n));
+            auto uv = heap_.alloc<UniformVectorObj>(ut, static_cast<size_t>(n));
             if (nargs >= 2 && !a[1].is_undefined()) {
                 for (size_t i = 0; i < static_cast<size_t>(n); ++i) uniform_vector_set(uv, i, a[1]);
             }
@@ -319,7 +319,7 @@ void VM::init_arrays() {
         define_proc(pfx * "vector-ref", 2, 0, false, [this, ut, pfx](const SCM* a, size_t) -> SCM {
             if (!is_uniform_vector(a[0]) || as_obj<UniformVectorObj>(a[0])->utype != ut)
                 wrong_type_arg(((char*) c_string((pfx * "vector-ref"))), 1, a[0], ((char*) c_string((pfx * "vector"))));
-            auto* uv = as_obj<UniformVectorObj>(a[0]);
+            auto uv = as_obj<UniformVectorObj>(a[0]);
             int64_t k = scm_to_int64(a[1], ((char*) c_string((pfx * "vector-ref"))), 2);
             if (k < 0 || static_cast<size_t>(k) >= uv->length) out_of_range(((char*) c_string((pfx * "vector-ref"))), a[1]);
             return uniform_vector_ref(uv, static_cast<size_t>(k));
@@ -327,7 +327,7 @@ void VM::init_arrays() {
         define_proc(pfx * "vector-set!", 3, 0, false, [this, ut, pfx](const SCM* a, size_t) -> SCM {
             if (!is_uniform_vector(a[0]) || as_obj<UniformVectorObj>(a[0])->utype != ut)
                 wrong_type_arg(((char*) c_string((pfx * "vector-set!"))), 1, a[0], ((char*) c_string((pfx * "vector"))));
-            auto* uv = as_obj<UniformVectorObj>(a[0]);
+            auto uv = as_obj<UniformVectorObj>(a[0]);
             int64_t k = scm_to_int64(a[1], ((char*) c_string((pfx * "vector-set!"))), 2);
             if (k < 0 || static_cast<size_t>(k) >= uv->length) out_of_range(((char*) c_string((pfx * "vector-set!"))), a[1]);
             uniform_vector_set(uv, static_cast<size_t>(k), a[2]);
@@ -336,7 +336,7 @@ void VM::init_arrays() {
         define_proc(pfx * "vector->list", 1, 0, false, [this, ut, pfx](const SCM* a, size_t) -> SCM {
             if (!is_uniform_vector(a[0]) || as_obj<UniformVectorObj>(a[0])->utype != ut)
                 wrong_type_arg(((char*) c_string((pfx * "vector->list"))), 1, a[0], ((char*) c_string((pfx * "vector"))));
-            auto* uv = as_obj<UniformVectorObj>(a[0]);
+            auto uv = as_obj<UniformVectorObj>(a[0]);
             SCM res = SCM_EOL;
             for (size_t i = uv->length; i > 0; --i) res = cons(uniform_vector_ref(uv, i - 1), res);
             return res;
@@ -363,12 +363,12 @@ void VM::init_arrays() {
     define_proc("uniform-vector-ref", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         int64_t k = scm_to_int64(a[1], "uniform-vector-ref", 2);
         if (is_uniform_vector(a[0])) {
-            auto* uv = as_obj<UniformVectorObj>(a[0]);
+            auto uv = as_obj<UniformVectorObj>(a[0]);
             if (k < 0 || static_cast<size_t>(k) >= uv->length) out_of_range("uniform-vector-ref", a[1]);
             return uniform_vector_ref(uv, static_cast<size_t>(k));
         }
         if (is_bitvector(a[0])) {
-            auto* bv = as_obj<BitVectorObj>(a[0]);
+            auto bv = as_obj<BitVectorObj>(a[0]);
             if (k < 0 || static_cast<size_t>(k) >= bv->length) out_of_range("uniform-vector-ref", a[1]);
             return SCM::from_bool(bv->get(static_cast<size_t>(k)));
         }
@@ -377,13 +377,13 @@ void VM::init_arrays() {
     define_proc("uniform-vector-set!", 3, 0, false, [this](const SCM* a, size_t) -> SCM {
         int64_t k = scm_to_int64(a[1], "uniform-vector-set!", 2);
         if (is_uniform_vector(a[0])) {
-            auto* uv = as_obj<UniformVectorObj>(a[0]);
+            auto uv = as_obj<UniformVectorObj>(a[0]);
             if (k < 0 || static_cast<size_t>(k) >= uv->length) out_of_range("uniform-vector-set!", a[1]);
             uniform_vector_set(uv, static_cast<size_t>(k), a[2]);
             return SCM_UNSPECIFIED;
         }
         if (is_bitvector(a[0])) {
-            auto* bv = as_obj<BitVectorObj>(a[0]);
+            auto bv = as_obj<BitVectorObj>(a[0]);
             if (k < 0 || static_cast<size_t>(k) >= bv->length) out_of_range("uniform-vector-set!", a[1]);
             bv->set(static_cast<size_t>(k), a[2].is_true());
             return SCM_UNSPECIFIED;
@@ -413,7 +413,7 @@ void VM::init_arrays() {
     define_proc("bitvector", 0, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         SCM lst = nargs > 0 ? a[0] : SCM_EOL;
         int64_t n = scm_ilength(lst);
-        auto* bv = heap_.alloc<BitVectorObj>(static_cast<size_t>(n), false);
+        auto bv = heap_.alloc<BitVectorObj>(static_cast<size_t>(n), false);
         size_t i = 0;
         while (is_pair(lst)) { bv->set(i++, car(lst).is_true()); lst = cdr(lst); }
         return SCM::from_obj(bv);
@@ -424,14 +424,14 @@ void VM::init_arrays() {
     });
     define_proc("bitvector-ref", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_bitvector(a[0])) wrong_type_arg("bitvector-ref", 1, a[0], "bitvector");
-        auto* bv = as_obj<BitVectorObj>(a[0]);
+        auto bv = as_obj<BitVectorObj>(a[0]);
         int64_t k = scm_to_int64(a[1], "bitvector-ref", 2);
         if (k < 0 || static_cast<size_t>(k) >= bv->length) out_of_range("bitvector-ref", a[1]);
         return SCM::from_bool(bv->get(static_cast<size_t>(k)));
     });
     define_proc("bitvector-set!", 3, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_bitvector(a[0])) wrong_type_arg("bitvector-set!", 1, a[0], "bitvector");
-        auto* bv = as_obj<BitVectorObj>(a[0]);
+        auto bv = as_obj<BitVectorObj>(a[0]);
         int64_t k = scm_to_int64(a[1], "bitvector-set!", 2);
         if (k < 0 || static_cast<size_t>(k) >= bv->length) out_of_range("bitvector-set!", a[1]);
         bv->set(static_cast<size_t>(k), a[2].is_true());
@@ -439,7 +439,7 @@ void VM::init_arrays() {
     });
     define_proc("bitvector->list", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_bitvector(a[0])) wrong_type_arg("bitvector->list", 1, a[0], "bitvector");
-        auto* bv = as_obj<BitVectorObj>(a[0]);
+        auto bv = as_obj<BitVectorObj>(a[0]);
         SCM res = SCM_EOL;
         for (size_t i = bv->length; i > 0; --i) res = cons(SCM::from_bool(bv->get(i - 1)), res);
         return res;
@@ -447,21 +447,21 @@ void VM::init_arrays() {
     define_proc("list->bitvector", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         int64_t n = scm_ilength(a[0]);
         if (n < 0) wrong_type_arg("list->bitvector", 1, a[0], "list");
-        auto* bv = heap_.alloc<BitVectorObj>(static_cast<size_t>(n), false);
+        auto bv = heap_.alloc<BitVectorObj>(static_cast<size_t>(n), false);
         SCM cur = a[0]; size_t i = 0;
         while (is_pair(cur)) { bv->set(i++, car(cur).is_true()); cur = cdr(cur); }
         return SCM::from_obj(bv);
     });
     define_proc("bitvector-fill!", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_bitvector(a[0])) wrong_type_arg("bitvector-fill!", 1, a[0], "bitvector");
-        auto* bv = as_obj<BitVectorObj>(a[0]);
+        auto bv = as_obj<BitVectorObj>(a[0]);
         bool v = a[1].is_true();
         for (size_t i = 0; i < bv->length; ++i) bv->set(i, v);
         return SCM_UNSPECIFIED;
     });
     define_proc("bit-count", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_bitvector(a[1])) wrong_type_arg("bit-count", 2, a[1], "bitvector");
-        auto* bv = as_obj<BitVectorObj>(a[1]);
+        auto bv = as_obj<BitVectorObj>(a[1]);
         bool target = a[0].is_true();
         size_t cnt = 0;
         for (size_t i = 0; i < bv->length; ++i) if (bv->get(i) == target) ++cnt;
@@ -469,7 +469,7 @@ void VM::init_arrays() {
     });
     define_proc("bit-position", 3, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_bitvector(a[1])) wrong_type_arg("bit-position", 2, a[1], "bitvector");
-        auto* bv = as_obj<BitVectorObj>(a[1]);
+        auto bv = as_obj<BitVectorObj>(a[1]);
         bool target = a[0].is_true();
         int64_t k = scm_to_int64(a[2], "bit-position", 3);
         if (k < 0) out_of_range("bit-position", a[2]);
@@ -480,7 +480,7 @@ void VM::init_arrays() {
     });
     define_proc("bit-invert!", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_bitvector(a[0])) wrong_type_arg("bit-invert!", 1, a[0], "bitvector");
-        auto* bv = as_obj<BitVectorObj>(a[0]);
+        auto bv = as_obj<BitVectorObj>(a[0]);
         for (size_t i = 0; i < bv->length; ++i) bv->set(i, !bv->get(i));
         return SCM_UNSPECIFIED;
     });
@@ -539,7 +539,7 @@ void VM::init_arrays() {
         }
         SCM base = make_base_vec_for_type(type_sym, static_cast<size_t>(total), fill);
         if (static_cast<size_t>(N(dims)) == 1 && dims[0].lbnd == 0) return base;
-        auto* ar = heap_.alloc<ArrayObj>();
+        auto ar = heap_.alloc<ArrayObj>();
         ar->base_vec = base;
         ar->base_offset = 0;
         ar->dims = std::move(dims);
@@ -753,7 +753,7 @@ void VM::init_arrays() {
         }
         bool dsubr_1arg = false;
         if (is_subr(proc)) {
-            auto* sub = as_obj<SubrObj>(proc);
+            auto sub = as_obj<SubrObj>(proc);
             if (static_cast<size_t>(N(srcs)) >= 2 && sub->req == 1 && sub->opt == 0 && !sub->rst) {
                 if (!(N(sub->name) == 0) && sub->name[0] == '$') {
                     dsubr_1arg = true; // Guile 1.8 dsubr accepts extra sources and uses 1st
@@ -879,7 +879,7 @@ void VM::init_arrays() {
                 new_dims[d].inc = 0;
             }
         }
-        auto* ar = heap_.alloc<ArrayObj>();
+        auto ar = heap_.alloc<ArrayObj>();
         ar->base_vec = base;
         ar->base_offset = new_off;
         ar->dims = std::move(new_dims);
@@ -919,7 +919,7 @@ void VM::init_arrays() {
             if (!seen[t]) { ndims[t] = dims[i]; seen[t] = true; }
             else { ndims[t].inc += dims[i].inc; }
         }
-        auto* ar = heap_.alloc<ArrayObj>();
+        auto ar = heap_.alloc<ArrayObj>();
         ar->base_vec = base;
         ar->base_offset = off;
         ar->dims = std::move(ndims);

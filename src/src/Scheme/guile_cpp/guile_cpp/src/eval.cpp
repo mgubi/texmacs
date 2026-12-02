@@ -33,13 +33,13 @@ bool VM::is_procedure(SCM x) const {
         return true;
     }
     if (is_struct(x)) {
-        auto* st = as_obj<StructObj>(x);
+        auto st = as_obj<StructObj>(x);
         if (st->is_entity || st->is_operator) return true;
         uint32_t of = obj_class_flags(x);
         if ((of & (CLASSF_ENTITY | CLASSF_OPERATOR | CLASSF_PURE_GENERIC)) != 0) return true;
     }
     if (is_smob(x)) {
-        auto* sm = as_obj<SmobObj>(x);
+        auto sm = as_obj<SmobObj>(x);
         return sm->smob_type < static_cast<size_t>(N(smob_types_)) && static_cast<bool>(A(smob_types_)[sm->smob_type].apply);
     }
     return false;
@@ -357,12 +357,12 @@ void switch_dynwind(SCM target_dw) {
 
     // Fast path: unwinding a single dynwind frame (99.9% of call/cc escapes inside dynamic-wind!)
     if (GCPP_LIKELY(is_a<DynWindObj>(cur, ObjTag::DynWind) && as_obj<DynWindObj>(cur)->parent == target_dw)) {
-        auto* dw = as_obj<DynWindObj>(cur);
+        auto dw = as_obj<DynWindObj>(cur);
         vm().current_dynwind = target_dw;
         if (dw->kind == DynWindKind::Wind) {
             SCM after = dw->b;
             if (GCPP_LIKELY(is_closure(after))) {
-                auto* acl = as_obj<ClosureObj>(after);
+                auto acl = as_obj<ClosureObj>(after);
                 if (GCPP_LIKELY(is_bytecode(acl->bytecode))) {
                     bytecode_run_closure(acl, nullptr, 0);
                     return;
@@ -413,7 +413,7 @@ void switch_dynwind(SCM target_dw) {
 
     // 1. Unwind from cur to lca
     for (SCM node : unwind_list) {
-        auto* dw = as_obj<DynWindObj>(node);
+        auto dw = as_obj<DynWindObj>(node);
         vm().current_dynwind = dw->parent;
         if (dw->kind == DynWindKind::Wind) {
             vm().call0(dw->b); // after thunk
@@ -429,7 +429,7 @@ void switch_dynwind(SCM target_dw) {
     // 2. Rewind from lca down to target_dw (reverse order of target_path)
     for (int ti = N(target_path) - 1; ti >= 0; ti--) {
         SCM node = target_path[ti];
-        auto* dw = as_obj<DynWindObj>(node);
+        auto dw = as_obj<DynWindObj>(node);
         if (dw->kind == DynWindKind::Wind) {
             vm().call0(dw->a); // before thunk (runs in outer dynwind!)
             vm().current_dynwind = node;
@@ -485,7 +485,7 @@ SCM eval_quasiquote(SCM form, SCM env, int depth) {
         return vm().cons(a, d);
     }
     if (is_vector(form)) {
-        auto* v = as_obj<VectorObj>(form);
+        auto v = as_obj<VectorObj>(form);
         ScmRootVec out(vm().heap());
         for (size_t i = 0; i < static_cast<size_t>(N(v->elts)); ++i) {
             SCM e = v->elts[i];
@@ -539,7 +539,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, uint64_t seria
         bool restarted = false;
         while (is_a<DynWindObj>(dw_cur, ObjTag::DynWind)) {
             if (dw_cur == base_dw) passed_base = true;
-            auto* dw = as_obj<DynWindObj>(dw_cur);
+            auto dw = as_obj<DynWindObj>(dw_cur);
             if ((dw->kind == DynWindKind::Catch || dw->kind == DynWindKind::LazyCatch || dw->kind == DynWindKind::ThrowHandler) &&
                 (dw->a == SCM_BOOL_T || dw->a == key)) {
                 if ((dw->kind == DynWindKind::ThrowHandler || dw->kind == DynWindKind::LazyCatch) && (dw->flags & 1U)) {
@@ -592,14 +592,14 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, uint64_t seria
         if (found.is_false()) {
             throw SchemeThrow(key, throw_args, serial);
         }
-        auto* dw = as_obj<DynWindObj>(found);
+        auto dw = as_obj<DynWindObj>(found);
         if (dw->kind == DynWindKind::LazyCatch) {
             // Unwind up to dw, unlink dw, run handler in CEK with RethrowAfter!
             switch_dynwind(found);
             v.current_dynwind = dw->parent;
             SCM stk = build_stack_from_cont(st.cont);
             v.fluid_set(v.the_last_stack_fluid, stk);
-            auto* rcf = v.heap().alloc<ContFrameObj>(ContKind::RethrowAfter, st.cont);
+            auto rcf = v.heap().alloc<ContFrameObj>(ContKind::RethrowAfter, st.cont);
             rcf->aux = key;
             rcf->aux2 = throw_args;
             rcf->aux3 = SCM::from_fixnum(static_cast<int64_t>(serial));  // (TeXmacs)
@@ -619,7 +619,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, uint64_t seria
             v.current_dynwind = fr;
             SCM stk = build_stack_from_cont(st.cont);
             v.fluid_set(v.the_last_stack_fluid, stk);
-            auto* rcf = v.heap().alloc<ContFrameObj>(ContKind::RethrowAfter, st.cont);
+            auto rcf = v.heap().alloc<ContFrameObj>(ContKind::RethrowAfter, st.cont);
             rcf->aux = key;
             rcf->aux2 = throw_args;
             rcf->aux3 = SCM::from_fixnum(static_cast<int64_t>(serial));  // (TeXmacs)
@@ -640,7 +640,7 @@ void dispatch_throw(VM& v, CekState& st, SCM key, SCM throw_args, uint64_t seria
             v.current_dynwind = fr;
             SCM stk = build_stack_from_cont(st.cont);
             v.fluid_set(v.the_last_stack_fluid, stk);
-            auto* pcf = v.heap().alloc<ContFrameObj>(ContKind::PreUnwindAfter, st.cont);
+            auto pcf = v.heap().alloc<ContFrameObj>(ContKind::PreUnwindAfter, st.cont);
             pcf->aux = found;
             pcf->aux2 = key;
             pcf->aux3 = throw_args;
@@ -739,7 +739,7 @@ SCM run_cek(VM& v, CekState& st) {
                 if (is_symbol(op_expr) || is_macro(op_expr)) {
                     SCM op_val = is_symbol(op_expr) ? lookup_env_opt(op_expr, env) : op_expr;
                     if (is_macro(op_val)) {
-                        auto* mac = as_obj<MacroObj>(op_val);
+                        auto mac = as_obj<MacroObj>(op_val);
                         if (mac->kind == MacroKind::BuiltinMacro) {
                             auto bs = static_cast<BuiltinSyntax>(mac->extra);
                             switch (bs) {
@@ -820,7 +820,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 } else if (!rest2.is_null()) {
                                     v.error(v.sym_syntax_error, "if", "Bad expression ~S", v.list1(expr));
                                 }
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::If, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::If, st.cont);
                                 cf->env = env;
                                 cf->aux = conseq;
                                 cf->expr = alt;
@@ -840,7 +840,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     st.expr = car(arg_exprs);
                                     continue;
                                 }
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                                 cf->env = env;
                                 cf->expr = cdr(arg_exprs);
                                 // Only track current-module changes for top-level `begin`
@@ -887,7 +887,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 if (!is_symbol(target) && !is_variable(target)) {
                                     v.error(v.sym_syntax_error, "set!", "Bad variable in set!: ~S", v.list1(target));
                                 }
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::SetVar, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::SetVar, st.cont);
                                 cf->env = env;
                                 cf->expr = target;
                                 st.cont = SCM::from_obj(cf);
@@ -898,7 +898,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 SCM nm = SCM_BOOL_F, val_expr = SCM_BOOL_F;
                                 desugar_define(expr, nm, val_expr);
                                 // Evaluate val_expr BEFORE creating the local binding so (define x x) sees imported x!
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::Define, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::Define, st.cont);
                                 cf->env = env;
                                 cf->expr = nm;
                                 cf->aux = env_top_level_closure(env);
@@ -960,7 +960,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     } else if (cdr(body).is_null()) {
                                         st.expr = car(body);
                                     } else {
-                                        auto* cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                                        auto cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                                         cf->env = env;
                                         cf->expr = cdr(body);
                                         st.cont = SCM::from_obj(cf);
@@ -969,7 +969,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     continue;
                                 }
                                 SCM first = car(bindings);
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::LetInit, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::LetInit, st.cont);
                                 cf->env = env;
                                 cf->expr = cdr(bindings);
                                 cf->aux = body;
@@ -1010,7 +1010,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     } else if (cdr(body).is_null()) {
                                         st.expr = car(body);
                                     } else {
-                                        auto* cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                                        auto cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                                         cf->env = env;
                                         cf->expr = cdr(body);
                                         st.cont = SCM::from_obj(cf);
@@ -1019,7 +1019,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     continue;
                                 }
                                 SCM first = car(bindings);
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::LetStarInit, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::LetStarInit, st.cont);
                                 cf->env = env;
                                 cf->expr = cdr(bindings);
                                 cf->aux = body;
@@ -1044,7 +1044,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     } else if (cdr(body).is_null()) {
                                         st.expr = car(body);
                                     } else {
-                                        auto* cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                                        auto cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                                         cf->env = env;
                                         cf->expr = cdr(body);
                                         st.cont = SCM::from_obj(cf);
@@ -1077,7 +1077,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 }
                                 if (!b.is_null()) v.error(v.sym_syntax_error, "letrec", "Bad bindings in ~S", v.list1(expr));
                                 SCM ext_env = v.cons(v.cons(names_h, vals_h), env);
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::LetrecInit, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::LetrecInit, st.cont);
                                 cf->env = ext_env;
                                 cf->expr = cdr(bindings);
                                 cf->aux = body;
@@ -1097,7 +1097,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     st.expr = car(arg_exprs);
                                     continue;
                                 }
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::And, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::And, st.cont);
                                 cf->env = env;
                                 cf->expr = cdr(arg_exprs);
                                 st.cont = SCM::from_obj(cf);
@@ -1114,7 +1114,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     st.expr = car(arg_exprs);
                                     continue;
                                 }
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::Or, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::Or, st.cont);
                                 cf->env = env;
                                 cf->expr = cdr(arg_exprs);
                                 st.cont = SCM::from_obj(cf);
@@ -1163,14 +1163,14 @@ SCM run_cek(VM& v, CekState& st) {
                                 if (car(clause) == v.sym_else && lookup_env_opt(v.sym_else, env).is_undefined()) {
                                     SCM body = cdr(clause);
                                     if (cdr(body).is_null()) { st.expr = car(body); continue; }
-                                    auto* cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                                    auto cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                                     cf->env = env;
                                     cf->expr = cdr(body);
                                     st.cont = SCM::from_obj(cf);
                                     st.expr = car(body);
                                     continue;
                                 }
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::CondClause, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::CondClause, st.cont);
                                 cf->env = env;
                                 cf->expr = clause;
                                 cf->aux = cdr(arg_exprs);
@@ -1209,7 +1209,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     }
                                     if (!c.is_null()) v.error(v.sym_syntax_error, "case", "Bad expression ~S", v.list1(expr));
                                 }
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::CaseKey, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::CaseKey, st.cont);
                                 cf->env = env;
                                 cf->expr = clauses;
                                 st.cont = SCM::from_obj(cf);
@@ -1236,7 +1236,7 @@ SCM run_cek(VM& v, CekState& st) {
                                     }
                                 }
                                 if (var_specs.is_null()) {
-                                    auto* cf = v.heap().alloc<ContFrameObj>(ContKind::DoTest, st.cont);
+                                    auto cf = v.heap().alloc<ContFrameObj>(ContKind::DoTest, st.cont);
                                     cf->env = env;
                                     cf->expr = arg_exprs;
                                     st.cont = SCM::from_obj(cf);
@@ -1247,7 +1247,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 if (!is_pair(first) || !is_pair(cdr(first))) {
                                     v.error(v.sym_syntax_error, "do", "Bad do variable spec: ~S", v.list1(first));
                                 }
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::DoInit, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::DoInit, st.cont);
                                 cf->env = env;
                                 cf->expr = cdr(var_specs);
                                 cf->aux = arg_exprs;
@@ -1320,7 +1320,7 @@ SCM run_cek(VM& v, CekState& st) {
                         } else {
                             // User macro: Syntax (0), Macro (1), or MemoizingMacro (2)
                             if (mac->kind != MacroKind::Syntax) {
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::MacroExpand, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::MacroExpand, st.cont);
                                 cf->env = env;
                                 cf->expr = expr;
                                 cf->aux = op_val;
@@ -1344,7 +1344,7 @@ SCM run_cek(VM& v, CekState& st) {
                         if (!is_pair(arg_exprs)) {
                             v.wrong_num_args(nullptr, op_val);
                         }
-                        auto* cf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
+                        auto cf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
                         cf->env = env;
                         cf->aux = op_val;
                         cf->aux2 = expr;  // (TeXmacs: the application, for errors)
@@ -1357,7 +1357,7 @@ SCM run_cek(VM& v, CekState& st) {
                 }
 
                 // General procedure application: evaluate op_expr first
-                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::AppOp, st.cont);
+                auto cf = v.heap().alloc<ContFrameObj>(ContKind::AppOp, st.cont);
                 cf->env = env;
                 cf->expr = arg_exprs;
                 cf->aux = expr;
@@ -1371,7 +1371,7 @@ SCM run_cek(VM& v, CekState& st) {
                 size_t nargs = static_cast<size_t>(N(st.args));
 
                 if (is_closure(proc)) {
-                    auto* cl = as_obj<ClosureObj>(proc);
+                    auto cl = as_obj<ClosureObj>(proc);
                     // Avoid unbounded C-stack ping-pong between CEK and bytecode VM
                     // on deep mutual recursion: when C stack is already past half the
                     // limit and the closure is CEK-compatible (no bytecode-only upvals),
@@ -1398,7 +1398,7 @@ SCM run_cek(VM& v, CekState& st) {
                         st.env = new_env;
                         st.expr = car(body);
                     } else {
-                        auto* cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                        auto cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                         cf->env = new_env;
                         cf->expr = cdr(body);
                         st.cont = SCM::from_obj(cf);
@@ -1410,7 +1410,7 @@ SCM run_cek(VM& v, CekState& st) {
                 }
 
                 if (is_subr(proc)) {
-                    auto* sub = as_obj<SubrObj>(proc);
+                    auto sub = as_obj<SubrObj>(proc);
                     if (sub->special != SpecialSubr::None) {
                         switch (sub->special) {
                         case SpecialSubr::Apply: {
@@ -1434,7 +1434,7 @@ SCM run_cek(VM& v, CekState& st) {
                         }
                         case SpecialSubr::CallWithValues: {
                             if (nargs != 2) v.wrong_num_args("call-with-values", proc);
-                            auto* cf = v.heap().alloc<ContFrameObj>(ContKind::CallWithValues, st.cont);
+                            auto cf = v.heap().alloc<ContFrameObj>(ContKind::CallWithValues, st.cont);
                             cf->expr = st.args[1]; // consumer
                             st.cont = SCM::from_obj(cf);
                             st.proc = st.args[0]; // producer
@@ -1445,7 +1445,7 @@ SCM run_cek(VM& v, CekState& st) {
                             if (nargs != 3) v.wrong_num_args("dynamic-wind", proc);
                             SCM before = st.args[0], thunk = st.args[1], after = st.args[2];
                             SCM dw = v.heap().alloc_scm<DynWindObj>(DynWindKind::Wind, before, after, SCM_BOOL_F, SCM_BOOL_F, v.current_dynwind, v.next_dw_id++);
-                            auto* cf = v.heap().alloc<ContFrameObj>(ContKind::DynWindEnter, st.cont);
+                            auto cf = v.heap().alloc<ContFrameObj>(ContKind::DynWindEnter, st.cont);
                             cf->expr = thunk;
                             cf->aux = after;
                             cf->aux2 = before;
@@ -1461,7 +1461,7 @@ SCM run_cek(VM& v, CekState& st) {
                             SCM pre_unwind = (nargs == 4) ? st.args[3] : SCM_BOOL_F;
                             SCM dw = v.heap().alloc_scm<DynWindObj>(DynWindKind::Catch, key, handler, pre_unwind, st.cont, v.current_dynwind, v.next_dw_id++);
                             v.current_dynwind = dw;
-                            auto* cf = v.heap().alloc<ContFrameObj>(ContKind::CatchPop, st.cont);
+                            auto cf = v.heap().alloc<ContFrameObj>(ContKind::CatchPop, st.cont);
                             cf->aux = dw;
                             st.cont = SCM::from_obj(cf);
                             st.proc = thunk;
@@ -1473,7 +1473,7 @@ SCM run_cek(VM& v, CekState& st) {
                             SCM key = st.args[0], thunk = st.args[1], handler = st.args[2];
                             SCM dw = v.heap().alloc_scm<DynWindObj>(DynWindKind::LazyCatch, key, handler, SCM_BOOL_F, st.cont, v.current_dynwind, v.next_dw_id++);
                             v.current_dynwind = dw;
-                            auto* cf = v.heap().alloc<ContFrameObj>(ContKind::CatchPop, st.cont);
+                            auto cf = v.heap().alloc<ContFrameObj>(ContKind::CatchPop, st.cont);
                             cf->aux = dw;
                             st.cont = SCM::from_obj(cf);
                             st.proc = thunk;
@@ -1485,7 +1485,7 @@ SCM run_cek(VM& v, CekState& st) {
                             SCM key = st.args[0], thunk = st.args[1], handler = st.args[2];
                             SCM dw = v.heap().alloc_scm<DynWindObj>(DynWindKind::ThrowHandler, key, handler, SCM_BOOL_F, st.cont, v.current_dynwind, v.next_dw_id++);
                             v.current_dynwind = dw;
-                            auto* cf = v.heap().alloc<ContFrameObj>(ContKind::CatchPop, st.cont);
+                            auto cf = v.heap().alloc<ContFrameObj>(ContKind::CatchPop, st.cont);
                             cf->aux = dw;
                             st.cont = SCM::from_obj(cf);
                             st.proc = thunk;
@@ -1500,7 +1500,7 @@ SCM run_cek(VM& v, CekState& st) {
                             v.fluid_set(fl, val);
                             SCM dw = v.heap().alloc_scm<DynWindObj>(DynWindKind::Fluid, fl, val, old_val, SCM_BOOL_F, v.current_dynwind, v.next_dw_id++);
                             v.current_dynwind = dw;
-                            auto* cf = v.heap().alloc<ContFrameObj>(ContKind::FluidPop, st.cont);
+                            auto cf = v.heap().alloc<ContFrameObj>(ContKind::FluidPop, st.cont);
                             cf->aux = dw;
                             st.cont = SCM::from_obj(cf);
                             st.proc = thunk;
@@ -1518,7 +1518,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 v.fluid_set(fl, val);
                                 SCM dw = v.heap().alloc_scm<DynWindObj>(DynWindKind::Fluid, fl, val, old_val, SCM_BOOL_F, v.current_dynwind, v.next_dw_id++);
                                 v.current_dynwind = dw;
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::FluidPop, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::FluidPop, st.cont);
                                 cf->aux = dw;
                                 st.cont = SCM::from_obj(cf);
                                 fcur = cdr(fcur);
@@ -1535,7 +1535,7 @@ SCM run_cek(VM& v, CekState& st) {
                             SCM old_ds = v.set_current_dynamic_state(ds);
                             SCM dw = v.heap().alloc_scm<DynWindObj>(DynWindKind::DynState, ds, old_ds, SCM_BOOL_F, SCM_BOOL_F, v.current_dynwind, v.next_dw_id++);
                             v.current_dynwind = dw;
-                            auto* cf = v.heap().alloc<ContFrameObj>(ContKind::DynStatePop, st.cont);
+                            auto cf = v.heap().alloc<ContFrameObj>(ContKind::DynStatePop, st.cont);
                             cf->aux = dw;
                             st.cont = SCM::from_obj(cf);
                             st.proc = thunk;
@@ -1564,7 +1564,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 // Run inside with-fluid* of the_module_fluid so dynamic-wind / errors restore it!
                                 SCM dw = v.heap().alloc_scm<DynWindObj>(DynWindKind::Fluid, v.the_module_fluid, mod, old_mod, SCM_BOOL_F, v.current_dynwind, v.next_dw_id++);
                                 v.current_dynwind = dw;
-                                auto* cf = v.heap().alloc<ContFrameObj>(ContKind::FluidPop, st.cont);
+                                auto cf = v.heap().alloc<ContFrameObj>(ContKind::FluidPop, st.cont);
                                 cf->aux = dw;
                                 st.cont = SCM::from_obj(cf);
                                 SCM xform = v.current_module_transformer();
@@ -1596,13 +1596,13 @@ SCM run_cek(VM& v, CekState& st) {
                             if (!is_promise(p)) {
                                 v.wrong_type_arg("force", 1, p, "promise");
                             }
-                            auto* pr = as_obj<PromiseObj>(p);
+                            auto pr = as_obj<PromiseObj>(p);
                             if (pr->forced) {
                                 st.val = pr->expr_or_val;
                                 st.mode = StepMode::ApplyVal;
                                 continue;
                             }
-                            auto* cf = v.heap().alloc<ContFrameObj>(ContKind::ForceFinish, st.cont);
+                            auto cf = v.heap().alloc<ContFrameObj>(ContKind::ForceFinish, st.cont);
                             cf->aux = p;
                             st.cont = SCM::from_obj(cf);
                             st.mode = StepMode::Eval;
@@ -1647,7 +1647,7 @@ SCM run_cek(VM& v, CekState& st) {
                                 st.mode = StepMode::ApplyVal;
                                 continue;
                             }
-                            auto* cf = v.heap().alloc<ContFrameObj>(ContKind::MapLoop, st.cont);
+                            auto cf = v.heap().alloc<ContFrameObj>(ContKind::MapLoop, st.cont);
                             cf->expr = SCM_EOL;
                             cf->aux = fn;
                             cf->aux2 = next_lists_h;
@@ -1670,7 +1670,7 @@ SCM run_cek(VM& v, CekState& st) {
                     // Record active subr frame for debugging stack traces if it throws
                     SCM saved_cont_for_subr = st.cont;
                     if (v.debug_opts.debug) {
-                        auto* scf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
+                        auto scf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
                         scf->aux = proc;
                         // (TeXmacs: its application, see capture_error_stack)
                         if (v.cek_app_cont == st.cont) scf->aux2 = v.cek_app;
@@ -1705,7 +1705,7 @@ SCM run_cek(VM& v, CekState& st) {
                 }
 
                 if (is_continuation(proc)) {
-                    auto* k = as_obj<ContinuationObj>(proc);
+                    auto k = as_obj<ContinuationObj>(proc);
                     SCM ret_val = (nargs == 0) ? v.make_values(SCM_EOL)
                                 : (nargs == 1 ? st.args[0] : v.make_values(v.list_n(gcpp_data(st.args), nargs)));
                     if (k->has_vm_snap) {
@@ -1767,7 +1767,7 @@ SCM run_cek(VM& v, CekState& st) {
                 }
 
                 if (is_guardian(proc)) {
-                    auto* g = as_obj<GuardianObj>(proc);
+                    auto g = as_obj<GuardianObj>(proc);
                     if (g->destroyed) v.misc_error("guardian", "Guardian is destroyed");
                     if (nargs == 0) {
                         int nz = N(g->zombies);
@@ -1791,7 +1791,7 @@ SCM run_cek(VM& v, CekState& st) {
                 }
 
                 if (is_struct(proc)) {
-                    auto* so = as_obj<StructObj>(proc);
+                    auto so = as_obj<StructObj>(proc);
                     uint32_t of = obj_class_flags(proc);
                     if ((of & CLASSF_PURE_GENERIC) != 0) {
                         st.val = goops_apply_generic(proc, gcpp_data(st.args), nargs);
@@ -1820,7 +1820,7 @@ SCM run_cek(VM& v, CekState& st) {
                 }
 
                 if (is_smob(proc)) {
-                    auto* sm = as_obj<SmobObj>(proc);
+                    auto sm = as_obj<SmobObj>(proc);
                     auto& info = v.smob_info(sm->smob_type);
                     if (info.apply) {
                         rooted_array<SCM> full;
@@ -1839,7 +1839,7 @@ SCM run_cek(VM& v, CekState& st) {
             if (st.cont.is_null()) {
                 return st.val;
             }
-            auto* cf = as_obj<ContFrameObj>(st.cont);
+            auto cf = as_obj<ContFrameObj>(st.cont);
             st.cont = cf->next;
 
             switch (cf->kind) {
@@ -1878,7 +1878,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.env = next_env;
                     st.expr = car(rem);
                 } else {
-                    auto* next_cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                    auto next_cf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                     next_cf->env = next_env;
                     next_cf->expr = cdr(rem);
                     next_cf->aux = track_ec;
@@ -1892,7 +1892,7 @@ SCM run_cek(VM& v, CekState& st) {
 
             case ContKind::SetVar: {
                 if (is_variable(cf->expr)) {
-                    auto* vo = as_obj<VariableObj>(cf->expr);
+                    auto vo = as_obj<VariableObj>(cf->expr);
                     vo->value = st.val;
                     v.notify_var_mutated(vo);
                 } else {
@@ -1900,7 +1900,7 @@ SCM run_cek(VM& v, CekState& st) {
                     if (loc.kind == BindingKind::LocalCar) set_car(loc.cell, st.val);
                     else if (loc.kind == BindingKind::LocalCdr) set_cdr(loc.cell, st.val);
                     else if (loc.kind == BindingKind::GlobalVar) {
-                        auto* vo = as_obj<VariableObj>(loc.cell);
+                        auto vo = as_obj<VariableObj>(loc.cell);
                         vo->value = st.val;
                         v.notify_var_mutated(vo);
                     }
@@ -1913,7 +1913,7 @@ SCM run_cek(VM& v, CekState& st) {
 
             case ContKind::Define: {
                 SCM var = v.sym2var(cf->expr, cf->aux, true);
-                auto* vo = as_obj<VariableObj>(var);
+                auto vo = as_obj<VariableObj>(var);
                 vo->value = st.val;
                 v.notify_var_mutated(vo);
                 if (v.debug_opts.procnames) {
@@ -1940,7 +1940,7 @@ SCM run_cek(VM& v, CekState& st) {
                     continue;
                 }
                 if (!is_pair(rem_args)) v.wrong_num_args(nullptr, proc);
-                auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
+                auto ncf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
                 ncf->env = cf->env;
                 ncf->aux = proc;
                 ncf->aux2 = cf->aux;  // (TeXmacs: the application, for errors)
@@ -1964,7 +1964,7 @@ SCM run_cek(VM& v, CekState& st) {
                     continue;
                 }
                 if (!is_pair(cf->expr)) v.wrong_num_args(nullptr, cf->aux);
-                auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
+                auto ncf = v.heap().alloc<ContFrameObj>(ContKind::AppArgs, st.cont);
                 ncf->env = cf->env;
                 ncf->aux = cf->aux;
                 ncf->aux2 = cf->aux2;
@@ -1986,7 +1986,7 @@ SCM run_cek(VM& v, CekState& st) {
                     if (!is_pair(entry) || !is_symbol(car(entry)) || !is_pair(cdr(entry)) || !cdr(cdr(entry)).is_null()) {
                         v.error(v.sym_syntax_error, "let", "Bad binding in let: ~S", v.list1(entry));
                     }
-                    auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::LetInit, st.cont);
+                    auto ncf = v.heap().alloc<ContFrameObj>(ContKind::LetInit, st.cont);
                     ncf->env = cf->env;
                     ncf->expr = cdr(cf->expr);
                     ncf->aux = cf->aux;
@@ -2023,7 +2023,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.env = new_env;
                     st.expr = car(body);
                 } else {
-                    auto* bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                    auto bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                     bcf->env = new_env;
                     bcf->expr = cdr(body);
                     st.cont = SCM::from_obj(bcf);
@@ -2041,7 +2041,7 @@ SCM run_cek(VM& v, CekState& st) {
                     if (!is_pair(entry) || !is_symbol(car(entry)) || !is_pair(cdr(entry)) || !cdr(cdr(entry)).is_null()) {
                         v.error(v.sym_syntax_error, "let*", "Bad binding in let*: ~S", v.list1(entry));
                     }
-                    auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::LetStarInit, st.cont);
+                    auto ncf = v.heap().alloc<ContFrameObj>(ContKind::LetStarInit, st.cont);
                     ncf->env = new_env;
                     ncf->expr = cdr(cf->expr);
                     ncf->aux = cf->aux;
@@ -2063,7 +2063,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.env = new_env;
                     st.expr = car(body);
                 } else {
-                    auto* bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                    auto bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                     bcf->env = new_env;
                     bcf->expr = cdr(body);
                     st.cont = SCM::from_obj(bcf);
@@ -2080,7 +2080,7 @@ SCM run_cek(VM& v, CekState& st) {
                 (evaled << st.val);
                 if (is_pair(cf->expr)) {
                     SCM entry = car(cf->expr);
-                    auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::LetrecInit, st.cont);
+                    auto ncf = v.heap().alloc<ContFrameObj>(ContKind::LetrecInit, st.cont);
                     ncf->env = cf->env;
                     ncf->expr = cdr(cf->expr);
                     ncf->aux = cf->aux;
@@ -2108,7 +2108,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.env = cf->env;
                     st.expr = car(body);
                 } else {
-                    auto* bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                    auto bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                     bcf->env = cf->env;
                     bcf->expr = cdr(body);
                     st.cont = SCM::from_obj(bcf);
@@ -2130,7 +2130,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.env = cf->env;
                     st.expr = car(rem);
                 } else {
-                    auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::And, st.cont);
+                    auto ncf = v.heap().alloc<ContFrameObj>(ContKind::And, st.cont);
                     ncf->env = cf->env;
                     ncf->expr = cdr(rem);
                     st.cont = SCM::from_obj(ncf);
@@ -2152,7 +2152,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.env = cf->env;
                     st.expr = car(rem);
                 } else {
-                    auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::Or, st.cont);
+                    auto ncf = v.heap().alloc<ContFrameObj>(ContKind::Or, st.cont);
                     ncf->env = cf->env;
                     ncf->expr = cdr(rem);
                     st.cont = SCM::from_obj(ncf);
@@ -2194,7 +2194,7 @@ SCM run_cek(VM& v, CekState& st) {
                         continue;
                     }
                     if (arrow_unbound && is_pair(body) && car(body) == v.sym_arrow) {
-                        auto* acf = v.heap().alloc<ContFrameObj>(ContKind::CondArrow, st.cont);
+                        auto acf = v.heap().alloc<ContFrameObj>(ContKind::CondArrow, st.cont);
                         acf->expr = st.val;
                         st.cont = SCM::from_obj(acf);
                         st.mode = StepMode::Eval;
@@ -2207,7 +2207,7 @@ SCM run_cek(VM& v, CekState& st) {
                         st.env = cf->env;
                         st.expr = car(body);
                     } else {
-                        auto* bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                        auto bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                         bcf->env = cf->env;
                         bcf->expr = cdr(body);
                         st.cont = SCM::from_obj(bcf);
@@ -2228,7 +2228,7 @@ SCM run_cek(VM& v, CekState& st) {
                     SCM nbody = cdr(next_cl);
                     if (nbody.is_null()) v.error(v.sym_syntax_error, "cond", "Empty else clause");
                     if (cdr(nbody).is_null()) { st.mode = StepMode::Eval; st.env = cf->env; st.expr = car(nbody); continue; }
-                    auto* bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                    auto bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                     bcf->env = cf->env;
                     bcf->expr = cdr(nbody);
                     st.cont = SCM::from_obj(bcf);
@@ -2237,7 +2237,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.expr = car(nbody);
                     continue;
                 }
-                auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::CondClause, st.cont);
+                auto ncf = v.heap().alloc<ContFrameObj>(ContKind::CondClause, st.cont);
                 ncf->env = cf->env;
                 ncf->expr = next_cl;
                 ncf->aux = cdr(rem_clauses);
@@ -2286,7 +2286,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.env = cf->env;
                     st.expr = car(matched_body);
                 } else {
-                    auto* bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                    auto bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                     bcf->env = cf->env;
                     bcf->expr = cdr(matched_body);
                     st.cont = SCM::from_obj(bcf);
@@ -2302,7 +2302,7 @@ SCM run_cek(VM& v, CekState& st) {
                 (inits << st.val);
                 if (is_pair(cf->expr)) {
                     SCM spec = car(cf->expr);
-                    auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::DoInit, st.cont);
+                    auto ncf = v.heap().alloc<ContFrameObj>(ContKind::DoInit, st.cont);
                     ncf->env = cf->env;
                     ncf->expr = cdr(cf->expr);
                     ncf->aux = cf->aux;
@@ -2326,7 +2326,7 @@ SCM run_cek(VM& v, CekState& st) {
                 }
                 SCM vals_list = v.list_n(gcpp_data(inits), static_cast<size_t>(N(inits)));
                 SCM loop_env = v.cons(v.cons(names_h, vals_list), cf->env);
-                auto* tcf = v.heap().alloc<ContFrameObj>(ContKind::DoTest, st.cont);
+                auto tcf = v.heap().alloc<ContFrameObj>(ContKind::DoTest, st.cont);
                 tcf->env = loop_env;
                 tcf->expr = do_args;
                 st.cont = SCM::from_obj(tcf);
@@ -2349,7 +2349,7 @@ SCM run_cek(VM& v, CekState& st) {
                         st.env = cf->env;
                         st.expr = car(res_exprs);
                     } else {
-                        auto* bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                        auto bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                         bcf->env = cf->env;
                         bcf->expr = cdr(res_exprs);
                         st.cont = SCM::from_obj(bcf);
@@ -2375,7 +2375,7 @@ SCM run_cek(VM& v, CekState& st) {
                 }
                 // Push DoStep frame (if steps exist) or directly loop DoTest
                 if (steps_h.is_null()) {
-                    auto* tcf = v.heap().alloc<ContFrameObj>(ContKind::DoTest, st.cont);
+                    auto tcf = v.heap().alloc<ContFrameObj>(ContKind::DoTest, st.cont);
                     tcf->env = cf->env;
                     tcf->expr = do_args;
                     st.cont = SCM::from_obj(tcf);
@@ -2386,7 +2386,7 @@ SCM run_cek(VM& v, CekState& st) {
                     } else {
                         // Run commands then re-eval test
                         SCM all_cmds = scm_append2(cmds, v.list1(car(test_clause)));
-                        auto* bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                        auto bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                         bcf->env = cf->env;
                         bcf->expr = cdr(all_cmds);
                         st.cont = SCM::from_obj(bcf);
@@ -2396,7 +2396,7 @@ SCM run_cek(VM& v, CekState& st) {
                     }
                     continue;
                 }
-                auto* scf = v.heap().alloc<ContFrameObj>(ContKind::DoStep, st.cont);
+                auto scf = v.heap().alloc<ContFrameObj>(ContKind::DoStep, st.cont);
                 scf->env = cf->env;
                 scf->expr = cdr(steps_h);
                 scf->aux = do_args;
@@ -2407,7 +2407,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.expr = car(steps_h);
                 } else {
                     SCM all_cmds = scm_append2(cmds, v.list1(car(steps_h)));
-                    auto* bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
+                    auto bcf = v.heap().alloc<ContFrameObj>(ContKind::Begin, st.cont);
                     bcf->env = cf->env;
                     bcf->expr = cdr(all_cmds);
                     st.cont = SCM::from_obj(bcf);
@@ -2422,7 +2422,7 @@ SCM run_cek(VM& v, CekState& st) {
                 SmallScmVec new_vals = cf->vals;
                 (new_vals << st.val);
                 if (is_pair(cf->expr)) {
-                    auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::DoStep, st.cont);
+                    auto ncf = v.heap().alloc<ContFrameObj>(ContKind::DoStep, st.cont);
                     ncf->env = cf->env;
                     ncf->expr = cdr(cf->expr);
                     ncf->aux = cf->aux;
@@ -2439,7 +2439,7 @@ SCM run_cek(VM& v, CekState& st) {
                 SCM names = car(car(cf->env));
                 SCM vals_list = v.list_n(gcpp_data(new_vals), static_cast<size_t>(N(new_vals)));
                 SCM next_env = v.cons(v.cons(names, vals_list), outer_env);
-                auto* tcf = v.heap().alloc<ContFrameObj>(ContKind::DoTest, st.cont);
+                auto tcf = v.heap().alloc<ContFrameObj>(ContKind::DoTest, st.cont);
                 tcf->env = next_env;
                 tcf->expr = do_args;
                 st.cont = SCM::from_obj(tcf);
@@ -2469,7 +2469,7 @@ SCM run_cek(VM& v, CekState& st) {
                         return cur == target;
                     };
                     if (!contains_cell(contains_cell, st.val, cf->expr, 0)) {
-                        auto* p = as_obj<PairObj>(cf->expr);
+                        auto p = as_obj<PairObj>(cf->expr);
                         if (is_pair(st.val)) {
                             p->car = car(st.val);
                             p->cdr = cdr(st.val);
@@ -2502,7 +2502,7 @@ SCM run_cek(VM& v, CekState& st) {
             case ContKind::DynWindEnter: {
                 // before thunk finished; install dw and run thunk
                 v.current_dynwind = cf->aux3;
-                auto* ecf = v.heap().alloc<ContFrameObj>(ContKind::DynWindExit, st.cont);
+                auto ecf = v.heap().alloc<ContFrameObj>(ContKind::DynWindExit, st.cont);
                 ecf->expr = cf->aux; // after thunk
                 ecf->aux = cf->aux3; // dw node
                 st.cont = SCM::from_obj(ecf);
@@ -2514,10 +2514,10 @@ SCM run_cek(VM& v, CekState& st) {
 
             case ContKind::DynWindExit: {
                 // thunk finished with st.val; unlink dw, run after thunk, then return st.val
-                auto* dw = as_obj<DynWindObj>(cf->aux);
+                auto dw = as_obj<DynWindObj>(cf->aux);
                 v.current_dynwind = dw->parent;
                 // Push a tiny frame to restore saved result after `after` returns
-                auto* rcf = v.heap().alloc<ContFrameObj>(ContKind::DynWindRewind, st.cont);
+                auto rcf = v.heap().alloc<ContFrameObj>(ContKind::DynWindRewind, st.cont);
                 rcf->aux = st.val;
                 st.cont = SCM::from_obj(rcf);
                 st.mode = StepMode::ApplyProc;
@@ -2533,7 +2533,7 @@ SCM run_cek(VM& v, CekState& st) {
             }
 
             case ContKind::CatchPop: {
-                auto* dw = as_obj<DynWindObj>(cf->aux);
+                auto dw = as_obj<DynWindObj>(cf->aux);
                 v.current_dynwind = dw->parent;
                 st.mode = StepMode::ApplyVal;
                 continue;
@@ -2546,7 +2546,7 @@ SCM run_cek(VM& v, CekState& st) {
             }
 
             case ContKind::PreUnwindAfter: {
-                auto* dw = as_obj<DynWindObj>(cf->aux);
+                auto dw = as_obj<DynWindObj>(cf->aux);
                 switch_dynwind(dw->parent);
                 st.cont = dw->d;
                 st.mode = StepMode::ApplyProc;
@@ -2559,7 +2559,7 @@ SCM run_cek(VM& v, CekState& st) {
             }
 
             case ContKind::FluidPop: {
-                auto* dw = as_obj<DynWindObj>(cf->aux);
+                auto dw = as_obj<DynWindObj>(cf->aux);
                 v.current_dynwind = dw->parent;
                 swap_fluid_node(dw, true);
                 st.mode = StepMode::ApplyVal;
@@ -2567,7 +2567,7 @@ SCM run_cek(VM& v, CekState& st) {
             }
 
             case ContKind::DynStatePop: {
-                auto* dw = as_obj<DynWindObj>(cf->aux);
+                auto dw = as_obj<DynWindObj>(cf->aux);
                 v.current_dynwind = dw->parent;
                 swap_fluid_node(dw, true);
                 st.mode = StepMode::ApplyVal;
@@ -2575,7 +2575,7 @@ SCM run_cek(VM& v, CekState& st) {
             }
 
             case ContKind::ForceFinish: {
-                auto* pr = as_obj<PromiseObj>(cf->aux);
+                auto pr = as_obj<PromiseObj>(cf->aux);
                 if (!pr->forced) {
                     pr->forced = true;
                     pr->expr_or_val = st.val;
@@ -2640,7 +2640,7 @@ SCM run_cek(VM& v, CekState& st) {
                     st.mode = StepMode::ApplyVal;
                     continue;
                 }
-                auto* ncf = v.heap().alloc<ContFrameObj>(ContKind::MapLoop, st.cont);
+                auto ncf = v.heap().alloc<ContFrameObj>(ContKind::MapLoop, st.cont);
                 ncf->expr = rev_results;
                 ncf->aux = cf->aux;
                 ncf->aux2 = next_h;
@@ -2712,12 +2712,12 @@ void switch_dynwind_pub(SCM target_dw) {
 
 SCM VM::apply(SCM proc, const SCM* args, size_t nargs) {
     if (is_closure(proc)) {
-        auto* cl = as_obj<ClosureObj>(proc);
+        auto cl = as_obj<ClosureObj>(proc);
         if (is_bytecode(cl->bytecode) || (cl->bytecode.is_false() && bytecode_compile_closure(cl))) {
             return bytecode_run_closure(cl, args, nargs);
         }
     } else if (is_subr(proc) && !debug_opts.debug) {
-        auto* sub = as_obj<SubrObj>(proc);
+        auto sub = as_obj<SubrObj>(proc);
         if (sub->special == SpecialSubr::None && !sub->rst &&
             nargs >= static_cast<size_t>(sub->req) &&
             nargs <= static_cast<size_t>(sub->req) + static_cast<size_t>(sub->opt)) {
@@ -2759,14 +2759,14 @@ SCM VM::call4(SCM proc, SCM a, SCM b, SCM c, SCM d) { SCM args[4] = {a, b, c, d}
 // ============================================================================
 
 SCM build_stack_from_cont(SCM cont, SCM id) {
-    auto* st = vm().heap().alloc<StackObj>();
+    auto st = vm().heap().alloc<StackObj>();
     st->id = id;
     SCM cur = cont;
     int limit = 200;
     while (is_a<ContFrameObj>(cur, ObjTag::ContFrame) && limit-- > 0) {
-        auto* cf = as_obj<ContFrameObj>(cur);
+        auto cf = as_obj<ContFrameObj>(cur);
         if (cf->kind == ContKind::AppArgs || cf->kind == ContKind::AppOp) {
-            auto* fr = vm().heap().alloc<FrameObj>();
+            auto fr = vm().heap().alloc<FrameObj>();
             fr->is_proc = (cf->kind == ContKind::AppArgs);
             fr->proc = (cf->kind == ContKind::AppArgs) ? cf->aux : SCM_BOOL_F;
             fr->args = vm().list_n(gcpp_data(cf->vals), static_cast<size_t>(N(cf->vals)));
@@ -2778,7 +2778,7 @@ SCM build_stack_from_cont(SCM cont, SCM id) {
         cur = cf->next;
     }
     for (size_t i = 0; i < static_cast<size_t>(N(st->frames)); ++i) {
-        auto* fr = as_obj<FrameObj>(st->frames[i]);
+        auto fr = as_obj<FrameObj>(st->frames[i]);
         if (i + 1 < static_cast<size_t>(N(st->frames))) fr->prev = st->frames[i + 1];
         if (i > 0) fr->next = st->frames[i - 1];
     }
@@ -2786,14 +2786,14 @@ SCM build_stack_from_cont(SCM cont, SCM id) {
 }
 
 void display_backtrace_impl(SCM stack, SCM port, int first, int depth) {
-    auto* p = as_obj<PortObj>(port);
+    auto p = as_obj<PortObj>(port);
     if (!is_stack(stack)) return;
-    auto* st = as_obj<StackObj>(stack);
+    auto st = as_obj<StackObj>(stack);
     port_puts(p, "Backtrace:\n");
     int count = static_cast<int>(static_cast<size_t>(N(st->frames)));
     int end = (depth > 0 && first + depth < count) ? (first + depth) : count;
     for (int i = first; i < end; ++i) {
-        auto* fr = as_obj<FrameObj>(st->frames[static_cast<size_t>(i)]);
+        auto fr = as_obj<FrameObj>(st->frames[static_cast<size_t>(i)]);
         port_puts(p, "  ");
         port_puts(p, as_string(i));
         port_puts(p, ": ");
@@ -2807,7 +2807,7 @@ void display_backtrace_impl(SCM stack, SCM port, int first, int depth) {
 }
 
 void display_error_impl(SCM stack, SCM port, SCM subr, SCM message, SCM args, SCM rest) {
-    auto* p = as_obj<PortObj>(port);
+    auto p = as_obj<PortObj>(port);
     if (is_string(subr)) {
         port_puts(p, as_obj<StringObj>(subr)->str());
         port_puts(p, ": ");
@@ -2834,7 +2834,7 @@ void VM::init_eval() {
     // Register built-in syntax macros
     auto reg_syntax = [this](const char* name, BuiltinSyntax bs) -> SCM {
         SCM sym = make_symbol(name);
-        auto* m = heap_.alloc<MacroObj>(MacroKind::BuiltinMacro, SCM_BOOL_F, sym);
+        auto m = heap_.alloc<MacroObj>(MacroKind::BuiltinMacro, SCM_BOOL_F, sym);
         m->extra = static_cast<uint32_t>(bs);
         SCM ms = SCM::from_obj(m);
         define_sym(sym, ms);
@@ -2960,9 +2960,9 @@ void VM::init_eval() {
     });
     define_proc("procedure-environment", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (is_closure(a[0])) {
-            auto* cl = as_obj<ClosureObj>(a[0]);
+            auto cl = as_obj<ClosureObj>(a[0]);
             if (is_bytecode(cl->bytecode) && (cl->inline_upval_cnt > 0 || is_vector(cl->upvals))) {
-                auto* bc = as_obj<BytecodeObj>(cl->bytecode);
+                auto bc = as_obj<BytecodeObj>(cl->bytecode);
                 const SCM* uv_data = cl->inline_upval_cnt > 0 ? cl->inline_upvals : gcpp_data(as_obj<VectorObj>(cl->upvals)->elts);
                 size_t uv_len = cl->inline_upval_cnt > 0 ? static_cast<size_t>(cl->inline_upval_cnt) : static_cast<size_t>(N(as_obj<VectorObj>(cl->upvals)->elts));
                 if (!(N(bc->upval_syms) == 0) && static_cast<size_t>(N(bc->upval_syms)) == uv_len) {
@@ -3002,13 +3002,13 @@ void VM::init_eval() {
     define_proc("setter", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (is_proc_with_setter(a[0])) return as_obj<ProcWithSetterObj>(a[0])->setter;
         if (is_struct(a[0])) {
-            auto* so = as_obj<StructObj>(a[0]);
+            auto so = as_obj<StructObj>(a[0]);
             uint32_t of = obj_class_flags(a[0]);
             if (((of & CLASSF_ENTITY) != 0 || so->is_entity) && so->entity_setter.is_true()) {
                 return so->entity_setter;
             }
             if ((of & CLASSF_OPERATOR) != 0 && is_struct(so->vtable)) {
-                auto* vt = as_obj<StructObj>(so->vtable);
+                auto vt = as_obj<StructObj>(so->vtable);
                 if (static_cast<size_t>(N(vt->slots)) > 4 && SCM(vt->slots[4]).is_true()) {
                     return SCM(vt->slots[4]);
                 }
@@ -3060,7 +3060,7 @@ void VM::init_eval() {
     });
     define_proc("macro-name", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_macro(a[0])) wrong_type_arg("macro-name", 1, a[0], "macro");
-        auto* m = as_obj<MacroObj>(a[0]);
+        auto m = as_obj<MacroObj>(a[0]);
         if (m->name.is_true()) return m->name;
         if (is_procedure(m->transformer)) return procedure_property(m->transformer, sym_name);
         return SCM_BOOL_F;
@@ -3083,16 +3083,16 @@ void VM::init_eval() {
     define_proc("make-stack", 1, 0, true, [this](const SCM* a, size_t) -> SCM {
         if (is_stack(a[0])) return a[0];
         if (is_continuation(a[0])) {
-            auto* k = as_obj<ContinuationObj>(a[0]);
+            auto k = as_obj<ContinuationObj>(a[0]);
             SCM stk_scm = build_stack_from_cont(k->cont_frame, a[0]);
             if (k->has_vm_snap && k->snap_frames_size() > 0) {
-                auto* st = as_obj<StackObj>(stk_scm);
+                auto st = as_obj<StackObj>(stk_scm);
                 const VmFrameSnap* fd = k->snap_frames_data();
                 size_t fn = k->snap_frames_size();
                 rooted_array<SCM> combined;
                 (void) 0;
                 for (size_t i = fn; i > 0; --i) {
-                    auto* fr = heap_.alloc<FrameObj>();
+                    auto fr = heap_.alloc<FrameObj>();
                     fr->proc = fd[i - 1].closure;
                     fr->is_proc = true;
                     (combined << SCM::from_obj(fr));
@@ -3100,7 +3100,7 @@ void VM::init_eval() {
                 for (SCM f : st->frames) (combined << f);
                 st->frames = combined;
                 for (size_t i = 0; i < static_cast<size_t>(N(st->frames)); ++i) {
-                    auto* fr = as_obj<FrameObj>(st->frames[i]);
+                    auto fr = as_obj<FrameObj>(st->frames[i]);
                     fr->prev = (i + 1 < static_cast<size_t>(N(st->frames))) ? st->frames[i + 1] : SCM_BOOL_F;
                     fr->next = (i > 0) ? st->frames[i - 1] : SCM_BOOL_F;
                 }
@@ -3123,7 +3123,7 @@ void VM::init_eval() {
     define_proc("stack-ref", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_stack(a[0])) wrong_type_arg("stack-ref", 1, a[0], "stack");
         int64_t idx = scm_to_int64(a[1], "stack-ref", 2);
-        auto* st = as_obj<StackObj>(a[0]);
+        auto st = as_obj<StackObj>(a[0]);
         if (idx < 0 || static_cast<size_t>(idx) >= static_cast<size_t>(N(st->frames))) out_of_range("stack-ref", a[1]);
         return st->frames[static_cast<size_t>(idx)];
     });
@@ -3155,7 +3155,7 @@ void VM::init_eval() {
     define_proc("last-stack-frame", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         SCM cont = is_continuation(a[0]) ? as_obj<ContinuationObj>(a[0])->cont_frame : current_cont;
         SCM stk = build_stack_from_cont(cont, a[0]);
-        auto* s = as_obj<StackObj>(stk);
+        auto s = as_obj<StackObj>(stk);
         if ((N(s->frames) == 0)) return SCM_BOOL_F;
         return cons(s->frames[0], SCM_EOL);
     });

@@ -726,6 +726,144 @@
     (check-true (eq? (ahash-ref h 'self) h))
     (check-true (eq? (cadr (ahash-ref h 'list)) h))))
 
+;; restricted-vector-sort! of guile_cpp sorted the vector in place with
+;; std::stable_sort, which merges through a buffer of malloc: an element
+;; which was only there while the predicate ran (and collected) was freed
+;; (sort.cpp). The predicate collects every 1500 calls and allocates, so
+;; that the freed cells are used again.
+(define (sort-with-collections n)
+  ;; the elements left at the wrong place or damaged after the sort
+  (let* ((k 0)
+         (v (list->vector (map (lambda (i) (list i (make-string 3 #\a)))
+                               (iota n)))))
+    (restricted-vector-sort!
+     v (lambda (a b)
+         (set! k (+ k 1))
+         (when (= (modulo k 1500) 0) (gc) (make-list 2000 'x) (make-string 100))
+         (> (car a) (car b)))
+     0 n)
+    (let loop ((i 0) (bad 0))
+      (if (= i n) bad
+          (let ((e (vector-ref v i)))
+            (loop (+ i 1)
+                  (if (and (pair? e) (integer? (car e)) (= (car e) (- n 1 i))
+                           (string? (cadr e)) (string=? (cadr e) "aaa"))
+                      bad (+ bad 1))))))))
+
+(define (sort-or-error seq less)
+  (catch #t (lambda () (sort seq less)) (lambda args 'error)))
+
+(define (shuffled n)
+  ;; 0 ... n-1 in another order
+  (map (lambda (i) (modulo (* i 7919) n)) (iota n)))
+
+(define (permutation-or-error? thunk n)
+  ;; @thunk gives a vector of 0 ... n-1 in some order, or raises an error
+  (catch #t
+    (lambda () (equal? (sort (vector->list (thunk)) <) (iota n)))
+    (lambda args #t)))
+
+(define (circular-making-predicate l)
+  ;; makes the list @l of 3 elements circular at its first call, then
+  ;; answers #f; an error after 10000 calls (an unbounded walk)
+  (let ((calls 0))
+    (lambda (x y)
+      (set! calls (+ calls 1))
+      (when (= calls 1) (set-cdr! (cddr l) l))
+      (when (> calls 10000) (error "circular-making-predicate: unbounded"))
+      #f)))
+
+(define (sorted-strings n m)
+  ;; @n strings of numbers below @m (many equal) sorted by string<=?
+  (sort (map (lambda (i) (number->string (modulo (* i 7) m))) (iota n))
+        string<=?))
+
+(define (test-sort-collections)
+  (check-group "sorting and the collector")
+  ;; (the sorts of Guile 1.8 and of guile_cpp: restricted-vector-sort! is
+  ;; theirs)
+  (when (defined? 'restricted-vector-sort!)
+    (check= (sort-with-collections 2000) 0)
+    (let ((v (vector 5 3 9 1 7 2)))
+      (restricted-vector-sort! v < 1 5)
+      (check= v #(5 1 3 7 9 2)))
+    ;; predicates which are not strict orders (<=, string<=?, always true,
+    ;; as menus of TeXmacs use): guile_cpp's std::sort ran off the end of
+    ;; its items (a crash, or #<unknown> in the result)
+    (check= (sort (make-list 5000 7) <=) (make-list 5000 7))
+    ;; (the quicksort of vectors of Guile 1.8 may refuse such a predicate:
+    ;; an error, but not a wrong result)
+    (check-true (in? (sort-or-error (make-vector 5000 7) <=)
+                     (list (make-vector 5000 7) 'error)))
+    (check-true (in? (sort-or-error (make-vector 1000 1) (lambda (a b) #t))
+                     (list (make-vector 1000 1) 'error)))
+    (check= (apply + (sort (iota 3000) (lambda (a b) #t))) (apply + (iota 3000)))
+    (check= (sort (list 3 1 2 1 3) <=) '(1 1 2 3 3))
+    (for-each (lambda (n)
+                (check= (sorted-strings n 5)
+                        (sort (map (lambda (i) (number->string (modulo (* i 7) 5)))
+                                   (iota n))
+                              string<?)))
+              '(30 100 1000))
+    ;; sort is stable on lists, as in Guile 1.8
+    (let* ((l (map (lambda (i) (cons (modulo i 3) i)) (iota 1200)))
+           (key<? (lambda (a b) (< (car a) (car b))))
+           (by-key (append-map (lambda (k) (list-filter l (lambda (p) (= (car p) k))))
+                               '(0 1 2))))
+      (check= (sort l key<?) by-key)
+      (check= (stable-sort (list->vector l) key<?) (list->vector by-key)))
+    ;; a predicate which cuts the list sort! writes into (a crash)
+    (let ((l (list 5 4 3 2 1 0)))
+      (sort! l (lambda (a b) (set-cdr! l '()) (< a b)))
+      (check-true (list? l)))
+    ;; any predicate (random here) gives a permutation of the input:
+    ;; std::stable_sort of libstdc++ went out of its buffer with such
+    ;; predicates (guile_cpp's sorts are now a merge sort of their own);
+    ;; the quicksort of vectors of Guile 1.8 may raise an error instead
+    (for-each
+     (lambda (n)
+       (let ((l (shuffled n)) (rnd (lambda (a b) (= (random 2) 0))))
+         (check= (sort (sort l rnd) <) (iota n))
+         (check= (sort (stable-sort l rnd) <) (iota n))
+         (check-true (permutation-or-error?
+                      (lambda () (sort (list->vector l) rnd)) n))
+         (check-true (permutation-or-error?
+                      (lambda () (let ((v (list->vector l))) (sort! v rnd) v)) n))
+         (check-true (permutation-or-error?
+                      (lambda () (let ((v (list->vector l)))
+                                   (restricted-vector-sort! v rnd 0 n) v))
+                      n))))
+     '(0 1 2 3 5 16 17 100 1000 3000))
+    ;; sorted? with a predicate which cuts the list (a crash)
+    (let ((l (list 1 2 3 4 5)))
+      (check-true (boolean? (sorted? l (lambda (a b) (set-cdr! l '()) (< a b))))))
+    ;; a predicate which makes the list circular: the walks of sorted?,
+    ;; merge and merge! are bounded by the lengths at the start, as in Guile
+    ;; 1.8 (they never ended; here an error after 10000 calls)
+    (let ((l (list 1 2 3)))
+      (check= (sorted? l (circular-making-predicate l)) #t))
+    (let ((a (list 1 3 5)))
+      (check= (length (merge a (list 100 200) (circular-making-predicate a))) 5))
+    (let ((a (list 1 3 5)))
+      (check= (length (merge! a (list 100 200) (circular-making-predicate a))) 5))
+    ;; a circular list is an error (sort ate all the memory), as in Guile 1.8
+    (let ((l (list 3 1 2)))
+      (set-cdr! (cddr l) l)
+      (check= (catch #t (lambda () (sort l <) 'sorted) (lambda args (car args)))
+              'wrong-type-arg)
+      (check= (catch #t (lambda () (sort! l <) 'sorted) (lambda args (car args)))
+              'wrong-type-arg))
+    ;; as in Guile 1.8: () is sorted before the predicate is checked, merge
+    ;; of an improper list is an error, the order of the keys which <= does
+    ;; not separate
+    (check= (sort '() 'not-a-procedure) '())
+    (check= (catch #t (lambda () (merge '(1 3 . 5) '(2) <)) (lambda args (car args)))
+            'wrong-type-arg)
+    (check= (merge '(1 3 5) '(2 4) <) '(1 2 3 4 5))
+    (check= (sort '((1 . a) (0 . x) (1 . b) (1 . c) (0 . y))
+                  (lambda (a b) (<= (car a) (car b))))
+            '((0 . y) (0 . x) (1 . c) (1 . b) (1 . a)))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The reports of the errors
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -920,5 +1058,6 @@
   (test-hash-with)
   (test-dictionaries)
   (test-deep-recursions)
+  (test-sort-collections)
   (test-error-reports)
   (check-end))

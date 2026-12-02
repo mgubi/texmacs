@@ -247,7 +247,7 @@ void VM::init_options() {
     });
     define_proc("gc-live-object-stats", 0, 0, false, [this](const SCM*, size_t) -> SCM {
         hashmap<string, int> counts(0);
-        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {
+        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {  // (not a root: the walk allocates nothing)
             const char* nm = "object";
             switch (cur->tag) {
             case ObjTag::Pair: nm = "pair"; break;

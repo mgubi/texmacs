@@ -112,7 +112,7 @@ static void init_srfi_1_extension() {
                 v.wrong_type_arg(name, pos, proc, "procedure");
             }
         } else if (is_subr(proc)) {
-            auto* sb = as_obj<SubrObj>(proc);
+            auto sb = as_obj<SubrObj>(proc);
             if (arity < sb->req || (!sb->rst && arity > sb->req + sb->opt)) {
                 v.wrong_type_arg(name, pos, proc, "procedure");
             }

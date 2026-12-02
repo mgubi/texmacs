@@ -175,8 +175,14 @@ public:
     void set_stack_base(void* base) noexcept { stack_base_ = base; }
     void* stack_base() const noexcept { return stack_base_; }
 
+    // (obj_ptr: kept in memory under __EMSCRIPTEN__, see value.hpp)
     template <typename T, typename... Args>
-    inline T* alloc(Args&&... args) {
+    inline obj_ptr<T> alloc(Args&&... args) {
+        return alloc_raw<T>(std::forward<Args>(args)...);  // (not a root: the allocator)
+    }
+
+    template <typename T, typename... Args>
+    inline T* alloc_raw(Args&&... args) {
         if (GCPP_UNLIKELY(gc_enabled_ && alloc_since_gc_ >= gc_threshold_)) {
             collect();
         }
@@ -228,7 +234,7 @@ public:
 
     template <typename T, typename... Args>
     inline SCM alloc_scm(Args&&... args) {
-        return SCM::from_obj(alloc<T>(std::forward<Args>(args)...));
+        return SCM::from_obj(alloc_raw<T>(std::forward<Args>(args)...));  // (not a root: the allocator)
     }
 
     void add_root(SCM* slot);
@@ -255,9 +261,8 @@ public:
 
     void collect();
     void collect_now();
-    // TeXmacs: the collections only at safe points (WebAssembly, where the
-    // values which the compiled code keeps in its locals are not in the
-    // memory that the collector scans): a collection asked for by an
+    // TeXmacs: the collections only at safe points (an option of the
+    // binding, GUILE_CPP_SAFE_POINTS): a collection asked for by an
     // allocation or by (gc) is only noted, and made by safe_point (), which
     // the binding calls where no frame of C++ holds a Scheme value but those
     // it roots. scan_c_stack_ false leaves the C stack out of the marking

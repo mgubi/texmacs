@@ -41,11 +41,11 @@ uint64_t scm_ihashv(SCM obj, uint64_t n) {
         return as_obj<BignumObj>(obj)->val.low_u64() % n;
     }
     if (is_fraction(obj)) {
-        auto* f = as_obj<FractionObj>(obj);
+        auto f = as_obj<FractionObj>(obj);
         return (scm_ihashv(f->num, n) * 31 + scm_ihashv(f->den, n)) % n;
     }
     if (is_complex_obj(obj)) {
-        auto* c = as_obj<ComplexObj>(obj);
+        auto c = as_obj<ComplexObj>(obj);
         if (c->imag == 0.0) {
             double d = (c->real == 0.0) ? 0.0 : c->real;
             uint64_t bits = 0;
@@ -89,7 +89,7 @@ static uint64_t hash_equal_rec(SCM obj, int depth) {
         return h;
     }
     case ObjTag::Vector: {
-        auto* v = as_obj<VectorObj>(obj);
+        auto v = as_obj<VectorObj>(obj);
         uint64_t h = static_cast<size_t>(N(v->elts));
         size_t lim = std::min<size_t>(static_cast<size_t>(N(v->elts)), 16);
         for (size_t i = 0; i < lim; ++i) {
@@ -98,7 +98,7 @@ static uint64_t hash_equal_rec(SCM obj, int depth) {
         return h;
     }
     case ObjTag::WeakVector: {
-        auto* v = as_obj<WeakVectorObj>(obj);
+        auto v = as_obj<WeakVectorObj>(obj);
         uint64_t h = static_cast<size_t>(N(v->elts));
         size_t lim = std::min<size_t>(static_cast<size_t>(N(v->elts)), 16);
         for (size_t i = 0; i < lim; ++i) {
@@ -107,7 +107,7 @@ static uint64_t hash_equal_rec(SCM obj, int depth) {
         return h;
     }
     case ObjTag::CharSet: {
-        auto* cs = as_obj<CharSetObj>(obj);
+        auto cs = as_obj<CharSetObj>(obj);
         return scm_hash_string(string(reinterpret_cast<const char*>(cs->bits), sizeof(cs->bits)));
     }
     case ObjTag::Values:
@@ -119,7 +119,7 @@ static uint64_t hash_equal_rec(SCM obj, int depth) {
     case ObjTag::Keyword:
         return scm_ihashv(obj, UINT64_MAX);
     case ObjTag::Smob: {
-        auto* sm = as_obj<SmobObj>(obj);
+        auto sm = as_obj<SmobObj>(obj);
         auto& info = vm().smob_info(sm->smob_type);
         if (info.hash_fn) return info.hash_fn(obj);
         return 263ULL;
@@ -257,7 +257,7 @@ SCM hash_create_handle(SCM table, SCM key, SCM init, int mode) {
     SCM entry = vm().cons(key, init);
     (*buckets)[idx] = vm().cons(entry, (*buckets)[idx]);
     if (is_hashtable(table)) {
-        auto* ht = as_obj<HashTableObj>(table);
+        auto ht = as_obj<HashTableObj>(table);
         ++ht->count;
         if (ht->count > static_cast<size_t>(N(ht->buckets)) * 9 / 10) {
             rehash_table(ht, mode);
@@ -299,7 +299,7 @@ SCM hash_remove(SCM table, SCM key, int mode) {
             if (prev.is_null()) (*buckets)[idx] = cdr(cur);
             else set_cdr(prev, cdr(cur));
             if (is_hashtable(table)) {
-                auto* ht = as_obj<HashTableObj>(table);
+                auto ht = as_obj<HashTableObj>(table);
                 if (ht->count > 0) --ht->count;
                 if (mode == 1 && ht->is_module_obarray) {
                     if (is_symbol(key)) ++as_obj<SymbolObj>(key)->def_epoch;
@@ -414,7 +414,7 @@ void VM::init_hashtab() {
         SCM entry = cons(a[3], a[4]);
         hashx_bucket(a[2], idx) = cons(entry, hashx_bucket(a[2], idx));
         if (!is_hashtable(a[2])) return a[4];  // (a vector: no count, no resizing)
-        auto* ht = as_obj<HashTableObj>(a[2]);
+        auto ht = as_obj<HashTableObj>(a[2]);
         ++ht->count;
         if (ht->count > static_cast<size_t>(N(ht->buckets)) * 9 / 10) {
             size_t new_n = next_prime_bucket_size(static_cast<size_t>(N(ht->buckets)) + 1);
@@ -459,7 +459,7 @@ void VM::init_hashtab() {
     define_proc("hash-fold", 3, 0, false, [this](const SCM* a, size_t) -> SCM {
         // (hash-fold proc init table)
         if (!is_hashtable(a[2])) wrong_type_arg("hash-fold", 3, a[2], "hash table");
-        auto* ht = as_obj<HashTableObj>(a[2]);
+        auto ht = as_obj<HashTableObj>(a[2]);
         SCM acc = a[1];
         // Snapshot entries so mutation during fold doesn't crash
         ScmRootVec entries(heap_);
@@ -479,7 +479,7 @@ void VM::init_hashtab() {
 
     define_proc("hash-for-each", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_hashtable(a[1])) wrong_type_arg("hash-for-each", 2, a[1], "hash table");
-        auto* ht = as_obj<HashTableObj>(a[1]);
+        auto ht = as_obj<HashTableObj>(a[1]);
         ScmRootVec entries(heap_);
         for (SCM b : ht->buckets) {
             SCM cur = b;
@@ -494,7 +494,7 @@ void VM::init_hashtab() {
 
     define_proc("hash-for-each-handle", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_hashtable(a[1])) wrong_type_arg("hash-for-each-handle", 2, a[1], "hash table");
-        auto* ht = as_obj<HashTableObj>(a[1]);
+        auto ht = as_obj<HashTableObj>(a[1]);
         ScmRootVec entries(heap_);
         for (SCM b : ht->buckets) {
             SCM cur = b;
@@ -508,7 +508,7 @@ void VM::init_hashtab() {
 
     define_proc("hash-map->list", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_hashtable(a[1])) wrong_type_arg("hash-map->list", 2, a[1], "hash table");
-        auto* ht = as_obj<HashTableObj>(a[1]);
+        auto ht = as_obj<HashTableObj>(a[1]);
         ScmRootVec entries(heap_);
         for (SCM b : ht->buckets) {
             SCM cur = b;
@@ -524,7 +524,7 @@ void VM::init_hashtab() {
 
     define_proc("hash-clear!", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_hashtable(a[0])) wrong_type_arg("hash-clear!", 1, a[0], "hash table");
-        auto* ht = as_obj<HashTableObj>(a[0]);
+        auto ht = as_obj<HashTableObj>(a[0]);
         for (SCM& b : ht->buckets) b = SCM_EOL;
         ht->count = 0;
         ++module_epoch;
@@ -534,7 +534,7 @@ void VM::init_hashtab() {
     define_proc("hash-count", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         // (hash-count pred table)
         if (!is_hashtable(a[1])) wrong_type_arg("hash-count", 2, a[1], "hash table");
-        auto* ht = as_obj<HashTableObj>(a[1]);
+        auto ht = as_obj<HashTableObj>(a[1]);
         int64_t cnt = 0;
         ScmRootVec entries(heap_);
         for (SCM b : ht->buckets) {

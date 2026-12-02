@@ -128,7 +128,7 @@ bool is_rational_number(SCM x) {
     if (x.is_fixnum() || is_bignum(x) || is_fraction(x)) return true;
     if (is_real_obj(x)) return std::isfinite(as_obj<RealObj>(x)->val);
     if (is_complex_obj(x)) {
-        auto* c = as_obj<ComplexObj>(x);
+        auto c = as_obj<ComplexObj>(x);
         return c->imag == 0.0 && std::isfinite(c->real);
     }
     return false;
@@ -143,7 +143,7 @@ bool is_integer_number(SCM x) {
         return std::trunc(d) == d;
     }
     if (is_complex_obj(x)) {
-        auto* c = as_obj<ComplexObj>(x);
+        auto c = as_obj<ComplexObj>(x);
         if (c->imag != 0.0 || std::isnan(c->real)) return false;
         if (std::isinf(c->real)) return true;
         return std::trunc(c->real) == c->real;
@@ -172,7 +172,7 @@ BigIntView scm_to_bigint_view(SCM x, uint64_t& scratch_limb, const char* subr, i
 int64_t scm_to_int64(SCM x, const char* subr, int argpos) {
     if (x.is_fixnum()) return x.to_fixnum();
     if (is_bignum(x)) {
-        auto* b = as_obj<BignumObj>(x);
+        auto b = as_obj<BignumObj>(x);
         if (b->val.fits_i64()) return b->val.to_i64();
         vm().out_of_range(subr, x);
     }
@@ -186,7 +186,7 @@ uint64_t scm_to_uint64(SCM x, const char* subr, int argpos) {
         return static_cast<uint64_t>(v);
     }
     if (is_bignum(x)) {
-        auto* b = as_obj<BignumObj>(x);
+        auto b = as_obj<BignumObj>(x);
         if (!b->val.fits_u64()) vm().out_of_range(subr, x);
         return b->val.to_u64();
     }
@@ -198,7 +198,7 @@ double scm_to_double(SCM x, const char* subr) {
     if (is_real_obj(x)) return as_obj<RealObj>(x)->val;
     if (is_bignum(x)) return as_obj<BignumObj>(x)->val.to_double_exact();
     if (is_fraction(x)) {
-        auto* f = as_obj<FractionObj>(x);
+        auto f = as_obj<FractionObj>(x);
         uint64_t sn = 0, sd = 0;
         BigIntView zn = scm_to_bigint_view(f->num, sn, subr, 1);
         BigIntView zd = scm_to_bigint_view(f->den, sd, subr, 1);
@@ -212,7 +212,7 @@ double scm_to_double(SCM x, const char* subr) {
 
 static std::complex<double> scm_to_complex(SCM x, const char* subr) {
     if (is_complex_obj(x)) {
-        auto* c = as_obj<ComplexObj>(x);
+        auto c = as_obj<ComplexObj>(x);
         return {c->real, c->imag};
     }
     return {scm_to_double(x, subr), 0.0};
@@ -234,7 +234,7 @@ struct RatViews {
             sd = 1;
             den = {&sd, 1, false};
         } else if (is_fraction(x)) {
-            auto* f = as_obj<FractionObj>(x);
+            auto f = as_obj<FractionObj>(x);
             num = scm_to_bigint_view(f->num, sn, subr, 1);
             den = scm_to_bigint_view(f->den, sd, subr, 1);
         } else {
@@ -251,7 +251,7 @@ static BigRat scm_to_bigrat(SCM x, const char* subr) {
         return BigRat(as_obj<BignumObj>(x)->val, BigInt(int64_t(1)));
     }
     if (is_fraction(x)) {
-        auto* f = as_obj<FractionObj>(x);
+        auto f = as_obj<FractionObj>(x);
         return BigRat(scm_to_bigint(f->num, subr, 1), scm_to_bigint(f->den, subr, 1));
     }
     vm().wrong_type_arg(subr, 1, x, "exact rational");
@@ -278,7 +278,7 @@ SCM scm_inexact_to_exact(SCM n) {
     if (!is_number(n)) vm().wrong_type_arg("inexact->exact", 1, n, "number");
     if (is_exact(n)) return n;
     if (is_complex_obj(n)) {
-        auto* c = as_obj<ComplexObj>(n);
+        auto c = as_obj<ComplexObj>(n);
         if (c->imag != 0.0) vm().wrong_type_arg("inexact->exact", 1, n, "real");
         n = vm().make_real(c->real);
     }
@@ -360,7 +360,7 @@ static SCM scm_num_neg(SCM a) {
     if (is_bignum(a)) return scm_from_bigint(BigInt::neg(as_obj<BignumObj>(a)->val));
     if (is_real_obj(a)) return vm().make_real(-as_obj<RealObj>(a)->val);
     if (is_complex_obj(a)) {
-        auto* c = as_obj<ComplexObj>(a);
+        auto c = as_obj<ComplexObj>(a);
         return vm().make_complex(-c->real, -c->imag);
     }
     return scm_num_sub(SCM::from_fixnum(0), a);
@@ -495,7 +495,7 @@ bool scm_num_eq(SCM a, SCM b) {
     if (a == b) {
         if (is_real_obj(a) && std::isnan(as_obj<RealObj>(a)->val)) return false;
         if (is_complex_obj(a)) {
-            auto* c = as_obj<ComplexObj>(a);
+            auto c = as_obj<ComplexObj>(a);
             if (std::isnan(c->real) || std::isnan(c->imag)) return false;
         }
         return is_number(a);
@@ -1019,14 +1019,14 @@ string scm_number_to_string(SCM n, int radix) {
         return BigInt::to_string(as_obj<BignumObj>(n)->val, radix);
     }
     if (is_fraction(n)) {
-        auto* f = as_obj<FractionObj>(n);
+        auto f = as_obj<FractionObj>(n);
         return scm_number_to_string(f->num, radix) * "/" * scm_number_to_string(f->den, radix);
     }
     if (is_real_obj(n)) {
         return double_to_string_radix(as_obj<RealObj>(n)->val, radix);
     }
     if (is_complex_obj(n)) {
-        auto* c = as_obj<ComplexObj>(n);
+        auto c = as_obj<ComplexObj>(n);
         string rs = double_to_string_radix(c->real, radix);
         string is = double_to_string_radix(c->imag, radix);
         if (!(N(is) == 0) && is[0] != '+' && is[0] != '-') rs << '+';
@@ -1059,7 +1059,7 @@ void VM::init_numbers() {
     define_proc("inf?", 1, 0, false, [](const SCM* a, size_t) -> SCM {
         if (is_real_obj(a[0])) return SCM::from_bool(std::isinf(as_obj<RealObj>(a[0])->val));
         if (is_complex_obj(a[0])) {
-            auto* c = as_obj<ComplexObj>(a[0]);
+            auto c = as_obj<ComplexObj>(a[0]);
             return SCM::from_bool(std::isinf(c->real) || std::isinf(c->imag));
         }
         return SCM_BOOL_F;
@@ -1067,7 +1067,7 @@ void VM::init_numbers() {
     define_proc("nan?", 1, 0, false, [](const SCM* a, size_t) -> SCM {
         if (is_real_obj(a[0])) return SCM::from_bool(std::isnan(as_obj<RealObj>(a[0])->val));
         if (is_complex_obj(a[0])) {
-            auto* c = as_obj<ComplexObj>(a[0]);
+            auto c = as_obj<ComplexObj>(a[0]);
             return SCM::from_bool(std::isnan(c->real) || std::isnan(c->imag));
         }
         return SCM_BOOL_F;
@@ -1076,7 +1076,7 @@ void VM::init_numbers() {
         if (!is_number(a[0])) wrong_type_arg("finite?", 1, a[0], "number");
         if (is_real_obj(a[0])) return SCM::from_bool(std::isfinite(as_obj<RealObj>(a[0])->val));
         if (is_complex_obj(a[0])) {
-            auto* c = as_obj<ComplexObj>(a[0]);
+            auto c = as_obj<ComplexObj>(a[0]);
             return SCM::from_bool(std::isfinite(c->real) && std::isfinite(c->imag));
         }
         return SCM_BOOL_T;
@@ -1378,7 +1378,7 @@ void VM::init_numbers() {
             SCM x = a[0];
             if (is_exact_integer(x)) return x;
             if (is_fraction(x)) {
-                auto* f = as_obj<FractionObj>(x);
+                auto f = as_obj<FractionObj>(x);
                 uint64_t sn = 0, sd = 0;
                 BigIntView n = scm_to_bigint_view(f->num, sn, name, 1);
                 BigIntView d = scm_to_bigint_view(f->den, sd, name, 1);
@@ -1549,7 +1549,7 @@ void VM::init_numbers() {
             return neg ? scm_num_div(SCM::from_fixnum(1), res) : res;
         }
         if (is_fraction(base)) {
-            auto* f = as_obj<FractionObj>(base);
+            auto f = as_obj<FractionObj>(base);
             uint64_t sn = 0, sd = 0;
             BigIntView zn = scm_to_bigint_view(f->num, sn, "expt", 1);
             BigIntView zd = scm_to_bigint_view(f->den, sd, "expt", 1);
@@ -1608,7 +1608,7 @@ void VM::init_numbers() {
     });
     define_proc("magnitude", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (is_complex_obj(a[0])) {
-            auto* c = as_obj<ComplexObj>(a[0]);
+            auto c = as_obj<ComplexObj>(a[0]);
             return make_real(std::hypot(c->real, c->imag));
         }
         if (!is_real_number(a[0])) wrong_type_arg("magnitude", 1, a[0], "number");

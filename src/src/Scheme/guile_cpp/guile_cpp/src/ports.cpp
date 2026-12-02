@@ -84,7 +84,7 @@ void port_close(PortObj* p) {
         }
     } else if (p->kind == PortKind::Soft) {
         if (is_vector(p->soft_vec)) {
-            auto* v = as_obj<VectorObj>(p->soft_vec);
+            auto v = as_obj<VectorObj>(p->soft_vec);
             if (static_cast<size_t>(N(v->elts)) >= 5 && v->elts[4].is_true()) {
                 vm().call0(v->elts[4]);
             }
@@ -130,7 +130,7 @@ void port_putc(PortObj* p, char c) {
         }
     } else if (p->kind == PortKind::Soft) {
         if (is_vector(p->soft_vec)) {
-            auto* v = as_obj<VectorObj>(p->soft_vec);
+            auto v = as_obj<VectorObj>(p->soft_vec);
             if (static_cast<size_t>(N(v->elts)) >= 1 && v->elts[0].is_true()) {
                 vm().call1(v->elts[0], SCM::from_char(static_cast<unsigned char>(c)));
             }
@@ -157,7 +157,7 @@ void port_puts(PortObj* p, const char* sp, size_t sn) {
         return;
     }
     if (p->kind == PortKind::Soft && is_vector(p->soft_vec)) {
-        auto* v = as_obj<VectorObj>(p->soft_vec);
+        auto v = as_obj<VectorObj>(p->soft_vec);
         if (static_cast<size_t>(N(v->elts)) >= 2 && v->elts[1].is_true()) {
             vm().call1(v->elts[1], vm().make_string(sp, sn));
             for (size_t si = 0; si < sn; si++) advance_port_pos(p, static_cast<unsigned char>(sp[si]));
@@ -199,7 +199,7 @@ int port_getc(PortObj* p) {
         }
     } else if (p->kind == PortKind::Soft) {
         if (is_vector(p->soft_vec)) {
-            auto* v = as_obj<VectorObj>(p->soft_vec);
+            auto v = as_obj<VectorObj>(p->soft_vec);
             if (static_cast<size_t>(N(v->elts)) >= 4 && v->elts[3].is_true()) {
                 SCM res = vm().call0(v->elts[3]);
                 if (res.is_char()) c = static_cast<int>(res.to_char());
@@ -237,7 +237,7 @@ int port_peekc(PortObj* p) {
 }
 
 SCM make_file_port(int fd, string filename, string mode, bool owns_fd) {
-    auto* p = vm().heap().alloc<PortObj>();
+    auto p = vm().heap().alloc<PortObj>();
     p->kind = PortKind::File;
     p->fd = fd;
     p->owns_fd = owns_fd;
@@ -255,7 +255,7 @@ SCM make_file_port(int fd, string filename, string mode, bool owns_fd) {
 }
 
 SCM make_input_string_port(string s) {
-    auto* p = vm().heap().alloc<PortObj>();
+    auto p = vm().heap().alloc<PortObj>();
     p->kind = PortKind::String;
     p->is_input = true;
     p->is_output = false;
@@ -266,7 +266,7 @@ SCM make_input_string_port(string s) {
 }
 
 SCM make_output_string_port() {
-    auto* p = vm().heap().alloc<PortObj>();
+    auto p = vm().heap().alloc<PortObj>();
     p->kind = PortKind::String;
     p->is_input = false;
     p->is_output = true;
@@ -285,7 +285,7 @@ void flush_all_ports(bool at_exit) {
 }
 
 void simple_format_to_port(SCM port, string fmt, SCM args) {
-    auto* p = as_obj<PortObj>(port);
+    auto p = as_obj<PortObj>(port);
     SCM cur = args;
     for (size_t i = 0; i < static_cast<size_t>(N(fmt)); ++i) {
         if (fmt[i] == '~' && i + 1 < static_cast<size_t>(N(fmt))) {
@@ -383,8 +383,8 @@ void VM::init_ports() {
     define_proc("open-file", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("open-file", 1, a[0], "string");
         if (!is_string(a[1])) wrong_type_arg("open-file", 2, a[1], "string");
-        StringObj* fname_o = as_obj<StringObj>(a[0]); const char* fname = fname_o->chars(); size_t fname_n = fname_o->len;
-        StringObj* mode_o = as_obj<StringObj>(a[1]); const char* mode = mode_o->chars(); size_t mode_n = mode_o->len;
+        auto fname_o = as_obj<StringObj>(a[0]); const char* fname = fname_o->chars(); size_t fname_n = fname_o->len;
+        auto mode_o = as_obj<StringObj>(a[1]); const char* mode = mode_o->chars(); size_t mode_n = mode_o->len;
         int flags = parse_open_flags(mode);
         int fd = ::open(((char*) c_string(fname)), flags, 0666);
         if (fd < 0) syserror("open-file", errno, fname);
@@ -392,14 +392,14 @@ void VM::init_ports() {
     });
     define_proc("open-input-file", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("open-input-file", 1, a[0], "string");
-        StringObj* fname_o = as_obj<StringObj>(a[0]); const char* fname = fname_o->chars(); size_t fname_n = fname_o->len;
+        auto fname_o = as_obj<StringObj>(a[0]); const char* fname = fname_o->chars(); size_t fname_n = fname_o->len;
         int fd = ::open(((char*) c_string(fname)), O_RDONLY);
         if (fd < 0) syserror("open-input-file", errno, fname);
         return make_file_port(fd, string(fname, static_cast<int>(fname_n)), "r", true);
     });
     define_proc("open-output-file", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_string(a[0])) wrong_type_arg("open-output-file", 1, a[0], "string");
-        StringObj* fname_o = as_obj<StringObj>(a[0]); const char* fname = fname_o->chars(); size_t fname_n = fname_o->len;
+        auto fname_o = as_obj<StringObj>(a[0]); const char* fname = fname_o->chars(); size_t fname_n = fname_o->len;
         int fd = ::open(((char*) c_string(fname)), O_WRONLY | O_CREAT | O_TRUNC, 0666);
         if (fd < 0) syserror("open-output-file", errno, fname);
         return make_file_port(fd, string(fname, static_cast<int>(fname_n)), "w", true);
@@ -423,7 +423,7 @@ void VM::init_ports() {
     });
     define_proc("port->fdes", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_port(a[0])) wrong_type_arg("port->fdes", 1, a[0], "port");
-        auto* p = as_obj<PortObj>(a[0]);
+        auto p = as_obj<PortObj>(a[0]);
         if (p->closed) misc_error("port->fdes", "Port is closed");
         int fd = (p->kind == PortKind::Pipe && p->pipe_fp) ? fileno(p->pipe_fp) : p->fd;
         if (fd < 0) wrong_type_arg("port->fdes", 1, a[0], "file port");
@@ -433,7 +433,7 @@ void VM::init_ports() {
     });
     define_proc("fileno", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_port(a[0])) wrong_type_arg("fileno", 1, a[0], "port");
-        auto* p = as_obj<PortObj>(a[0]);
+        auto p = as_obj<PortObj>(a[0]);
         if (p->closed) misc_error("fileno", "Port is closed");
         int fd = (p->kind == PortKind::Pipe && p->pipe_fp) ? fileno(p->pipe_fp) : p->fd;
         if (fd < 0) wrong_type_arg("fileno", 1, a[0], "file port");
@@ -492,7 +492,7 @@ void VM::init_ports() {
     define_proc("call-with-output-string", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         SCM p = make_output_string_port();
         call1(a[0], p);
-        auto* po = as_obj<PortObj>(p);
+        auto po = as_obj<PortObj>(p);
         if (po->closed) wrong_type_arg("get-output-string", 1, p, "open output string port");
         return make_string(po->str_buf);
     });
@@ -503,10 +503,10 @@ void VM::init_ports() {
             wrong_type_arg("make-soft-port", 1, a[0], "vector of length 5");
         }
         if (!is_string(a[1])) wrong_type_arg("make-soft-port", 2, a[1], "string");
-        auto* p = heap_.alloc<PortObj>();
+        auto p = heap_.alloc<PortObj>();
         p->kind = PortKind::Soft;
         p->soft_vec = a[0];
-        StringObj* mode_o = as_obj<StringObj>(a[1]); const char* mode = mode_o->chars(); size_t mode_n = mode_o->len;
+        auto mode_o = as_obj<StringObj>(a[1]); const char* mode = mode_o->chars(); size_t mode_n = mode_o->len;
         p->mode_str = string(mode, static_cast<int>(mode_n));
         for (const char* mode_it = mode; mode_it < mode + mode_n; mode_it++) for (char c = *mode_it, mode_once = 1; mode_once; mode_once = 0) {
             if (c == 'r') p->is_input = true;
@@ -522,16 +522,16 @@ void VM::init_ports() {
         SCM noop0 = make_subr("void-flush", 0, 0, false, [](const SCM*, size_t) -> SCM { return SCM_UNSPECIFIED; });
         SCM eof0  = make_subr("void-read", 0, 0, false, [](const SCM*, size_t) -> SCM { return SCM_BOOL_F; });
         SCM vec = make_vector(5, SCM_BOOL_F);
-        auto* v = as_obj<VectorObj>(vec);
+        auto v = as_obj<VectorObj>(vec);
         v->elts[0] = noop1;
         v->elts[1] = noop1;
         v->elts[2] = noop0;
         v->elts[3] = eof0;
         v->elts[4] = noop0;
-        auto* p = heap_.alloc<PortObj>();
+        auto p = heap_.alloc<PortObj>();
         p->kind = PortKind::Soft;
         p->soft_vec = vec;
-        StringObj* mode_o = as_obj<StringObj>(a[0]); const char* mode = mode_o->chars(); size_t mode_n = mode_o->len;
+        auto mode_o = as_obj<StringObj>(a[0]); const char* mode = mode_o->chars(); size_t mode_n = mode_o->len;
         p->mode_str = string(mode, static_cast<int>(mode_n));
         for (const char* mode_it = mode; mode_it < mode + mode_n; mode_it++) for (char c = *mode_it, mode_once = 1; mode_once; mode_once = 0) {
             if (c == 'r') p->is_input = true;
@@ -586,7 +586,7 @@ void VM::init_ports() {
     });
     define_proc("drain-input", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_port(a[0])) wrong_type_arg("drain-input", 1, a[0], "input port");
-        auto* p = as_obj<PortObj>(a[0]);
+        auto p = as_obj<PortObj>(a[0]);
         string out;
         while (!(N(p->unread_buf) == 0)) {
             (out << (p->unread_buf[N(p->unread_buf) - 1]));
@@ -601,7 +601,7 @@ void VM::init_ports() {
     define_proc("char-ready?", 0, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
         SCM port = (nargs >= 1 && !a[0].is_undefined()) ? a[0] : current_input_port();
         if (!is_port(port)) wrong_type_arg("char-ready?", 1, port, "input port");
-        auto* p = as_obj<PortObj>(port);
+        auto p = as_obj<PortObj>(port);
         if (!(N(p->unread_buf) == 0) || p->read_pos < static_cast<size_t>(N(p->read_buf))) return SCM_BOOL_T;
         if (p->kind == PortKind::String) return SCM_BOOL_T;
         if (p->kind == PortKind::File && p->fd >= 0) {
@@ -617,12 +617,12 @@ void VM::init_ports() {
     // Port metadata
     define_proc("port-filename", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_port(a[0])) wrong_type_arg("port-filename", 1, a[0], "port");
-        auto* p = as_obj<PortObj>(a[0]);
+        auto p = as_obj<PortObj>(a[0]);
         return (N(p->filename) == 0) ? SCM_BOOL_F : make_string(p->filename);
     });
     define_proc("set-port-filename!", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_port(a[0])) wrong_type_arg("set-port-filename!", 1, a[0], "port");
-        auto* p = as_obj<PortObj>(a[0]);
+        auto p = as_obj<PortObj>(a[0]);
         p->filename = is_string(a[1]) ? as_obj<StringObj>(a[1])->str() : "";
         p->filename_scm = is_string(a[1]) ? a[1] : SCM_BOOL_F;
         return SCM_UNSPECIFIED;
@@ -655,7 +655,7 @@ void VM::init_ports() {
         int64_t offset = scm_to_int64(a[1], "seek", 2);
         int whence = static_cast<int>(scm_to_int64(a[2], "seek", 3));
         if (is_port(a[0])) {
-            auto* p = as_obj<PortObj>(a[0]);
+            auto p = as_obj<PortObj>(a[0]);
             if (p->closed) misc_error("seek", "Port is closed");
             // Special case: (seek port 0 SEEK_CUR) is ftell — MUST NOT discard unread_buf or read_buf!
             if (whence == SEEK_CUR && offset == 0) {
@@ -695,7 +695,7 @@ void VM::init_ports() {
     });
     define_proc("ftell", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (is_port(a[0])) {
-            auto* p = as_obj<PortObj>(a[0]);
+            auto p = as_obj<PortObj>(a[0]);
             if (p->kind == PortKind::String) {
                 int64_t pos = static_cast<int64_t>(p->str_pos) - static_cast<int64_t>(static_cast<size_t>(N(p->unread_buf)));
                 return make_integer(pos);
@@ -722,7 +722,7 @@ void VM::init_ports() {
         int fd = -1;
         off_t len = 0;
         if (is_port(a[0])) {
-            auto* p = as_obj<PortObj>(a[0]);
+            auto p = as_obj<PortObj>(a[0]);
             if (p->closed) wrong_type_arg("truncate-file", 1, a[0], "open file port");
             if (p->is_output) port_flush(p);
             fd = p->fd;
@@ -745,26 +745,26 @@ void VM::init_ports() {
     });
     define_proc("setvbuf", 2, 1, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_port(a[0])) wrong_type_arg("setvbuf", 1, a[0], "port");
-        auto* p = as_obj<PortObj>(a[0]);
+        auto p = as_obj<PortObj>(a[0]);
         p->buf_mode = static_cast<int>(scm_to_int64(a[1], "setvbuf", 2));
         return SCM_UNSPECIFIED;
     });
     define_proc("isatty?", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_port(a[0])) wrong_type_arg("isatty?", 1, a[0], "port");
-        auto* p = as_obj<PortObj>(a[0]);
+        auto p = as_obj<PortObj>(a[0]);
         if (p->closed || p->fd < 0) return SCM_BOOL_F;
         return SCM::from_bool(::isatty(p->fd) != 0);
     });
     define_proc("ttyname", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_port(a[0])) wrong_type_arg("ttyname", 1, a[0], "port");
-        auto* p = as_obj<PortObj>(a[0]);
+        auto p = as_obj<PortObj>(a[0]);
         char* name = (p->fd >= 0) ? ::ttyname(p->fd) : nullptr;
         if (!name) syserror("ttyname", errno);
         return make_string(name);
     });
     define_proc("port-for-each", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         ScmRootVec ports(heap_);
-        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {
+        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {  // (not a root: the walk allocates nothing)
             if (cur->tag == ObjTag::Port && !static_cast<PortObj*>(cur)->closed) {
                 (ports << SCM::from_obj(cur));
             }
@@ -774,13 +774,14 @@ void VM::init_ports() {
     });
     define_proc("close-all-ports-except", 0, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         SCM keep = nargs > 0 ? a[0] : SCM_EOL;
-        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {
-            if (cur->tag == ObjTag::Port) {
-                SCM ps = SCM::from_obj(cur);
-                if (scm_memq(ps, keep).is_false()) {
-                    port_close(static_cast<PortObj*>(cur));
-                }
-            }
+        // (TeXmacs: the ports first, rooted: closing a soft port runs its
+        // close thunk, which may collect while the walk is in the heap)
+        ScmRootVec ports(heap_);
+        for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {  // (not a root: the walk allocates nothing)
+            if (cur->tag == ObjTag::Port) (ports << SCM::from_obj(cur));
+        }
+        for (size_t i = 0; i < static_cast<size_t>(N(ports)); ++i) {
+            if (scm_memq(ports[i], keep).is_false()) port_close(as_obj<PortObj>(ports[i]));
         }
         return SCM_UNSPECIFIED;
     });
@@ -788,7 +789,7 @@ void VM::init_ports() {
     // simple-format
     define_proc("simple-format", 2, 0, true, [this](const SCM* a, size_t nargs) -> SCM {
         if (!is_string(a[1])) wrong_type_arg("simple-format", 2, a[1], "string");
-        StringObj* fmt_o = as_obj<StringObj>(a[1]); const char* fmt = fmt_o->chars(); size_t fmt_n = fmt_o->len;
+        auto fmt_o = as_obj<StringObj>(a[1]); const char* fmt = fmt_o->chars(); size_t fmt_n = fmt_o->len;
         SCM rest = nargs > 2 ? a[2] : SCM_EOL;
         if (a[0].is_false()) {
             SCM sp = make_output_string_port();
@@ -807,15 +808,15 @@ void VM::init_ports() {
             // (%read-delimited! delims buf gobble [port [start [end]]])
             if (!is_string(a[0])) wrong_type_arg("%read-delimited!", 1, a[0], "string");
             if (!is_string(a[1])) wrong_type_arg("%read-delimited!", 2, a[1], "string");
-            StringObj* delims_o = as_obj<StringObj>(a[0]); const char* delims = delims_o->chars(); size_t delims_n = delims_o->len;
-            auto* buf = as_obj<StringObj>(a[1]);
+            auto delims_o = as_obj<StringObj>(a[0]); const char* delims = delims_o->chars(); size_t delims_n = delims_o->len;
+            auto buf = as_obj<StringObj>(a[1]);
             bool gobble = a[2].is_true();
             SCM port = (nargs >= 4 && !a[3].is_undefined()) ? a[3] : current_input_port();
             if (!is_port(port)) wrong_type_arg("%read-delimited!", 4, port, "input port");
             int64_t start = (nargs >= 5 && !a[4].is_undefined()) ? scm_to_int64(a[4], "%read-delimited!", 5) : 0;
             int64_t end = (nargs >= 6 && !a[5].is_undefined()) ? scm_to_int64(a[5], "%read-delimited!", 6) : static_cast<int64_t>(buf->len);
             if (start < 0 || end < start || static_cast<size_t>(end) > buf->len) out_of_range("%read-delimited!", a[4]);
-            auto* p = as_obj<PortObj>(port);
+            auto p = as_obj<PortObj>(port);
             int64_t count = 0;
             SCM term = SCM_BOOL_F;
             while (start + count < end) {
@@ -835,7 +836,7 @@ void VM::init_ports() {
         define_proc("%read-line", 0, 1, false, [this](const SCM* a, size_t nargs) -> SCM {
             SCM port = (nargs >= 1 && !a[0].is_undefined()) ? a[0] : current_input_port();
             if (!is_port(port)) wrong_type_arg("%read-line", 1, port, "input port");
-            auto* p = as_obj<PortObj>(port);
+            auto p = as_obj<PortObj>(port);
             string line;
             int c;
             while ((c = port_getc(p)) != EOF) {
@@ -864,13 +865,13 @@ void VM::init_ports() {
     auto define_rw = [this]() {
         define_proc("read-string!/partial", 1, 3, false, [this](const SCM* a, size_t nargs) -> SCM {
             if (!is_string(a[0])) wrong_type_arg("read-string!/partial", 1, a[0], "string");
-            auto* buf = as_obj<StringObj>(a[0]);
+            auto buf = as_obj<StringObj>(a[0]);
             SCM port = (nargs >= 2 && !a[1].is_undefined()) ? a[1] : current_input_port();
             int64_t start = (nargs >= 3 && !a[2].is_undefined()) ? scm_to_int64(a[2], "read-string!/partial", 3) : 0;
             int64_t end = (nargs >= 4 && !a[3].is_undefined()) ? scm_to_int64(a[3], "read-string!/partial", 4) : static_cast<int64_t>(buf->len);
             if (!is_port(port)) wrong_type_arg("read-string!/partial", 2, port, "input port");
             if (start < 0 || end < start || static_cast<size_t>(end) > buf->len) out_of_range("read-string!/partial", a[2]);
-            auto* p = as_obj<PortObj>(port);
+            auto p = as_obj<PortObj>(port);
             int64_t count = 0;
             while (start + count < end) {
                 int c = port_getc(p);
@@ -882,7 +883,7 @@ void VM::init_ports() {
         });
         define_proc("write-string/partial", 1, 3, false, [this](const SCM* a, size_t nargs) -> SCM {
             if (!is_string(a[0])) wrong_type_arg("write-string/partial", 1, a[0], "string");
-            StringObj* sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
+            auto sv_o = as_obj<StringObj>(a[0]); const char* sv = sv_o->chars(); size_t sv_n = sv_o->len;
             SCM port = (nargs >= 2 && !a[1].is_undefined()) ? a[1] : current_output_port();
             int64_t start = (nargs >= 3 && !a[2].is_undefined()) ? scm_to_int64(a[2], "write-string/partial", 3) : 0;
             int64_t end = (nargs >= 4 && !a[3].is_undefined()) ? scm_to_int64(a[3], "write-string/partial", 4) : static_cast<int64_t>(sv_n);

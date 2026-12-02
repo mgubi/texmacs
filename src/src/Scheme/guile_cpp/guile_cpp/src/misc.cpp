@@ -72,7 +72,7 @@ void VM::init_misc() {
     });
     define_proc("dynamic-unlink", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_a<DynamicLibObj>(a[0], ObjTag::DynamicLib)) wrong_type_arg("dynamic-unlink", 1, a[0], "dynamic-object");
-        auto* d = as_obj<DynamicLibObj>(a[0]);
+        auto d = as_obj<DynamicLibObj>(a[0]);
         if (d->handle) { dlclose(d->handle); d->handle = nullptr; }
         return SCM_UNSPECIFIED;
     });
@@ -118,7 +118,7 @@ void VM::init_misc() {
         SCM cur = a[0];
         while (is_pair(cur)) {
             if (is_a<AsyncObj>(car(cur), ObjTag::Async)) {
-                auto* as = as_obj<AsyncObj>(car(cur));
+                auto as = as_obj<AsyncObj>(car(cur));
                 if (as->marked) { as->marked = false; call0(as->thunk); }
             }
             cur = cdr(cur);
@@ -162,21 +162,21 @@ void VM::init_misc() {
     define_proc("mutex?", 1, 0, false, [](const SCM* a, size_t) -> SCM { return SCM::from_bool(is_a<MutexObj>(a[0], ObjTag::Mutex)); });
     define_proc("lock-mutex", 1, 1, false, [this, main_thread](const SCM* a, size_t) -> SCM {
         if (!is_a<MutexObj>(a[0], ObjTag::Mutex)) wrong_type_arg("lock-mutex", 1, a[0], "mutex");
-        auto* m = as_obj<MutexObj>(a[0]);
+        auto m = as_obj<MutexObj>(a[0]);
         if (m->locked && !m->recursive) misc_error("lock-mutex", "mutex already locked by thread");
         m->locked = true; m->level++; m->owner = main_thread;
         return SCM_BOOL_T;
     });
     define_proc("try-mutex", 1, 0, false, [this, main_thread](const SCM* a, size_t) -> SCM {
         if (!is_a<MutexObj>(a[0], ObjTag::Mutex)) wrong_type_arg("try-mutex", 1, a[0], "mutex");
-        auto* m = as_obj<MutexObj>(a[0]);
+        auto m = as_obj<MutexObj>(a[0]);
         if (m->locked && !m->recursive) return SCM_BOOL_F;
         m->locked = true; m->level++; m->owner = main_thread;
         return SCM_BOOL_T;
     });
     define_proc("unlock-mutex", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_a<MutexObj>(a[0], ObjTag::Mutex)) wrong_type_arg("unlock-mutex", 1, a[0], "mutex");
-        auto* m = as_obj<MutexObj>(a[0]);
+        auto m = as_obj<MutexObj>(a[0]);
         if (!m->locked) misc_error("unlock-mutex", "mutex not locked");
         if (--m->level <= 0) { m->locked = false; m->level = 0; m->owner = SCM_BOOL_F; }
         return SCM_BOOL_T;

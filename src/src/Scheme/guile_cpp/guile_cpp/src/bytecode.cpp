@@ -765,7 +765,7 @@ struct FnCompiler {
                 }
             }
             if (is_macro(mac_val)) {
-                auto* mac = as_obj<MacroObj>(mac_val);
+                auto mac = as_obj<MacroObj>(mac_val);
                 if (mac->kind != MacroKind::BuiltinMacro) {
                     // User macro (defmacro/syncase/etc.) -> bail to CEK for exact semantics
                     failed = true;
@@ -1019,7 +1019,7 @@ struct FnCompiler {
                         if (!is_pair(arg_exprs) || !is_pair(cdr(arg_exprs))) { failed = true; return false; }
                         SCM formals = car(arg_exprs);
                         SCM lbody = cdr(arg_exprs);
-                        auto* child_bc = compile_lambda_proto(formals, lbody, this);
+                        auto child_bc = compile_lambda_proto(formals, lbody, this);
                         if (!child_bc) { failed = true; return false; }
                         uint32_t cidx = add_const(SCM::from_obj(child_bc));
                         emit(enc_u24(OP_MAKE_CLOSURE, cidx));
@@ -1214,8 +1214,8 @@ struct FnCompiler {
                         for (size_t i = 0; i < static_cast<size_t>(N(inits)); ++i) {
                             if (prealloc_bcs[i]) {
                                 SCM arg_e = cdr(inits[i]);
-                                auto* child_bc = compile_lambda_proto(car(arg_e), cdr(arg_e), this,
-                                                                      SCM_BOOL_F, nullptr, prealloc_bcs[i]);
+                                auto child_bc = compile_lambda_proto(car(arg_e), cdr(arg_e), this,
+                                                                     SCM_BOOL_F, nullptr, prealloc_bcs[i]);
                                 if (!child_bc) { failed = true; return false; }
                                 uint32_t cidx = add_const(SCM::from_obj(child_bc));
                                 emit(enc_u24(OP_MAKE_CLOSURE, cidx));
@@ -1522,11 +1522,11 @@ struct FnCompiler {
         return true;
     }
 
-    static BytecodeObj* compile_lambda_proto(SCM formals, SCM body, FnCompiler* parent_c,
+    static obj_ptr<BytecodeObj> compile_lambda_proto(SCM formals, SCM body, FnCompiler* parent_c,
                                              SCM eval_clo = SCM_BOOL_F,
                                              array<OuterCekBinding>* cek_outer = nullptr,  // (not a root: points to the rooted_array of bytecode_compile_closure)
                                              BytecodeObj* prealloc_bc = nullptr) {
-        auto* bc = prealloc_bc ? prealloc_bc : vm().heap().alloc<BytecodeObj>();
+        obj_ptr<BytecodeObj> bc = prealloc_bc ? prealloc_bc : static_cast<BytecodeObj*>(vm().heap().alloc<BytecodeObj>());
         bc->eval_closure = parent_c ? parent_c->eval_closure : eval_clo;
         bc->cached_env = bc->eval_closure.is_true() ? vm().list1(bc->eval_closure) : SCM_EOL;
         bc->source_formals = formals;
@@ -1652,7 +1652,7 @@ static size_t snap_stack_need(ContinuationObj* k, size_t entry_sp) {
     size_t need = entry_sp + k->snap_stack_size() + 64;
     const VmFrameSnap* fd = k->snap_frames_data();
     for (size_t i = 0; i < k->snap_frames_size(); ++i) {
-        auto* fbc = as_obj<BytecodeObj>(fd[i].bytecode);
+        auto fbc = as_obj<BytecodeObj>(fd[i].bytecode);
         size_t n = entry_sp + fd[i].base_off + fbc->frame_need;
         if (n > need) need = n;
     }
@@ -1685,7 +1685,7 @@ struct BytecodeEngine {
     SCM get_dynwind_helper() {
         if (is_closure(dynwind_helper)) return dynwind_helper;
         auto& v = vm();
-        auto* dbc = v.heap().alloc<BytecodeObj>();
+        auto dbc = v.heap().alloc<BytecodeObj>();
         dbc->arity_req = 3;
         dbc->has_rest = false;
         dbc->max_locals = 5; // 0=before, 1=thunk, 2=after, 3=dw, 4=res
@@ -1709,7 +1709,7 @@ struct BytecodeEngine {
             enc0(OP_RETURN),
         });
         dbc->code_ptr = &dbc->code[0];
-        auto* dcl = v.heap().alloc<ClosureObj>(SCM_EOL, SCM_EOL, SCM_EOL);
+        auto dcl = v.heap().alloc<ClosureObj>(SCM_EOL, SCM_EOL, SCM_EOL);
         dcl->bytecode = SCM::from_obj(dbc);
         dynwind_helper = SCM::from_obj(dcl);
         return dynwind_helper;
@@ -1986,9 +1986,12 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
     } dguard{v, eng, entry_sp, entry_fp, mark};
 
-    // Active registers
-    ClosureObj* cl = nullptr;
-    BytecodeObj* bc = nullptr;
+    // Active registers (the closure and its bytecode: obj_ptr, in memory
+    // under __EMSCRIPTEN__, where a collection may come before sync_gc
+    // publishes cl, value.hpp; bc_globals, bc_consts and upvals_ptr point
+    // into them)
+    obj_ptr<ClosureObj> cl = nullptr;
+    obj_ptr<BytecodeObj> bc = nullptr;
     SCM* bc_globals = nullptr;
     SCM* bc_consts = nullptr;
     SCM* upvals_ptr = nullptr;
@@ -2047,7 +2050,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         const VmFrameSnap* fd = resume_k->snap_frames_data();
         for (size_t i = 0; i < fn; ++i) {
             const auto& sf = fd[i];
-            auto* fbc = as_obj<BytecodeObj>(sf.bytecode);
+            auto fbc = as_obj<BytecodeObj>(sf.bytecode);
             eng.frame_data[entry_fp + i] = {
                 sf.closure, sf.bytecode, fbc->code_ptr + sf.pc_off,
                 static_cast<uint32_t>(entry_sp + sf.base_off),
@@ -2062,7 +2065,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         sp_idx = entry_sp + sn;
         eng.stack_data[sp_idx++] = resume_val;
     } else {
-        auto* entry_bc = as_obj<BytecodeObj>(entry_cl->bytecode);
+        auto entry_bc = as_obj<BytecodeObj>(entry_cl->bytecode);
         setup_closure_args(entry_cl, entry_bc, base_off, entry_args, entry_nargs);
         load_frame_regs(entry_cl, entry_bc);
         pc = bc->code_ptr;
@@ -2265,7 +2268,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 }
                 bc_globals[gi] = gv;
             }
-            auto* vo = as_obj<VariableObj>(gv);
+            auto vo = as_obj<VariableObj>(gv);
             vo->value = val;
             v.notify_var_mutated(vo);
             DISPATCH();
@@ -2296,8 +2299,8 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         L_MAKE_CLOSURE: {
             sync_gc();
             SCM proto_scm = bc_consts[dec_u24(insn)];
-            auto* proto = as_obj<BytecodeObj>(proto_scm);
-            auto* ncl = v.heap().alloc<ClosureObj>(proto->source_formals, proto->source_body, proto->cached_env);
+            auto proto = as_obj<BytecodeObj>(proto_scm);
+            auto ncl = v.heap().alloc<ClosureObj>(proto->source_formals, proto->source_body, proto->cached_env);
             ncl->bytecode = proto_scm;
             uint16_t nuv = proto->num_upvals;
             if (nuv > 0) {
@@ -2310,7 +2313,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         ncl->inline_upvals[i] = (kind == 1) ? stk[base_off + idx] : upvals_ptr[idx];
                     }
                 } else {
-                    auto* uv = v.heap().alloc<VectorObj>(nuv, SCM_BOOL_F);
+                    auto uv = v.heap().alloc<VectorObj>(nuv, SCM_BOOL_F);
                     for (uint16_t i = 0; i < nuv; ++i) {
                         uint32_t desc = proto->upval_descs[i];
                         uint32_t kind = desc >> 16;
@@ -2329,9 +2332,9 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             size_t fn_slot = sp_idx - 1 - nargs;
             SCM callee = stk[fn_slot];
             if (GCPP_LIKELY(is_closure(callee))) {
-                auto* tcl = as_obj<ClosureObj>(callee);
+                auto tcl = as_obj<ClosureObj>(callee);
                 if (GCPP_LIKELY(is_bytecode(tcl->bytecode))) {
-                    auto* tbc = as_obj<BytecodeObj>(tcl->bytecode);
+                    auto tbc = as_obj<BytecodeObj>(tcl->bytecode);
                     if (GCPP_LIKELY(!tbc->has_rest && nargs == tbc->arity_req)) {
 #ifdef GUILE_CPP_JIT
                         if (v.jit_enabled && tbc->num_upvals <= ClosureObj::INLINE_UPVAL_CAP && v.fast_arith_ok && v.fast_core_ok && !v.debug_opts.debug) {
@@ -2386,7 +2389,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 if (tcl->bytecode.is_false() && bytecode_should_compile(tcl)) {
                     sync_gc();
                     if (bytecode_compile_closure(tcl)) {
-                        auto* tbc = as_obj<BytecodeObj>(tcl->bytecode);
+                        auto tbc = as_obj<BytecodeObj>(tcl->bytecode);
                         eng.ensure_frames(fp_idx + 2, sync_gc);
                         eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
                         uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
@@ -2400,7 +2403,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     }
                 }
             } else if (is_subr(callee)) {
-                auto* sb = as_obj<SubrObj>(callee);
+                auto sb = as_obj<SubrObj>(callee);
                 if (sb->special == SpecialSubr::None) {
                     int req = sb->req, opt = sb->opt;
                     if (static_cast<int>(nargs) >= req && (sb->rst || static_cast<int>(nargs) <= req + opt)) {
@@ -2421,7 +2424,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (nargs != 1) { sync_gc(); v.wrong_num_args("call-with-current-continuation", callee); }
                     SCM proc = stk[fn_slot + 1];
                     sync_gc();
-                    auto* k = v.heap().alloc<ContinuationObj>(v.current_cont, v.current_dynwind, v.trampoline_depth);
+                    auto k = v.heap().alloc<ContinuationObj>(v.current_cont, v.current_dynwind, v.trampoline_depth);
                     k->vm_depth = my_vm_depth;
                     k->has_vm_snap = true;
                     k->set_stack_snap(stk + entry_sp, fn_slot - entry_sp);
@@ -2429,7 +2432,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     k->reserve_frames_snap(n_frames + 1);
                     for (size_t i = 0; i < n_frames; ++i) {
                         const auto& fr = eng.frame_data[entry_fp + i];
-                        auto* fbc = as_obj<BytecodeObj>(fr.bytecode);
+                        auto fbc = as_obj<BytecodeObj>(fr.bytecode);
                         k->push_frame_snap({
                             fr.closure, fr.bytecode,
                             static_cast<uint32_t>(fr.pc - fbc->code_ptr),
@@ -2507,7 +2510,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     }
                 }
             } else if (is_struct(callee)) {
-                auto* gso = as_obj<StructObj>(callee);
+                auto gso = as_obj<StructObj>(callee);
                 if (GCPP_LIKELY(gso->gf_cache_tag == gso->entity_proc && is_closure(gso->gf_cache_clo))) {
                     if (GCPP_LIKELY(nargs == 1 && gso->gf_cache_cls1.is_undefined() && is_struct(stk[fn_slot + 1]))) {
                         SCM c0 = as_obj<StructObj>(stk[fn_slot + 1])->vtable;
@@ -2527,7 +2530,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     }
                 }
             } else if (is_continuation(callee)) {
-                auto* k = as_obj<ContinuationObj>(callee);
+                auto k = as_obj<ContinuationObj>(callee);
                 sync_gc();  // (the arguments on the stack are roots while list_n allocates)
                 SCM rval = (nargs == 0) ? v.make_values(SCM_EOL)
                          : (nargs == 1 ? stk[fn_slot + 1] : v.make_values(v.list_n(stk + fn_slot + 1, nargs)));
@@ -2546,7 +2549,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     const VmFrameSnap* fd = k->snap_frames_data();
                     for (size_t i = 0; i < fn; ++i) {
                         const auto& sf = fd[i];
-                        auto* fbc = as_obj<BytecodeObj>(sf.bytecode);
+                        auto fbc = as_obj<BytecodeObj>(sf.bytecode);
                         eng.frame_data[entry_fp + i] = {
                             sf.closure, sf.bytecode, fbc->code_ptr + sf.pc_off,
                             static_cast<uint32_t>(entry_sp + sf.base_off),
@@ -2596,9 +2599,9 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             size_t fn_slot = sp_idx - 1 - nargs;
             SCM callee = stk[fn_slot];
             if (GCPP_LIKELY(is_closure(callee))) {
-                auto* tcl = as_obj<ClosureObj>(callee);
+                auto tcl = as_obj<ClosureObj>(callee);
                 if (GCPP_LIKELY(is_bytecode(tcl->bytecode))) {
-                    auto* tbc = as_obj<BytecodeObj>(tcl->bytecode);
+                    auto tbc = as_obj<BytecodeObj>(tcl->bytecode);
                     if (GCPP_LIKELY(!tbc->has_rest && nargs == tbc->arity_req)) {
 #ifdef GUILE_CPP_JIT
                         if (v.jit_enabled && tbc->num_upvals <= ClosureObj::INLINE_UPVAL_CAP && v.fast_arith_ok && v.fast_core_ok && !v.debug_opts.debug) {
@@ -2647,7 +2650,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 if (tcl->bytecode.is_false() && bytecode_should_compile(tcl)) {
                     sync_gc();
                     if (bytecode_compile_closure(tcl)) {
-                        auto* tbc = as_obj<BytecodeObj>(tcl->bytecode);
+                        auto tbc = as_obj<BytecodeObj>(tcl->bytecode);
                         {
                             rooted_array<SCM> tmp_args = array_from<SCM>(stk + fn_slot + 1, nargs);
                             setup_closure_args(tcl, tbc, base_off, gcpp_data(tmp_args), nargs);
@@ -2660,7 +2663,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     }
                 }
             } else if (is_subr(callee)) {
-                auto* sb = as_obj<SubrObj>(callee);
+                auto sb = as_obj<SubrObj>(callee);
                 if (sb->special == SpecialSubr::None) {
                     int req = sb->req, opt = sb->opt;
                     if (static_cast<int>(nargs) >= req && (sb->rst || static_cast<int>(nargs) <= req + opt)) {
@@ -2683,7 +2686,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (nargs != 1) { sync_gc(); v.wrong_num_args("call-with-current-continuation", callee); }
                     SCM proc = stk[fn_slot + 1];
                     sync_gc();
-                    auto* k = v.heap().alloc<ContinuationObj>(v.current_cont, v.current_dynwind, v.trampoline_depth);
+                    auto k = v.heap().alloc<ContinuationObj>(v.current_cont, v.current_dynwind, v.trampoline_depth);
                     k->vm_depth = my_vm_depth;
                     k->has_vm_snap = true;
                     size_t n_frames = fp_idx - entry_fp;
@@ -2693,7 +2696,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         k->reserve_frames_snap(n_frames);
                         for (size_t i = 0; i < n_frames; ++i) {
                             const auto& fr = eng.frame_data[entry_fp + i];
-                            auto* fbc = as_obj<BytecodeObj>(fr.bytecode);
+                            auto fbc = as_obj<BytecodeObj>(fr.bytecode);
                             k->push_frame_snap({
                                 fr.closure, fr.bytecode,
                                 static_cast<uint32_t>(fr.pc - fbc->code_ptr),
@@ -2765,7 +2768,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     }
                 }
             } else if (is_struct(callee)) {
-                auto* gso = as_obj<StructObj>(callee);
+                auto gso = as_obj<StructObj>(callee);
                 if (GCPP_LIKELY(gso->gf_cache_tag == gso->entity_proc && is_closure(gso->gf_cache_clo))) {
                     if (GCPP_LIKELY(nargs == 1 && gso->gf_cache_cls1.is_undefined() && is_struct(stk[fn_slot + 1]))) {
                         SCM c0 = as_obj<StructObj>(stk[fn_slot + 1])->vtable;
@@ -2785,7 +2788,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     }
                 }
             } else if (is_continuation(callee)) {
-                auto* k = as_obj<ContinuationObj>(callee);
+                auto k = as_obj<ContinuationObj>(callee);
                 sync_gc();  // (the arguments on the stack are roots while list_n allocates)
                 SCM rval = (nargs == 0) ? v.make_values(SCM_EOL)
                          : (nargs == 1 ? stk[fn_slot + 1] : v.make_values(v.list_n(stk + fn_slot + 1, nargs)));
@@ -2804,7 +2807,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     const VmFrameSnap* fd = k->snap_frames_data();
                     for (size_t i = 0; i < fn; ++i) {
                         const auto& sf = fd[i];
-                        auto* fbc = as_obj<BytecodeObj>(sf.bytecode);
+                        auto fbc = as_obj<BytecodeObj>(sf.bytecode);
                         eng.frame_data[entry_fp + i] = {
                             sf.closure, sf.bytecode, fbc->code_ptr + sf.pc_off,
                             static_cast<uint32_t>(entry_sp + sf.base_off),
@@ -3254,7 +3257,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             SCM idx = stk[sp_idx - 1], vec = stk[sp_idx - 2];
             if (GCPP_LIKELY(is_vector(vec) && idx.is_fixnum() && v.fast_core_ok)) {
                 int64_t k = idx.to_fixnum();
-                auto* vo = as_obj<VectorObj>(vec);
+                auto vo = as_obj<VectorObj>(vec);
                 if (GCPP_LIKELY(k >= 0 && static_cast<size_t>(k) < static_cast<size_t>(N(vo->elts)))) {
                     stk[sp_idx - 2] = vo->elts[static_cast<size_t>(k)];
                     --sp_idx;
@@ -3272,7 +3275,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             SCM val = stk[sp_idx - 1], idx = stk[sp_idx - 2], vec = stk[sp_idx - 3];
             if (GCPP_LIKELY(is_vector(vec) && idx.is_fixnum() && v.fast_core_ok)) {
                 int64_t k = idx.to_fixnum();
-                auto* vo = as_obj<VectorObj>(vec);
+                auto vo = as_obj<VectorObj>(vec);
                 if (GCPP_LIKELY(k >= 0 && static_cast<size_t>(k) < static_cast<size_t>(N(vo->elts)))) {
                     vo->elts[static_cast<size_t>(k)] = val;
                     stk[sp_idx - 3] = SCM_UNSPECIFIED;
@@ -3312,7 +3315,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             SCM idx = stk[sp_idx - 1], st = stk[sp_idx - 2];
             if (GCPP_LIKELY(is_struct(st) && idx.is_fixnum() && v.fast_core_ok)) {
                 int64_t k = idx.to_fixnum();
-                auto* so = as_obj<StructObj>(st);
+                auto so = as_obj<StructObj>(st);
                 if (GCPP_LIKELY(k >= 0 && static_cast<size_t>(k) < static_cast<size_t>(N(so->slots)) && !so->has_tail)) {
                     // Check layout slot type is 'p' or 's' (fast check via common GOOPS slots)
                     stk[sp_idx - 2] = struct_ref(st, static_cast<size_t>(k));
@@ -3423,7 +3426,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 DISPATCH();
             }
             sync_gc();
-            auto* k = v.heap().alloc<ContinuationObj>(v.current_cont, v.current_dynwind, v.trampoline_depth);
+            auto k = v.heap().alloc<ContinuationObj>(v.current_cont, v.current_dynwind, v.trampoline_depth);
             k->vm_depth = my_vm_depth;
             k->has_vm_snap = true;
             // Snapshot stack below `proc` (caller expects 1 value pushed onto stack at sp_idx - 1!)
@@ -3434,7 +3437,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             k->reserve_frames_snap(n_frames + 1);
             for (size_t i = 0; i < n_frames; ++i) {
                 const auto& fr = eng.frame_data[entry_fp + i];
-                auto* fbc = as_obj<BytecodeObj>(fr.bytecode);
+                auto fbc = as_obj<BytecodeObj>(fr.bytecode);
                 k->push_frame_snap({
                     fr.closure, fr.bytecode,
                     static_cast<uint32_t>(fr.pc - fbc->code_ptr),
@@ -3455,10 +3458,10 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             SCM k_scm = SCM::from_obj(k);
             stk[sp_idx++] = k_scm;
             if (GCPP_LIKELY(is_closure(proc))) {
-                auto* tcl = as_obj<ClosureObj>(proc);
+                auto tcl = as_obj<ClosureObj>(proc);
                 if (tcl->bytecode.is_false()) { sync_gc(); bytecode_compile_closure(tcl); }
                 if (GCPP_LIKELY(is_bytecode(tcl->bytecode))) {
-                    auto* tbc = as_obj<BytecodeObj>(tcl->bytecode);
+                    auto tbc = as_obj<BytecodeObj>(tcl->bytecode);
                     if (GCPP_LIKELY(!tbc->has_rest && tbc->arity_req == 1)) {
                         size_t fn_slot = sp_idx - 2;
                         eng.ensure_frames(fp_idx + 2, sync_gc);
@@ -3566,7 +3569,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
 
         } catch (const ContinuationEscape& esc) {
             if (esc.target_vm_depth == my_vm_depth && is_continuation(esc.target_k_obj)) {
-                auto* k = as_obj<ContinuationObj>(esc.target_k_obj);
+                auto k = as_obj<ContinuationObj>(esc.target_k_obj);
                 sync_gc();
                 switch_dynwind_pub(k->dynwind_chain);
                 size_t sn = k->snap_stack_size();
@@ -3581,7 +3584,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 const VmFrameSnap* fd = k->snap_frames_data();
                 for (size_t i = 0; i < fn; ++i) {
                     const auto& sf = fd[i];
-                    auto* fbc = as_obj<BytecodeObj>(sf.bytecode);
+                    auto fbc = as_obj<BytecodeObj>(sf.bytecode);
                     eng.frame_data[entry_fp + i] = {
                         sf.closure, sf.bytecode, fbc->code_ptr + sf.pc_off,
                         static_cast<uint32_t>(entry_sp + sf.base_off),
@@ -3800,7 +3803,7 @@ struct MemoMacroExpander {
         }
 
         if (is_macro(mac_val)) {
-            auto* mac = as_obj<MacroObj>(mac_val);
+            auto mac = as_obj<MacroObj>(mac_val);
             if (mac->kind == MacroKind::MemoizingMacro) {
                 --budget;
                 SCM expanded = SCM_BOOL_F;
@@ -4221,7 +4224,7 @@ bool bytecode_compile_closure(ClosureObj* cl) {
         e = cdr(e);
     }
 
-    auto* bc = FnCompiler::compile_lambda_proto(cl->formals, expanded_body, nullptr, eval_clo, &cek_outer.a);
+    auto bc = FnCompiler::compile_lambda_proto(cl->formals, expanded_body, nullptr, eval_clo, &cek_outer.a);
     if (!bc) {
         cl->bytecode = SCM_BOOL_T; // mark uncompilable -> CEK fallback
         return false;
@@ -4237,7 +4240,7 @@ bool bytecode_compile_closure(ClosureObj* cl) {
                 cl->inline_upvals[i] = cek_outer[idx].cell;
             }
         } else {
-            auto* uv = vm().heap().alloc<VectorObj>(bc->num_upvals, SCM_BOOL_F);
+            auto uv = vm().heap().alloc<VectorObj>(bc->num_upvals, SCM_BOOL_F);
             for (size_t i = 0; i < bc->num_upvals; ++i) {
                 uint32_t idx = bc->upval_descs[i] & 0xFFFFu;
                 uv->elts[i] = cek_outer[idx].cell;
@@ -4271,7 +4274,7 @@ inline bool has_position(SCM x) {
 // which have a read position if there is one
 SCM bc_expr_at(SCM bytecode, const uint32_t* pc) {
     if (!is_bytecode(bytecode) || pc == nullptr) return SCM_BOOL_F;
-    auto* bc = as_obj<BytecodeObj>(bytecode);
+    auto bc = as_obj<BytecodeObj>(bytecode);
     size_t n = static_cast<size_t>(N(bc->src_exprs));
     if (n == 0 || bc->code_ptr == nullptr || pc <= bc->code_ptr) return SCM_BOOL_F;
     size_t ncode = static_cast<size_t>(N(bc->code));
@@ -4301,7 +4304,7 @@ struct StackBuilder {
     void add(SCM proc, SCM source, bool is_proc) {
         if (full()) return;
         if (source.is_false() && !proc.is_true()) return;
-        auto* fr = vm().heap().alloc<FrameObj>();
+        auto fr = vm().heap().alloc<FrameObj>();
         fr->proc = proc;
         fr->source = source;
         fr->is_proc = is_proc;
@@ -4325,7 +4328,7 @@ struct StackBuilder {
         int limit = 1000;
         for (SCM cur = cont; is_a<ContFrameObj>(cur, ObjTag::ContFrame) && limit-- > 0 && !full();
              cur = as_obj<ContFrameObj>(cur)->next) {
-            auto* cf = as_obj<ContFrameObj>(cur);
+            auto cf = as_obj<ContFrameObj>(cur);
             if (cf->kind == ContKind::AppArgs && is_pair(cf->aux2)) add(cf->aux, cf->aux2, true);
             else if (cf->kind == ContKind::AppOp && is_pair(cf->aux)) add(SCM_BOOL_F, cf->aux, false);
         }
@@ -4337,7 +4340,7 @@ struct StackBuilder {
 SCM capture_error_stack(size_t max_frames) {
     auto& v = vm();
     auto& eng = bc_engine();
-    auto* st = v.heap().alloc<StackObj>();
+    auto st = v.heap().alloc<StackObj>();
     SCM result = SCM::from_obj(st);
     StackBuilder b{st, max_frames};
     // the state of the innermost run, then of each run around it
@@ -4370,7 +4373,7 @@ SCM capture_error_stack(size_t max_frames) {
     }
     size_t n = static_cast<size_t>(N(st->frames));
     for (size_t i = 0; i < n; ++i) {
-        auto* fr = as_obj<FrameObj>(st->frames[i]);
+        auto fr = as_obj<FrameObj>(st->frames[i]);
         fr->prev = (i + 1 < n) ? st->frames[i + 1] : SCM_BOOL_F;
         fr->next = (i > 0) ? st->frames[i - 1] : SCM_BOOL_F;
     }
@@ -4380,7 +4383,7 @@ SCM capture_error_stack(size_t max_frames) {
 SCM bytecode_run_closure(ClosureObj* cl, const SCM* args, size_t nargs) {
 #ifdef GUILE_CPP_JIT
     auto& v = vm();
-    auto* bc = as_obj<BytecodeObj>(cl->bytecode);
+    auto bc = as_obj<BytecodeObj>(cl->bytecode);
     if (v.jit_enabled && !bc->has_rest && nargs == bc->arity_req && bc->num_upvals <= ClosureObj::INLINE_UPVAL_CAP &&
         v.fast_arith_ok && v.fast_core_ok && !v.debug_opts.debug) {
         if (bc->jit_code && bc->jit_epoch == v.jit_epoch) {

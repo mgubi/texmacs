@@ -5,6 +5,9 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/stack.h>
+#endif
 
 namespace guile {
 
@@ -79,7 +82,7 @@ Heap::~Heap() {
     while (cur) {
         Obj* nxt = cur->gc_next;
         destroy_obj(cur);
-        cur = nxt;
+        cur = nxt;  // (not a root: the heap is destroyed)
     }
     head_ = nullptr;
 }
@@ -102,7 +105,7 @@ void Heap::add_permanent(SCM val) {
 
 void Heap::mark_scm(SCM x, array<Obj*>& worklist) {  // (not a root: inside the collector)
     if (!x.is_heap()) return;
-    Obj* obj = x.to_obj();
+    Obj* obj = x.to_obj();  // (not a root: inside the collector)
     if (!obj || obj->gc_mark) return;
     obj->gc_mark = 1;
     wl_push(worklist, obj);
@@ -154,11 +157,11 @@ void Heap::trace_obj(Obj* obj, array<Obj*>& worklist) {  // (not a root: inside 
             for (SCM b : wv->elts) {
                 SCM cur = b;
                 while (is_pair(cur)) {
-                    auto* node = as_obj<PairObj>(cur);
+                    auto node = as_obj<PairObj>(cur);
                     if (!node->gc_mark) node->gc_mark = 1;
                     SCM entry = node->car;
                     if (is_pair(entry)) {
-                        auto* ep = as_obj<PairObj>(entry);
+                        auto ep = as_obj<PairObj>(entry);
                         if (!ep->gc_mark) ep->gc_mark = 1;
                     }
                     cur = node->cdr;
@@ -247,11 +250,11 @@ void Heap::trace_obj(Obj* obj, array<Obj*>& worklist) {  // (not a root: inside 
             for (SCM b : ht->buckets) {
                 SCM cur = b;
                 while (is_pair(cur)) {
-                    auto* node = as_obj<PairObj>(cur);
+                    auto node = as_obj<PairObj>(cur);
                     if (!node->gc_mark) node->gc_mark = 1;
                     SCM entry = node->car;
                     if (is_pair(entry)) {
-                        auto* ep = as_obj<PairObj>(entry);
+                        auto ep = as_obj<PairObj>(entry);
                         if (!ep->gc_mark) ep->gc_mark = 1;
                         if (ht->weak == WeakKind::KeyAlist) {
                             // Wait to mark value until we know if key survived?
@@ -278,7 +281,7 @@ void Heap::trace_obj(Obj* obj, array<Obj*>& worklist) {  // (not a root: inside 
         mark_scm(st->gf_cache_clo, worklist);
         // Trace pointer ('p') and self ('s') slots according to layout
         if (is_struct(st->vtable)) {
-            auto* vt = as_obj<StructObj>(st->vtable);
+            auto vt = as_obj<StructObj>(st->vtable);
             if (!(N(vt->slots) == 0)) {
                 SCM layout = SCM(vt->slots[VTABLE_INDEX_LAYOUT]);
                 if (is_symbol(layout)) {
@@ -452,17 +455,17 @@ void Heap::drain_worklist(array<Obj*>& worklist) {  // (not a root: inside the c
             SCM a = p->car;
             SCM d = p->cdr;
             if (a.is_heap()) {
-                Obj* ao = a.to_obj();
+                Obj* ao = a.to_obj();  // (not a root: inside the collector)
                 if (ao && !ao->gc_mark) {
                     ao->gc_mark = 1;
                     wl_push(worklist, ao);
                 }
             }
             if (!d.is_heap()) goto next_item;
-            Obj* dobj = d.to_obj();
+            Obj* dobj = d.to_obj();  // (not a root: inside the collector)
             if (!dobj || dobj->gc_mark) goto next_item;
             dobj->gc_mark = 1;
-            obj = dobj;
+            obj = dobj;  // (not a root: inside the collector)
         }
         trace_obj(obj, worklist);
     next_item:;
@@ -552,7 +555,7 @@ void Heap::process_guardians(array<Obj*>& worklist) {  // (not a root: inside th
         for (int i = 0; i < N(files); i++) {
             SCM f = files[i];
             if (f.is_heap()) {
-                Obj* fo = f.to_obj();
+                Obj* fo = f.to_obj();  // (not a root: inside the collector)
                 if (fo && !fo->gc_mark) {
                     fo->gc_mark = 1;
                     wl_push(worklist, fo);
@@ -813,8 +816,16 @@ void Heap::collect_now() {
 
     // Scan stack
     if (stack_base_ && scan_c_stack_) {
+#ifdef __EMSCRIPTEN__
+        // (the stack of Emscripten in the linear memory, where the SCM and
+        // the obj_ptr of C++ are kept, value.hpp; it grows down to
+        // emscripten_stack_get_current from the base, the stack_base_ of
+        // the binding)
+        const uintptr_t* lo = reinterpret_cast<const uintptr_t*>(emscripten_stack_get_current());
+#else
         volatile uintptr_t sp_marker = 0;
         const uintptr_t* lo = reinterpret_cast<const uintptr_t*>(const_cast<uintptr_t*>(&sp_marker));
+#endif
         const uintptr_t* hi = reinterpret_cast<const uintptr_t*>(stack_base_);
         // Guard against crazy stack distance (> 64MB)
         uintptr_t diff = (hi > lo) ? (reinterpret_cast<uintptr_t>(hi) - reinterpret_cast<uintptr_t>(lo))

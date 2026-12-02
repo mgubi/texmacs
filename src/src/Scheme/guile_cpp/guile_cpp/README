@@ -105,7 +105,7 @@ copy () added (the value is changed later, or must be owned):
 * make-dynamic-state (fluids.cpp): the values of the parent state, which
   fluid-set! changes.
 * vector-copy (vectors.cpp): the elements (they were shared).
-* sort of a vector (sort.cpp): the elements, sorted in place.
+* sort of a vector (sort.cpp): the elements, sorted in a rooted copy.
 * get_array_info (arrays.cpp): the dimensions of the array.
 * make_input_string_port (ports.cpp): the characters (seek, truncate).
 * VM::make_string (string): the characters, as std::string did;
@@ -191,12 +191,14 @@ Other fixes of guile_cpp
   the data of a failed flush are dropped and close-port closes the port
   before raising, so the error is raised once.
 * tools/check-roots.py lists the containers of objects which are not
-  rooted (python3 tools/check-roots.py; --self-test runs it on the cases
-  of tools/selftest/, planted by an audit, and compares the lines found
-  with the planted ones).
+  rooted, and the raw pointers to objects (see "WebAssembly" below)
+  (python3 tools/check-roots.py; --self-test runs it on the cases of
+  tools/selftest/, planted by audits, and compares the lines found with
+  the planted ones).
 
 * Roots (the rule of this version). The collector scans the C stack and
-  the registers, not the heap of C++, where the TeXmacs arrays keep their
+  the registers (in WebAssembly the stack of Emscripten, where the SCM and
+  obj_ptr of C++ are kept: see "WebAssembly" below), not the heap of C++, where the TeXmacs arrays keep their
   elements: an array of SCM, or of structures holding SCM or pointers to
   objects (LocalVar, UpvalInfo, BytecodeObj*...), which the code keeps
   across an allocation or a call into Scheme must be a rooted_array
@@ -239,6 +241,42 @@ Other fixes of guile_cpp
   on tak.) The collections made by the hook do not re-arm it.
 * Roots: the old buckets of hashx-set! while its Scheme hash function
   runs, the paths of switch_dynwind while the thunks run.
+  close-all-ports-except closes the ports after its walk of the heap (a
+  soft port runs Scheme).
+* The sorts (sort.cpp) are a merge sort of their own, not std::sort or
+  std::stable_sort with a comparator which calls Scheme: those assume a
+  strict weak ordering which does not change, and with <=, string<=?, a
+  predicate always true, random or which changes the data, the unguarded
+  partition of libc++'s std::sort and the unguarded insertion of
+  libstdc++'s std::stable_sort ran off their buffers (a crash, #<unknown>
+  in the result, not a permutation); std::stable_sort also merges through
+  a buffer of malloc, which the collector does not scan
+  (restricted-vector-sort!, sorting the vector in place, freed live
+  elements). The elements are copied into a rooted array, sorted there
+  with a rooted scratch array (a merge writes into the scratch and copies
+  back after its last call of the predicate) and written back at the end:
+  any predicate gives a permutation of the input, an error of the
+  predicate leaves the sequence as it was, every index is bounded by
+  construction (tested apart with random, non-strict and inconsistent
+  comparators, with AddressSanitizer, by clang and g++). It is the
+  top-down stable merge sort of Guile 1.8 with its splits (n/2 for lists,
+  (n+1)/2 for vectors), so the order of the elements which <= does not
+  separate is the one of Guile 1.8 (sort, sort!, stable-sort, merge,
+  merge! and sorted? give the same return values as Guile 1.8.7 on lists
+  with <= of keys; sort! of a list rewrites the cars of its pairs, where
+  Guile 1.8 relinks them, so the variable which held the list differs);
+  sort and sort! of vectors are stable too (Guile 1.8: a quicksort). The
+  list walks check their pairs after each call of the predicate (which
+  may cut the list: sort! fills the pairs left, sorted? stops) and are
+  bounded by the lengths measured at the start, as in Guile 1.8 (the
+  predicate may make the list circular: sorted?, merge, merge!); a
+  circular or improper list given is an error, as in Guile 1.8
+  (wrong-type-arg, but out-of-range for sorted?); () is sorted before
+  the predicate is checked, merge and merge! take an improper list as an
+  error and share (merge) or link (merge!) the pairs as Guile 1.8, and
+  restricted-vector-sort! names the bound which Guile 1.8 names (start
+  out of [0, len], then end out of [start, len]). It is about twice faster than std::stable_sort of libc++
+  here (500000 numbers with <: 23 ms against 51).
 * A number too large for a double is +inf.0 or -inf.0 (string->number,
   the reader), as in Guile 1.8.
 * dlerror is read once (dynamic-link of a missing file crashed).
@@ -262,32 +300,79 @@ Other fixes of guile_cpp
 WebAssembly (the browser version, SCHEME=guile_cpp of misc/wasm/Makefile)
 -------------------------------------------------------------------------
 
-* Collections at safe points (gc.cpp, vm.hpp: Heap::safe_points_only_,
-  safe_point, collection_pending). The values which the compiled code keeps
-  in the locals of WebAssembly are not in its memory: the scan of the C
-  stack only sees the shadow stack (the locals whose address is taken), and
-  a collection in the middle of a computation would free live objects.
-  Binaryen's --spill-pointers spills the i32 locals only (SCM is an i64),
-  and emscripten_scan_registers needs ASYNCIFY, which does not go with the
-  exceptions of WebAssembly that MuPDF and guile_cpp use, and makes the
-  program much larger and slower. So, as the conservative collectors of
-  other ports to the browser (Unity's Boehm, at the end of a frame), a
-  collection asked for by an allocation or by (gc) is only noted (the
-  threshold is set to its maximum until then), and made by safe_point (),
-  which the binding (../guile_cpp_tm.cpp, scheme_call) calls at the start
-  of a call from C++ into Scheme which is not inside another one and with
-  no VM nor evaluator running (active_bc_n and trampoline_depth at 0),
-  the arguments of the call rooted. The frames of C++ above it hold no
-  Scheme value: TeXmacs keeps its values in objects, rooted by object-stack,
-  and the raw values of the Scheme layer (object.cpp, the glue) are passed
-  to the call or built between such calls. The scan of the shadow stack is
-  kept. The mode is on under Emscripten; natively GUILE_CPP_SAFE_POINTS=1
-  gives it, and =noscan also leaves the C stack and the registers out of
-  the marking (scan_c_stack_), to check with GUILE_CPP_GC_STRESS that the
-  safe points need no scan. The cost: a single call into Scheme which
-  allocates much (a loop in a session, -x) is not collected until it
-  returns, about 27 bytes a pair; the conversion of a document collects
-  before and after (an 84-page one allocated less than the threshold).
+* The Scheme values of C++ are kept in memory (value.hpp). WebAssembly
+  keeps its locals outside the linear memory, where the scan of the C
+  stack cannot see them; Binaryen's --spill-pointers spills the i32 locals
+  only (SCM is an i64), and emscripten_scan_registers needs ASYNCIFY,
+  which does not go with the exceptions of WebAssembly that MuPDF and
+  guile_cpp use. So, under __EMSCRIPTEN__ only, the compiler is made to
+  put every Scheme value of C++ on the stack of Emscripten, in the linear
+  memory: SCM has a user-provided copy constructor (the ABI then passes an
+  SCM by reference, returns it through a slot of the caller and
+  materializes the temporaries in memory) and each of its constructors
+  lets the address of the object escape (scm_escape, an empty asm which
+  takes it as an operand), so that no SCM is promoted to a local of
+  WebAssembly: across each call, each allocation, its value is in memory.
+  The pointers to heap objects which as_obj and Heap::alloc return are
+  obj_ptr<T>, kept in memory the same way (operator->, a conversion to T*
+  for the arguments of calls); the locals are declared `auto x = as_obj<T>
+  (v)`, never `T* x = ...` (tools/check-roots.py lists those), the
+  dangerous case being an object allocated, then filled with values which
+  allocate. The checker also lists `auto* x` and `T* x` from to_obj, obj_raw
+  or a function which returns an object (compile_lambda_proto and
+  get_rstate return obj_ptr, all_objects and to_obj a raw pointer: found
+  from their declarations), `auto x` from those which return a raw pointer,
+  an assignment `x = p` or `x = as_obj<T> (...)` to a raw pointer declared
+  before, alloc_raw outside the allocator and static_cast<T*> (x.to_obj ())
+  outside obj_raw and as_obj; the lines which are safe (the collector, the
+  walks of the heap which allocate nothing, a pointer whose SCM is kept)
+  say so ("not a root: ..."). car, cdr and the accessors which allocate nothing use obj_raw
+  (a raw pointer). The closure and the bytecode of the VM loop are obj_ptr
+  too (a collection may come before sync_gc publishes cl). The destructor
+  of SCM stays trivial (a literal type; SlabPool and the arrays of SCM
+  need no destructor), natively SCM and the pointers are unchanged.
+  The scan reads the stack of Emscripten from emscripten_stack_get_current
+  to emscripten_stack_get_base (the binding gives that base: in the page
+  main returns, and the later calls from the browser run above the frame
+  of start_scheme). So the collector runs at any allocation, as natively.
+  Evidence: in the generated code, an SCM argument is the address of a
+  slot of the caller's frame, and the pointer of an object being filled
+  is reloaded from the frame after each allocating call; with the escape
+  removed (and the collections at allocation), GUILE_CPP_GC_STRESS=1000
+  traps at once at startup, with it 4215 collections of the startup and
+  the conversions to PDF (pages identical) pass, and five regression
+  suites with =10000. The cost: a pure Scheme benchmark is 25 to 45%
+  slower (more with the collections it now has, which halve its memory),
+  the startup and the conversions of documents the same as before (the
+  typesetting dominates); the hot paths (the VM loop, the accessors) could
+  keep raw values where nothing allocates. The gain: one call which
+  allocates much is collected (30 million (list i i i) in one -x: 470 MB
+  against more than 1.8 GB and an abort), and the regression suites which
+  exhausted the 2 GB (markdown, treesit, office) run.
+  A tail call of C++ with an SCM argument is no longer a jump (the callee
+  gets the address of a temporary of the caller): a recursion on the cdr
+  of a list must be a loop (the predicates of lists of the glue), else a
+  long list exceeds the stack of the JavaScript engine.
+* Collections at safe points, an option (GUILE_CPP_SAFE_POINTS=1, natively
+  and in WebAssembly; gc.cpp, vm.hpp: Heap::safe_points_only_, safe_point,
+  collection_pending; it was the mode of WebAssembly before the values
+  were kept in memory): a collection asked for by an allocation or by (gc)
+  is only noted (the threshold is set to its maximum until then), and made
+  by safe_point (), which the binding (../guile_cpp_tm.cpp, scheme_call)
+  calls at the start of a call from C++ into Scheme which is not inside
+  another one and with no VM nor evaluator running (active_bc_n and
+  trampoline_depth at 0), the arguments of the call rooted. The frames of
+  C++ above it hold no Scheme value: TeXmacs keeps its values in objects,
+  rooted by object-stack, and the raw values of the Scheme layer
+  (object.cpp, the glue) are passed to the call or built between such
+  calls. =noscan also leaves the C stack and the registers out of the
+  marking (scan_c_stack_), to check with GUILE_CPP_GC_STRESS that the safe
+  points need no scan. The cost: a single call into Scheme which allocates
+  much (a loop in a session, -x, a regression suite) is not collected until
+  it returns, about 27 bytes a pair.
+* GUILE_CPP_GC_STRESS poisons the freed cells there with 0xFFFF0000, past
+  the 2 GB of WebAssembly memory, where a load traps (mmap gives memory
+  which can be read, and mprotect does nothing).
 * The stacks of the bytecode VM (bytecode.cpp) under __EMSCRIPTEN__: mmap
   allocates and clears the whole size there and mprotect does nothing, so
   they are 8 MB each (2^20 values, 2^18 frames: about 260 000 nested
@@ -379,7 +464,7 @@ where the error is thrown:
 Still from the standard library
 -------------------------------
 
-<algorithm> (std::sort and std::stable_sort with comparators, std::min /
+<algorithm> (std::sort of the collector's addresses, std::min /
 std::max on size_t and int64_t, std::reverse, std::find,
 std::binary_search), std::move / std::forward / std::swap, <complex>,
 <cmath>, <chrono> (GC times), <random> (std::mt19937, std::random_device),

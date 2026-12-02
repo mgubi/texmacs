@@ -19,7 +19,7 @@ bool VM::is_module(SCM obj) const {
 }
 
 static SCM mod_field(SCM mod, size_t idx) {
-    auto* st = as_obj<StructObj>(mod);
+    auto st = as_obj<StructObj>(mod);
     if (idx >= static_cast<size_t>(N(st->slots))) return SCM_BOOL_F;
     return SCM(st->slots[idx]);
 }
@@ -142,7 +142,7 @@ static SCM module_variable_uncached(VM& v, SCM mod, SCM sym,
 
     SCM obarray = mod_field(mod, MODULE_INDEX_OBARRAY);
     if (is_hashtable(obarray)) {
-        auto* ht = as_obj<HashTableObj>(obarray);
+        auto ht = as_obj<HashTableObj>(obarray);
         if (!ht->is_module_obarray) ht->is_module_obarray = true;
         SCM b = hash_ref(obarray, sym, SCM_BOOL_F, 1);
         if (b.is_true()) return b;
@@ -189,7 +189,7 @@ static inline SCM fast_obarray_ref(HashTableObj* ht, SCM sym, uint64_t mixed_h) 
 static SCM module_variable_stamped(VM& v, SCM mod, SCM sym, uint64_t mixed_h,
                                    uint32_t stamp, bool& saw_binder) {
     if (!is_struct(mod)) return SCM_BOOL_F;
-    auto* st = as_obj<StructObj>(mod);
+    auto st = as_obj<StructObj>(mod);
     if (st->visit_stamp == stamp) return SCM_BOOL_F;
     st->visit_stamp = stamp;
 
@@ -197,7 +197,7 @@ static SCM module_variable_stamped(VM& v, SCM mod, SCM sym, uint64_t mixed_h,
     if (nslots > MODULE_INDEX_OBARRAY) {
         SCM obarray(st->slots[MODULE_INDEX_OBARRAY]);
         if (is_hashtable(obarray)) {
-            auto* ht = as_obj<HashTableObj>(obarray);
+            auto ht = as_obj<HashTableObj>(obarray);
             if (!ht->is_module_obarray) ht->is_module_obarray = true;
             SCM b = fast_obarray_ref(ht, sym, mixed_h);
             if (b.is_true()) return b;
@@ -236,11 +236,11 @@ SCM VM::module_variable(SCM mod, SCM sym) {
     uint64_t gep = mod_cache_epoch;
     uint64_t mh = mix_sym_hash(sym);
     // Fast-path: check mod's own obarray first before walking uses DAG
-    auto* st = as_obj<StructObj>(mod);
+    auto st = as_obj<StructObj>(mod);
     if (!(N(st->slots) == 0)) {
         SCM ob(st->slots[MODULE_INDEX_OBARRAY]);
         if (is_hashtable(ob)) {
-            auto* ht = as_obj<HashTableObj>(ob);
+            auto ht = as_obj<HashTableObj>(ob);
             if (!ht->is_module_obarray) ht->is_module_obarray = true;
             SCM local = fast_obarray_ref(ht, sym, mh);
             if (local.is_true()) {
@@ -259,7 +259,7 @@ SCM VM::module_variable(SCM mod, SCM sym) {
     if (GCPP_LIKELY(mod_search_depth == 0)) {
         uint32_t stamp = ++mod_visit_stamp;
         if (stamp == 0) {
-            for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {
+            for (Obj* cur = heap_.all_objects(); cur; cur = cur->gc_next) {  // (not a root: the walk allocates nothing)
                 if (cur->tag == ObjTag::Struct) static_cast<StructObj*>(cur)->visit_stamp = 0;
             }
             stamp = ++mod_visit_stamp;
@@ -283,7 +283,7 @@ SCM VM::module_variable(SCM mod, SCM sym) {
 }
 
 SCM VM::eval_closure_lookup(SCM eclo, SCM sym, bool definep) {
-    auto* ec = as_obj<EvalClosureObj>(eclo);
+    auto ec = as_obj<EvalClosureObj>(eclo);
     if (definep) {
         if (ec->is_interface) return SCM_BOOL_F;
         if (is_symbol(sym)) ++as_obj<SymbolObj>(sym)->def_epoch;
@@ -395,7 +395,7 @@ void VM::init_modules() {
     });
     define_proc("variable-set!", 2, 0, false, [this](const SCM* a, size_t) -> SCM {
         if (!is_variable(a[0])) wrong_type_arg("variable-set!", 1, a[0], "variable");
-        auto* var = as_obj<VariableObj>(a[0]);
+        auto var = as_obj<VariableObj>(a[0]);
         var->value = a[1];
         notify_var_mutated(var);
         return SCM_UNSPECIFIED;

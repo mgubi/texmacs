@@ -62,12 +62,12 @@ inline SCM raw_slot(SCM obj, size_t idx) {
 }
 
 inline void set_raw_slot(SCM obj, size_t idx, SCM val) {
-    auto* st = as_obj<StructObj>(obj);
+    auto st = as_obj<StructObj>(obj);
     if (idx < static_cast<size_t>(N(st->slots))) st->slots[idx] = val.bits;
 }
 
 inline void set_raw_uword(SCM obj, size_t idx, uint64_t val) {
-    auto* st = as_obj<StructObj>(obj);
+    auto st = as_obj<StructObj>(obj);
     if (idx < static_cast<size_t>(N(st->slots))) st->slots[idx] = val;
 }
 
@@ -81,7 +81,7 @@ inline void clear_class_flags(SCM cls, uint32_t f) {
 
 inline bool is_subclass(SCM c1, SCM c2) {
     if (!is_struct(c1)) return false;
-    auto* st = as_obj<StructObj>(c1);
+    auto st = as_obj<StructObj>(c1);
     if (static_cast<size_t>(N(st->slots)) <= SI_CPL) return false;
     return scm_memq(c2, SCM(st->slots[SI_CPL])).is_true();
 }
@@ -155,7 +155,7 @@ void goops_change_object_class(SCM obj, SCM old_cls, SCM new_cls);
 
 SCM test_change_class(SCM obj) {
     SCM cls = struct_vtable(obj);
-    auto* cso = as_obj<StructObj>(cls);
+    auto cso = as_obj<StructObj>(cls);
     if (static_cast<size_t>(N(cso->slots)) > SI_REDEFINED) {
         SCM redef = SCM(cso->slots[SI_REDEFINED]);
         if (redef.is_true() && !redef.is_unbound()) {
@@ -200,7 +200,7 @@ SCM goops_make_method_cache(SCM gf) {
 
 void clear_method_cache(SCM gf) {
     SCM cache = goops_make_method_cache(gf);
-    auto* so = as_obj<StructObj>(gf);
+    auto so = as_obj<StructObj>(gf);
     so->entity_proc = cache;
     so->gf_cache_tag = SCM_BOOL_F;
     so->gf_cache_cls0 = SCM_BOOL_F;
@@ -513,7 +513,7 @@ SCM goops_inherit_magic(SCM cls, SCM dsupers) {
 // ============================================================================
 
 SCM wrap_init_instance(SCM cls, size_t n, bool is_ent) {
-    auto* st = vm().heap().alloc<StructObj>();
+    auto st = vm().heap().alloc<StructObj>();
     SCM handle = SCM::from_obj(st);
     st->vtable = cls;
     st->is_entity = is_ent;
@@ -810,7 +810,7 @@ SCM mcache_lookup_cmethod(SCM cache, SCM args) {
         end = i;
     }
 
-    auto* vec = as_obj<VectorObj>(methods);
+    auto vec = as_obj<VectorObj>(methods);
     do {
         int64_t j = n;
         SCM entry = vec->elts[static_cast<size_t>(i)];
@@ -1148,7 +1148,7 @@ void create_port_classes() {
 void create_struct_classes() {
     auto& v = vm();
     if (!is_hashtable(v.struct_table)) return;
-    auto* ht = as_obj<HashTableObj>(v.struct_table);
+    auto ht = as_obj<HashTableObj>(v.struct_table);
     for (SCM bucket : ht->buckets) {
         for (SCM p = bucket; is_pair(p); p = cdr(p)) {
             SCM entry = car(p);
@@ -1213,7 +1213,7 @@ SCM goops_class_of(SCM obj) {
     case ObjTag::UniformVector:
     case ObjTag::BitVector: return v.goops_class_uvec;
     case ObjTag::Port: {
-        auto* pt = as_obj<PortObj>(obj);
+        auto pt = as_obj<PortObj>(obj);
         int k = static_cast<int>(pt->kind);
         if (k < 0 || k > 3) return v.goops_class_port;
         int d = pt->is_output ? (pt->is_input ? 2 : 1) : 0;
@@ -1251,7 +1251,7 @@ SCM goops_class_of(SCM obj) {
 SCM goops_apply_generic(SCM gf, const SCM* args, size_t nargs) {
     auto& v = vm();
     if (!is_struct(gf)) v.wrong_type_arg("apply", 1, gf, "procedure");
-    auto* gso = as_obj<StructObj>(gf);
+    auto gso = as_obj<StructObj>(gf);
     if (GCPP_LIKELY(gso->gf_cache_tag == gso->entity_proc && is_closure(gso->gf_cache_clo))) {
         if (nargs == 1 && gso->gf_cache_cls1.is_undefined() && is_struct(args[0])) {
             SCM c0 = as_obj<StructObj>(args[0])->vtable;
@@ -1539,7 +1539,7 @@ static SCM init_goops_builtins_impl() {
     });
     define_goops_proc("%set-object-setter!", 2, 0, false, [](const SCM* a, size_t) -> SCM {
         if (!is_struct(a[0])) vm().wrong_type_arg("%set-object-setter!", 1, a[0], "entity or operator class");
-        auto* st = as_obj<StructObj>(a[0]);
+        auto st = as_obj<StructObj>(a[0]);
         uint32_t of = obj_class_flags(a[0]);
         uint32_t cf = struct_class_flags(a[0]);
         if ((of & CLASSF_ENTITY) != 0 || st->is_entity) {
@@ -1555,8 +1555,8 @@ static SCM init_goops_builtins_impl() {
     define_goops_proc("%modify-instance", 2, 0, false, [](const SCM* a, size_t) -> SCM {
         validate_instance("%modify-instance", 1, a[0]);
         validate_instance("%modify-instance", 2, a[1]);
-        auto* o = as_obj<StructObj>(a[0]);
-        auto* n = as_obj<StructObj>(a[1]);
+        auto o = as_obj<StructObj>(a[0]);
+        auto n = as_obj<StructObj>(a[1]);
         std::swap(o->vtable, n->vtable);
         std::swap(o->slots, n->slots);
         std::swap(o->tail_len, n->tail_len);
@@ -1573,8 +1573,8 @@ static SCM init_goops_builtins_impl() {
     define_goops_proc("%modify-class", 2, 0, false, [](const SCM* a, size_t) -> SCM {
         validate_class("%modify-class", 1, a[0]);
         validate_class("%modify-class", 2, a[1]);
-        auto* o = as_obj<StructObj>(a[0]);
-        auto* n = as_obj<StructObj>(a[1]);
+        auto o = as_obj<StructObj>(a[0]);
+        auto n = as_obj<StructObj>(a[1]);
         std::swap(o->vtable, n->vtable);
         std::swap(o->slots, n->slots);
         std::swap(o->tail_len, n->tail_len);
@@ -1589,7 +1589,7 @@ static SCM init_goops_builtins_impl() {
         if (static_cast<size_t>(N(n->slots)) > SI_VTABLE) n->slots[SI_VTABLE] = a[1].bits;
         // Redirect existing instances of `old` to point to the old-class snapshot `new`
         // (mirrors Guile 1.8 where instances hold a pointer to the malloc'd vtable data block).
-        for (Obj* cur = vm().heap().all_objects(); cur; cur = cur->gc_next) {
+        for (Obj* cur = vm().heap().all_objects(); cur; cur = cur->gc_next) {  // (not a root: the walk allocates nothing)
             if (cur->tag == ObjTag::Struct && cur != o && cur != n) {
                 auto* st = static_cast<StructObj*>(cur);
                 if (st->vtable == a[0]) st->vtable = a[1];
@@ -1641,7 +1641,7 @@ static SCM init_goops_builtins_impl() {
             if (!is_subr(subr) || !as_obj<SubrObj>(subr)->generic_capable) {
                 vm_.wrong_type_arg("enable-primitive-generic!", 1, subr, "generic-capable primitive");
             }
-            auto* so = as_obj<SubrObj>(subr);
+            auto so = as_obj<SubrObj>(subr);
             so->generic = goops_make(vm_.list3(vm_.goops_class_generic, kw_name, vm_.make_symbol(so->name)));
             subrs = cdr(subrs);
         }
@@ -1650,7 +1650,7 @@ static SCM init_goops_builtins_impl() {
     define_goops_proc("primitive-generic-generic", 1, 0, false, [](const SCM* a, size_t) -> SCM {
         auto& vm_ = vm();
         if (is_subr(a[0]) && as_obj<SubrObj>(a[0])->generic_capable) {
-            auto* so = as_obj<SubrObj>(a[0]);
+            auto so = as_obj<SubrObj>(a[0]);
             if (so->generic.is_false()) {
                 SCM kw_name = vm_.make_keyword("name");
                 so->generic = goops_make(vm_.list3(vm_.goops_class_generic, kw_name, vm_.make_symbol(so->name)));

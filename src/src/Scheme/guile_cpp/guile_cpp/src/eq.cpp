@@ -27,24 +27,24 @@ static bool scm_eqv_builtin(SCM a, SCM b) {
             return real_eqv_bits(as_obj<RealObj>(a)->val, as_obj<RealObj>(b)->val);
         }
         if (ta == ObjTag::Real && tb == ObjTag::Complex) {
-            auto* cb = as_obj<ComplexObj>(b);
+            auto cb = as_obj<ComplexObj>(b);
             return real_eqv_bits(as_obj<RealObj>(a)->val, cb->real) && cb->imag == 0.0;
         }
         if (ta == ObjTag::Complex && tb == ObjTag::Real) {
-            auto* ca = as_obj<ComplexObj>(a);
+            auto ca = as_obj<ComplexObj>(a);
             return real_eqv_bits(ca->real, as_obj<RealObj>(b)->val) && ca->imag == 0.0;
         }
         if (ta == ObjTag::Complex && tb == ObjTag::Complex) {
-            auto* ca = as_obj<ComplexObj>(a);
-            auto* cb = as_obj<ComplexObj>(b);
+            auto ca = as_obj<ComplexObj>(a);
+            auto cb = as_obj<ComplexObj>(b);
             return real_eqv_bits(ca->real, cb->real) && real_eqv_bits(ca->imag, cb->imag);
         }
         if (ta == ObjTag::Bignum && tb == ObjTag::Bignum) {
             return BigInt::cmp(as_obj<BignumObj>(a)->val, as_obj<BignumObj>(b)->val) == 0;
         }
         if (ta == ObjTag::Fraction && tb == ObjTag::Fraction) {
-            auto* fa = as_obj<FractionObj>(a);
-            auto* fb = as_obj<FractionObj>(b);
+            auto fa = as_obj<FractionObj>(a);
+            auto fb = as_obj<FractionObj>(b);
             return scm_eqv_builtin(fa->num, fb->num) && scm_eqv_builtin(fa->den, fb->den);
         }
         return false;
@@ -80,16 +80,16 @@ static bool equal_rec(SCM a, SCM b, int depth) {
             return as_obj<RealObj>(a)->val == as_obj<RealObj>(b)->val;
         }
         if (ta == ObjTag::Real && tb == ObjTag::Complex) {
-            auto* cb = as_obj<ComplexObj>(b);
+            auto cb = as_obj<ComplexObj>(b);
             return as_obj<RealObj>(a)->val == cb->real && cb->imag == 0.0;
         }
         if (ta == ObjTag::Complex && tb == ObjTag::Real) {
-            auto* ca = as_obj<ComplexObj>(a);
+            auto ca = as_obj<ComplexObj>(a);
             return ca->real == as_obj<RealObj>(b)->val && ca->imag == 0.0;
         }
         if (ta == ObjTag::Complex && tb == ObjTag::Complex) {
-            auto* ca = as_obj<ComplexObj>(a);
-            auto* cb = as_obj<ComplexObj>(b);
+            auto ca = as_obj<ComplexObj>(a);
+            auto cb = as_obj<ComplexObj>(b);
             return ca->real == cb->real && ca->imag == cb->imag;
         }
         return scm_eqv_builtin(a, b);
@@ -115,8 +115,8 @@ static bool equal_rec(SCM a, SCM b, int depth) {
     }
 
     if (ta == ObjTag::Vector && tb == ObjTag::Vector) {
-        auto* va = as_obj<VectorObj>(a);
-        auto* vb = as_obj<VectorObj>(b);
+        auto va = as_obj<VectorObj>(a);
+        auto vb = as_obj<VectorObj>(b);
         if (static_cast<size_t>(N(va->elts)) != static_cast<size_t>(N(vb->elts))) return false;
         for (size_t i = 0; i < static_cast<size_t>(N(va->elts)); ++i) {
             if (!equal_rec(va->elts[i], vb->elts[i], depth + 1)) return false;
@@ -125,8 +125,8 @@ static bool equal_rec(SCM a, SCM b, int depth) {
     }
 
     if (ta == ObjTag::WeakVector && tb == ObjTag::WeakVector) {
-        auto* va = as_obj<WeakVectorObj>(a);
-        auto* vb = as_obj<WeakVectorObj>(b);
+        auto va = as_obj<WeakVectorObj>(a);
+        auto vb = as_obj<WeakVectorObj>(b);
         if (static_cast<size_t>(N(va->elts)) != static_cast<size_t>(N(vb->elts))) return false;
         for (size_t i = 0; i < static_cast<size_t>(N(va->elts)); ++i) {
             if (!equal_rec(va->elts[i], vb->elts[i], depth + 1)) return false;
@@ -135,8 +135,8 @@ static bool equal_rec(SCM a, SCM b, int depth) {
     }
 
     if (ta == ObjTag::CharSet && tb == ObjTag::CharSet) {
-        auto* ca = as_obj<CharSetObj>(a);
-        auto* cb = as_obj<CharSetObj>(b);
+        auto ca = as_obj<CharSetObj>(a);
+        auto cb = as_obj<CharSetObj>(b);
         return std::memcmp(ca->bits, cb->bits, sizeof(ca->bits)) == 0;
     }
 
@@ -153,8 +153,8 @@ static bool equal_rec(SCM a, SCM b, int depth) {
     }
 
     if (ta == ObjTag::Smob && tb == ObjTag::Smob) {
-        auto* sa = as_obj<SmobObj>(a);
-        auto* sb = as_obj<SmobObj>(b);
+        auto sa = as_obj<SmobObj>(a);
+        auto sb = as_obj<SmobObj>(b);
         if (sa->smob_type == sb->smob_type) {
             auto& info = vm().smob_info(sa->smob_type);
             if (info.equalp) return info.equalp(a, b).is_true();
