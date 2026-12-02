@@ -27,61 +27,10 @@
 ;; icon bar...): they are forgotten when the part is described again.
 
 (texmacs-module (kernel gui menu-serial)
-  (:use (kernel gui menu-widget)))
+  (:use (kernel gui menu-widget) (kernel gui tau-json)))
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; JSON
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-(define (json-char c)
-  (with n (char->integer c)
-    (cond ((== c #\") "\\\"")
-          ((== c #\\) "\\\\")
-          ((== n 10) "\\n")
-          ((== n 13) "\\r")
-          ((== n 9) "\\t")
-          ((< n 32) "")
-          (else (string c)))))
-
-(define (json-string s)
-  (string-append "\"" (apply string-append (map json-char (string->list s)))
-                 "\""))
-
-(define (json-join l)
-  (if (null? l) ""
-      (apply string-append
-             (cons (car l)
-                   (append-map (lambda (x) (list "," x)) (cdr l))))))
-
-;; (a number as JSON has it: Scheme also writes 1/2, +nan.0 or +inf.0,
-;; which the readers of the page and of the shell do not take)
-(define (json-number x)
-  (cond ((and (exact? x) (integer? x)) (number->string x))
-        ((and (real? x) (= x x) (< (abs x) 1e300))
-         (number->string (exact->inexact x)))
-        (else "0")))
-
-(define (json x)
-  (cond ((string? x) (json-string x))
-        ((== x #t) "true")
-        ((== x #f) "false")
-        ((number? x) (json-number x))
-        ((symbol? x) (json-string (symbol->string x)))
-        ((vector? x)
-         (string-append "[" (json-join (map json (vector->list x))) "]"))
-        ;; (an object is a list of pairs with a name: anything else which
-        ;; got here, the list of trees which a test returned, is no value)
-        ((and (list? x)
-              (list-and (map (lambda (p) (and (pair? p) (symbol? (car p)))) x)))
-         (string-append
-          "{"
-          (json-join (map (lambda (p)
-                            (string-append
-                             (json-string (symbol->string (car p)))
-                             ":" (json (cdr p))))
-                          x))
-          "}"))
-        (else "null")))
+(define json json-write)          ;; (kernel gui tau-json)
+(define json-join json-write-join)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The actions and the contents which are kept for the page
@@ -771,11 +720,15 @@
 ;; What the core calls
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(tm-define (tau-serialize-part part menu)
-  (:synopsis "The menu @menu as JSON, for the part @part of the interface")
+(tm-define (tau-serialize-part* part menu)
+  (:synopsis "The menu @menu as a node, for the part @part of the interface")
   (serial-forget part)
   (set! serial-part part)
-  (json `((items . ,(list->vector (serial-items menu 0 #t))))))
+  `((items . ,(list->vector (serial-items menu 0 #t)))))
+
+(tm-define (tau-serialize-part part menu)
+  (:synopsis "The menu @menu as JSON, for the part @part of the interface")
+  (json (tau-serialize-part* part menu)))
 
 (tm-define (tau-expand n)
   (:synopsis "The contents kept under the number @n, as JSON")

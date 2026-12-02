@@ -1,0 +1,321 @@
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;
+;; MODULE      : tau-turn.scm
+;; DESCRIPTION : what the core of Tau decides for the page
+;; COPYRIGHT   : (C) 2026  Massimiliano Gubinelli
+;;
+;; This software falls under the GNU general public license version 3 or later.
+;; It comes WITHOUT ANY WARRANTY WHATSOEVER. For details, see the file LICENSE
+;; in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
+;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The C++ of Tau (src/Tau) draws the views and passes the keys and the
+;; pointer on; what is said to the page besides, and what the messages of
+;; the page which are not input ask, is decided here:
+;;
+;;   - the bars which are shown, the full screen, the parts of the
+;;     interface (the menu bar, the icon bars, the tools, a context menu);
+;;   - the footer and its menus (the interactive status bar);
+;;   - the state of the buffers and of the places, for the tabs and panes;
+;;   - the messages of the page which name an action, a dialog, a buffer
+;;     or a file (tau-call, from tau_call in src/Tau);
+;;   - what is pasted from the page, and the images dropped on a view.
+;;
+;; All of it leaves by the outbox of menu-serial.scm, at the end of the
+;; turn of the core (tau-turn-end).
+
+(texmacs-module (kernel gui tau-turn)
+  (:use (kernel gui menu-serial) (kernel gui tau-json)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The bars and the parts of the interface
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The core has no windows (Texmacs/tm_window.hpp): a view is shown at a
+;; place, and the bars around the views are of the page. The bars are
+;; there until they are hidden, the tools once they are shown.
+
+(define part-visible (make-ahash-table))
+
+(define (tool-part? part)
+  (or (string-starts? part "side-") (string-starts? part "bottom-")))
+
+(tm-define (tau-get-visible part)
+  (:synopsis "Whether the part @part of the interface is shown")
+  (with v (ahash-ref part-visible part)
+    (if (boolean? v) v (not (tool-part? part)))))
+
+(tm-define (tau-set-visible part flag)
+  (:synopsis "Show or hide the part @part of the interface")
+  (ahash-set! part-visible part (== flag #t))
+  (tau-post "visible" part `((visible . ,(== flag #t)))))
+
+(tm-define (tau-fullscreen on?)
+  (:synopsis "The page in full screen or not")
+  (tau-post "fullscreen" "" `((on . ,(== on? #t)))))
+
+(tm-define (tau-part-name which)
+  (:synopsis "The part of the interface of number @which (tm_frame.cpp)")
+  ;; -1 for the menu bar, 0 to 3 for the icon bars, 10 and more for the
+  ;; side tools, 20 and more for the bottom tools
+  (cond ((< which 0) "menu")
+        ((< which 10) (string-append "icons-" (number->string which)))
+        ((< which 20) (string-append "side-" (number->string (- which 10))))
+        (else (string-append "bottom-" (number->string (- which 20))))))
+
+(define (serialized part menu)
+  ;; (an error is no description: the part is then empty, on both sides;
+  ;; the page dropped it, and kept a bar whose numbers were forgotten)
+  (catch #t
+    (lambda () (tau-serialize-part* part menu))
+    (lambda err
+      (display* "tau: the part " part " cannot be described: " err "\n")
+      '((items . #())))))
+
+(tm-define (tau-chrome which menu)
+  (:synopsis "Describe the menu @menu for the part of number @which")
+  (with part (tau-part-name which)
+    (tau-post "chrome" part (serialized part menu))))
+
+(tm-define (tau-popup menu view)
+  (:synopsis "The context menu @menu (a name) of the view @view")
+  ;; (a part as the others, which the page shows under the pointer)
+  (tau-post "popup" (number->string view)
+            (serialized "popup"
+                        `(vertical (link ,(if (string? menu)
+                                              (string->symbol menu)
+                                              menu))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The footer
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The interactive status bar (docs/vue-interactive-footer.md): when the
+;; footer is the environment at the cursor and not a message, and the
+;; preference asks for it, its two menus (the properties of the text at the
+;; cursor, the tags around it) are described as parts are, "footer-env" and
+;; "footer-path", and the page (or the program which has the windows on the
+;; desktop) shows them in the place of the texts. They are described again
+;; when their expansions change, as the bars are, or when the tags are
+;; others (footer-menu-key: the menu of a tag holds its tree, which the
+;; expansion does not show).
+
+(define footer-on? #f)
+(define footer-last-env #f)
+(define footer-last-path #f)
+(define footer-last-key #f)
+
+(define footer-env-menu '(horizontal (link texmacs-footer-environment)))
+(define footer-path-menu '(horizontal (link texmacs-footer-path)))
+
+(tm-define (tau-footer-menus)
+  (:synopsis "Describe the menus of the footer again when they changed")
+  (if (not (and (== (get-preference "interactive footer") "on")
+                (footer-environment?)))
+      (begin
+        (when footer-on? (tau-post "footer-menus" "" '((on . #f))))
+        (set! footer-on? #f))
+      (let* ((xenv (menu-expand footer-env-menu))
+             (xpath (menu-expand footer-path-menu))
+             (key (footer-menu-key))
+             (other? (not (== key footer-last-key))))
+        (set! footer-last-key key)
+        (when (or (not footer-on?) other? (not (== xenv footer-last-env)))
+          (set! footer-last-env xenv)
+          (tau-post "chrome" "footer-env"
+                    (serialized "footer-env" footer-env-menu)))
+        (when (or (not footer-on?) other? (not (== xpath footer-last-path)))
+          (set! footer-last-path xpath)
+          (tau-post "chrome" "footer-path"
+                    (serialized "footer-path" footer-path-menu)))
+        (when (not footer-on?) (tau-post "footer-menus" "" '((on . #t))))
+        (set! footer-on? #t))))
+
+(tm-define (tau-footer side text)
+  (:synopsis "The text @text of the footer at the side @side")
+  (tau-post "footer" side `((text . ,(cork->utf8 text))))
+  ;; (the editor sends the left footer first, then the right one)
+  (when (== side "right") (tau-footer-menus)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The buffers and the places, for the tabs and the panes of the page
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The page shows the views where it wants; what it needs to know is which
+;; documents there are and which one each place of the core shows. This is
+;; said whenever it changes, whatever changed it. The names of the buffers
+;; are as the system has them (UTF-8): they come back as they went, to
+;; name a buffer (tau-call "buffer").
+
+(define (place-number w)
+  ;; (the number of the place tmfs://place/N, or #f)
+  (with s (url->string w)
+    (and (string-starts? s "tmfs://place/")
+         (string->number (substring s 13 (string-length s))))))
+
+(define (place-of-number n)
+  (string->url (string-append "tmfs://place/" (number->string n))))
+
+(define (buffer-state b)
+  (let* ((title (buffer-get-title b))
+         (file (url->string (url-tail b)))
+         ;; (a title which is the name of the file is in UTF-8 as the name)
+         (named? (or (== title "") (== title file))))
+    `((name . ,(url->string b))
+      (title . ,(if named? file (cork->utf8 title)))
+      (modified . ,(buffer-modified? b)))))
+
+(define (place-state w)
+  (let* ((n (place-number w))
+         (v (and n (tau-view-number n))))
+    (if (not v) '()
+        (list `((window . ,n)
+                (view . ,v)
+                (buffer . ,(url->string (place-to-buffer w))))))))
+
+(tm-define (tau-state)
+  (:synopsis "The buffers and the places, as the page is told of them")
+  ;; (and where the main and the mode icon bars are, which is of the page)
+  `((bars . ,(cork->utf8 (get-preference "icon bars")))
+    (buffers . ,(list->vector
+                 (map buffer-state (list-filter (buffer-list) buffer-in-menu?))))
+    (windows . ,(list->vector (append-map place-state (place-list))))))
+
+(define last-state "")
+
+(tm-define (tau-state-changed)
+  (:synopsis "Tell the page the state of the buffers when it changed")
+  (with st (tau-state)
+    (with s (json-write st)
+      (when (!= s last-state)
+        (set! last-state s)
+        (tau-post "buffers" "" st)))))
+
+(tm-define (tau-turn-end)
+  (:synopsis "What is said to the page at the end of a turn, as JSON")
+  (catch #t tau-state-changed
+    (lambda err (display* "tau: the state of the buffers: " err "\n")))
+  (tau-outbox))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; What is pasted and dropped
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(tm-define (tau-paste-convert text html)
+  (:synopsis "The snippet of TeXmacs for @html, or else @text, of the page")
+  ;; (as the other interfaces read the clipboard of the system: HTML when
+  ;; there is some, else text)
+  (if (!= html "")
+      (let* ((s (convert html "html-snippet" "texmacs-snippet"))
+             (t (convert s "texmacs-snippet" "texmacs-tree")))
+        (convert (tau-default-with-simplify t) "texmacs-tree" "texmacs-snippet"))
+      (convert text "verbatim-snippet" "texmacs-snippet")))
+
+;; A name of a file or of a buffer from the other side: one with a control
+;; character (a new line...) is none which TeXmacs can have, and making an
+;; address of it ended the core
+(define (plain-name? s)
+  (and (string? s)
+       (list-and (map (lambda (c)
+                        (with n (char->integer c) (and (>= n 32) (!= n 127))))
+                      (string->list s)))))
+
+(tm-define (tau-drop-tree paths)
+  (:synopsis "The images of the files @paths, dropped on a view, as a tree")
+  ;; (the paths are of the system; in the document they are a text) (a PDF
+  ;; or PostScript picture has its own size; a bitmap its pixels as
+  ;; points, or the width of the paragraph when it is larger)
+  (with images
+      (append-map
+       (lambda (p)
+         (if (not (and (!= p "") (plain-name? p))) '()
+             (let* ((u (system->url p))
+                    (ext (locase-all (or (url-suffix u) "")))
+                    (size (and (nin? ext '("pdf" "ps" "eps"))
+                               (tau-picture-size p)))
+                    (wh (cond ((not size) '("" ""))
+                              ((or (<= (car size) 0) (<= (cadr size) 0)
+                                   (> (car size) 400))
+                               '("1par" ""))
+                              (else
+                               (list (string-append
+                                      (number->string (inexact->exact (car size)))
+                                      "pt")
+                                     (string-append
+                                      (number->string (inexact->exact (cadr size)))
+                                      "pt"))))))
+               (list `(image ,(utf8->cork (url->string u))
+                             ,(car wh) ,(cadr wh) "" "")))))
+       (string-tokenize-by-char paths #\newline))
+    (if (null? images) #f (stree->tree `(concat ,@images)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The messages of the page which are not input
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; What the tabs and the panes ask, for a place (which the page calls a
+;; window): to show a buffer there ("switch"), to close a buffer ("close"),
+;; a new document there ("new"), to give the place up ("close-window"). The
+;; buffer is named as in the state.
+(define (tau-buffer what place name)
+  (let ((win (place-of-number place)))
+    (when (and (plain-name? name) (not (url-none? (place->view win))))
+      (if (== what "close-window")
+          (delayed (safely-kill-place win))
+          (with buf (system->url name)
+            (when (!= win (current-place))
+              (switch-to-place win)
+              (place-focus win))
+            (cond ((== what "switch") (switch-to-buffer buf))
+                  ((== what "close") (tau-close-buffer buf))
+                  ((== what "new") (new-document))))))))
+
+(define (tau-fullscreen-left)
+  ;; the browser left the full screen (the user pressed Escape): TeXmacs
+  ;; leaves its full screen mode too
+  (cond ((full-screen-edit?) (toggle-full-screen-edit-mode))
+        ((full-screen?) (toggle-full-screen-mode))))
+
+(define (tau-footer-budget n)
+  ;; the room of the tags in the footer, in characters, which the page
+  ;; measured: the outer tags which do not fit are folded
+  (when (>= n 1)
+    (footer-set-budget n)
+    (tau-footer-menus)))
+
+(define (tau-chosen ticket path)
+  ;; the file which the page was asked for (tau-files.scm), or a file which
+  ;; was dropped on the page (ticket 0): it is in the file system now (no
+  ;; file: the question of the ticket is answered with none). A path of
+  ;; the system as it is: a name with an accent written as a text of
+  ;; TeXmacs was the name of no file
+  (tau-file-chosen ticket (system->url (if (plain-name? path) path ""))))
+
+;; The messages, with the types of their arguments: what does not have
+;; them is dropped (the arguments come from the other side, as data)
+(define tau-calls
+  `(("invoke" ,tau-invoke ,integer?)
+    ("answer" ,tau-answer ,integer? . any)
+    ("close" ,tau-dialog-closed ,integer?)
+    ("context" ,(lambda (view) (tau-popup "texmacs-popup-menu" view)) ,integer?)
+    ("fullscreen-left" ,tau-fullscreen-left)
+    ("footer-budget" ,tau-footer-budget ,integer?)
+    ("chosen" ,tau-chosen ,integer? ,string?)
+    ("buffer" ,tau-buffer ,string? ,integer? ,string?)))
+
+(define (arguments-fit? types args)
+  (cond ((== types 'any) #t)
+        ((null? types) (null? args))
+        ((null? args) #f)
+        (else (and ((car types) (car args))
+                   (arguments-fit? (cdr types) (cdr args))))))
+
+(tm-define (tau-call name args)
+  (:synopsis "The message @name of the page with the arguments @args")
+  (with x (assoc name tau-calls)
+    (cond ((not x)
+           (display* "tau: a message the core does not know: " name "\n"))
+          ((not (arguments-fit? (cddr x) args))
+           (display* "tau: a wrong message: " name " " args "\n"))
+          (else (apply (cadr x) args)))))

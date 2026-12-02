@@ -201,7 +201,7 @@ set_embedded_content (tm_view vw, url name, tree doc) {
 widget
 texmacs_input_widget (tree doc, tree style, url wname) {
   // the widget is the editor itself, which is a view as that of a pane
-  // (Tau/tau_gui.cpp); what is done when the dialog goes is kept with it
+  // (Tau/tau_stubs.cpp); what is done when the dialog goes is kept with it
   doc= enrich_embedded_document (doc, style);
   url       base = get_master_buffer (get_current_buffer ());
   tm_view   curvw= concrete_view (get_current_view ());

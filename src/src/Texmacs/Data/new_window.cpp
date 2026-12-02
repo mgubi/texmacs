@@ -34,8 +34,7 @@ static int last_embedded_place= -1;
 static array<int> all_places;
 static hashmap<int,double> place_zoom (1.0);
 
-void tau_place_made (int place);    // told to the page (Tau/tau_gui.cpp)
-void tau_place_deleted (int place);
+void tau_place_deleted (int place);  // Tau/tau_hooks.cpp
 
 int
 new_place (bool embedded) {

@@ -10,11 +10,15 @@
 ******************************************************************************/
 
 #include "Tau/tau_widget.hpp"
+#include "Tau/tau_host.hpp"
+#include "hashmap.hpp"
 #include "MuPDF/mupdf_picture.hpp"
 #include "iterator.hpp"
 
 hashset<pointer> simple_widget_rep::all_widgets;
 static int next_view_id= 1;
+// (the views by their numbers: each message of the page names one)
+static hashmap<int,pointer> widgets_by_id (NULL);
 
 simple_widget_rep::simple_widget_rep ():
   id (next_view_id++),
@@ -29,33 +33,23 @@ simple_widget_rep::simple_widget_rep ():
   cursor_x (0), cursor_y (0), mouse_grab (false), pointer_name ("")
 {
   all_widgets->insert ((pointer) this);
+  widgets_by_id (id)= (pointer) this;
 }
 
 // (whether what is drawn is said as commands: mupdf_renderer.cpp)
 extern bool mupdf_record;
 
-// (the web core built with the GPU renderer: the target where the worker
-// draws the view, tau_gpu.cpp; else not linked)
-#ifdef __EMSCRIPTEN__
-extern "C" void tau_gpu_forget (int view) __attribute__ ((weak));
-#endif
-
 simple_widget_rep::~simple_widget_rep () {
   all_widgets->remove ((pointer) this);
+  widgets_by_id->reset (id);
   if (ren != NULL) delete_renderer (ren);
-#ifdef __EMSCRIPTEN__
-  if (tau_gpu_forget) tau_gpu_forget (id);
-#endif
+  // (what the host kept to draw the view: tau_gpu.cpp in a worker)
+  tau_host_forget (id);
 }
 
 simple_widget_rep*
 simple_widget_rep::find (int id) {
-  iterator<pointer> it= iterate (all_widgets);
-  while (it->busy ()) {
-    simple_widget_rep* w= (simple_widget_rep*) it->next ();
-    if (w->id == id) return w;
-  }
-  return NULL;
+  return (simple_widget_rep*) widgets_by_id [id];
 }
 
 /******************************************************************************
@@ -321,7 +315,8 @@ simple_widget_rep::send (slot s, blackbox val) {
       coord2 p= open_box<coord2> (val);
       scroll_x= p.x1; scroll_y= p.x2;
       absolute_scroll= true;
-      if (getenv ("TAU_DEBUG_SCROLL") != NULL)
+      static bool debug_scroll= (getenv ("TAU_DEBUG_SCROLL") != NULL);
+      if (debug_scroll)
         cout << "TAUDBG scroll_to " << id << " " << scroll_x/256 << "," << scroll_y/256
              << " extents " << extents->y1/256 << ".." << extents->y2/256
              << " place " << place_w/256 << "x" << place_h/256 << LF;

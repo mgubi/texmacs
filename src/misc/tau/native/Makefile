@@ -17,6 +17,11 @@
 #   mkdir -p build-tau-native
 #   make -C build-tau-native -f ../misc/tau/native/Makefile -j8
 #   build-tau-native/tau_trial
+#   make -C build-tau-native -f ../misc/tau/native/Makefile native-check
+#
+# native-check runs the core without the shell and without a display: the
+# messages of the shell are written to it, and what it says is checked
+# (misc/tau/test/native-test.mjs).
 #
 # MuPDF, FreeType and SDL3 are those of the system (PREFIX, Homebrew here).
 
@@ -70,8 +75,12 @@ $(OBJ)/%.o: $(S)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
+NODE     ?= $(shell command -v node)
+native-check: tau_core
+	$(NODE) $(W)/test/native-test.mjs --core tau_core --texmacs $(TM)/TeXmacs
+
 clean:
 	rm -rf $(OBJ) tau_core tau_trial
 
 -include $(OBJECTS:.o=.d)
-.PHONY: all clean
+.PHONY: all clean native-check

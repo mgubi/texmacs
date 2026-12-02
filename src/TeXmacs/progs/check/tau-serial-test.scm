@@ -1,0 +1,144 @@
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;
+;; MODULE      : tau-serial-test.scm
+;; DESCRIPTION : tests of what the core of Tau says to the page
+;; COPYRIGHT   : (C) 2026  Massimiliano Gubinelli
+;;
+;; This software falls under the GNU general public license version 3 or later.
+;; It comes WITHOUT ANY WARRANTY WHATSOEVER. For details, see the file LICENSE
+;; in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
+;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The tests cover the messages which Scheme writes for the page of Tau
+;; (docs/tau-design.md, "The protocol"):
+;;
+;;   - kernel/gui/menu-serial.scm: the JSON of a menu, the outbox;
+;;   - kernel/gui/tau-json.scm: the writer of JSON;
+;;   - kernel/gui/tau-turn.scm: the state of the buffers and the places,
+;;     the bars which are shown, the parts of the interface.
+;;
+;; The numbers of the actions and of the submenus depend on what was
+;; described before: they are replaced by N in the strings compared.
+;; Only in Tau (gui-version "tau"): elsewhere the suite checks nothing.
+
+(texmacs-module (check tau-serial-test)
+  (:use (check check-lib) (kernel gui tau-json) (kernel gui menu-serial)
+        (kernel gui tau-turn)))
+
+(define (tau?) (== (gui-version) "tau"))
+
+(define (numbers->N s)
+  "@s with the numbers of the actions and of the contents as N"
+  (with r s
+    (for (key '("\"action\":" "\"contents\":" "\"number\":"))
+      (set! r (string-replace-numbers r key)))
+    r))
+
+(define (string-replace-numbers s key)
+  (let loop ((s s) (acc ""))
+    (with i (string-search-forwards key 0 s)
+      (if (< i 0) (string-append acc s)
+          (let* ((j (+ i (string-length key)))
+                 (k (let skip ((k j))
+                      (if (and (< k (string-length s))
+                               (char-numeric? (string-ref s k)))
+                          (skip (+ k 1)) k))))
+            (loop (substring s k (string-length s))
+                  (string-append acc (substring s 0 j) "N")))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; JSON
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (test-json)
+  (check-group "JSON")
+  (check= (json-write "a\"b\\c\nd") "\"a\\\"b\\\\c\\nd\"")
+  (check= (json-write 3) "3")
+  (check= (json-write 1/2) "0.5")
+  (check= (json-write #t) "true")
+  (check= (json-write 'sym) "\"sym\"")
+  (check= (json-write #(1 "x" #f)) "[1,\"x\",false]")
+  (check= (json-write '((a . 1) (b . #()))) "{\"a\":1,\"b\":[]}")
+  (check= (json-write (list (tree 'x))) "null"))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Menus and the outbox
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define test-menu
+  '(vertical ("Hello" (noop)) --- (-> "Sub" ("X" (noop)))))
+
+(define (test-menus)
+  (check-group "menus")
+  (check= (numbers->N (tau-serialize-part "tau-test" test-menu))
+          (string-append
+           "{\"items\":[{\"kind\":\"vertical\",\"items\":["
+           "{\"kind\":\"entry\",\"label\":\"Hello\",\"shortcut\":\"\","
+           "\"check\":\"\",\"enabled\":true,\"action\":N},"
+           "{\"kind\":\"separator\"},"
+           "{\"kind\":\"submenu\",\"pull\":\"right\",\"label\":\"Sub\","
+           "\"enabled\":true,\"contents\":N}]}]}"))
+  ;; (what waits is said once, then nothing)
+  (tau-outbox)
+  (tau-post "visible" "tau-test" '((visible . #t)))
+  (check= (tau-outbox)
+          "{\"msgs\":[{\"t\":\"visible\",\"part\":\"tau-test\",\"visible\":true}]}")
+  (check= (tau-outbox) ""))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The state of the buffers, the bars, the parts
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (assoc-ref l k) (and-with p (assoc k l) (cdr p)))
+
+(define (test-state)
+  (check-group "buffers and places")
+  (let* ((st (tau-state))
+         (bufs (vector->list (assoc-ref st 'buffers)))
+         (wins (vector->list (assoc-ref st 'windows)))
+         (cur (url->string (current-buffer))))
+    (check-true (string? (assoc-ref st 'bars)))
+    ;; the current buffer, at a place, with the number of its view
+    (check-true (list-or (map (lambda (b) (== (assoc-ref b 'name) cur)) bufs)))
+    (check-true (list-or (map (lambda (w) (== (assoc-ref w 'buffer) cur)) wins)))
+    (check-true (list-and (map (lambda (w) (integer? (assoc-ref w 'view))) wins)))
+    (check-true (list-and (map (lambda (b) (boolean? (assoc-ref b 'modified)))
+                               bufs))))
+  ;; said only when it changed
+  (tau-outbox)
+  (tau-state-changed)
+  (tau-outbox)
+  (tau-state-changed)
+  (check= (tau-outbox) ""))
+
+(define (test-visible)
+  (check-group "bars")
+  (tau-outbox)
+  (with old (tau-get-visible "icons-1")
+    (check-true old)
+    (check-false (tau-get-visible "side-0"))
+    (tau-set-visible "icons-1" #f)
+    (check-false (tau-get-visible "icons-1"))
+    (check= (tau-outbox)
+            "{\"msgs\":[{\"t\":\"visible\",\"part\":\"icons-1\",\"visible\":false}]}")
+    (tau-set-visible "icons-1" old)
+    (tau-outbox))
+  (check= (tau-part-name -1) "menu")
+  (check= (tau-part-name 2) "icons-2")
+  (check= (tau-part-name 11) "side-1")
+  (check= (tau-part-name 23) "bottom-3"))
+
+(define (run-group thunk)
+  (catch #t thunk
+    (lambda err
+      (check-report #f "the group ended by an error" (object->string err)))))
+
+(tm-define (tau-serial-test-failures)
+  (check-suite "tau-serial")
+  (when (tau?)
+    (run-group test-json)
+    (run-group test-menus)
+    (run-group test-state)
+    (run-group test-visible))
+  (check-end))

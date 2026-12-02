@@ -400,5 +400,11 @@ Typeset/Stack/stacker.cpp
 Typeset/Table/cell.cpp
 Typeset/Table/table.cpp
 Tau/tau_widget.cpp
-Tau/tau_gui.cpp
+Tau/tau_loop.cpp
+Tau/tau_input.cpp
+Tau/tau_call.cpp
+Tau/tau_hooks.cpp
+Tau/tau_clipboard.cpp
+Tau/tau_stubs.cpp
+Tau/tau_glue.cpp
 Graphics/Fonts/alphabet_font.cpp

@@ -238,7 +238,7 @@ edit_interface_rep::mouse_adjust (SI x, SI y, int mods) {
 #ifdef TAUTEXMACS
   {
     // Tau: the menu is described to the page, which shows it where the
-    // pointer is (tau_gui.cpp)
+    // pointer is (tau_hooks.cpp, kernel/gui/tau-turn.scm)
     void tau_popup (string menu, int view);
     string menu= "texmacs-popup-menu";
     if ((mods & (ShiftMask + ControlMask)) != 0)

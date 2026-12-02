@@ -43,7 +43,7 @@ icon_bar_name (int which) {
 * the current view is asked of the view itself (its size, where it
 * scrolls), kept for its place (the zoom factor, properties) or said to the
 * page (the bars, the tools and the footer, of which the page has one set,
-* for the view which has the keyboard: Tau/tau_gui.cpp).
+* for the view which has the keyboard: Tau/tau_hooks.cpp).
 ******************************************************************************/
 
 void tau_chrome (int which, object menu);

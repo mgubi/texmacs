@@ -80,7 +80,7 @@ function giveUp() {
 		else if (m.t === "ping") postMessage({ t: "pong", id: m.id });
 }
 
-// A value of the page as data which the core reads (tau_answer: it is
+// A value of the page as data which the core reads (tau_call: it is
 // read, never evaluated): the arguments of the command of an input are
 // strings, numbers, booleans and lists of them
 function scheme(value) {
@@ -90,17 +90,23 @@ function scheme(value) {
 	return value ? "#t" : "#f";
 }
 
+// A message of the page which is not input (an action, a dialog, a buffer,
+// a file): its arguments as data, and what it asks is decided by Scheme
+// (tau_call in tau_call.cpp, tau-call in kernel/gui/tau-turn.scm)
+function call(name, ...args) {
+	core.ccall("tau_call", null, ["string", "string"], [name, args.map(scheme).join(" ")]);
+}
+
 function handle(m) {
 	switch (m.t) {
 	case "answer":
-		core.ccall("tau_answer", null, ["number", "string"],
-			[m.number, (m.args || []).map(scheme).join(" ")]);
+		call("answer", m.number, ...(m.args || []));
 		break;
 	case "close":
-		core._tau_closed(m.id);
+		call("close", m.id);
 		break;
 	case "fullscreen-left":
-		core._tau_fullscreen_left();
+		call("fullscreen-left");
 		break;
 	case "scheme":
 		// for the tests: a Scheme command, when the page is opened with ?debug
@@ -174,7 +180,7 @@ function handle(m) {
 		if (new URLSearchParams(self.location.search).has("debug")) core._tau_dry(m.on ? 1 : 0);
 		break;
 	case "buffer":
-		core.ccall("tau_buffer", null, ["string", "number", "string"], [m.what, m.window, m.name || ""]);
+		call("buffer", m.what, m.window, m.name || "");
 		break;
 	case "paste":
 		core.ccall("tau_paste", null, ["number", "string", "string"], [m.view, m.text || "", m.html || ""]);
@@ -199,7 +205,7 @@ function handle(m) {
 			for (let k = 2; fsStat(path); k++) path = dir + "/" + stem + " " + k + ext;
 		}
 		core.FS.writeFile(path, bytes);
-		core.ccall("tau_file", null, ["number", "string"], [m.ticket || 0, path]);
+		call("chosen", m.ticket || 0, path);
 		break;
 	}
 	case "place":
@@ -218,18 +224,18 @@ function handle(m) {
 		core.ccall("tau_text", null, ["number", "string"], [m.view, m.text]);
 		break;
 	case "invoke":
-		core._tau_invoke(m.number);
+		call("invoke", m.number);
 		break;
 	case "expand":
 		core._tau_expand(m.number);
 		break;
 	case "footer-budget":
 		// the room of the tags of the interactive footer, in characters
-		core._tau_footer_budget(m.n | 0);
+		call("footer-budget", m.n | 0);
 		break;
 	case "context":
 		// the menu of a view, asked from outside it (a tag of the footer)
-		core._tau_context_menu(m.view | 0);
+		call("context", m.view | 0);
 		break;
 	case "file": {
 		// a file of the core for the page (an icon): its bytes, or none
@@ -248,7 +254,7 @@ function handle(m) {
 	case "chosen":
 		// the file which was chosen for a question of the core (none: an
 		// empty path), or a document to open (no ticket)
-		core.ccall("tau_file", null, ["number", "string"], [m.ticket || 0, m.path || ""]);
+		call("chosen", m.ticket || 0, m.path || "");
 		break;
 	case "mouse":
 		// (at: when it happened, which the core is told as an age)

@@ -450,7 +450,7 @@ notify_rename_after (url new_name) {
 * Attaching and detaching views
 ******************************************************************************/
 
-void tau_view_shown (editor_rep* ed, int place, bool shown); // Tau/tau_gui.cpp
+void tau_view_shown (editor_rep* ed, int place, bool shown); // Tau/tau_hooks.cpp
 
 void
 attach_view (url win_u, url u) {

@@ -1835,6 +1835,57 @@ character before the cursor. Messages stay text.
   of Scheme, after which the path is described again only at the next
   change of the footer.
 
+### Where the code lives (2026-12-02)
+
+What Tau decides is Scheme's; the C++ does what has to be fast (drawing,
+keys, pointer, scroll, the turn) and is cut into files with one job each.
+
+**Scheme** (`TeXmacs/progs/kernel/gui/`):
+
+- `tau-json.scm`: the only writer of JSON (`json-write`).
+- `menu-serial.scm`: the parts of the interface as nodes, the numbers of
+  the actions and the contents, the dialogs, the outbox (`tau-post`).
+- `tau-turn.scm`: what the core decides for the page: the bars which are
+  shown and the full screen, the parts (`tau-chrome`, `tau-popup`), the
+  footer and its menus, the state of the buffers and of the places
+  (`tau-state`, said when it changed), what is pasted and dropped, and
+  the messages of the page which are not input (`tau-call`: `invoke`,
+  `answer`, `close`, `context`, `fullscreen-left`, `footer-budget`,
+  `chosen`, `buffer`), each with the types of its arguments: what does
+  not have them is dropped. `tau-turn-end` is called at the end of each
+  turn and gives what is said to the page.
+
+**C++** (`src/Tau/`, `tau_core.hpp` lists them):
+
+| File | What |
+|---|---|
+| `tau_loop.cpp` | the turn: the sizes, the editors, the drawing, `tau-turn-end`; the services of `gui.hpp` which run the loop |
+| `tau_input.cpp` | `place`, `scroll`, `bar`, `focus`, `key`, `text`, `mouse`, `paste`, `drop` |
+| `tau_call.cpp` | `tau_call (name, args)`: the arguments read as data (never evaluated) and given to `tau-call`; `expand`; Scheme for the tests and for the JavaScript of the worker |
+| `tau_hooks.cpp` | what the windows and the editor of the core say (`tm_frame.cpp`, `new_view.cpp`, `edit_mouse.cpp`), given to Scheme |
+| `tau_clipboard.cpp` | the selections |
+| `tau_stubs.cpp` | the widgets, which are nothing, and the rest of `gui.hpp` |
+| `tau_glue.cpp` | the primitives of Scheme which only Tau has: `tau-view-number`, `tau-picture-size`, `tau-default-with-simplify` |
+| `tau_widget.cpp` | a view: its place, its pixels |
+| `tau_host.hpp` | the host which runs the core: `tau_host_web.cpp` in a worker (and under node), `tau_native.cpp` in a process of the machine. One is linked: the rest has no `#ifdef __EMSCRIPTEN__` |
+
+The worker of the page (`tau-worker.js`) and the native core
+(`dispatch_now`) keep a case of their own only for the input; the other
+messages go to `tau_call`. The messages of the page and of the shell are
+unchanged.
+
+Tests: the suite `tau-serial` (`TeXmacs/progs/check/tau-serial-test.scm`,
+in `check-master`: what Scheme writes for the page) and
+`misc/tau/test/native-test.mjs` (`make native-check` in
+`misc/tau/native/Makefile`: the native core without the shell and without
+a display, driven by the messages of the shell).
+
+Not done yet: the desktop shell (`tau_shell.cpp`) still builds its menus
+and dialogs from the JSON in C++. Moving them to the Scheme of the shell
+(which has the `widget-*` primitives of the glue) needs its tests
+(`shell-test.mjs`), which open windows: under the dummy video driver of
+SDL the scripted events do not reach them.
+
 ## Order of the work
 
 1. **The core alone.** Cut the tree; build without a GUI; under node:

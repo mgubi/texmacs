@@ -171,7 +171,7 @@ rename_buffer (url name, url new_name) {
   tree doc= subtree (the_et, buf->rp);
   string title= propose_title (buf->buf->title, new_name, doc);
   // (the page shows the names and the titles of the buffers, also when the
-  // title stays the same: Tau/tau_gui.cpp)
+  // title stays the same: kernel/gui/tau-turn.scm)
   set_title_buffer (new_name, title);
 }
 
@@ -239,7 +239,7 @@ set_title_buffer (url name, string title) {
   if (is_nil (buf)) return;
   if (buf->buf->title == title) return;
   buf->buf->title= title;
-  // (the page shows the titles of the buffers: Tau/tau_gui.cpp)
+  // (the page shows the titles of the buffers: kernel/gui/tau-turn.scm)
 }
 
 /******************************************************************************

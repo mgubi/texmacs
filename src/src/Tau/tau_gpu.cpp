@@ -14,7 +14,7 @@
 // (gpu_backend_gl.cpp, GL_OFFSCREEN), which draws the commands of the core
 // in the worker (docs/tau-design.md, "The renderer in C++"): each view in
 // a target of its own, and what changed in it given to the page as an
-// ImageBitmap in place of the commands (tau_gpu_show, tau_gui.cpp), which
+// ImageBitmap in place of the commands (tau_gpu_show, tau_host_web.cpp), which
 // the page copies to its canvas as it does the pixels of the core. Also whether it draws, for the tests,
 // and how long the frames take it (tau_gpu_bench).
 
@@ -141,7 +141,7 @@ tau_gpu_compose () {
   gpu_show_parts (NULL, all_w, all_h, ps.data (), xs.data (), ys.data (), (int) ps.size ());
 }
 
-// (tau_gui.cpp, when the views of a turn are drawn)
+// (tau_host_web.cpp, when the views of a turn are drawn)
 extern "C" void
 tau_gpu_turn_done () {
   if (dirty) tau_gpu_compose ();
@@ -300,7 +300,7 @@ replay (renderer r, const int32_t* o, int nops, int x, int y, int dw, int dh) {
   }
 }
 
-// (called by tau_gui.cpp with each frame of commands, before the page has
+// (called by tau_host_web.cpp with each frame of commands, before the page has
 // it: the bitmap goes with them, tau_js_dlist)
 extern "C" void
 tau_gpu_frame (int view, int w, int h, const int* ops, int nops,

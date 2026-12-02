@@ -28,6 +28,8 @@ OBJ      := obj
 OUT      := out
 
 SOURCES  := $(shell grep -v '^\#' $(W)/sources.txt)
+# (the host of the core here: a worker, or node; tau_host.hpp)
+SOURCES  += Tau/tau_host_web.cpp
 OBJECTS  := $(patsubst %,$(OBJ)/%.o,$(basename $(SOURCES)))
 NODE     ?= $(shell command -v node)
 

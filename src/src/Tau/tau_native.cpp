@@ -31,7 +31,7 @@
 *   text, "PANT" the numbers of a paint (16 integers: the last two how far the
 *   pixels before it are moved first, for a scroll) and then its pixels,
 *   "PONG" the answer to "ping", "DLST" the commands which draw what a
-*   paint would have (after "gpu 1": see tau_native_dlist).
+*   paint would have (after "gpu 1": see tau_host_dlist).
 *
 * A ping is answered once the messages before it were handled, and the
 * views they changed drawn and sent (each handler ends with a turn). What
@@ -44,6 +44,9 @@
 * does when a signal asks it to end (SIGTERM, SIGINT, SIGHUP), with the
 * status 3, which is not that of quitting (0).
 * Without TAU_FD nothing is said, and the core only runs what it is given.
+*
+* This is the host of the core (tau_host.hpp) when it is built for the
+* machine; in a worker it is tau_host_web.cpp.
 ******************************************************************************/
 
 #ifndef __EMSCRIPTEN__
@@ -58,13 +61,15 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include "Tau/tau_core.hpp"
+#include "typesetter.hpp" // edit_profile_now
 
 // the version of the messages: the shell says nothing to a core which has
 // another one (tau_shell.cpp)
 #define TAU_PROTOCOL 3
 
 // the messages of the other side, as the worker of the page calls them
-// (tau_gui.cpp)
+// (tau_input.cpp, tau_call.cpp)
 extern "C" {
   void tau_place (int view, int w, int h, double density, int counter);
   void tau_scroll_by (int view, int dx, int dy, int x, int y);
@@ -73,21 +78,14 @@ extern "C" {
   void tau_key (int view, const char* key);
   void tau_text (int view, const char* text);
   void tau_mouse (int view, const char* kind, int x, int y, int mods, int age);
-  void tau_invoke (int n);
   void tau_expand (int n);
   void tau_scheme (const char* code);
-  void tau_closed (int id);
-  void tau_context_menu (int view);
-  void tau_answer (int n, const char* args);
-  void tau_file (int ticket, const char* path);
+  void tau_call (const char* name, const char* args);
   void tau_paste (int view, const char* text, const char* html);
-  void tau_buffer (const char* what, int place, const char* name);
   void tau_drop (int view, int x, int y, const char* paths);
   void tau_record (int on);
 }
 
-// the documents which are not saved, saved aside (tau_gui.cpp)
-void tau_native_rescue ();
 
 static int  out_fd= -2;
 static bool peer_gone= false; // the other side no longer reads
@@ -167,14 +165,14 @@ frame (const char* tag, const void* a, size_t na, const void* b,
 }
 
 void
-tau_native_view (int view, int window, const char* what) {
+tau_host_view (int view, int window, const char* what) {
   char buf[256];
   int n= snprintf (buf, sizeof (buf), "%d %d %s", view, window, what);
   frame ("VIEW", buf, (size_t) n);
 }
 
 void
-tau_native_json (const char* kind, const char* part, const char* json) {
+tau_host_json (const char* kind, const char* part, const char* json) {
   // the kind, the part and the description, each ended by a zero
   std::string s (kind);
   s.push_back ('\0'); s += part; s.push_back ('\0'); s += json;
@@ -182,7 +180,7 @@ tau_native_json (const char* kind, const char* part, const char* json) {
 }
 
 void
-tau_native_paint (int view, int counter, int w, int h,
+tau_host_paint (int view, int counter, int w, int h,
                   const unsigned char* pixels,
                   int x1, int y1, int x2, int y2,
                   int ew, int eh, int sx, int sy, int cx, int cy,
@@ -213,7 +211,7 @@ tau_native_paint (int view, int counter, int w, int h,
 // mupdf_renderer.cpp): the 16 numbers of a paint, then how many commands
 // (integers), bytes of glyphs and bytes of pictures follow, and these
 void
-tau_native_dlist (int view, int counter, int w, int h,
+tau_host_dlist (int view, int counter, int w, int h,
                   const int* ops, int nops,
                   const unsigned char* gl, int ngl,
                   const unsigned char* im, int nim,
@@ -228,6 +226,33 @@ tau_native_dlist (int view, int counter, int w, int h,
   body.append ((const char*) gl, (size_t) ngl);
   body.append ((const char*) im, (size_t) nim);
   frame ("DLST", body.data (), body.size ());
+}
+
+// (what the commands draw is the shell's: all views are said as commands
+// once it asks for them, "gpu 1")
+bool
+tau_host_records (int view) {
+  (void) view;
+  return true;
+}
+
+void
+tau_host_turn_done () {
+}
+
+void
+tau_host_forget (int view) {
+  (void) view;
+}
+
+// (the core does not stop its turns: the files under it are its own)
+void
+tau_host_freeze () {
+}
+
+double
+tau_host_now () {
+  return edit_profile_now ();
 }
 
 /******************************************************************************
@@ -342,23 +367,29 @@ dispatch_now (const std::string& line, void (*turn) (void)) {
     int view= NUM, has= NUM;
     CHECKED (tau_focus (view, has));
   }
-  else if (name == "invoke") { int n= NUM; CHECKED (tau_invoke (n)); }
   else if (name == "expand") { int n= NUM; CHECKED (tau_expand (n)); }
-  else if (name == "close") { int n= NUM; CHECKED (tau_closed (n)); }
+  // (what is not input goes to Scheme: tau-call in kernel/gui/tau-turn.scm)
+  else if (name == "invoke" || name == "close") {
+    int n= NUM;
+    CHECKED (tau_call_with (name.c_str (), list_object (object (n))));
+  }
   // (the context menu of a view, asked from outside it: a tag of the footer)
-  else if (name == "popup") { int n= NUM; CHECKED (tau_context_menu (n)); }
+  else if (name == "popup") {
+    int n= NUM;
+    CHECKED (tau_call_with ("context", list_object (object (n))));
+  }
   else if (name == "scheme") tau_scheme (LAST.c_str ());
   else if (name == "answer") {
-    // (the arguments as Scheme reads them)
-    int n= NUM;
+    // (the arguments as Scheme writes data: read, never evaluated)
     std::string args= LAST;
-    CHECKED (tau_answer (n, args.c_str ()));
+    CHECKED (tau_call ("answer", args.c_str ()));
   }
   else if (name == "chosen") {
     // (a path may hold anything, a new line too: escaped as a text is)
     int ticket= NUM;
     std::string path= LAST;
-    CHECKED (tau_file (ticket, path.c_str ()));
+    CHECKED (tau_call_with ("chosen", list_object (object (ticket),
+                                                   object (string (path.c_str ())))));
   }
   else if (name == "paste") {
     int view= NUM;
@@ -375,7 +406,10 @@ dispatch_now (const std::string& line, void (*turn) (void)) {
     std::string what= word (line, pos);
     int place= NUM;
     std::string bname= LAST;
-    CHECKED (tau_buffer (what.c_str (), place, bname.c_str ()));
+    CHECKED (tau_call_with ("buffer",
+                            list_object (object (string (what.c_str ())),
+                                         object (place),
+                                         object (string (bname.c_str ())))));
   }
   else if (name == "ping") {
     // (answered once all that came before it is done, as in the page)
@@ -420,7 +454,7 @@ stop_on_signal (int sig) {
 }
 
 void
-tau_native_loop (void (*turn) (void)) {
+tau_host_loop (void (*turn) (void)) {
   // A turn is made for each message (the functions above end with one)
   // and, when nothing comes, at regular intervals for the delayed commands
   // (and the animations, the pipes of the plugins...)

@@ -913,7 +913,7 @@ public:
   }
 
   // The commands which draw a rectangle of the view (DLST, after "gpu 1":
-  // see tau_native_dlist and mupdf_record in mupdf_renderer.cpp), drawn on
+  // see tau_host_dlist in tau_native.cpp and mupdf_record in mupdf_renderer.cpp), drawn on
   // the GPU into a texture of the view (vue_gpu.cpp), instead of pixels:
   // nothing is drawn by the core, and little goes through the pipe
   void commands (const int32_t* n, const unsigned char* body, size_t bytes) {
