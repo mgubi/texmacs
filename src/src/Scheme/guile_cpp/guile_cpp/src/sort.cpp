@@ -173,10 +173,12 @@ void VM::init_sort() {
         validate_less(a[1], "sorted?", 2);
         if (a[0].is_null()) return SCM_BOOL_T;
         if (is_pair(a[0])) {
-            if (scm_ilength(a[0]) < 0) out_of_range("sorted?", a[0]);
-            // (the predicate may cut the list)
+            int64_t len = scm_ilength(a[0]);
+            if (len < 0) out_of_range("sorted?", a[0]);
+            // (the predicate may cut the list or make it circular: at most
+            // len - 1 steps, as Guile 1.8)
             SCM cur = a[0];
-            while (is_pair(cur) && is_pair(cdr(cur))) {
+            for (int64_t j = len - 1; j > 0 && is_pair(cur) && is_pair(cdr(cur)); --j) {
                 SCM next = cdr(cur);
                 if (call2(a[1], car(next), car(cur)).is_true()) return SCM_BOOL_F;
                 cur = next;
@@ -206,27 +208,33 @@ void VM::init_sort() {
     // merge and merge! as in Guile 1.8: () gives the other list (the
     // predicate is not checked), the lists must be proper; merge copies
     // the pairs it takes and shares the tail left, merge! links the pairs.
-    // The predicate may cut the lists: each step checks its pairs.
+    // The predicate may cut the lists (each step checks its pairs) or make
+    // them circular (the lengths bound the walk).
     auto merge_impl = [this, validate_less](SCM l1, SCM l2, SCM less, bool destructive) -> SCM {
         const char* subr = destructive ? "merge!" : "merge";
         if (l1.is_null()) return l2;
         if (l2.is_null()) return l1;
         validate_less(less, subr, 3);
-        if (!is_pair(l1) || scm_ilength(l1) < 0) wrong_type_arg(subr, 1, l1, "non-empty proper list");
-        if (!is_pair(l2) || scm_ilength(l2) < 0) wrong_type_arg(subr, 2, l2, "non-empty proper list");
+        int64_t len1 = is_pair(l1) ? scm_ilength(l1) : -1;
+        if (len1 < 0) wrong_type_arg(subr, 1, l1, "non-empty proper list");
+        int64_t len2 = is_pair(l2) ? scm_ilength(l2) : -1;
+        if (len2 < 0) wrong_type_arg(subr, 2, l2, "non-empty proper list");
         SCM head = SCM_EOL, tail = SCM_EOL;
-        auto take = [&](SCM& l) {
+        auto take = [&](SCM& l, int64_t& len) {
             SCM n = destructive ? l : cons(car(l), SCM_EOL);
             l = cdr(l);
+            --len;
             if (head.is_null()) head = n;
             else set_cdr(tail, n);
             tail = n;
         };
-        while (is_pair(l1) && is_pair(l2)) {
-            if (call2(less, car(l2), car(l1)).is_true()) take(l2);
-            else take(l1);
+        // (the lengths measured at the start bound the walk, as in Guile
+        // 1.8: the predicate may make a list circular)
+        while (len1 > 0 && len2 > 0 && is_pair(l1) && is_pair(l2)) {
+            if (call2(less, car(l2), car(l1)).is_true()) take(l2, len2);
+            else take(l1, len1);
         }
-        SCM rest = is_pair(l1) ? l1 : l2;
+        SCM rest = len1 > 0 && is_pair(l1) ? l1 : l2;
         if (head.is_null()) return rest;
         set_cdr(tail, rest);
         return head;

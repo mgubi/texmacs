@@ -80,9 +80,13 @@ make -C build-wasm -f ../misc/wasm/Makefile SCHEME=guile_cpp -j8 node web
   of the input and never touches memory outside the buffers; it is the
   merge sort of Guile 1.8 with its splits, so `<=` on equal keys gives the
   order of Guile 1.8 (`sort`, `sort!`, `stable-sort`, `merge`, `merge!` and
-  `sorted?` on lists give the same results as Guile 1.8.7); the walks of
-  lists check their pairs after each call of the predicate; a circular
-  list is an error, as in Guile 1.8. About twice faster than before. Checks
+  `sorted?` on lists give the same return values as Guile 1.8.7; `sort!`
+  of a list rewrites the cars of its pairs where Guile 1.8 relinks them,
+  so the variable which held the list differs); the walks of lists check
+  their pairs after each call of the predicate and are bounded by the
+  lengths at the start (a predicate may make the list circular); a
+  circular list given is an error, as in Guile 1.8 (`wrong-type-arg`,
+  `out-of-range` for `sorted?`). About twice faster than before. Checks
   in the `base` suite (a collection inside the predicate, non-strict and
   random predicates, a predicate which cuts the list, a circular list).
 - A tail call of C++ with an `SCM` argument is no longer a jump there (the

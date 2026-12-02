@@ -763,6 +763,16 @@
     (lambda () (equal? (sort (vector->list (thunk)) <) (iota n)))
     (lambda args #t)))
 
+(define (circular-making-predicate l)
+  ;; makes the list @l of 3 elements circular at its first call, then
+  ;; answers #f; an error after 10000 calls (an unbounded walk)
+  (let ((calls 0))
+    (lambda (x y)
+      (set! calls (+ calls 1))
+      (when (= calls 1) (set-cdr! (cddr l) l))
+      (when (> calls 10000) (error "circular-making-predicate: unbounded"))
+      #f)))
+
 (define (sorted-strings n m)
   ;; @n strings of numbers below @m (many equal) sorted by string<=?
   (sort (map (lambda (i) (number->string (modulo (* i 7) m))) (iota n))
@@ -827,6 +837,15 @@
     ;; sorted? with a predicate which cuts the list (a crash)
     (let ((l (list 1 2 3 4 5)))
       (check-true (boolean? (sorted? l (lambda (a b) (set-cdr! l '()) (< a b))))))
+    ;; a predicate which makes the list circular: the walks of sorted?,
+    ;; merge and merge! are bounded by the lengths at the start, as in Guile
+    ;; 1.8 (they never ended; here an error after 10000 calls)
+    (let ((l (list 1 2 3)))
+      (check= (sorted? l (circular-making-predicate l)) #t))
+    (let ((a (list 1 3 5)))
+      (check= (length (merge a (list 100 200) (circular-making-predicate a))) 5))
+    (let ((a (list 1 3 5)))
+      (check-true (pair? (merge! a (list 100 200) (circular-making-predicate a)))))
     ;; a circular list is an error (sort ate all the memory), as in Guile 1.8
     (let ((l (list 3 1 2)))
       (set-cdr! (cddr l) l)

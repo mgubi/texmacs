@@ -262,12 +262,16 @@ Other fixes of guile_cpp
   top-down stable merge sort of Guile 1.8 with its splits (n/2 for lists,
   (n+1)/2 for vectors), so the order of the elements which <= does not
   separate is the one of Guile 1.8 (sort, sort!, stable-sort, merge,
-  merge! and sorted? give the same results as Guile 1.8.7 on lists with
-  <= of keys); sort and sort! of vectors are stable too (Guile 1.8: a
-  quicksort). The list walks check their pairs after each call of the
-  predicate (which may cut the list: sort! fills the pairs left, sorted?
-  stops); a circular or improper list is an error (wrong-type-arg, as
-  Guile 1.8); () is sorted before the predicate is checked, merge and
+  merge! and sorted? give the same return values as Guile 1.8.7 on lists
+  with <= of keys; sort! of a list rewrites the cars of its pairs, where
+  Guile 1.8 relinks them, so the variable which held the list differs);
+  sort and sort! of vectors are stable too (Guile 1.8: a quicksort). The
+  list walks check their pairs after each call of the predicate (which
+  may cut the list: sort! fills the pairs left, sorted? stops) and are
+  bounded by the lengths measured at the start, as in Guile 1.8 (the
+  predicate may make the list circular: sorted?, merge, merge!); a
+  circular or improper list given is an error, as in Guile 1.8
+  (wrong-type-arg, but out-of-range for sorted?); () is sorted before the predicate is checked, merge and
   merge! take an improper list as an error and share (merge) or link
   (merge!) the pairs as Guile 1.8, and restricted-vector-sort! names the
   bound which Guile 1.8 names (start out of [0, len], then end out of
