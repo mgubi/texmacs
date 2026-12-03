@@ -15,6 +15,7 @@
 #include "web_files.hpp"
 #include "tm_link.hpp"
 #include "message.hpp"
+#include "canvas_widget.hpp"
 #include "dictionary.hpp"
 #include "new_document.hpp"
 #include "drd_std.hpp"
@@ -54,8 +55,15 @@ new_view_number (tm_buffer buf) {
   return nr;
 }
 
+widget
+editor_widget (editor ed) {
+  if (is_nil (ed)) return widget ();
+  return canvas_widget_of (ed.operator-> ());
+}
+
 tm_view_rep::tm_view_rep (tm_buffer buf2, editor ed2):
-  buf (buf2), ed (ed2), place (0), nr (new_view_number (buf2)) {}
+  buf (buf2), ed (ed2), cv (canvas_widget (ed2.operator-> ())),
+  place (0), nr (new_view_number (buf2)) {}
 
 static string
 encode_url (url u) {
@@ -470,10 +478,7 @@ attach_view (url win_u, url u) {
   tm_view vw   = concrete_view (u);
   if (place == 0 || vw == NULL) return;
   vw->place= place;
-  // (the editor is its own canvas: it knows its size and where it scrolls)
-  editor_rep* ed= vw->ed.operator -> ();
-  ed->cvw= ed;
-  tau_view_shown (ed, place, true);
+  tau_view_shown (vw->ed.operator -> (), place, true);
   vw->ed->resume ();
   notify_set_view (u);
 }
@@ -592,6 +597,6 @@ var_focus_on_buffer (url name) {
   set_current_view (r);
   tm_view new_vw = concrete_view (r);
   new_vw->ed->resume ();
-  send_keyboard_focus (new_vw->ed);
+  send_keyboard_focus (new_vw->cv);
   return true;
 }

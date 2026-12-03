@@ -233,7 +233,7 @@ texmacs_input_widget (tree doc, tree style, url wname) {
   set_current_view (temp);
   vw->ed->mvw= curvw;
   command close_cmd= tm_new<close_embedded_command_rep> (vw, name, place);
-  return wrapped_widget (vw->ed, close_cmd);
+  return wrapped_widget (vw->cv, close_cmd);
 }
 
 /******************************************************************************

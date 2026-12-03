@@ -64,6 +64,7 @@ L4 Graphics/Gui/widget.hpp
 L4 Graphics/Gui/widget.cpp
 L4 Graphics/Gui/window.hpp
 L4 Graphics/Gui/message.hpp
+L4 Graphics/Gui/canvas_widget.hpp
 L4 Graphics/Gui/gui_test.hpp
 L4 Graphics/Gui/gui_test.cpp
 

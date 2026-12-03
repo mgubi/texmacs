@@ -11,6 +11,7 @@
 
 #ifndef TM_WINDOW_H
 #define TM_WINDOW_H
+#include "widget.hpp"
 #include "server.hpp"
 #include "tm_buffer.hpp"
 
@@ -29,6 +30,7 @@ class tm_view_rep {
 public:
   tm_buffer buf;
   editor    ed;
+  widget    cv;     // the drawing area of the editor (canvas_widget)
   int       place;  // where the view is shown, or 0
   int       nr;
   tm_view_rep (tm_buffer buf2, editor ed2);

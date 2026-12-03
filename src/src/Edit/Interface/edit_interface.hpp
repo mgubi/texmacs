@@ -13,7 +13,6 @@
 #define EDIT_INTERFACE_H
 #include "editor.hpp"
 #include "tm_timer.hpp"
-#include "widget.hpp"
 
 #define INPUT_NORMAL      0
 #define INPUT_SEARCH      1
@@ -38,7 +37,6 @@ protected:
   string        pre_edit_acc;  // accent inserted for a disabled pre-edit
   string        pre_edit_s;    // pre-edit string
   double        pre_edit_mark; // 0 or mark for undoing pre-edit
-  widget        popup_win;     // the current popup window
   tree          message_l;     // a left message to display
   tree          message_r;     // a right message to display
   tree          last_l;        // last displayed left message

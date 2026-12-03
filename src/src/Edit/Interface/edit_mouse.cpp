@@ -15,8 +15,6 @@
 #include "link.hpp"
 #include "analyze.hpp"
 #include "drd_mode.hpp"
-#include "message.hpp"
-#include "window.hpp"
 
   // These are tm-defined in graphics-utils.scm (looks like they shouldn't)
 #define ShiftMask     256
@@ -87,7 +85,7 @@ edit_interface_rep::mouse_click (SI x, SI y) {
   }
   start_x= x;
   start_y= y;
-  send_mouse_grab (this, true);
+  canvas->canvas_grab (true);
 }
 
 bool
@@ -235,39 +233,11 @@ edit_interface_rep::mouse_adjust (SI x, SI y, int mods) {
   x= (SI) (x * magf);
   y= (SI) (y * magf);
   abs_round (x, y);
-#ifdef TAUTEXMACS
-  {
-    // Tau: the menu is described to the page, which shows it where the
-    // pointer is (tau_hooks.cpp, kernel/gui/tau-turn.scm)
-    void tau_popup (string menu, int view);
-    string menu= "texmacs-popup-menu";
-    if ((mods & (ShiftMask + ControlMask)) != 0)
-      menu= "texmacs-alternative-popup-menu";
-    tau_popup (menu, id);
-    return;
-  }
-#endif
-  if (is_nil (popup_win)) {
-    SI wx, wy;
-    ::get_position (get_window (this), wx, wy);
-    widget wid;
-    string menu= "texmacs-popup-menu";
-    if ((mods & (ShiftMask + ControlMask)) != 0)
-      menu= "texmacs-alternative-popup-menu";
-    HOST->menu_widget (this, "(vertical (link " * menu * "))", wid);
-    widget popup_wid= ::popup_widget (wid);
-    popup_win= ::popup_window_widget (popup_wid, "Popup menu");
-#if defined (QTTEXMACS) || defined(AQUATEXMACS) || (defined(VUETEXMACS) || defined(TAUTEXMACS))
-    SI ox, oy, sx, sy;
-    get_position (this, ox, oy);
-    get_scroll_position(this, sx, sy);
-    ox -= sx; oy -= sy;
-#endif
-    set_position (popup_win, wx+ ox+ x, wy+ oy+ y);
-    set_visibility (popup_win, true);
-    send_keyboard_focus (this);
-    send_mouse_grab (popup_wid, true);
-  }
+  // (the host shows it: in Tau the page, under the pointer)
+  string menu= "texmacs-popup-menu";
+  if ((mods & (ShiftMask + ControlMask)) != 0)
+    menu= "texmacs-alternative-popup-menu";
+  HOST->popup_menu (this, menu, x, y);
 }
 
 void
@@ -337,14 +307,14 @@ edit_interface_rep::get_mouse_position () {
 
 void
 edit_interface_rep::set_pointer (string name) {
-  send_mouse_pointer (this, name);
+  canvas->canvas_pointer (name);
 }
 
 void
 edit_interface_rep::set_pointer (
   string curs_name, string mask_name)
 {
-  send_mouse_pointer (this, curs_name, mask_name);
+  canvas->canvas_pointer (curs_name, mask_name);
 }
 
 /******************************************************************************
@@ -595,7 +565,7 @@ edit_interface_rep::mouse_any (string type, SI x, SI y, int mods, time_t t,
 
   bool move_like=
     (type == "move" || type == "dragging-left" || type == "dragging-right");
-  if ((!move_like) || (is_attached (this) && !check_event (MOTION_EVENT)))
+  if ((!move_like) || (canvas->canvas_attached () && !check_event (MOTION_EVENT)))
     update_mouse_loci ();
   if (!is_nil (mouse_ids) && type == "move") {
     notify_change (THE_FREEZE);
@@ -610,11 +580,7 @@ edit_interface_rep::mouse_any (string type, SI x, SI y, int mods, time_t t,
     set_pointer ("XC_top_left_arrow");
   if ((!move_like) && (type != "enter") && (type != "leave"))
     set_input_normal ();
-  if (!is_nil (popup_win) && (type != "leave")) {
-    set_visibility (popup_win, false);
-    destroy_window_widget (popup_win);
-    popup_win= widget ();
-  }
+  if (type != "leave") HOST->close_popup_menu (this);
 
   if (starts (type, "swipe-")) eval ("(" * type * ")");
   if (type == "pinch-start") eval ("(pinch-start)");
@@ -647,18 +613,18 @@ edit_interface_rep::mouse_any (string type, SI x, SI y, int mods, time_t t,
     if (mouse_adjusting && mods > 1) {
       mouse_adjusting = mods;
       mouse_adjust_selection(x, y, mods);
-    } else if (is_attached (this) && check_event (DRAG_EVENT)) return;
+    } else if (canvas->canvas_attached () && check_event (DRAG_EVENT)) return;
     else mouse_drag (x, y);
   }
   if ((type == "release-left" || type == "end-drag-left")) {
     if (!(mouse_adjusting & ShiftMask))
       mouse_select (x, y, mods, type == "end-drag-left");
     mouse_adjusting &= ~mouse_adjusting;
-    send_mouse_grab (this, false);
+    canvas->canvas_grab (false);
   }
 
   if (type == "double-left") {
-    send_mouse_grab (this, false);
+    canvas->canvas_grab (false);
     if (mouse_extra_click (x, y))
       drag_left_reset ();
   }

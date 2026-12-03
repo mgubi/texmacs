@@ -22,7 +22,6 @@
 // nothing: no keyboard tables, no window (docs/tau-design.md, stage F).
 
 class editor_rep;
-class widget;
 
 class editor_host_rep {
 public:
@@ -47,7 +46,8 @@ public:
   virtual void menu_icons (editor_rep* ed, int which, string menu);
   virtual void side_tools (editor_rep* ed, int which, string menu);
   virtual void bottom_tools (editor_rep* ed, int which, string menu);
-  virtual void menu_widget (editor_rep* ed, string menu, widget& w);
+  virtual void popup_menu (editor_rep* ed, string menu, SI x, SI y);
+  virtual void close_popup_menu (editor_rep* ed);   // if it has one
   virtual void set_left_footer (editor_rep* ed, string s);
   virtual void set_right_footer (editor_rep* ed, string s);
   virtual void get_visible (editor_rep* ed, SI& x1, SI& y1, SI& x2, SI& y2);

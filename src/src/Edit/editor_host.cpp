@@ -39,8 +39,9 @@ void editor_host_rep::side_tools (editor_rep* ed, int which, string menu) {
   (void) ed; (void) which; (void) menu; }
 void editor_host_rep::bottom_tools (editor_rep* ed, int which, string menu) {
   (void) ed; (void) which; (void) menu; }
-void editor_host_rep::menu_widget (editor_rep* ed, string menu, widget& w) {
-  (void) ed; (void) menu; (void) w; }
+void editor_host_rep::popup_menu (editor_rep* ed, string menu, SI x, SI y) {
+  (void) ed; (void) menu; (void) x; (void) y; }
+void editor_host_rep::close_popup_menu (editor_rep* ed) { (void) ed; }
 void editor_host_rep::set_left_footer (editor_rep* ed, string s) {
   (void) ed; (void) s; }
 void editor_host_rep::set_right_footer (editor_rep* ed, string s) {

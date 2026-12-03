@@ -11,6 +11,7 @@
 
 #ifndef TM_FRAME_H
 #define TM_FRAME_H
+#include "widget.hpp"
 #include "server.hpp"
 
 class tm_frame_rep: virtual public server_rep {

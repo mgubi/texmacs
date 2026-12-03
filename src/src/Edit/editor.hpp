@@ -13,13 +13,9 @@
 #define EDITOR_H
 #include "typesetter.hpp"
 #include "tree_select.hpp"
-// (the widget of a view: that of Vue in the shell, that of the core of Tau
-// elsewhere; docs/tau-design.md, "The layers", stage G)
-#if defined(VUETEXMACS)
-#  include "Vue/vue_widget.hpp"
-#else
-#  include "Tau/tau_widget.hpp"
-#endif
+// (the editor is the client of a drawing area, which a GUI makes for it;
+// docs/tau-design.md, "The layers", stage G)
+#include "canvas.hpp"
 #include "scheme.hpp"
 #include "editor_host.hpp"
 #include "drd_info.hpp"
@@ -48,9 +44,8 @@ class modification;
 class editor;
 extern bool enable_fastenv;
 
-class editor_rep: public simple_widget_rep {
+class editor_rep: public canvas_client_rep {
 public:
-  widget_rep*  cvw;  // non reference counted canvas widget
   tm_view_rep* mvw;  // master view
 
 protected:
@@ -667,13 +662,13 @@ public:
 template<> void tm_delete<editor_rep> (editor_rep* ptr);
 
 class editor {
-EXTEND_NULL(widget,editor);
+ABSTRACT_NULL(editor);
 public:
   inline bool operator == (editor w) { return rep == w.rep; }
   inline bool operator != (editor w) { return rep != w.rep; }
   friend class editor_rep;
 };
-EXTEND_NULL_CODE(widget,editor);
+ABSTRACT_NULL_CODE(editor);
 
 editor new_editor (editor_buffer buf);
 path the_editor_path ();

@@ -21,7 +21,6 @@
 extern bool typeset_folds;   // Typeset/Bridge/bridge.cpp
 #include "Html_math/html_math.hpp"
 #include "drd_std.hpp"
-#include "message.hpp"
 #include <setjmp.h>
 #include "image_files.hpp"
 #include "iterator.hpp"
@@ -48,13 +47,13 @@ extern bool typeset_folds;   // Typeset/Bridge/bridge.cpp
 ******************************************************************************/
 
 editor_rep::editor_rep ():
-  simple_widget_rep (), cvw (NULL), mvw (NULL),
+  canvas_client_rep (), mvw (NULL),
   drd (std_drd), et (the_et), rp () {
   cout << "TeXmacs] warning, this virtual constructor should never be called\n";
 }
 
 editor_rep::editor_rep (editor_buffer buf2):
-  simple_widget_rep (), cvw (NULL), mvw (NULL), buf (buf2),
+  canvas_client_rep (), mvw (NULL), buf (buf2),
   drd (buf->buf->title, std_drd), et (the_et), rp (buf2->rp) {}
 
 bool
@@ -172,7 +171,7 @@ edit_main_rep::focus_on_this_editor () {
 
 void
 edit_main_rep::notify_page_change () {
-  if (is_attached (this)) send_invalidate_all (this);
+  if (canvas->canvas_attached ()) canvas->canvas_invalidate_all ();
 }
 
 string

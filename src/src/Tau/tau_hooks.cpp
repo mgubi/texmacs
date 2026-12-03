@@ -45,7 +45,8 @@ tau_footer (string side, string text) {
 // panes; where a view in a dialog is, the description of the dialog says.
 void
 tau_view_shown (editor_rep* ed, int place, bool shown) {
-  simple_widget_rep* v= (simple_widget_rep*) ed;
+  simple_widget_rep* v= dynamic_cast<simple_widget_rep*> (ed->canvas);
+  if (v == NULL) return;
   v->shown= shown;
   // (and when it is no longer shown: the other side then sends it nothing)
   if (place > 0) tau_host_view (v->id, place, shown? "shown": "hidden");
@@ -70,6 +71,13 @@ tau_chrome (int which, object menu) {
 void
 tau_popup (string menu, int view) {
   call ("tau-popup", object (menu), object (view));
+}
+
+// the context menu of an editor (Texmacs/Server/tm_editor_host.cpp)
+void
+tau_editor_popup (editor_rep* ed, string menu) {
+  simple_widget_rep* v= dynamic_cast<simple_widget_rep*> (ed->canvas);
+  if (v != NULL) tau_popup (menu, v->id);
 }
 
 // The other side is gone (tau_native.cpp): the documents which are not

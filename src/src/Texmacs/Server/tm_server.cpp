@@ -278,7 +278,7 @@ tm_server_rep::interpose_handler () {
 void
 tm_server_rep::wait_handler (string message, string arg) {
   if (has_current_window ())
-    show_wait_indicator (get_current_editor (), translate (message), arg);
+    show_wait_indicator (editor_widget (get_current_editor ()), translate (message), arg);
   else
     cout << "TeXmacs] Please wait: " << message << " " << arg << "\n";
 }

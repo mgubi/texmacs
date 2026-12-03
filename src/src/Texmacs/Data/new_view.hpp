@@ -19,6 +19,7 @@ array<url> get_all_views ();
 array<url> buffer_to_views (url name);
 editor get_current_editor ();
 editor view_to_editor (url u);
+widget editor_widget (editor ed);  // its drawing area, nil if none
 tree font_debug_info (bool at_mouse);
 tree font_debug_info_of (url name, bool at_mouse);
 tree font_debug_report ();

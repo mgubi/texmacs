@@ -15,7 +15,6 @@
 #include "data_cache.hpp"
 #include "drd_std.hpp"
 #include "drd_mode.hpp"
-#include "message.hpp"
 #include "tree_traverse.hpp"
 #include "tree_search.hpp"
 #include "boot.hpp"
@@ -58,7 +57,6 @@ edit_interface_rep::edit_interface_rep ():
   sh_s (""), sh_mark (0),
   pre_edit_skip (false), pre_edit_acc (""),
   pre_edit_s (""), pre_edit_mark (0),
-  popup_win (),
   message_l (""), message_r (""), last_l (""), last_r (""),
   zoomf (get_zoom (this, buf)),
   magf (zoomf / std_shrinkf),
@@ -180,7 +178,7 @@ edit_interface_rep::set_zoom_factor (double zoom) {
 
 void
 edit_interface_rep::invalidate (SI x1, SI y1, SI x2, SI y2) {
-  send_invalidate (this, (SI) floor (x1*magf), (SI) floor (y1*magf),
+  canvas->canvas_invalidate ((SI) floor (x1*magf), (SI) floor (y1*magf),
                          (SI) ceil  (x2*magf), (SI) ceil  (y2*magf));
 }
 
@@ -195,7 +193,7 @@ edit_interface_rep::invalidate (rectangles rs) {
 
 void
 edit_interface_rep::invalidate_all () {
-  send_invalidate_all (this);
+  canvas->canvas_invalidate_all ();
 }
 
 rectangle
@@ -245,8 +243,7 @@ scrollbar_width () {
 SI
 edit_interface_rep::get_window_width () {
   SI w, h;
-  widget me= ::get_canvas (widget (cvw));
-  ::get_size (me, w, h);
+  canvas->canvas_size (w, h);
   bool sb= (get_init_string (SCROLL_BARS) != "false");
   if (full_screen) {
     string medium= get_init_string (PAGE_MEDIUM);
@@ -262,8 +259,7 @@ edit_interface_rep::get_window_width () {
 SI
 edit_interface_rep::get_window_height () {
   SI w, h;
-  widget me= ::get_canvas (widget (cvw));
-  ::get_size (me, w, h);
+  canvas->canvas_size (w, h);
 #if defined(QTTEXMACS) && !defined(Q_OS_MAC) && (QT_VERSION < 0x050000)
   h= (SI) (h / retina_zoom);
 #endif
@@ -273,30 +269,28 @@ edit_interface_rep::get_window_height () {
 SI
 edit_interface_rep::get_window_x () {
   SI wx, wy;
-  ::get_position (get_window (this), wx, wy);
+  canvas->window_position (wx, wy);
   return wx;
 }
 
 SI
 edit_interface_rep::get_window_y () {
   SI wx, wy;
-  ::get_position (get_window (this), wx, wy);
+  canvas->window_position (wx, wy);
   return wy;
 }
 
 SI
 edit_interface_rep::get_canvas_x () {
   SI ox, oy;
-  widget me= ::get_canvas (widget (cvw));
-  ::get_position (me, ox, oy);
+  canvas->canvas_position (ox, oy);
   return ox;
 }
 
 SI
 edit_interface_rep::get_canvas_y () {
   SI ox, oy;
-  widget me= ::get_canvas (widget (cvw));
-  ::get_position (me, ox, oy);
+  canvas->canvas_position (ox, oy);
   return oy;
 }
 
@@ -410,7 +404,7 @@ edit_interface_rep::cursor_visible () {
                 else             my= y1 + ((vy2 - vy1) >> 1);
               }
               scroll_to (mx, my);
-              send_invalidate_all (this);
+              canvas->canvas_invalidate_all ();
               return;
             }
           }
@@ -420,7 +414,7 @@ edit_interface_rep::cursor_visible () {
 
     if (must_update) {
       scroll_to (cu->ox, cu->oy);
-      send_invalidate_all (this);
+      canvas->canvas_invalidate_all ();
     }
   }
   else {
@@ -496,7 +490,7 @@ edit_interface_rep::selection_visible () {
     SI new_y = vyc+ ((extra)? (my*dy)/extra: dy);
     //end change
     scroll_to (new_x, new_y);
-    send_invalidate_all (this);
+    canvas->canvas_invalidate_all ();
     SI old_vx1= vx1, old_vy1= vy1;
     update_visible ();
     end_x += vx1- old_vx1;
@@ -758,7 +752,7 @@ int
 edit_interface_rep::idle_time (int event_type) {
   if (env_change == 0 &&
       got_focus &&
-      (!query_invalid (this)) &&
+      (!canvas->canvas_invalid ()) &&
       (!check_event (event_type)))
     return texmacs_time () - last_change;
   else return 0;
@@ -899,7 +893,7 @@ edit_interface_rep::zoom_anchor_keep () {
   SI cx= cu->ox + zoom_anchor_dx, cy= cu->oy + zoom_anchor_dy;
   if (cx == (vx1 + vx2) / 2 && cy == (vy1 + vy2) / 2) return;
   scroll_to (cx, cy);
-  send_invalidate_all (this);
+  canvas->canvas_invalidate_all ();
   update_visible ();
 }
 
@@ -1037,7 +1031,7 @@ edit_interface_rep::apply_changes () {
   // (under -headless the window is a stand-in, to which the view is not
   // attached: the zoom of the window is the document's all the same, but
   // the stand-in has no size for an automatic page)
-  bool attached= is_attached (this);
+  bool attached= canvas->canvas_attached ();
   if ((attached || headless_mode) && HOST->has_current_window ()) {
     tree new_zoom= as_string (zoomf);
     tree old_zoom= get_init_value (ZOOM_FACTOR);
@@ -1046,7 +1040,7 @@ edit_interface_rep::apply_changes () {
       // and the picture were made at the zoom in between
       if (zoom_waiting) {
         notify_change (THE_EXTENTS);
-        send_invalidate_all (this);
+        canvas->canvas_invalidate_all ();
       }
       zoom_waiting= false;
     }
@@ -1056,7 +1050,7 @@ edit_interface_rep::apply_changes () {
         zoom_waiting= true;
         zoom_shown= zoomf;
         notify_change (THE_EXTENTS);
-        send_invalidate_all (this);
+        canvas->canvas_invalidate_all ();
       }
     }
     else {
@@ -1072,8 +1066,7 @@ edit_interface_rep::apply_changes () {
         !zoom_waiting)
     {
       SI wx, wy;
-      if (cvw == NULL) ::get_size (get_window (this), wx, wy);
-      else ::get_size (widget (cvw), wx, wy);
+      canvas->window_size (wx, wy);
       // The size of the widget of a window is that of the whole window,
       // with its menu bar, tool bars and footer (Qt and Vue): a page which
       // follows it is taller than what is seen by the height of those,
@@ -1081,12 +1074,9 @@ edit_interface_rep::apply_changes () {
       // a tool bar is shown or hidden. The page follows the canvas, which
       // is what is seen (the editor is told when its size changes); a
       // widget without a canvas of its own keeps its size.
-      if (cvw != NULL) {
-        widget cv= ::get_canvas (widget (cvw));
-        SI cw= 0, ch= 0;
-        if (!is_nil (cv)) ::get_size (cv, cw, ch);
-        if (cw > 0 && ch > 0) { wx= cw; wy= ch; }
-      }
+      SI cw= 0, ch= 0;
+      canvas->canvas_size (cw, ch);
+      if (cw > 0 && ch > 0) { wx= cw; wy= ch; }
       if (get_init_string (SCROLL_BARS) == "false") sb= 0;
       if (HOST->in_full_screen_mode ()) sb= 0;
       if (sb) wx -= scrollbar_width();
@@ -1116,7 +1106,7 @@ edit_interface_rep::apply_changes () {
 
   // window decorations (menu bar, icon bars, footer)
   int wb= 2;
-  if (is_attached (this)) {
+  if (canvas->canvas_attached ()) {
     string val= get_init_string (WINDOW_BARS);
     if (val == "auto") wb= 2;
     else if (val == "false") wb= 0;
@@ -1241,8 +1231,7 @@ edit_interface_rep::apply_changes () {
     abs_round (ex1, ey1);
     abs_round (ex2, ey2);
     SI w, h;
-    widget me= ::get_canvas (widget (cvw));
-    ::get_size (me, w, h);
+    canvas->canvas_size (w, h);
 #if defined(X11TEXMACS) || defined(QTWKTEXMACS) || defined(SDLTEXMACS) || (defined(VUETEXMACS) || defined(TAUTEXMACS))
     w -= 2*PIXEL;
     h -= 2*PIXEL;
@@ -1322,7 +1311,7 @@ edit_interface_rep::apply_changes () {
     oc= copy (cu);
    
     // set hot spot in the gui
-    send_cursor (this, (SI) floor (cu->ox * magf),
+    canvas->canvas_cursor ((SI) floor (cu->ox * magf),
                        (SI) floor (cu->oy * magf));
 
     path sp= selection_get_cursor_path ();
@@ -1527,7 +1516,7 @@ edit_interface_rep::apply_changes () {
   
   // cout << "Handling environment changes\n";
   if ((env_change & THE_ENVIRONMENT) || zoomed)
-    send_invalidate_all (this);
+    canvas->canvas_invalidate_all ();
 
   // cout << "Handling menus\n";
   if (env_change & THE_MENUS)
@@ -1552,7 +1541,7 @@ edit_interface_rep::apply_pending_changes () {
   // which the view is never attached: apply the changes all the same,
   // but only to a view in a window (with-buffer makes views without)
   if (applying_changes > 0 || !HOST->has_current_window () ||
-      (!headless_mode && !is_attached (this)))
+      (!headless_mode && !canvas->canvas_attached ()))
     return;
   // at once: a zoom which waits for more steps (zoom_defers) is laid out,
   // also when nothing else changed (apply_changes would do nothing)
@@ -1593,7 +1582,7 @@ edit_interface_rep::full_screen_mode (bool flag) {
   // (now, not at the next apply_changes: the informative flags of this
   // view are hidden in presentation mode, see typeset_preamble)
   init_env ("full-screen-mode", string (full_screen? "true": "false"));
-  send_invalidate_all (this);
+  canvas->canvas_invalidate_all ();
 }
 
 void
@@ -1620,9 +1609,8 @@ edit_interface_rep::cancel_menu_action () {
 rectangle
 edit_interface_rep::get_window_extents () {
   SI ox, oy, w, h;
-  widget me= ::get_canvas (widget (cvw));
-  ::get_position (me, ox, oy);
-  ::get_size (me, w, h);
+  canvas->canvas_position (ox, oy);
+  canvas->canvas_size (w, h);
   SI vx1, vy1, vx2, vy2;
   HOST->get_visible (this, vx1, vy1, vx2, vy2);
   ox -= vx1; oy -= vy2;

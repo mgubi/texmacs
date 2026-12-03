@@ -273,7 +273,7 @@ tm_frame_rep::set_window_zoom_factor (double zoom) {
   // two coordinates)
   double old_zoom= get_window_zoom_factor ();
   SI x1, y1, x2, y2;
-  ::get_extents (get_current_editor (), x1, y1, x2, y2);
+  ::get_extents (editor_widget (get_current_editor ()), x1, y1, x2, y2);
   double far= 0.0;
   SI ext[4]= { x1, y1, x2, y2 };
   for (int i=0; i<4; i++) {
@@ -285,7 +285,7 @@ tm_frame_rep::set_window_zoom_factor (double zoom) {
     if (zoom > most) zoom= most;
   }
   set_place_zoom (current_place (), retina_zoom * zoom);
-  ::set_zoom_factor (get_current_editor (), retina_zoom * zoom);
+  ::set_zoom_factor (editor_widget (get_current_editor ()), retina_zoom * zoom);
 }
 
 double
@@ -296,7 +296,7 @@ tm_frame_rep::get_window_zoom_factor () {
 
 void
 tm_frame_rep::get_visible (SI& x1, SI& y1, SI& x2, SI& y2) {
-  get_visible_part (get_current_editor (), x1, y1, x2, y2);
+  get_visible_part (editor_widget (get_current_editor ()), x1, y1, x2, y2);
 }
 
 void
@@ -307,22 +307,22 @@ tm_frame_rep::set_scrollbars (int sb) {
 
 void
 tm_frame_rep::scroll_where (SI& x, SI& y) {
-  get_scroll_position (get_current_editor (), x, y);
+  get_scroll_position (editor_widget (get_current_editor ()), x, y);
 }
 
 void
 tm_frame_rep::scroll_to (SI x, SI y) {
-  set_scroll_position (get_current_editor (), x, y);
+  set_scroll_position (editor_widget (get_current_editor ()), x, y);
 }
 
 void
 tm_frame_rep::get_extents (SI& x1, SI& y1, SI& x2, SI& y2) {
-  ::get_extents (get_current_editor (), x1, y1, x2, y2);
+  ::get_extents (editor_widget (get_current_editor ()), x1, y1, x2, y2);
 }
 
 void
 tm_frame_rep::set_extents (SI x1, SI y1, SI x2, SI y2) {
-  ::set_extents (get_current_editor (), x1, y1, x2, y2);
+  ::set_extents (editor_widget (get_current_editor ()), x1, y1, x2, y2);
 }
 
 void

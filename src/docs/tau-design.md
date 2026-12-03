@@ -2023,6 +2023,23 @@ default host does nothing. `Edit/` no longer includes `server.hpp`, nor
 calls `get_server`, `get_current_editor` or `buffer_to_windows`; it now
 includes `scheme.hpp` itself (the calls to Scheme of the editor, stage J).
 
+**The editor is no widget (stage G).** The editor is the client of a
+drawing area (`Edit/canvas.hpp`, L3): `canvas_client_rep` has the
+`handle_` methods which a GUI calls, and `canvas_host_rep` what the client
+asks of its area (invalidate, keyboard focus, mouse grab and pointer, the
+cursor of the input methods, the sizes and positions of the canvas and of
+its window, whether it is shown). A GUI makes the area from its simple
+widget: `canvas_widget_rep<W>` (`Graphics/Gui/canvas_widget.hpp`, L4)
+passes the `handle_` calls to the client and answers it with the widget
+messages which the editor used to send to itself, so the widgets of Tau and
+of Vue did not change; each provides `canvas_widget (client)`. The widget
+holds a reference to its client; each forgets the other when the widget
+goes. A view keeps its editor and its area (`tm_view_rep::cv`), which is
+what goes into a window. The box widget of the dialogs (`tm_button.cpp`)
+is a client too. The context menu of an editor is shown by its host
+(`popup_menu`: in Tau the page shows it). `Edit/` no longer includes the
+widgets of Tau or Vue, nor `widget.hpp`, `message.hpp` or `window.hpp`.
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.

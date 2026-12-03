@@ -28,7 +28,8 @@ tau_view_number_tm (tmscm place) {
   TMSCM_ASSERT (tmscm_is_int (place), place, TMSCM_ARG1, "tau-view-number");
   tm_view vw= place_view (tmscm_to_int (place));
   if (vw == NULL) return bool_to_tmscm (false);
-  simple_widget_rep* v= (simple_widget_rep*) vw->ed.operator -> ();
+  simple_widget_rep* v= dynamic_cast<simple_widget_rep*> (vw->cv.rep);
+  if (v == NULL) return bool_to_tmscm (false);
   return int_to_tmscm (v->id);
 }
 

@@ -109,6 +109,7 @@ Edit/Process/edit_process.cpp
 Edit/Replace/edit_search.cpp
 Edit/Replace/edit_select.cpp
 Edit/Replace/edit_spell.cpp
+Edit/canvas.cpp
 Edit/editor_host.cpp
 Graphics/Bitmap_fonts/bitmap_font.cpp
 Graphics/Bitmap_fonts/glyph.cpp

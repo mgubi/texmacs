@@ -15,21 +15,7 @@
 #include "tm_frame.hpp"
 #include "tm_buffer.hpp"
 #include "message.hpp"
-#ifdef AQUATEXMACS
-#  include "NS/ns_simple_widget.h"
-#else
-#  if defined(QTTEXMACS) && !defined(QTWKTEXMACS)
-#    include "Qt/qt_simple_widget.hpp"
-#  else
-#    if defined(VUETEXMACS)
-#      include "Vue/vue_widget.hpp"
-#    elif defined(TAUTEXMACS)
-#      include "Tau/tau_widget.hpp"
-#    else
-#      include "Widkit/simple_wk_widget.hpp"
-#    endif
-#  endif
-#endif
+#include "canvas_widget.hpp"
 
 /******************************************************************************
 * Getting extents of a typesetted tree
@@ -112,7 +98,7 @@ tree_extents (tree doc) {
 class box_widget_rep;
 static box_widget_rep* current_box_widget= NULL;
 
-class box_widget_rep: public simple_widget_rep {
+class box_widget_rep: public canvas_client_rep {
   box        b;
   color      bg;
   bool       transparent;
@@ -138,7 +124,7 @@ public:
 
 box_widget_rep::box_widget_rep
   (box b2, color bg2, bool trans2, double zoom, SI dw2, SI dh2):
-    simple_widget_rep (), b (b2),
+    canvas_client_rep (), b (b2),
     bg (bg2), transparent (trans2),
     zoomf (zoom), magf (zoom / std_shrinkf),
     dw (dw2+2*PIXEL), dh (dh2+2*PIXEL),
@@ -184,7 +170,7 @@ box_broadcast (string msg) {
   if (current_box_widget != NULL) {
     current_box_widget->b->broadcast (msg, current_box_widget->rs);
     if (N(current_box_widget->rs) > 0)
-      send_invalidate_all (current_box_widget);
+      current_box_widget->canvas->canvas_invalidate_all ();
   }
 }
 
@@ -227,7 +213,7 @@ box_widget_rep::handle_mouse (string kind, SI x, SI y, int m, time_t t,
   }
 
   if (N(rs) > 0) {
-    send_invalidate_all (this);
+    canvas->canvas_invalidate_all ();
     //while (!is_nil (rs)) {
     //  send_invalidate (rs->item->x1-pixel, rs->item->y1-pixel,
     //                   rs->item->x2+pixel, rs->item->y2+pixel);
@@ -249,7 +235,7 @@ box_widget (box b, bool tr) {
   else if (tm_style_sheet == "") zoom *= 2;
   else zoom *= retina_scale;
 #endif
-  return widget (tm_new<box_widget_rep> (b, col, tr, zoom, 3*PIXEL, 3*PIXEL));
+  return canvas_widget (tm_new<box_widget_rep> (b, col, tr, zoom, 3*PIXEL, 3*PIXEL));
 }
 
 widget
@@ -336,7 +322,7 @@ texmacs_output_widget (tree doc, tree style) {
 #else
   double zoom= (retina_zoom == 2? 1.0: 1.2);
 #endif
-  return widget (tm_new<box_widget_rep> (b, col, false, zoom, 0, 0));
+  return canvas_widget (tm_new<box_widget_rep> (b, col, false, zoom, 0, 0));
 }
 
 array<SI>
@@ -348,7 +334,9 @@ get_texmacs_widget_size (widget wid) {
 #endif
   array<SI> ret;
   SI w, h;
-  ((simple_widget_rep*) wid.rep)->handle_get_size_hint (w, h);
+  canvas_host_rep* host= dynamic_cast<canvas_host_rep*> (wid.rep);
+  if (host == NULL || host->canvas_client () == NULL) w= h= 0;
+  else host->canvas_client ()->handle_get_size_hint (w, h);
   ret << w << h;
   return ret;
 }

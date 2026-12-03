@@ -12,6 +12,7 @@
 
 #include "config.h"
 #include "vue_widget.hpp"
+#include "canvas_widget.hpp"
 #include "blackbox.hpp"
 #include "array.hpp"
 #include "message.hpp"
@@ -8813,3 +8814,12 @@ void destroy_window_widget (widget w) {
 }
 // destroys a window as created by the above routines
 
+
+/******************************************************************************
+* The drawing area of a client (an editor, a box of a dialog)
+******************************************************************************/
+
+widget
+canvas_widget (canvas_client_rep* client) {
+  return tm_new<canvas_widget_rep<vue_simple_widget_rep> > (client);
+}

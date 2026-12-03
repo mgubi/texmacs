@@ -181,7 +181,7 @@ switch_to_window (url new_w) {
     tm_view new_vw = concrete_view (new_u);
     if (new_vw != NULL) {
       new_vw->ed->resume ();
-      send_keyboard_focus (new_vw->ed);
+      send_keyboard_focus (new_vw->cv);
     }
   }
 }

@@ -11,6 +11,7 @@
 
 #include "Tau/tau_widget.hpp"
 #include "Tau/tau_host.hpp"
+#include "canvas_widget.hpp"
 #include "hashmap.hpp"
 #include "MuPDF/mupdf_picture.hpp"
 #include "iterator.hpp"
@@ -456,4 +457,13 @@ simple_widget_rep::handle_clear (renderer ren, SI x1, SI y1, SI x2, SI y2) {
 void
 simple_widget_rep::handle_repaint (renderer ren, SI x1, SI y1, SI x2, SI y2) {
   (void) ren; (void) x1; (void) y1; (void) x2; (void) y2;
+}
+
+/******************************************************************************
+* The drawing area of a client (an editor, a box of a dialog)
+******************************************************************************/
+
+widget
+canvas_widget (canvas_client_rep* client) {
+  return tm_new<canvas_widget_rep<simple_widget_rep> > (client);
 }

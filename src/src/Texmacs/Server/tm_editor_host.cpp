@@ -17,6 +17,17 @@
 #include "tm_server.hpp"
 #include "tm_window.hpp"
 #include "editor_host.hpp"
+#include "canvas_widget.hpp"
+#include "window.hpp"
+
+#ifdef TAUTEXMACS
+// the page of Tau shows the menu, under the pointer (Tau/tau_hooks.cpp)
+void tau_editor_popup (editor_rep* ed, string menu);
+#endif
+
+// the context menu of an editor, as a window of the GUI
+static widget      popup_win;
+static editor_rep* popup_editor= NULL;
 
 static inline editor_rep*
 as_rep (editor ed) {
@@ -62,8 +73,37 @@ public:
     IN_VIEW (ed, side_tools (which, menu)); }
   void bottom_tools (editor_rep* ed, int which, string menu) {
     IN_VIEW (ed, bottom_tools (which, menu)); }
-  void menu_widget (editor_rep* ed, string menu, widget& w) {
-    IN_VIEW (ed, menu_widget (menu, w)); }
+  void popup_menu (editor_rep* ed, string menu, SI x, SI y) {
+#ifdef TAUTEXMACS
+    (void) x; (void) y;
+    tau_editor_popup (ed, menu);
+#else
+    if (!is_nil (popup_win)) return;
+    widget me= canvas_widget_of (ed);
+    if (is_nil (me)) return;
+    SI wx, wy;
+    ed->canvas->window_position (wx, wy);
+    widget wid;
+    IN_VIEW (ed, menu_widget ("(vertical (link " * menu * "))", wid));
+    widget popup_wid= ::popup_widget (wid);
+    popup_win= ::popup_window_widget (popup_wid, "Popup menu");
+    popup_editor= ed;
+    SI ox, oy, sx, sy;
+    ::get_position (me, ox, oy);
+    ::get_scroll_position (me, sx, sy);
+    ox -= sx; oy -= sy;
+    set_position (popup_win, wx+ ox+ x, wy+ oy+ y);
+    set_visibility (popup_win, true);
+    send_keyboard_focus (me);
+    send_mouse_grab (popup_wid, true);
+#endif
+  }
+  void close_popup_menu (editor_rep* ed) {
+    if (is_nil (popup_win) || ed != popup_editor) return;
+    set_visibility (popup_win, false);
+    destroy_window_widget (popup_win);
+    popup_win= widget ();
+    popup_editor= NULL; }
   void set_left_footer (editor_rep* ed, string s) {
     IN_VIEW (ed, set_left_footer (s)); }
   void set_right_footer (editor_rep* ed, string s) {
