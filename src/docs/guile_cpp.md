@@ -222,10 +222,11 @@ added or found unnecessary, and what remains of the standard library
 
 ## Open problems
 
-- No CMake build, no Windows. In the browser: the Scheme values of C++ in
-  memory (above) cost 25 to 45% on pure Scheme code; the hot paths (the VM
-  loop, the accessors) could keep raw values where nothing allocates. No CI
-  or published page with guile_cpp.
+- No CMake build, no Windows. In the browser, pure Scheme code on lists,
+  strings and hash tables is still 15 to 40% slower than before the values
+  of C++ were kept in memory (above), mostly the collections inside long
+  calls, which halve the memory. No CI of the browser build and no
+  published page with guile_cpp.
 - `(debug-enable 'debug)` only with `DEBUG_ON` (the Guile backend sets it
   always): the evaluator then records the calls of subrs, which slows it
   down, and guile_cpp reads the stack of an error without it. A tail call
