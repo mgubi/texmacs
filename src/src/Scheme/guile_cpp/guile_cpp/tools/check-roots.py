@@ -114,8 +114,9 @@ for f in files:
 # which may allocate, run Scheme or throw (the names below: the allocators,
 # cons/list/make_..., call/apply/eval, the errors, sync_gc, which comes before
 # them, the slow paths of the VM); a block which ends with a jump (DISPATCH,
-# return, goto, continue, break, throw, an error: its last statement at
-# its own level, not one of a nested block) does not reach the later uses
+# return, goto, throw, an error: its last statement at its own level, not one
+# of a nested block, nor under a condition; break and continue go on after the
+# switch or the loop) does not reach the later uses
 # and is skipped, but for its condition, before its brace. The line of such a call is listed, unless it says "not a root:"
 # (the value is kept elsewhere meanwhile, say why). A heuristic: a call
 # through another name is not seen, nor a loop which brings a use before the
@@ -127,7 +128,6 @@ rawdecl_scm=re.compile(r'\bRawSCM\s+([A-Za-z_]\w*\s*(?:\([^;]*?\)|\{[^;]*?\}|=[^
 for f in files:
     lines=open(f).read().split('\n')
     code=[l.split('//')[0] for l in lines]
-    # the blocks: (first line, last line), and whether they end with a jump
     # the blocks: (line, column) of their braces, and whether their last
     # statement at their own level (not one of a nested block) is a jump
     stack=[]; dead=[]
@@ -147,6 +147,13 @@ for f in files:
                 if body.endswith('}') or not body: continue
                 k=body.rfind(';')
                 stmt=body[body.rfind(';',0,k)+1:k+1] if k>=0 else body
+                # a jump under a condition (if/while/for/else, a case label)
+                # may not be taken, and break/continue go on after a switch or
+                # a loop: such a block does not end with a jump
+                st=stmt.strip()
+                if re.match(r'(if|while|for|else|do|case\b|default\b)', st) or \
+                   re.search(r'\b(break|continue)\b', st):
+                    continue
                 if jump.search(stmt): dead.append((b,bc,n,col))
     def live(k,u):
         # the text of line k which runs on a path to the use at line u: the

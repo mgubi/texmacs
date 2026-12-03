@@ -57,3 +57,24 @@ SCM f4(VM& v, SCM* stk, size_t sp) {
     use(c);
     return SCM_EOL;
 }
+
+// (an audit: a block whose last statement is a conditional jump, a break or a
+// continue may go on to the later uses)
+SCM f5(VM& v, SCM* stk, size_t sp, int k, bool x) {
+    RawSCM a (stk[sp - 1]);
+    if (a.is_fixnum()) { sync_gc(); if (cond()) return SCM_EOL; }  // bad: conditional return, one line
+    use(a);
+    RawSCM b (stk[sp - 2]);
+    switch (k) { case 1: stk[sp] = v.cons(stk[sp], SCM_EOL); break; }  // bad: break leaves the switch
+    use(b);
+    RawSCM c (stk[sp - 3]);
+    for (int i = 0; i < 3; i++) { stk[sp] = v.cons(stk[sp], SCM_EOL); continue; }  // bad: the loop goes on
+    use(c);
+    RawSCM d (stk[sp - 4]);
+    if (x) {
+        sync_gc();  // bad: conditional return, multi-line
+        if (cond()) return SCM_EOL;
+    }
+    use(d);
+    return SCM_EOL;
+}
