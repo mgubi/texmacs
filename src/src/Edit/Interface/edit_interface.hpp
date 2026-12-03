@@ -223,13 +223,11 @@ public:
   void update_focus_loci ();
 
   /* the footer */
-  tree compute_text_footer (tree st);
-  tree compute_operation_footer (tree st);
-  tree compute_compound_footer (tree t, path p);
+  tree footer_node (tree st, int l);
   bool set_latex_footer (tree st);
   bool set_hybrid_footer (tree st);
   void set_left_footer (tree l);
-  void append_left_footer (tree& l, string env_var);
+  void footer_var (tree& ctx, string var);
   void set_left_footer ();
   void set_right_footer (tree r);
   void set_right_footer ();

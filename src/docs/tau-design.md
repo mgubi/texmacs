@@ -2040,6 +2040,23 @@ is a client too. The context menu of an editor is shown by its host
 (`popup_menu`: in Tau the page shows it). `Edit/` no longer includes the
 widgets of Tau or Vue, nor `widget.hpp`, `message.hpp` or `window.hpp`.
 
+**The text of the footer in Scheme (stage H1).** The editor gathers what
+the footer shows and Scheme says it (`kernel/texmacs/tm-footer.scm`). For
+the left side the context is the environment at the cursor: each variable
+with its value and its initial value, the size, the main font family, and
+the state of the connection in a session. `footer-left-text` keeps the
+text of the last context and runs `footer-hook` each time, as before. For
+the right side it is the nodes around the cursor as far as the focus (the
+label, the name in the DRD, the place of the cursor, the node itself) and
+the node of the cursor, or the character before it with the name of its
+emoji. `footer-right-text` composes it each time. The words are those of
+the C++ they replace: the footers at every position of the cursor in
+seven documents (the samples of `tests/documents` and one with most of the
+primitives) are the same before and after. In the native core the new
+part costs about 35 µs per update of the footer; `footer-hook`, which ran
+before as well, costs about 220 µs. The footers of the LaTeX and hybrid
+commands are still in C++, as messages.
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.
