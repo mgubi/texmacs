@@ -30,18 +30,19 @@ SCM VM::list_n(const SCM* elts, size_t n) {
 
 int64_t scm_ilength(SCM lst) {
     // Floyd's cycle-finding algorithm
+    // (TeXmacs: RawSCM, value.hpp: nothing allocates)
     int64_t n = 0;
-    SCM slow = lst;
-    SCM fast = lst;
-    while (is_pair(fast)) {
-        fast = cdr(fast);
+    RawSCM slow (lst);
+    RawSCM fast (lst);
+    while (fast.is(ObjTag::Pair)) {
+        fast = raw_cdr(fast);
         ++n;
-        if (!is_pair(fast)) {
+        if (!fast.is(ObjTag::Pair)) {
             return fast.is_null() ? n : -1;
         }
-        fast = cdr(fast);
+        fast = raw_cdr(fast);
         ++n;
-        slow = cdr(slow);
+        slow = raw_cdr(slow);
         if (slow == fast) return -1; // circular
     }
     return fast.is_null() ? n : -1;

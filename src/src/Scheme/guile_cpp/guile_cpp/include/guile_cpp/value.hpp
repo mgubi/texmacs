@@ -11,6 +11,7 @@
 namespace guile {
 
 struct Obj;
+enum class ObjTag : uint16_t;
 
 // ============================================================================
 // 64-bit Tagged Value Representation (SCM)
@@ -43,6 +44,8 @@ inline void scm_escape (const void* p) noexcept { asm volatile ("" :: "r" (p)); 
 #define GUILE_CPP_SCM_ESCAPE {}
 #endif
 
+struct RawSCM;
+
 struct SCM {
     uint64_t bits = 0;
 
@@ -55,6 +58,9 @@ struct SCM {
     constexpr SCM() noexcept = default;
     explicit constexpr SCM(uint64_t b) noexcept : bits(b) {}
 #endif
+
+    // (the bits of a RawSCM, below: no temporary SCM, so nothing in memory)
+    inline SCM& operator=(const RawSCM& r) noexcept;
 
     constexpr bool operator==(const SCM& o) const noexcept { return bits == o.bits; }
     constexpr bool operator!=(const SCM& o) const noexcept { return bits != o.bits; }
@@ -124,6 +130,63 @@ constexpr SCM SCM_UNBOUND     = SCM(SCM::TAG_UNBOUND);
 constexpr SCM SCM_ELISP_NIL   = SCM(SCM::TAG_ELISP_NIL);
 
 // ============================================================================
+// RawSCM (TeXmacs): a Scheme value which the collector does not see
+// ============================================================================
+// Under __EMSCRIPTEN__ each SCM is kept in memory (above), which costs a
+// store and an escape at each copy and a load after it: the hot paths (the
+// loop of the bytecode VM, the walks of lists...) pay it at each value they
+// look at. A RawSCM is the same 64 bits as a plain value, in a local of
+// WebAssembly (natively the same code as SCM): the scan of the stack does
+// not see it. The rule: a RawSCM may hold a value only while
+// - nothing can collect between its production and its last use: no
+//   allocation, no call into Scheme, no error or throw (an error allocates
+//   its arguments), no call of a function which may do one of these; or
+// - the value is also kept where the collector sees it for that time: a slot
+//   of the VM stack below its synchronized depth (sync_gc), an SCM in
+//   memory, a field of an object so kept, which nothing changes meanwhile;
+//   or it has no object (a fixnum, a character, a constant).
+// Before such a call, it is converted to an SCM (scm ()) or read again from
+// its rooted slot. See the README ("Roots", "WebAssembly");
+// tools/check-roots.py lists the RawSCM locals which reach a call which may
+// allocate. Natively nothing changes: the registers and the stack are
+// scanned.
+struct RawSCM {
+    uint64_t bits;
+
+    RawSCM() noexcept = default;
+    explicit constexpr RawSCM(uint64_t b) noexcept : bits(b) {}
+    explicit constexpr RawSCM(const SCM& x) noexcept : bits(x.bits) {}
+    // (into memory: an SCM which the collector sees)
+    SCM scm() const noexcept { return SCM(bits); }
+
+    constexpr bool operator==(RawSCM o) const noexcept { return bits == o.bits; }
+    constexpr bool operator!=(RawSCM o) const noexcept { return bits != o.bits; }
+
+    static constexpr RawSCM from_bool(bool b) noexcept {
+        return RawSCM(b ? SCM::TAG_BOOL_T : SCM::TAG_BOOL_F);
+    }
+    static constexpr RawSCM from_fixnum(int64_t v) noexcept {
+        return RawSCM((static_cast<uint64_t>(v) << 2) | 2ULL);
+    }
+    static inline RawSCM from_obj(const void* p) noexcept {
+        return RawSCM(reinterpret_cast<uint64_t>(p));
+    }
+
+    constexpr bool is_heap() const noexcept { return bits != 0 && (bits & 7ULL) == 0; }
+    constexpr bool is_fixnum() const noexcept { return (bits & 3ULL) == 2ULL; }
+    constexpr bool is_false() const noexcept { return bits == SCM::TAG_BOOL_F; }
+    constexpr bool is_true() const noexcept { return bits != SCM::TAG_BOOL_F; }
+    constexpr bool is_null() const noexcept { return bits == SCM::TAG_EOL; }
+    constexpr bool is_undefined() const noexcept { return bits == SCM::TAG_UNDEFINED; }
+    constexpr int64_t to_fixnum() const noexcept { return static_cast<int64_t>(bits) >> 2; }
+    inline Obj* to_obj() const noexcept { return reinterpret_cast<Obj*>(bits); }
+    // a heap object of tag t (is (ObjTag::Pair) for is_pair...)
+    inline bool is(ObjTag t) const noexcept;
+};
+
+inline SCM& SCM::operator=(const RawSCM& r) noexcept { bits = r.bits; return *this; }
+
+// ============================================================================
 // Heap Object Tags
 // ============================================================================
 
@@ -189,7 +252,7 @@ struct alignas(8) Obj {
 };
 
 template <typename T>
-inline bool is_a(SCM x, ObjTag t) noexcept {
+inline bool is_a(const SCM& x, ObjTag t) noexcept {
     return x.is_heap() && x.to_obj()->tag == t;
 }
 
@@ -224,12 +287,19 @@ using obj_ptr = T*;
 #endif
 
 template <typename T>
-inline T* obj_raw(SCM x) noexcept {
+inline T* obj_raw(const SCM& x) noexcept {
     return static_cast<T*>(x.to_obj());  // (not a root: obj_raw itself)
 }
 
 template <typename T>
-inline obj_ptr<T> as_obj(SCM x) noexcept {
+inline T* obj_raw(RawSCM x) noexcept {
+    return static_cast<T*>(x.to_obj());  // (not a root: obj_raw itself)
+}
+
+inline bool RawSCM::is(ObjTag t) const noexcept { return is_heap() && to_obj()->tag == t; }
+
+template <typename T>
+inline obj_ptr<T> as_obj(const SCM& x) noexcept {
     return static_cast<T*>(x.to_obj());  // (not a root: as_obj itself)
 }
 
@@ -240,16 +310,20 @@ inline obj_ptr<T> as_obj(SCM x) noexcept {
 struct PairObj : Obj {
     SCM car;
     SCM cdr;
-    PairObj(SCM a, SCM d) noexcept : Obj(ObjTag::Pair), car(a), cdr(d) {}
+    PairObj(const SCM& a, const SCM& d) noexcept : Obj(ObjTag::Pair), car(a), cdr(d) {}
 };
+
+// (the car and cdr of a pair as RawSCM, see above)
+inline RawSCM raw_car(RawSCM x) noexcept { return RawSCM(obj_raw<PairObj>(x)->car); }
+inline RawSCM raw_cdr(RawSCM x) noexcept { return RawSCM(obj_raw<PairObj>(x)->cdr); }
 
 struct SymbolObj;
 struct StringObj;
 
 using RawSubrFn = SCM(*)(const SCM* args, size_t nargs);
 
-inline bool is_pair(SCM x) noexcept { return is_a<PairObj>(x, ObjTag::Pair); }
-inline bool is_symbol(SCM x) noexcept { return is_a<SymbolObj>(x, ObjTag::Symbol); }
-inline bool is_string(SCM x) noexcept { return is_a<StringObj>(x, ObjTag::String); }
+inline bool is_pair(const SCM& x) noexcept { return is_a<PairObj>(x, ObjTag::Pair); }
+inline bool is_symbol(const SCM& x) noexcept { return is_a<SymbolObj>(x, ObjTag::Symbol); }
+inline bool is_string(const SCM& x) noexcept { return is_a<StringObj>(x, ObjTag::String); }
 
 } // namespace guile

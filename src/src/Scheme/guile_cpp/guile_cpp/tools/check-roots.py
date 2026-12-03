@@ -15,6 +15,7 @@
 # which is kept says why, "not a root: <reason>". DIR is the folder of the
 # binding (default: the one of this script); exit status 1 if anything is
 # listed.
+# And the RawSCM locals live across a call which may collect (see below).
 # --self-test: check that the cases of selftest/ (planted by an audit) are
 # all found, but those which are not roots: in planted.cpp the lines which
 # declare a container or use auto, but notroot and "not a root:"; in the
@@ -107,6 +108,57 @@ for f in files:
         if hit:
             bad+=1; found.add((os.path.basename(f),n))
             if not selftest: print('%s:%d: %s'%(os.path.relpath(f,top),n,l.strip()))
+# The RawSCM locals (value.hpp): a raw value may not live across a call which
+# may collect. For each local declared RawSCM, the lines between its
+# declaration and each later use of it (in its block) are searched for a call
+# which may allocate, run Scheme or throw (the names below: the allocators,
+# cons/list/make_..., call/apply/eval, the errors, sync_gc, which comes before
+# them, the slow paths of the VM); a block which ends with a jump (DISPATCH,
+# return, goto, continue, break, throw, an error) does not reach the later uses and is
+# skipped. The line of such a call is listed, unless it says "not a root:"
+# (the value is kept elsewhere meanwhile, say why). A heuristic: a call
+# through another name is not seen, nor a loop which brings a use before the
+# call (only the order of the lines counts).
+may_collect=re.compile(r'(?<![\w.])(?:[\w.>-]*(?:\.|->))?(alloc\w*|cons\w*|list\w*|make_\w+|call\d?\w*|apply\w*|eval\w*|error|\w+_error|wrong_\w+|out_of_range|throw\w*|sym2var|sync_gc|slow_global_call|bc_slow_\w+|setup_closure_args|bytecode_compile_closure|run_\w+|collect\w*|scm_num_\w+)\s*(<[^;()]*>)?\s*\(')
+# (the errors do not return: v.error, wrong_type_arg, vm_stack_overflow...)
+jump=re.compile(r'\b(DISPATCH|return|goto|continue|break|throw|error|\w+_error|wrong_\w+|out_of_range|\w+_overflow)\b')
+rawdecl_scm=re.compile(r'\bRawSCM\s+([A-Za-z_]\w*\s*(?:\([^;]*?\)|\{[^;]*?\}|=[^,;]*)?(?:\s*,\s*[A-Za-z_]\w*\s*(?:\([^;]*?\)|\{[^;]*?\}|=[^,;]*)?)*)\s*;')
+for f in files:
+    lines=open(f).read().split('\n')
+    code=[l.split('//')[0] for l in lines]
+    # the blocks: (first line, last line), and whether they end with a jump
+    stack=[]; blocks=[]
+    for n,c in enumerate(code):
+        for ch in c:
+            if ch=='{': stack.append(n)
+            elif ch=='}' and stack:
+                b=stack.pop()
+                body=[x for x in code[b:n+1]]
+                last=''.join(body).rstrip().rstrip('}').rstrip()
+                k=last.rfind(';')
+                stmt=last[last.rfind(';',0,k)+1:k+1] if k>=0 else ''
+                blocks.append((b,n,bool(jump.search(stmt)) or bool(re.search(r'\bDISPATCH\s*\(\s*\)\s*;?\s*$',last))))
+    dead=[(b,e) for (b,e,j) in blocks if j and e>b]
+    for n,c in enumerate(code):
+        if not c.strip().startswith('RawSCM') and 'RawSCM' not in c: continue
+        m=rawdecl_scm.search(c)
+        if not m or re.match(r'\s*(static\s+)?(inline\s+)?RawSCM\s+\w+\s*\([^)]*\)\s*(const\s*)?(noexcept\s*)?\{',c): continue
+        names=[re.match(r'\s*([A-Za-z_]\w*)',d).group(1) for d in re.split(r',(?![^()]*\))',m.group(1))]
+        # the end of the block of the declaration
+        depth=0; end=len(code)-1
+        for k in range(n,len(code)):
+            depth+=code[k].count('{')-code[k].count('}') if k>n else c[m.end():].count('{')-c[m.end():].count('}')
+            if depth<0: end=k; break
+        for nm in names:
+            use=re.compile(r'(?<![\w.>])'+re.escape(nm)+r'\b(?!\s*\()')
+            uses=[k for k in range(n+1,end+1) if use.search(code[k])]
+            for u in uses:
+                for k in range(n+1,u):
+                    if any(b<=k<=e and not (b<=u<=e) for (b,e) in dead): continue
+                    if may_collect.search(code[k]) and 'not a root:' not in lines[k]:
+                        if (os.path.basename(f),k+1) not in found:
+                            bad+=1; found.add((os.path.basename(f),k+1))
+                            if not selftest: print('%s:%d: RawSCM %s (line %d) live across: %s'%(os.path.relpath(f,top),k+1,nm,n+1,lines[k].strip()))
 if selftest:
     # the planted lines: every declaration of a container, but notroot
     # (no Scheme value) and the one which says why it is not a root

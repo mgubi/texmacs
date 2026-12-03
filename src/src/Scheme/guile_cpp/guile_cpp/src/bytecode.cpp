@@ -1773,11 +1773,13 @@ struct BytecodeEngine {
     // (TeXmacs: the VM synchronizes its state first, on the cold path, so
     // that the error has the frames of the recursion, see
     // capture_error_stack)
-    template <typename Sync> inline void ensure_stack(size_t needed, Sync& sync) {
+    // (always inlined: an out-of-line call would take the address of sync,
+    // the lambda of the VM loop which holds its registers, see run_bytecode_loop)
+    template <typename Sync> __attribute__((always_inline)) inline void ensure_stack(size_t needed, Sync& sync) {
         if (GCPP_UNLIKELY(needed >= stack_n)) { sync(); vm_stack_overflow(); }
     }
 
-    template <typename Sync> inline void ensure_frames(size_t needed, Sync& sync) {
+    template <typename Sync> __attribute__((always_inline)) inline void ensure_frames(size_t needed, Sync& sync) {
         if (GCPP_UNLIKELY(needed >= frames_n)) { sync(); vm_stack_overflow(); }
     }
 };
@@ -1946,7 +1948,23 @@ static inline void fast_hash_store(SCM ht_scm, HashTableObj* ht, SCM key, SCM va
     return sb->fn(tmp, static_cast<size_t>(req + opt + 1));
 }
 
+// (TeXmacs) The lambdas of the VM loop capture its registers (sp_idx, pc,
+// fp_idx, cl...) by reference: one of them left out of line takes their
+// addresses, and the registers then live in memory in the whole loop (a load
+// and a store at each instruction). So they are always inlined (clang: the
+// native builds of macOS and the browser; GCC has no attribute there).
+#if defined(__clang__)
+#define GCPP_LAMBDA_INLINE __attribute__((always_inline))
+#else
+#define GCPP_LAMBDA_INLINE
+#endif
+
 // Execute a compiled closure or resume a continuation inside the computed-goto loop!
+// (TeXmacs: the operands of the instructions which allocate nothing are
+// RawSCM, value.hpp, which stay in locals of WebAssembly; they are read from
+// the VM stack, where they stay until the instruction is done, and the slow
+// paths, which may allocate or run Scheme, pass the SCM of the stack or an
+// SCM made from them after sync_gc)
 static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t entry_nargs,
                              ContinuationObj* resume_k = nullptr, SCM resume_val = SCM_UNSPECIFIED) {
     auto& v = vm();
@@ -2000,25 +2018,25 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
     size_t sp_idx = entry_sp;
     size_t fp_idx = entry_fp;
 
-    auto sync_gc = [&]() noexcept {
+    auto sync_gc = [&]() GCPP_LAMBDA_INLINE noexcept {
         eng.active_sp = sp_idx;
         eng.active_fp = fp_idx;
         eng.cur_cl = cl;
         eng.cur_pc = pc;
     };
 
-    auto load_frame_regs = [&](ClosureObj* new_cl, BytecodeObj* new_bc) noexcept {
+    auto load_frame_regs = [&](ClosureObj* new_cl, BytecodeObj* new_bc) GCPP_LAMBDA_INLINE noexcept {
         cl = new_cl;
         bc = new_bc;
         bc_globals = gcpp_data(bc->globals);  // (TeXmacs: raw pointers, one
         bc_consts = gcpp_data(bc->consts);    // load per access as before)
         upvals_ptr = cl->inline_upval_cnt > 0
             ? cl->inline_upvals
-            : (is_vector(cl->upvals) ? gcpp_data(as_obj<VectorObj>(cl->upvals)->elts) : nullptr);
+            : (is_vector(cl->upvals) ? gcpp_data(obj_raw<VectorObj>(cl->upvals)->elts) : nullptr);
     };
 
     auto setup_closure_args = [&](ClosureObj* target_cl, BytecodeObj* target_bc,
-                                  uint32_t target_base, const SCM* a, size_t na) {
+                                  uint32_t target_base, const SCM* a, size_t na) GCPP_LAMBDA_INLINE {
         size_t req = target_bc->arity_req;
         if (!target_bc->has_rest) {
             if (na != req) { sync_gc(); v.wrong_num_args(nullptr, SCM::from_obj(target_cl)); }
@@ -2091,7 +2109,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         &&L_DYNWIND_PUSH, &&L_DYNWIND_POP,
     };
 
-    auto slow_global_call = [&](uint16_t gi, const SCM* args_p, size_t na) -> SCM {
+    auto slow_global_call = [&](uint16_t gi, const SCM* args_p, size_t na) GCPP_LAMBDA_INLINE -> SCM {
         sync_gc();
         return bc_slow_global_call(v, bc, gi,
                                    na > 0 ? args_p[0] : SCM_UNSPECIFIED,
@@ -2104,6 +2122,14 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
 
     #define DISPATCH() do { insn = *pc++; goto *dispatch_table[dec_op(insn)]; } while (0)
     #define RELOAD_STK() do { stk = eng.stack_data; } while (0)
+    // (the frame of the caller, written field by field: a VmFrame made by
+    // braces is a temporary, whose SCM are copied through memory in
+    // WebAssembly, value.hpp)
+    #define PUSH_FRAME(slot) do { \
+        VmFrame& fr_ = eng.frame_data[fp_idx++]; \
+        fr_.closure = RawSCM::from_obj(cl); fr_.bytecode = RawSCM::from_obj(bc); \
+        fr_.pc = pc; fr_.base_off = base_off; fr_.ret_slot = static_cast<uint32_t>(slot); \
+    } while (0)
 
     while (true) {
         try {
@@ -2114,7 +2140,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             DISPATCH();
 
         L_FIXNUM:
-            stk[sp_idx++] = SCM::from_fixnum(dec_s16(insn));
+            stk[sp_idx++] = RawSCM::from_fixnum(dec_s16(insn));
             DISPATCH();
 
         L_TRUE:
@@ -2151,7 +2177,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             DISPATCH();
 
         L_LOCAL_REF_CHK: {
-            SCM val = stk[base_off + dec_u24(insn)];
+            RawSCM val (stk[base_off + dec_u24(insn)]);
             if (GCPP_UNLIKELY(val.is_undefined())) {
                 sync_gc();
                 v.error(v.sym_unbound_variable, nullptr, "Variable used before given a value: ~S", v.list1(SCM_BOOL_F), SCM_BOOL_F);
@@ -2179,11 +2205,11 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_BOX_REF:
-            stk[sp_idx++] = as_obj<BoxObj>(stk[base_off + dec_u24(insn)])->val;
+            stk[sp_idx++] = obj_raw<BoxObj>(stk[base_off + dec_u24(insn)])->val;
             DISPATCH();
 
         L_BOX_REF_CHK: {
-            SCM val = as_obj<BoxObj>(stk[base_off + dec_u24(insn)])->val;
+            RawSCM val (obj_raw<BoxObj>(stk[base_off + dec_u24(insn)])->val);
             if (GCPP_UNLIKELY(val.is_undefined())) {
                 sync_gc();
                 v.error(v.sym_unbound_variable, nullptr, "Variable used before given a value: ~S", v.list1(SCM_BOOL_F), SCM_BOOL_F);
@@ -2193,7 +2219,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_BOX_SET:
-            as_obj<BoxObj>(stk[base_off + dec_u24(insn)])->val = stk[--sp_idx];
+            obj_raw<BoxObj>(stk[base_off + dec_u24(insn)])->val = stk[--sp_idx];
             DISPATCH();
 
         L_UPVAL_REF:
@@ -2201,11 +2227,11 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             DISPATCH();
 
         L_UPVAL_BOX_REF:
-            stk[sp_idx++] = as_obj<BoxObj>(upvals_ptr[dec_u24(insn)])->val;
+            stk[sp_idx++] = obj_raw<BoxObj>(upvals_ptr[dec_u24(insn)])->val;
             DISPATCH();
 
         L_UPVAL_BOX_REF_CHK: {
-            SCM val = as_obj<BoxObj>(upvals_ptr[dec_u24(insn)])->val;
+            RawSCM val (obj_raw<BoxObj>(upvals_ptr[dec_u24(insn)])->val);
             if (GCPP_UNLIKELY(val.is_undefined())) {
                 sync_gc();
                 v.error(v.sym_unbound_variable, nullptr, "Variable used before given a value: ~S", v.list1(SCM_BOOL_F), SCM_BOOL_F);
@@ -2215,11 +2241,11 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_UPVAL_BOX_SET:
-            as_obj<BoxObj>(upvals_ptr[dec_u24(insn)])->val = stk[--sp_idx];
+            obj_raw<BoxObj>(upvals_ptr[dec_u24(insn)])->val = stk[--sp_idx];
             DISPATCH();
 
         L_CELL_CAR_REF:
-            stk[sp_idx++] = car(upvals_ptr[dec_u24(insn)]);
+            stk[sp_idx++] = obj_raw<PairObj>(upvals_ptr[dec_u24(insn)])->car;
             DISPATCH();
 
         L_CELL_CAR_SET:
@@ -2227,7 +2253,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             DISPATCH();
 
         L_CELL_CDR_REF:
-            stk[sp_idx++] = cdr(upvals_ptr[dec_u24(insn)]);
+            stk[sp_idx++] = obj_raw<PairObj>(upvals_ptr[dec_u24(insn)])->cdr;
             DISPATCH();
 
         L_CELL_CDR_SET:
@@ -2236,16 +2262,16 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
 
         L_GLOBAL_REF: {
             uint32_t gi = dec_u24(insn);
-            SCM gv = bc_globals[gi];
-            if (GCPP_LIKELY(is_variable(gv))) {
-                SCM val = as_obj<VariableObj>(gv)->value;
+            RawSCM rgv (bc_globals[gi]);
+            if (GCPP_LIKELY(rgv.is(ObjTag::Variable))) {
+                RawSCM val (obj_raw<VariableObj>(rgv)->value);
                 if (GCPP_LIKELY(!val.is_undefined())) {
                     stk[sp_idx++] = val;
                     DISPATCH();
                 }
             }
             sync_gc();
-            gv = v.sym2var(bc->global_syms[gi], bc->eval_closure, false);
+            SCM gv = v.sym2var(bc->global_syms[gi], bc->eval_closure, false);
             RELOAD_STK();  // (sym2var may run Scheme: a module binder)
             if (!is_variable(gv) || as_obj<VariableObj>(gv)->value.is_undefined()) {
                 v.error(v.sym_unbound_variable, nullptr, "Unbound variable: ~S", v.list1(bc->global_syms[gi]), SCM_BOOL_F);
@@ -2257,6 +2283,13 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
 
         L_GLOBAL_SET: {
             uint32_t gi = dec_u24(insn);
+            RawSCM rgv (bc_globals[gi]);
+            if (GCPP_LIKELY(rgv.is(ObjTag::Variable))) {
+                auto* vo = obj_raw<VariableObj>(rgv);  // (not a root: the variable is kept by bc_globals, nothing allocates)
+                vo->value = stk[--sp_idx];
+                v.notify_var_mutated(vo);
+                DISPATCH();
+            }
             SCM val = stk[--sp_idx];
             SCM gv = bc_globals[gi];
             if (!is_variable(gv)) {
@@ -2330,11 +2363,14 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         L_CALL: {
             size_t nargs = dec_u24(insn);
             size_t fn_slot = sp_idx - 1 - nargs;
-            SCM callee = stk[fn_slot];
-            if (GCPP_LIKELY(is_closure(callee))) {
-                auto tcl = as_obj<ClosureObj>(callee);
+            RawSCM rcallee (stk[fn_slot]);
+            if (GCPP_LIKELY(rcallee.is(ObjTag::Closure))) {
+                // (raw: the closure stays at stk[fn_slot], below the
+                // synchronized depth when something allocates, until
+                // load_frame_regs puts it in cl; its bytecode is kept by it)
+                auto* tcl = obj_raw<ClosureObj>(rcallee);  // (not a root: kept by stk[fn_slot], see above)
                 if (GCPP_LIKELY(is_bytecode(tcl->bytecode))) {
-                    auto tbc = as_obj<BytecodeObj>(tcl->bytecode);
+                    auto* tbc = obj_raw<BytecodeObj>(tcl->bytecode);  // (not a root: kept by tcl)
                     if (GCPP_LIKELY(!tbc->has_rest && nargs == tbc->arity_req)) {
 #ifdef GUILE_CPP_JIT
                         if (v.jit_enabled && tbc->num_upvals <= ClosureObj::INLINE_UPVAL_CAP && v.fast_arith_ok && v.fast_core_ok && !v.debug_opts.debug) {
@@ -2364,7 +2400,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         }
 #endif
                         eng.ensure_frames(fp_idx + 2, sync_gc);
-                        eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
+                        PUSH_FRAME(fn_slot);
                         uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
                         eng.ensure_stack(new_base + tbc->frame_need, sync_gc);
                         RELOAD_STK();
@@ -2376,7 +2412,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         DISPATCH();
                     }
                     eng.ensure_frames(fp_idx + 2, sync_gc);
-                    eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
+                    PUSH_FRAME(fn_slot);
                     uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
                     setup_closure_args(tcl, tbc, new_base, stk + fn_slot + 1, nargs);
                     RELOAD_STK();
@@ -2389,9 +2425,9 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 if (tcl->bytecode.is_false() && bytecode_should_compile(tcl)) {
                     sync_gc();
                     if (bytecode_compile_closure(tcl)) {
-                        auto tbc = as_obj<BytecodeObj>(tcl->bytecode);
+                        auto* tbc = obj_raw<BytecodeObj>(tcl->bytecode);  // (not a root: kept by tcl)
                         eng.ensure_frames(fp_idx + 2, sync_gc);
-                        eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
+                        PUSH_FRAME(fn_slot);
                         uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
                         setup_closure_args(tcl, tbc, new_base, stk + fn_slot + 1, nargs);
                         RELOAD_STK();
@@ -2402,7 +2438,26 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         DISPATCH();
                     }
                 }
-            } else if (is_subr(callee)) {
+            }
+            if (rcallee.is(ObjTag::Subr) && obj_raw<SubrObj>(rcallee)->special == SpecialSubr::None) {
+                // (the common call of a subr, with raw values: the subr stays
+                // at stk[fn_slot], below the synchronized depth during the call)
+                auto* sb = obj_raw<SubrObj>(rcallee);  // (not a root: kept by stk[fn_slot], see above)
+                int req = sb->req, opt = sb->opt;
+                if (static_cast<int>(nargs) >= req && (sb->rst || static_cast<int>(nargs) <= req + opt)) {
+                    sync_gc();
+                    v.run_pending_after_gc();
+                    SCM r = (sb->raw_varargs || (!sb->rst && static_cast<int>(nargs) == req + opt))
+                        ? (sb->raw_fn ? sb->raw_fn(stk + fn_slot + 1, nargs) : sb->fn(stk + fn_slot + 1, nargs))
+                        : call_subr_padded(v, sb, stk + fn_slot + 1, nargs);
+                    RELOAD_STK();
+                    stk[fn_slot] = r;
+                    sp_idx = fn_slot + 1;
+                    DISPATCH();
+                }
+            }
+            SCM callee = stk[fn_slot];
+            if (is_subr(callee)) {
                 auto sb = as_obj<SubrObj>(callee);
                 if (sb->special == SpecialSubr::None) {
                     int req = sb->req, opt = sb->opt;
@@ -2597,11 +2652,14 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         L_TAIL_CALL: {
             size_t nargs = dec_u24(insn);
             size_t fn_slot = sp_idx - 1 - nargs;
-            SCM callee = stk[fn_slot];
-            if (GCPP_LIKELY(is_closure(callee))) {
-                auto tcl = as_obj<ClosureObj>(callee);
+            RawSCM rcallee (stk[fn_slot]);
+            if (GCPP_LIKELY(rcallee.is(ObjTag::Closure))) {
+                // (raw: the closure stays at stk[fn_slot], below the
+                // synchronized depth when something allocates, until
+                // load_frame_regs puts it in cl; its bytecode is kept by it)
+                auto* tcl = obj_raw<ClosureObj>(rcallee);  // (not a root: kept by stk[fn_slot], see above)
                 if (GCPP_LIKELY(is_bytecode(tcl->bytecode))) {
-                    auto tbc = as_obj<BytecodeObj>(tcl->bytecode);
+                    auto* tbc = obj_raw<BytecodeObj>(tcl->bytecode);  // (not a root: kept by tcl)
                     if (GCPP_LIKELY(!tbc->has_rest && nargs == tbc->arity_req)) {
 #ifdef GUILE_CPP_JIT
                         if (v.jit_enabled && tbc->num_upvals <= ClosureObj::INLINE_UPVAL_CAP && v.fast_arith_ok && v.fast_core_ok && !v.debug_opts.debug) {
@@ -2650,7 +2708,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 if (tcl->bytecode.is_false() && bytecode_should_compile(tcl)) {
                     sync_gc();
                     if (bytecode_compile_closure(tcl)) {
-                        auto tbc = as_obj<BytecodeObj>(tcl->bytecode);
+                        auto* tbc = obj_raw<BytecodeObj>(tcl->bytecode);  // (not a root: kept by tcl)
                         {
                             rooted_array<SCM> tmp_args = array_from<SCM>(stk + fn_slot + 1, nargs);
                             setup_closure_args(tcl, tbc, base_off, gcpp_data(tmp_args), nargs);
@@ -2662,7 +2720,24 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                         DISPATCH();
                     }
                 }
-            } else if (is_subr(callee)) {
+            }
+            if (rcallee.is(ObjTag::Subr) && obj_raw<SubrObj>(rcallee)->special == SpecialSubr::None) {
+                // (as in L_CALL)
+                auto* sb = obj_raw<SubrObj>(rcallee);  // (not a root: kept by stk[fn_slot], see L_CALL)
+                int req = sb->req, opt = sb->opt;
+                if (static_cast<int>(nargs) >= req && (sb->rst || static_cast<int>(nargs) <= req + opt)) {
+                    sync_gc();
+                    v.run_pending_after_gc();
+                    SCM res = (sb->raw_varargs || (!sb->rst && static_cast<int>(nargs) == req + opt))
+                        ? (sb->raw_fn ? sb->raw_fn(stk + fn_slot + 1, nargs) : sb->fn(stk + fn_slot + 1, nargs))
+                        : call_subr_padded(v, sb, stk + fn_slot + 1, nargs);
+                    RELOAD_STK();
+                    stk[sp_idx++] = res;
+                    goto L_RETURN;
+                }
+            }
+            SCM callee = stk[fn_slot];
+            if (is_subr(callee)) {
                 auto sb = as_obj<SubrObj>(callee);
                 if (sb->special == SpecialSubr::None) {
                     int req = sb->req, opt = sb->opt;
@@ -2856,7 +2931,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 return stk[sp_idx - 1];
             }
             const auto& caller = eng.frame_data[--fp_idx];
-            load_frame_regs(as_obj<ClosureObj>(caller.closure), as_obj<BytecodeObj>(caller.bytecode));
+            load_frame_regs(obj_raw<ClosureObj>(caller.closure), obj_raw<BytecodeObj>(caller.bytecode));
             pc = caller.pc;
             base_off = caller.base_off;
             stk[caller.ret_slot] = stk[sp_idx - 1];
@@ -2868,24 +2943,24 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         // Fast Inlined Arithmetic & Comparisons
         // ================================================================
         L_ADD2: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
             if (GCPP_LIKELY(a.is_fixnum() && b.is_fixnum() && v.fast_arith_ok)) {
                 int64_t r;
                 if (GCPP_LIKELY(!__builtin_add_overflow(a.to_fixnum(), b.to_fixnum(), &r) && SCM::fits_fixnum(r))) {
-                    stk[sp_idx - 2] = SCM::from_fixnum(r);
+                    stk[sp_idx - 2] = RawSCM::from_fixnum(r);
                     --sp_idx;
                     DISPATCH();
                 }
-            } else if (v.fast_arith_ok && (is_real_obj(a) || is_real_obj(b)) &&
-                       (is_real_obj(a) || a.is_fixnum()) && (is_real_obj(b) || b.is_fixnum())) {
-                double da = is_real_obj(a) ? as_obj<RealObj>(a)->val : static_cast<double>(a.to_fixnum());
-                double db = is_real_obj(b) ? as_obj<RealObj>(b)->val : static_cast<double>(b.to_fixnum());
+            } else if (v.fast_arith_ok && (a.is(ObjTag::Real) || b.is(ObjTag::Real)) &&
+                       (a.is(ObjTag::Real) || a.is_fixnum()) && (b.is(ObjTag::Real) || b.is_fixnum())) {
+                double da = a.is(ObjTag::Real) ? obj_raw<RealObj>(a)->val : static_cast<double>(a.to_fixnum());
+                double db = b.is(ObjTag::Real) ? obj_raw<RealObj>(b)->val : static_cast<double>(b.to_fixnum());
                 sync_gc();
                 stk[sp_idx - 2] = v.heap().alloc_scm<RealObj>(da + db);
                 --sp_idx;
                 DISPATCH();
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -2893,24 +2968,24 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_SUB2: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
             if (GCPP_LIKELY(a.is_fixnum() && b.is_fixnum() && v.fast_arith_ok)) {
                 int64_t r;
                 if (GCPP_LIKELY(!__builtin_sub_overflow(a.to_fixnum(), b.to_fixnum(), &r) && SCM::fits_fixnum(r))) {
-                    stk[sp_idx - 2] = SCM::from_fixnum(r);
+                    stk[sp_idx - 2] = RawSCM::from_fixnum(r);
                     --sp_idx;
                     DISPATCH();
                 }
-            } else if (v.fast_arith_ok && (is_real_obj(a) || is_real_obj(b)) &&
-                       (is_real_obj(a) || a.is_fixnum()) && (is_real_obj(b) || b.is_fixnum())) {
-                double da = is_real_obj(a) ? as_obj<RealObj>(a)->val : static_cast<double>(a.to_fixnum());
-                double db = is_real_obj(b) ? as_obj<RealObj>(b)->val : static_cast<double>(b.to_fixnum());
+            } else if (v.fast_arith_ok && (a.is(ObjTag::Real) || b.is(ObjTag::Real)) &&
+                       (a.is(ObjTag::Real) || a.is_fixnum()) && (b.is(ObjTag::Real) || b.is_fixnum())) {
+                double da = a.is(ObjTag::Real) ? obj_raw<RealObj>(a)->val : static_cast<double>(a.to_fixnum());
+                double db = b.is(ObjTag::Real) ? obj_raw<RealObj>(b)->val : static_cast<double>(b.to_fixnum());
                 sync_gc();
                 stk[sp_idx - 2] = v.heap().alloc_scm<RealObj>(da - db);
                 --sp_idx;
                 DISPATCH();
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -2918,35 +2993,35 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_MUL2: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
             if (GCPP_LIKELY(v.fast_arith_ok)) {
                 if (GCPP_LIKELY(a.is_fixnum() && b.is_fixnum())) {
                     int64_t r;
                     if (GCPP_LIKELY(!__builtin_mul_overflow(a.to_fixnum(), b.to_fixnum(), &r) && SCM::fits_fixnum(r))) {
-                        stk[sp_idx - 2] = SCM::from_fixnum(r);
+                        stk[sp_idx - 2] = RawSCM::from_fixnum(r);
                         --sp_idx;
                         DISPATCH();
                     }
                 }
-                if ((is_real_obj(a) || is_real_obj(b)) &&
-                    (is_real_obj(a) || (a.is_fixnum() && a != SCM::from_fixnum(0))) &&
-                    (is_real_obj(b) || (b.is_fixnum() && b != SCM::from_fixnum(0)))) {
-                    double da = is_real_obj(a) ? as_obj<RealObj>(a)->val : static_cast<double>(a.to_fixnum());
-                    double db = is_real_obj(b) ? as_obj<RealObj>(b)->val : static_cast<double>(b.to_fixnum());
+                if ((a.is(ObjTag::Real) || b.is(ObjTag::Real)) &&
+                    (a.is(ObjTag::Real) || (a.is_fixnum() && a != RawSCM::from_fixnum(0))) &&
+                    (b.is(ObjTag::Real) || (b.is_fixnum() && b != RawSCM::from_fixnum(0)))) {
+                    double da = a.is(ObjTag::Real) ? obj_raw<RealObj>(a)->val : static_cast<double>(a.to_fixnum());
+                    double db = b.is(ObjTag::Real) ? obj_raw<RealObj>(b)->val : static_cast<double>(b.to_fixnum());
                     sync_gc();
                     stk[sp_idx - 2] = v.heap().alloc_scm<RealObj>(da * db);
                     --sp_idx;
                     DISPATCH();
                 }
-                if (is_number(a) && is_number(b)) {
+                if (is_number(stk[sp_idx - 2]) && is_number(stk[sp_idx - 1])) {
                     sync_gc();
-                    stk[sp_idx - 2] = scm_num_mul(a, b);
+                    stk[sp_idx - 2] = scm_num_mul(stk[sp_idx - 2], stk[sp_idx - 1]);
                     RELOAD_STK();
                     --sp_idx;
                     DISPATCH();
                 }
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -2954,18 +3029,18 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_DIV2: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
-            if (GCPP_LIKELY(v.fast_arith_ok && (is_real_obj(a) || is_real_obj(b)) &&
-                (is_real_obj(a) || a.is_fixnum()) &&
-                (is_real_obj(b) || (b.is_fixnum() && b.to_fixnum() != 0)))) {
-                double da = is_real_obj(a) ? as_obj<RealObj>(a)->val : static_cast<double>(a.to_fixnum());
-                double db = is_real_obj(b) ? as_obj<RealObj>(b)->val : static_cast<double>(b.to_fixnum());
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
+            if (GCPP_LIKELY(v.fast_arith_ok && (a.is(ObjTag::Real) || b.is(ObjTag::Real)) &&
+                (a.is(ObjTag::Real) || a.is_fixnum()) &&
+                (b.is(ObjTag::Real) || (b.is_fixnum() && b.to_fixnum() != 0)))) {
+                double da = a.is(ObjTag::Real) ? obj_raw<RealObj>(a)->val : static_cast<double>(a.to_fixnum());
+                double db = b.is(ObjTag::Real) ? obj_raw<RealObj>(b)->val : static_cast<double>(b.to_fixnum());
                 sync_gc();
                 stk[sp_idx - 2] = v.heap().alloc_scm<RealObj>(da / db);
                 --sp_idx;
                 DISPATCH();
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -2973,23 +3048,23 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_ABS: {
-            SCM a = stk[sp_idx - 1];
+            RawSCM a (stk[sp_idx - 1]);
             if (GCPP_LIKELY(a.is_fixnum() && v.fast_arith_ok)) {
                 int64_t x = a.to_fixnum();
                 if (x >= 0) { DISPATCH(); }
                 int64_t r = -x;
                 if (GCPP_LIKELY(SCM::fits_fixnum(r))) {
-                    stk[sp_idx - 1] = SCM::from_fixnum(r);
+                    stk[sp_idx - 1] = RawSCM::from_fixnum(r);
                     DISPATCH();
                 }
-            } else if (is_real_obj(a) && v.fast_arith_ok) {
-                double d = as_obj<RealObj>(a)->val;
+            } else if (a.is(ObjTag::Real) && v.fast_arith_ok) {
+                double d = obj_raw<RealObj>(a)->val;
                 if (d >= 0.0 && !std::signbit(d)) { DISPATCH(); }
                 sync_gc();
                 stk[sp_idx - 1] = v.heap().alloc_scm<RealObj>(std::fabs(d));
                 DISPATCH();
             }
-            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &a, 1);
+            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
             RELOAD_STK();
             DISPATCH();
         }
@@ -3047,35 +3122,35 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_ADD1: {
-            SCM a = stk[sp_idx - 1];
+            RawSCM a (stk[sp_idx - 1]);
             if (GCPP_LIKELY(a.is_fixnum() && v.fast_arith_ok)) {
                 int64_t r = a.to_fixnum() + 1;
-                if (GCPP_LIKELY(SCM::fits_fixnum(r))) { stk[sp_idx - 1] = SCM::from_fixnum(r); DISPATCH(); }
+                if (GCPP_LIKELY(SCM::fits_fixnum(r))) { stk[sp_idx - 1] = RawSCM::from_fixnum(r); DISPATCH(); }
             }
-            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &a, 1);
+            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
             RELOAD_STK();
             DISPATCH();
         }
 
         L_SUB1: {
-            SCM a = stk[sp_idx - 1];
+            RawSCM a (stk[sp_idx - 1]);
             if (GCPP_LIKELY(a.is_fixnum() && v.fast_arith_ok)) {
                 int64_t r = a.to_fixnum() - 1;
-                if (GCPP_LIKELY(SCM::fits_fixnum(r))) { stk[sp_idx - 1] = SCM::from_fixnum(r); DISPATCH(); }
+                if (GCPP_LIKELY(SCM::fits_fixnum(r))) { stk[sp_idx - 1] = RawSCM::from_fixnum(r); DISPATCH(); }
             }
-            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &a, 1);
+            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
             RELOAD_STK();
             DISPATCH();
         }
 
         L_NUMEQ2: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
             if (GCPP_LIKELY(a.is_fixnum() && b.is_fixnum() && v.fast_arith_ok)) {
-                stk[sp_idx - 2] = SCM::from_bool(a == b);
+                stk[sp_idx - 2] = RawSCM::from_bool(a == b);
                 --sp_idx;
                 DISPATCH();
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -3083,13 +3158,13 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_LT2: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
             if (GCPP_LIKELY(a.is_fixnum() && b.is_fixnum() && v.fast_arith_ok)) {
-                stk[sp_idx - 2] = SCM::from_bool(a.to_fixnum() < b.to_fixnum());
+                stk[sp_idx - 2] = RawSCM::from_bool(a.to_fixnum() < b.to_fixnum());
                 --sp_idx;
                 DISPATCH();
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -3097,13 +3172,13 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_LE2: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
             if (GCPP_LIKELY(a.is_fixnum() && b.is_fixnum() && v.fast_arith_ok)) {
-                stk[sp_idx - 2] = SCM::from_bool(a.to_fixnum() <= b.to_fixnum());
+                stk[sp_idx - 2] = RawSCM::from_bool(a.to_fixnum() <= b.to_fixnum());
                 --sp_idx;
                 DISPATCH();
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -3111,13 +3186,13 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_GT2: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
             if (GCPP_LIKELY(a.is_fixnum() && b.is_fixnum() && v.fast_arith_ok)) {
-                stk[sp_idx - 2] = SCM::from_bool(a.to_fixnum() > b.to_fixnum());
+                stk[sp_idx - 2] = RawSCM::from_bool(a.to_fixnum() > b.to_fixnum());
                 --sp_idx;
                 DISPATCH();
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -3125,13 +3200,13 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_GE2: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
             if (GCPP_LIKELY(a.is_fixnum() && b.is_fixnum() && v.fast_arith_ok)) {
-                stk[sp_idx - 2] = SCM::from_bool(a.to_fixnum() >= b.to_fixnum());
+                stk[sp_idx - 2] = RawSCM::from_bool(a.to_fixnum() >= b.to_fixnum());
                 --sp_idx;
                 DISPATCH();
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -3139,23 +3214,23 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_EVENP: {
-            SCM a = stk[sp_idx - 1];
+            RawSCM a (stk[sp_idx - 1]);
             if (GCPP_LIKELY(a.is_fixnum() && v.fast_arith_ok)) {
-                stk[sp_idx - 1] = SCM::from_bool((a.to_fixnum() & 1) == 0);
+                stk[sp_idx - 1] = RawSCM::from_bool((a.to_fixnum() & 1) == 0);
                 DISPATCH();
             }
-            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &a, 1);
+            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
             RELOAD_STK();
             DISPATCH();
         }
 
         L_ODDP: {
-            SCM a = stk[sp_idx - 1];
+            RawSCM a (stk[sp_idx - 1]);
             if (GCPP_LIKELY(a.is_fixnum() && v.fast_arith_ok)) {
-                stk[sp_idx - 1] = SCM::from_bool((a.to_fixnum() & 1) != 0);
+                stk[sp_idx - 1] = RawSCM::from_bool((a.to_fixnum() & 1) != 0);
                 DISPATCH();
             }
-            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &a, 1);
+            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
             RELOAD_STK();
             DISPATCH();
         }
@@ -3164,14 +3239,14 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         // Fast Inlined Core Operations
         // ================================================================
         L_EQ: {
-            SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
+            RawSCM b (stk[sp_idx - 1]), a (stk[sp_idx - 2]);
             if (GCPP_LIKELY(v.fast_core_ok)) {
-                bool eq = (a == b) || (is_keyword(a) && is_keyword(b) && as_obj<KeywordObj>(a)->symbol == as_obj<KeywordObj>(b)->symbol);
-                stk[sp_idx - 2] = SCM::from_bool(eq);
+                bool eq = (a == b) || (a.is(ObjTag::Keyword) && b.is(ObjTag::Keyword) && obj_raw<KeywordObj>(a)->symbol == obj_raw<KeywordObj>(b)->symbol);
+                stk[sp_idx - 2] = RawSCM::from_bool(eq);
                 --sp_idx;
                 DISPATCH();
             }
-            SCM args[2] = {a, b};
+            SCM args[2] = {a.scm (), b.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -3180,7 +3255,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
 
         L_NULLP:
             if (GCPP_LIKELY(v.fast_core_ok)) {
-                stk[sp_idx - 1] = SCM::from_bool(stk[sp_idx - 1].is_null());
+                stk[sp_idx - 1] = RawSCM::from_bool(stk[sp_idx - 1].is_null());
                 DISPATCH();
             }
             stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
@@ -3189,7 +3264,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
 
         L_PAIRP:
             if (GCPP_LIKELY(v.fast_core_ok)) {
-                stk[sp_idx - 1] = SCM::from_bool(is_pair(stk[sp_idx - 1]));
+                stk[sp_idx - 1] = RawSCM::from_bool(is_pair(stk[sp_idx - 1]));
                 DISPATCH();
             }
             stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
@@ -3198,7 +3273,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
 
         L_NOT:
             if (GCPP_LIKELY(v.fast_core_ok)) {
-                stk[sp_idx - 1] = SCM::from_bool(stk[sp_idx - 1].is_false());
+                stk[sp_idx - 1] = RawSCM::from_bool(stk[sp_idx - 1].is_false());
                 DISPATCH();
             }
             stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
@@ -3206,23 +3281,23 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             DISPATCH();
 
         L_CAR: {
-            SCM x = stk[sp_idx - 1];
-            if (GCPP_LIKELY(is_pair(x) && v.fast_core_ok)) {
-                stk[sp_idx - 1] = car(x);
+            RawSCM x (stk[sp_idx - 1]);
+            if (GCPP_LIKELY(x.is(ObjTag::Pair) && v.fast_core_ok)) {
+                stk[sp_idx - 1] = raw_car(x);
                 DISPATCH();
             }
-            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &x, 1);
+            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
             RELOAD_STK();
             DISPATCH();
         }
 
         L_CDR: {
-            SCM x = stk[sp_idx - 1];
-            if (GCPP_LIKELY(is_pair(x) && v.fast_core_ok)) {
-                stk[sp_idx - 1] = cdr(x);
+            RawSCM x (stk[sp_idx - 1]);
+            if (GCPP_LIKELY(x.is(ObjTag::Pair) && v.fast_core_ok)) {
+                stk[sp_idx - 1] = raw_cdr(x);
                 DISPATCH();
             }
-            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &x, 1);
+            stk[sp_idx - 1] = slow_global_call(dec_b(insn), &stk[sp_idx - 1], 1);
             RELOAD_STK();
             DISPATCH();
         }
@@ -3230,8 +3305,8 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         L_CONS: {
             if (GCPP_LIKELY(v.fast_core_ok)) {
                 sync_gc();
-                SCM b = stk[sp_idx - 1], a = stk[sp_idx - 2];
-                stk[sp_idx - 2] = v.heap().alloc_scm<PairObj>(a, b);
+                // (the operands: references to the stack, rooted while alloc collects)
+                stk[sp_idx - 2] = RawSCM::from_obj(v.heap().alloc_raw<PairObj>(stk[sp_idx - 2], stk[sp_idx - 1]));  // (not a root: stored into the stack at once)
                 --sp_idx;
                 DISPATCH();
             }
@@ -3254,17 +3329,17 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_VEC_REF: {
-            SCM idx = stk[sp_idx - 1], vec = stk[sp_idx - 2];
-            if (GCPP_LIKELY(is_vector(vec) && idx.is_fixnum() && v.fast_core_ok)) {
+            RawSCM idx (stk[sp_idx - 1]), vec (stk[sp_idx - 2]);
+            if (GCPP_LIKELY(vec.is(ObjTag::Vector) && idx.is_fixnum() && v.fast_core_ok)) {
                 int64_t k = idx.to_fixnum();
-                auto vo = as_obj<VectorObj>(vec);
+                auto* vo = obj_raw<VectorObj>(vec);  // (not a root: kept by the stack, nothing allocates)
                 if (GCPP_LIKELY(k >= 0 && static_cast<size_t>(k) < static_cast<size_t>(N(vo->elts)))) {
                     stk[sp_idx - 2] = vo->elts[static_cast<size_t>(k)];
                     --sp_idx;
                     DISPATCH();
                 }
             }
-            SCM args[2] = {vec, idx};
+            SCM args[2] = {vec.scm (), idx.scm ()};
             stk[sp_idx - 2] = slow_global_call(dec_b(insn), args, 2);
             RELOAD_STK();
             --sp_idx;
@@ -3272,10 +3347,10 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
         }
 
         L_VEC_SET: {
-            SCM val = stk[sp_idx - 1], idx = stk[sp_idx - 2], vec = stk[sp_idx - 3];
-            if (GCPP_LIKELY(is_vector(vec) && idx.is_fixnum() && v.fast_core_ok)) {
+            RawSCM val (stk[sp_idx - 1]), idx (stk[sp_idx - 2]), vec (stk[sp_idx - 3]);
+            if (GCPP_LIKELY(vec.is(ObjTag::Vector) && idx.is_fixnum() && v.fast_core_ok)) {
                 int64_t k = idx.to_fixnum();
-                auto vo = as_obj<VectorObj>(vec);
+                auto* vo = obj_raw<VectorObj>(vec);  // (not a root: kept by the stack, nothing allocates)
                 if (GCPP_LIKELY(k >= 0 && static_cast<size_t>(k) < static_cast<size_t>(N(vo->elts)))) {
                     vo->elts[static_cast<size_t>(k)] = val;
                     stk[sp_idx - 3] = SCM_UNSPECIFIED;
@@ -3283,7 +3358,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     DISPATCH();
                 }
             }
-            SCM args[3] = {vec, idx, val};
+            SCM args[3] = {vec.scm (), idx.scm (), val.scm ()};
             stk[sp_idx - 3] = slow_global_call(dec_b(insn), args, 3);
             RELOAD_STK();
             sp_idx -= 2;
@@ -3465,7 +3540,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     if (GCPP_LIKELY(!tbc->has_rest && tbc->arity_req == 1)) {
                         size_t fn_slot = sp_idx - 2;
                         eng.ensure_frames(fp_idx + 2, sync_gc);
-                        eng.frame_data[fp_idx++] = {SCM::from_obj(cl), SCM::from_obj(bc), pc, base_off, static_cast<uint32_t>(fn_slot)};
+                        PUSH_FRAME(fn_slot);
                         uint32_t new_base = static_cast<uint32_t>(fn_slot + 1);
                         eng.ensure_stack(new_base + tbc->frame_need, sync_gc);
                         RELOAD_STK();
@@ -3494,17 +3569,17 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             uint8_t sl = dec_a(insn);
             int16_t imm = dec_s16(insn);
             uint32_t aux = *pc++;
-            SCM a = stk[base_off + sl];
+            RawSCM a (stk[base_off + sl]);
             if (GCPP_LIKELY(a.is_fixnum() && v.fast_arith_ok)) {
                 int64_t r;
                 if (GCPP_LIKELY(!__builtin_add_overflow(a.to_fixnum(), static_cast<int64_t>(imm), &r) && SCM::fits_fixnum(r))) {
-                    stk[sp_idx++] = SCM::from_fixnum(r);
+                    stk[sp_idx++] = RawSCM::from_fixnum(r);
                     DISPATCH();
                 }
             }
             uint16_t gi = static_cast<uint16_t>(aux >> 16);
             bool is_sub = (aux & 1u) != 0;
-            SCM args[2] = {a, SCM::from_fixnum(is_sub ? -static_cast<int64_t>(imm) : static_cast<int64_t>(imm))};
+            SCM args[2] = {a.scm (), SCM::from_fixnum(is_sub ? -static_cast<int64_t>(imm) : static_cast<int64_t>(imm))};
             stk[sp_idx++] = slow_global_call(gi, args, 2);
             RELOAD_STK();
             DISPATCH();
@@ -3515,13 +3590,13 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             int16_t imm = dec_s16(insn);
             uint32_t aux = *pc++;
             int16_t delta = static_cast<int16_t>(aux & 0xFFFFu);
-            SCM a = stk[base_off + sl];
+            RawSCM a (stk[base_off + sl]);
             if (GCPP_LIKELY(a.is_fixnum() && v.fast_arith_ok)) {
                 if (!(a.to_fixnum() < static_cast<int64_t>(imm))) pc += delta;
                 DISPATCH();
             }
             uint16_t gi = static_cast<uint16_t>(aux >> 16);
-            SCM args[2] = {a, SCM::from_fixnum(imm)};
+            SCM args[2] = {a.scm (), SCM::from_fixnum(imm)};
             SCM res = slow_global_call(gi, args, 2);
             RELOAD_STK();
             if (res.is_false()) pc += delta;
@@ -3533,13 +3608,13 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             int16_t imm = dec_s16(insn);
             uint32_t aux = *pc++;
             int16_t delta = static_cast<int16_t>(aux & 0xFFFFu);
-            SCM a = stk[base_off + sl];
+            RawSCM a (stk[base_off + sl]);
             if (GCPP_LIKELY(a.is_fixnum() && v.fast_arith_ok)) {
                 if (a.to_fixnum() != static_cast<int64_t>(imm)) pc += delta;
                 DISPATCH();
             }
             uint16_t gi = static_cast<uint16_t>(aux >> 16);
-            SCM args[2] = {a, SCM::from_fixnum(imm)};
+            SCM args[2] = {a.scm (), SCM::from_fixnum(imm)};
             SCM res = slow_global_call(gi, args, 2);
             RELOAD_STK();
             if (res.is_false()) pc += delta;
@@ -3606,6 +3681,7 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
 
     #undef DISPATCH
     #undef RELOAD_STK
+    #undef PUSH_FRAME
 }
 
 } // namespace
