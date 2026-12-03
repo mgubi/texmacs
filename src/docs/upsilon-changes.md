@@ -12,6 +12,20 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 3 December 2026
+
+- **Sorting under guile_cpp no longer crashes** (desktop application,
+  guile_cpp build, the branch `wip_guile_cpp`): `sort` with a predicate
+  such as `<=` or `string<=?`, used by several menus, could read past the
+  end of its buffer and crash, a predicate which allocated could see
+  elements freed under it, and a circular list made `sort` take all the
+  memory. The sorts are now a merge sort, as in Guile 1.8: stable, with
+  Guile 1.8's results, safe with any predicate, and about twice faster.
+- **GOOPS objects and modules print under guile_cpp** (desktop
+  application, guile_cpp build): writing an instance or a class of
+  `(oop goops)`, or a module, failed with "Unbound variable:
+  object-address"; the primitive is there, as in Guile 1.8.
+
 ## 1 December 2026
 
 - **Scheme errors under guile_cpp say where they happened** (desktop
