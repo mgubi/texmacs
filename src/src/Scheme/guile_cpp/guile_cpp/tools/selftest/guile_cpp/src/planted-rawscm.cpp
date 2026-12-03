@@ -34,3 +34,26 @@ SCM f3(VM& v, SCM* stk, size_t sp, SCM proc) {
     stk[sp - 6] = v.heap().alloc_scm<PairObj>(h.scm (), SCM_EOL);
     return l;
 }
+
+// (an audit: the last statement of a block is a jump only at its own level;
+// the condition of a block which ends with a jump runs on the path)
+SCM f4(VM& v, SCM* stk, size_t sp) {
+    RawSCM a (stk[sp - 1]);
+    if (a.is_fixnum()) {
+        sync_gc();  // bad: the block ends with a nested block, not a jump
+        if (cond()) {
+            stk[sp] = v.cons(stk[sp], SCM_EOL);
+            DISPATCH();
+        }
+    }
+    use(a);
+    RawSCM b (stk[sp - 2]);
+    if (v.make_vector(3, SCM_BOOL_F).is_true()) {  // bad: the condition runs before the jump
+        DISPATCH();
+    }
+    use(b);
+    RawSCM c (stk[sp - 3]);
+    if (c.is_fixnum()) { sync_gc(); v.error(v.sym_unbound_variable, nullptr, "x", SCM_EOL, SCM_BOOL_F); }
+    use(c);
+    return SCM_EOL;
+}

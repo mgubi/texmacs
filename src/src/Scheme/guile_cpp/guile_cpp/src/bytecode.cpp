@@ -2423,8 +2423,8 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     DISPATCH();
                 }
                 if (tcl->bytecode.is_false() && bytecode_should_compile(tcl)) {
-                    sync_gc();
-                    if (bytecode_compile_closure(tcl)) {
+                    sync_gc();  // (not a root: rcallee and tcl, the closure at stk[fn_slot], below the synchronized depth)
+                    if (bytecode_compile_closure(tcl)) {  // (not a root: the same; when it fails, rcallee is only tested below)
                         auto* tbc = obj_raw<BytecodeObj>(tcl->bytecode);  // (not a root: kept by tcl)
                         eng.ensure_frames(fp_idx + 2, sync_gc);
                         PUSH_FRAME(fn_slot);
@@ -2446,6 +2446,9 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 int req = sb->req, opt = sb->opt;
                 if (static_cast<int>(nargs) >= req && (sb->rst || static_cast<int>(nargs) <= req + opt)) {
                     sync_gc();
+                    // (the after-gc-hook runs at the calls of subrs, where the
+                    // stack is synchronized: a check at every call of a closure
+                    // made the dispatch loop 20% slower on tak)
                     v.run_pending_after_gc();
                     SCM r = (sb->raw_varargs || (!sb->rst && static_cast<int>(nargs) == req + opt))
                         ? (sb->raw_fn ? sb->raw_fn(stk + fn_slot + 1, nargs) : sb->fn(stk + fn_slot + 1, nargs))
@@ -2459,23 +2462,9 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             SCM callee = stk[fn_slot];
             if (is_subr(callee)) {
                 auto sb = as_obj<SubrObj>(callee);
-                if (sb->special == SpecialSubr::None) {
-                    int req = sb->req, opt = sb->opt;
-                    if (static_cast<int>(nargs) >= req && (sb->rst || static_cast<int>(nargs) <= req + opt)) {
-                        sync_gc();
-                        // (the after-gc-hook runs at the calls of subrs, where the
-                        // stack is synchronized: a check at every call of a closure
-                        // made the dispatch loop 20% slower on tak)
-                        v.run_pending_after_gc();
-                        SCM r = (sb->raw_varargs || (!sb->rst && static_cast<int>(nargs) == req + opt))
-                            ? (sb->raw_fn ? sb->raw_fn(stk + fn_slot + 1, nargs) : sb->fn(stk + fn_slot + 1, nargs))
-                            : call_subr_padded(v, sb, stk + fn_slot + 1, nargs);
-                        RELOAD_STK();
-                        stk[fn_slot] = r;
-                        sp_idx = fn_slot + 1;
-                        DISPATCH();
-                    }
-                } else if (sb->special == SpecialSubr::CallCC) {
+                // (SpecialSubr::None: called by the raw block above; with a wrong
+                // number of arguments, v.apply below reports it)
+                if (sb->special == SpecialSubr::CallCC) {
                     if (nargs != 1) { sync_gc(); v.wrong_num_args("call-with-current-continuation", callee); }
                     SCM proc = stk[fn_slot + 1];
                     sync_gc();
@@ -2706,8 +2695,8 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                     DISPATCH();
                 }
                 if (tcl->bytecode.is_false() && bytecode_should_compile(tcl)) {
-                    sync_gc();
-                    if (bytecode_compile_closure(tcl)) {
+                    sync_gc();  // (not a root: rcallee and tcl, the closure at stk[fn_slot], below the synchronized depth)
+                    if (bytecode_compile_closure(tcl)) {  // (not a root: the same; when it fails, rcallee is only tested below)
                         auto* tbc = obj_raw<BytecodeObj>(tcl->bytecode);  // (not a root: kept by tcl)
                         {
                             rooted_array<SCM> tmp_args = array_from<SCM>(stk + fn_slot + 1, nargs);
@@ -2727,6 +2716,9 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
                 int req = sb->req, opt = sb->opt;
                 if (static_cast<int>(nargs) >= req && (sb->rst || static_cast<int>(nargs) <= req + opt)) {
                     sync_gc();
+                    // (the after-gc-hook runs at the calls of subrs, where the
+                    // stack is synchronized: a check at every call of a closure
+                    // made the dispatch loop 20% slower on tak)
                     v.run_pending_after_gc();
                     SCM res = (sb->raw_varargs || (!sb->rst && static_cast<int>(nargs) == req + opt))
                         ? (sb->raw_fn ? sb->raw_fn(stk + fn_slot + 1, nargs) : sb->fn(stk + fn_slot + 1, nargs))
@@ -2739,25 +2731,9 @@ static SCM run_bytecode_loop(ClosureObj* entry_cl, const SCM* entry_args, size_t
             SCM callee = stk[fn_slot];
             if (is_subr(callee)) {
                 auto sb = as_obj<SubrObj>(callee);
-                if (sb->special == SpecialSubr::None) {
-                    int req = sb->req, opt = sb->opt;
-                    if (static_cast<int>(nargs) >= req && (sb->rst || static_cast<int>(nargs) <= req + opt)) {
-                        sync_gc();
-                        // (the after-gc-hook runs at the calls of subrs, where the
-                        // stack is synchronized: a check at every call of a closure
-                        // made the dispatch loop 20% slower on tak)
-                        v.run_pending_after_gc();
-                        SCM res;
-                        if (sb->raw_varargs || (!sb->rst && static_cast<int>(nargs) == req + opt)) {
-                            res = sb->raw_fn ? sb->raw_fn(stk + fn_slot + 1, nargs) : sb->fn(stk + fn_slot + 1, nargs);
-                        } else {
-                            res = call_subr_padded(v, sb, stk + fn_slot + 1, nargs);
-                        }
-                        RELOAD_STK();
-                        stk[sp_idx++] = res;
-                        goto L_RETURN;
-                    }
-                } else if (sb->special == SpecialSubr::CallCC) {
+                // (SpecialSubr::None: called by the raw block above; with a wrong
+                // number of arguments, v.apply below reports it)
+                if (sb->special == SpecialSubr::CallCC) {
                     if (nargs != 1) { sync_gc(); v.wrong_num_args("call-with-current-continuation", callee); }
                     SCM proc = stk[fn_slot + 1];
                     sync_gc();

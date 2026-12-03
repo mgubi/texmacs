@@ -114,8 +114,9 @@ for f in files:
 # which may allocate, run Scheme or throw (the names below: the allocators,
 # cons/list/make_..., call/apply/eval, the errors, sync_gc, which comes before
 # them, the slow paths of the VM); a block which ends with a jump (DISPATCH,
-# return, goto, continue, break, throw, an error) does not reach the later uses and is
-# skipped. The line of such a call is listed, unless it says "not a root:"
+# return, goto, continue, break, throw, an error: its last statement at
+# its own level, not one of a nested block) does not reach the later uses
+# and is skipped, but for its condition, before its brace. The line of such a call is listed, unless it says "not a root:"
 # (the value is kept elsewhere meanwhile, say why). A heuristic: a call
 # through another name is not seen, nor a loop which brings a use before the
 # call (only the order of the lines counts).
@@ -127,18 +128,36 @@ for f in files:
     lines=open(f).read().split('\n')
     code=[l.split('//')[0] for l in lines]
     # the blocks: (first line, last line), and whether they end with a jump
-    stack=[]; blocks=[]
+    # the blocks: (line, column) of their braces, and whether their last
+    # statement at their own level (not one of a nested block) is a jump
+    stack=[]; dead=[]
     for n,c in enumerate(code):
-        for ch in c:
-            if ch=='{': stack.append(n)
+        for col,ch in enumerate(c):
+            if ch=='{': stack.append((n,col))
             elif ch=='}' and stack:
-                b=stack.pop()
-                body=[x for x in code[b:n+1]]
-                last=''.join(body).rstrip().rstrip('}').rstrip()
-                k=last.rfind(';')
-                stmt=last[last.rfind(';',0,k)+1:k+1] if k>=0 else ''
-                blocks.append((b,n,bool(jump.search(stmt)) or bool(re.search(r'\bDISPATCH\s*\(\s*\)\s*;?\s*$',last))))
-    dead=[(b,e) for (b,e,j) in blocks if j and e>b]
+                b,bc=stack.pop()
+                body='\n'.join(code[b:n+1])
+                body=body[bc+1:len(body)-(len(c)-col)]
+                # the nested blocks left out
+                while True:
+                    t=re.sub(r'\{[^{}]*\}',' ',body)
+                    if t==body: break
+                    body=t
+                body=body.rstrip()
+                if body.endswith('}') or not body: continue
+                k=body.rfind(';')
+                stmt=body[body.rfind(';',0,k)+1:k+1] if k>=0 else body
+                if jump.search(stmt): dead.append((b,bc,n,col))
+    def live(k,u):
+        # the text of line k which runs on a path to the use at line u: the
+        # parts inside a block which ends with a jump and holds no use left
+        # out (the condition before its brace stays)
+        t=list(code[k])
+        for (b,bc,e,ec) in dead:
+            if b<=u<=e or not (b<=k<=e): continue
+            lo=bc if k==b else 0; hi=ec+1 if k==e else len(t)
+            for i in range(lo,min(hi,len(t))): t[i]=' '
+        return ''.join(t)
     for n,c in enumerate(code):
         if not c.strip().startswith('RawSCM') and 'RawSCM' not in c: continue
         m=rawdecl_scm.search(c)
@@ -154,8 +173,7 @@ for f in files:
             uses=[k for k in range(n+1,end+1) if use.search(code[k])]
             for u in uses:
                 for k in range(n+1,u):
-                    if any(b<=k<=e and not (b<=u<=e) for (b,e) in dead): continue
-                    if may_collect.search(code[k]) and 'not a root:' not in lines[k]:
+                    if may_collect.search(live(k,u)) and 'not a root:' not in lines[k]:
                         if (os.path.basename(f),k+1) not in found:
                             bad+=1; found.add((os.path.basename(f),k+1))
                             if not selftest: print('%s:%d: RawSCM %s (line %d) live across: %s'%(os.path.relpath(f,top),k+1,nm,n+1,lines[k].strip()))

@@ -2721,9 +2721,10 @@ SCM VM::apply(SCM proc, const SCM* args, size_t nargs) {
         // (TeXmacs: the variadic subrs which take their arguments as they
         // are, < or + as the predicate of a sort, are called at once, as the
         // VM and the evaluator call them, instead of through a step of the
-        // evaluator)
+        // evaluator; the bounds of the number of arguments as in the VM loop)
         if (sub->special == SpecialSubr::None && sub->raw_varargs &&
-            nargs >= static_cast<size_t>(sub->req)) {
+            nargs >= static_cast<size_t>(sub->req) &&
+            (sub->rst || nargs <= static_cast<size_t>(sub->req) + static_cast<size_t>(sub->opt))) {
             return sub->raw_fn ? sub->raw_fn(args, nargs) : sub->fn(args, nargs);
         }
         if (sub->special == SpecialSubr::None && !sub->rst &&

@@ -228,7 +228,8 @@ Other fixes of guile_cpp
   SCM made after sync_gc. tools/check-roots.py lists a RawSCM local which
   reaches, before one of its uses, a line which may collect (a heuristic
   on the names: alloc, cons, list, make_, call, apply, eval, the errors,
-  sync_gc...; a block which ends with a jump or an error is skipped; a
+  sync_gc...; a block whose last statement at its own level is a jump or
+  an error is skipped, but for its condition; a
   line which is safe says "not a root: ..."), with its cases in
   tools/selftest/guile_cpp/src/planted-rawscm.cpp.
 * Stress mode: GUILE_CPP_GC_STRESS=N makes a collection every N
@@ -370,17 +371,22 @@ WebAssembly (the browser version, SCHEME=guile_cpp of misc/wasm/Makefile)
   value was a copy in memory at each call, also inlined), the hot paths
   keep raw values where nothing collects (RawSCM, see "Roots" above: the
   operands of the VM loop, the callee of a call, scm_ilength), and the
-  lambdas of the VM loop are always inlined (one out-of-line call took
-  their captures by reference, and the registers sp_idx, pc... lived in
+  lambdas of the VM loop are always inlined with clang (GCPP_LAMBDA_INLINE:
+  the browser and macOS; GCC has no attribute for a lambda, there only
+  ensure_stack and ensure_frames are always inlined, which removes the
+  out-of-line calls which took sync_gc; one out-of-line call took the
+  captures by reference, and the registers sp_idx, pc... lived in
   memory). Under node, in ms (median of 3; before d71cc725e9 / after it /
   now): fib30 35 / 48 / 41, lists300 242 / 449 / 337, strings150 56 /
   87 / 76, sort150 430 / 489 / 177 (VM::apply also calls < at once),
   hash1M 172 / 255 / 228; startup 1.19 / 1.37 / 1.27 s; the conversions
   to PDF 2 to 4% faster than after it, identical pages. What remains of
   lists, strings and hash is mostly the collections inside the call (the
-  build before kept 960 MB instead of 500). Natively faster too (the
-  same code but the inlined lambdas and VM::apply): fib30 28 to 24,
-  lists300 265 to 216, sort150 294 to 115, strings and hash 5%. A RawSCM held across an allocation on purpose
+  build before kept 960 MB instead of 500). Natively faster too, on
+  macOS (clang: the same code but the inlined lambdas, and VM::apply):
+  fib30 28 to 24, lists300 265 to 216, sort150 294 to 115, strings and
+  hash 5%; with GCC (Linux) the gain of VM::apply and of the always
+  inlined ensure_stack/ensure_frames, not measured. A RawSCM held across an allocation on purpose
   (the cdr of cons popped before the allocation) traps under
   GUILE_CPP_GC_STRESS=10000 at startup. The gain: one call which
   allocates much is collected (30 million (list i i i) in one -x: 470 MB

@@ -97,8 +97,10 @@ make -C build-wasm -f ../misc/wasm/Makefile SCHEME=guile_cpp -j8 node web
   WebAssembly, which the collector does not see), the operands of the
   instructions of the VM loop which allocate nothing, the callee of a
   call (kept by its slot of the VM stack), `scm_ilength`; the lambdas of
-  the VM loop are always inlined (an out-of-line one put its registers in
-  memory); `VM::apply` calls `<`, `+`... at once (the comparator of the
+  the VM loop are always inlined with clang (`GCPP_LAMBDA_INLINE`, the
+  browser and macOS: an out-of-line one put its registers in memory; GCC
+  has no such attribute for a lambda, there `ensure_stack` and
+  `ensure_frames` are always inlined); `VM::apply` calls `<`, `+`... at once (the comparator of the
   sorts went through the evaluator). The rule of `RawSCM` is in the
   vendored `README` ("Roots"); `tools/check-roots.py` lists a `RawSCM`
   which reaches a call which may collect. Under node (ms, median of 3,
