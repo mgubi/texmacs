@@ -23,6 +23,7 @@
 #include "server.hpp"
 #include "drd_info.hpp"
 #include "new_data.hpp"
+#include "editor_buffer.hpp"
 #define TEXMACS_COPYRIGHT (string("(c) 1999-2025 by Joris van der Hoeven and others"))
 
 #define THE_CURSOR ((int) 1)
@@ -41,11 +42,8 @@
 // into view, even if a THE_FREEZE came in between (#816)
 #define THE_MOVED ((int) 4096)
 
-class tm_buffer_rep;
 class tm_view_rep;
 class server_rep;
-typedef tm_buffer_rep* tm_buffer;
-typedef tm_view_rep* tm_view;
 class modification;
 class editor;
 extern bool enable_fastenv;
@@ -57,7 +55,7 @@ public:
   tm_view_rep* mvw;  // master view
 
 protected:
-  tm_buffer    buf;  // the underlying buffer
+  editor_buffer buf;  // the underlying buffer (editor_buffer.hpp)
   drd_info     drd;  // the drd for the buffer
   tree&        et;   // all TeXmacs trees
   box          eb;   // box translation of tree
@@ -136,7 +134,7 @@ protected:
 
 public:
   editor_rep ();
-  editor_rep (server_rep* sv, tm_buffer buf);
+  editor_rep (server_rep* sv, editor_buffer buf);
   inline virtual ~editor_rep () {}
   bool is_current_editor ();
   // what the event loop does after the events: applies the changes to the
@@ -678,7 +676,7 @@ public:
 };
 EXTEND_NULL_CODE(widget,editor);
 
-editor new_editor (server_rep* sv, tm_buffer buf);
+editor new_editor (server_rep* sv, editor_buffer buf);
 path the_editor_path ();
 
 #define SERVER(cmd) {                 \

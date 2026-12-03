@@ -2000,6 +2000,16 @@ of the formulas (`lazy-language-force-impl`: no spacing of the operators,
 the brackets not matched) and the profiles of the math fonts (the letters
 from the text italic). The macros which run scripts print "no scripts".
 
+**The buffer of the editor (stage E).** The editor reads a buffer through
+`Edit/editor_buffer.hpp` (L3): its file (`new_buffer`, moved there from
+`Texmacs/Data/new_buffer.hpp`), its data, its project, its place in
+`the_et`, and the editors of its views (`editors ()`, a virtual). The
+buffer of the application, `tm_buffer_rep`, derives from it and adds its
+views, its links and its notifier: nothing moved, one object per buffer as
+before. `Edit/` no longer includes `tm_buffer.hpp` nor `tm_window.hpp`;
+it still includes `server.hpp` (through `editor.hpp`), which goes at stage
+F with `SERVER`.
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.

@@ -44,7 +44,7 @@ MODE_LANGUAGE (string mode) {
 ******************************************************************************/
 
 static double
-get_zoom (editor_rep* ed, tm_buffer buf) {
+get_zoom (editor_rep* ed, editor_buffer buf) {
   if (!is_nil (buf) && buf->data->init->contains ("no-zoom"))
     return as_double (buf->data->init [ZOOM_FACTOR]);
   else return retina_zoom * ed->sv->get_default_zoom_factor ();

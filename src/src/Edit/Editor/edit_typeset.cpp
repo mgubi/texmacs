@@ -11,8 +11,7 @@
 
 #include <climits>
 #include "edit_typeset.hpp"
-#include "tm_buffer.hpp"
-#include "tm_window.hpp" // tm_view_rep (the other views of the buffer)
+#include "editor_buffer.hpp"
 #include "data_format.hpp"
 #include "file.hpp"
 #include "analyze.hpp"
@@ -1169,14 +1168,15 @@ edit_typeset_rep::commit_animation (tree t) {
 // too (#535).
 
 static void
-style_buffer_views (tm_buffer buf, tree style) {
+style_buffer_views (editor_buffer buf, tree style) {
   // the buffer's data and all its views get the style @style; the view
   // which made the change has it already. An editor whose view was deleted
   // (delete_view) has no buffer.
   if (buf == NULL) return;
   buf->data->style= copy (style);
-  for (int i=0; i<N(buf->vws); i++)
-    buf->vws[i]->ed->change_style_local (style);
+  array<editor_rep*> eds= buf->editors ();
+  for (int i=0; i<N(eds); i++)
+    eds[i]->change_style_local (style);
 }
 
 void
@@ -1238,7 +1238,7 @@ edit_typeset_rep::get_init_all () {
 // full screen mode) stay those of the view, and do not modify the buffer.
 
 static void
-init_buffer_views (tm_buffer buf, string var, tree by, bool reset) {
+init_buffer_views (editor_buffer buf, string var, tree by, bool reset) {
   // the buffer's data and all its views get the value @by of @var, or lose
   // @var when @reset; the view which made the change has it already, so
   // that init_env_local and init_default_local do nothing in it. An editor
@@ -1246,9 +1246,10 @@ init_buffer_views (tm_buffer buf, string var, tree by, bool reset) {
   if (buf == NULL) return;
   if (reset) buf->data->init->reset (var);
   else buf->data->init (var)= copy (by);
-  for (int i=0; i<N(buf->vws); i++)
-    if (reset) buf->vws[i]->ed->init_default_local (var);
-    else buf->vws[i]->ed->init_env_local (var, copy (by));
+  array<editor_rep*> eds= buf->editors ();
+  for (int i=0; i<N(eds); i++)
+    if (reset) eds[i]->init_default_local (var);
+    else eds[i]->init_env_local (var, copy (by));
 }
 
 void
@@ -1626,8 +1627,9 @@ edit_typeset_rep::typeset_renumber_labels () {
   // by the pass below, which is then not to be done twice)
   bool pending= (typeset_inputs_mode () != 0 && has_changed (THE_ENVIRONMENT));
   if (pending) typeset_invalidate_all ();
-  for (int i=0; i<N(buf->vws); i++)
-    ((tm_view) buf->vws[i])->ed->typeset_invalidate_labels ();
+  array<editor_rep*> eds= buf->editors ();
+  for (int i=0; i<N(eds); i++)
+    eds[i]->typeset_invalidate_labels ();
   // one pass, for the names: the references are not yet those of the
   // tables to come, and the document is typeset again after them. It is a
   // complete pass, which makes the auxiliary tables (generate_aux uses

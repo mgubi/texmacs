@@ -10,7 +10,7 @@
 ******************************************************************************/
 
 #include "edit_interface.hpp"
-#include "tm_buffer.hpp"
+#include "editor_buffer.hpp"
 #include "tm_timer.hpp"
 #include "link.hpp"
 #include "analyze.hpp"

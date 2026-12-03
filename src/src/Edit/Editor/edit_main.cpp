@@ -10,7 +10,7 @@
 ******************************************************************************/
 
 #include "edit_main.hpp"
-#include "tm_buffer.hpp"
+#include "editor_buffer.hpp"
 #include "file.hpp"
 #include "sys_utils.hpp"
 #include "printer.hpp"
@@ -53,7 +53,7 @@ editor_rep::editor_rep ():
   cout << "TeXmacs] warning, this virtual constructor should never be called\n";
 }
 
-editor_rep::editor_rep (server_rep* sv2, tm_buffer buf2):
+editor_rep::editor_rep (server_rep* sv2, editor_buffer buf2):
   simple_widget_rep (), sv (sv2), cvw (NULL), mvw (NULL), buf (buf2),
   drd (buf->buf->title, std_drd), et (the_et), rp (buf2->rp) {}
 
@@ -63,7 +63,7 @@ editor_rep::is_current_editor () {
   return ed.rep == (editor_rep*) this;
 }
 
-edit_main_rep::edit_main_rep (server_rep* sv, tm_buffer buf):
+edit_main_rep::edit_main_rep (server_rep* sv, editor_buffer buf):
   editor_rep (sv, buf), props (UNKNOWN), ed_obs (edit_observer (this))
 {
   attach_observer (subtree (et, rp), ed_obs);
@@ -76,7 +76,7 @@ edit_main_rep::~edit_main_rep () {
 }
 
 editor
-new_editor (server_rep* sv, tm_buffer buf) {
+new_editor (server_rep* sv, editor_buffer buf) {
   return tm_new<edit_main_rep> (sv, buf);
 }
 
