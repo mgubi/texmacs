@@ -190,6 +190,12 @@ Other fixes of guile_cpp
   1.8, which keeps the unwritten data (and raises again at every flush),
   the data of a failed flush are dropped and close-port closes the port
   before raising, so the error is raised once.
+* object-address (options.cpp), missing in guile_cpp, as in Guile 1.8:
+  the tagged value as an unsigned integer (the address of a heap
+  object, which never moves). GOOPS prints its instances and classes
+  with it, boot-9 its modules, srfi-35 its condition types: (use-modules
+  (oop goops)) loaded, but writing an instance failed with "Unbound
+  variable: object-address".
 * tools/check-roots.py lists the containers of objects which are not
   rooted, and the raw pointers to objects (see "WebAssembly" below)
   (python3 tools/check-roots.py; --self-test runs it on the cases of

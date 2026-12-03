@@ -412,6 +412,27 @@
   (check= (tuple? '(a b) 'a 2) #f)
   (check= (tuple? '() 'a) #f))
 
+;; object-address, a primitive of Guile 1.8 which guile_cpp lacked: GOOPS
+;; prints its instances and classes with it, boot-9 its modules, srfi-35
+;; its condition types, and they failed with "Unbound variable:
+;; object-address". (GOOPS itself is not loaded here: it would change the
+;; primitives of the process for the suites which follow.)
+(define (test-object-addresses)
+  (check-group "object addresses")
+  (when (== (scheme-dialect) "guile-c")
+    (let ((p (list 1 2)) (q (list 1 2)))
+      (check-true (integer? (object-address p)))
+      (check= (object-address p) (object-address p))
+      (check-false (= (object-address p) (object-address q))))
+    (with s (call-with-output-string
+              (lambda (port) (display (current-module) port)))
+      (check-true (string-starts? s "#<"))
+      ;; boot-9's %print-module ends with the address in hex
+      (check-true (string-ends?
+                   s (string-append
+                      " " (number->string (object-address (current-module)) 16)
+                      ">"))))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Urls and output
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1050,6 +1071,7 @@
   (test-curried-define)
   (test-local-definitions)
   (test-objects)
+  (test-object-addresses)
   (test-urls)
   (test-output)
   (test-hash-basics)
