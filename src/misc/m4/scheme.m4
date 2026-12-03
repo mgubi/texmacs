@@ -2,7 +2,7 @@
 #--------------------------------------------------------------------
 #
 # MODULE      : scheme.m4
-# DESCRIPTION : Selection of the Scheme interpreter (S7, Guile, femtolisp or Chez)
+# DESCRIPTION : Selection of the Scheme interpreter (S7, Guile, femtolisp, Chez or guile_cpp)
 # COPYRIGHT   : (C) 2026  Massimiliano Gubinelli
 #
 # This software falls under the GNU general public license version 3 or later.
@@ -13,7 +13,7 @@
 
 AC_DEFUN([LC_SCHEME],[
   AC_ARG_WITH(scheme,
-    AS_HELP_STRING([--with-scheme@<:@=s7|guile|femtolisp|chez@:>@],
+    AS_HELP_STRING([--with-scheme@<:@=s7|guile|femtolisp|chez|guile_cpp@:>@],
                    [Scheme interpreter to use @<:@default=s7@:>@]),
     [], [with_scheme=s7])
   case "$with_scheme" in
@@ -39,8 +39,17 @@ AC_DEFUN([LC_SCHEME],[
       AC_DEFINE([USE_CHEZ], [1], [Use Chez Scheme])
       SCHEME_DIR=Chez
       ;;
+    (guile_cpp | guile-cpp)
+      AC_MSG_NOTICE([using guile_cpp, Guile 1.8 in C++ (vendored in src/Scheme/guile_cpp)])
+      AC_DEFINE([USE_GUILE_CPP], [1], [Use the guile_cpp Scheme interpreter])
+      SCHEME_DIR=guile_cpp
+      case "$host_os" in
+        (mingw* | cygwin*)
+          AC_MSG_ERROR([guile_cpp needs a POSIX system (macOS or Linux)]) ;;
+      esac
+      ;;
     (*)
-      AC_MSG_ERROR([unknown Scheme interpreter '$with_scheme', use s7, guile, femtolisp or chez])
+      AC_MSG_ERROR([unknown Scheme interpreter '$with_scheme', use s7, guile, femtolisp, chez or guile_cpp])
       ;;
   esac
   AC_SUBST(SCHEME_DIR)

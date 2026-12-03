@@ -45,8 +45,9 @@
 #define USE_FREETYPE 3
 #define USE_ICONV 1
 #define USE_MUPDF 1
-// the Scheme interpreter: S7, or femtolisp with SCHEME=femtolisp (Makefile)
-#ifndef USE_FEMTOLISP
+// the Scheme interpreter: S7, or femtolisp with SCHEME=femtolisp, or
+// guile_cpp with SCHEME=guile_cpp (Makefile)
+#if !defined(USE_FEMTOLISP) && !defined(USE_GUILE_CPP)
 #define USE_S7 1
 #endif
 #define USE_SDL3 1

@@ -21,6 +21,19 @@ Guile 1.8 could not have come along: its garbage collector scans the C
 stack for roots, which WebAssembly does not expose. S7 is a single C file
 with a precise collector.
 
+On the branch `wip_guile_cpp`, the build also takes guile_cpp, Guile 1.8 in
+C++ (`SCHEME=guile_cpp`, objects in `obj-guile_cpp`, output in
+`out-guile_cpp`, see `src/docs/guile_cpp.md`): its collector scans the C
+stack too, and in this build the compiler keeps every Scheme value of the
+C++ code on the stack of Emscripten, in the linear memory which the scan
+reads (`SCM` and the object pointers `obj_ptr` are made address-taken
+types under `__EMSCRIPTEN__`), so it collects at any allocation, as
+natively; the Scheme library of Guile 1.8 goes in the boot package
+(`/texmacs/boot/guile_cpp`). The node build and the page work as with S7
+(the same PDF, the results of the suites mostly the same); pure Scheme code
+is 25 to 45% slower than with the values in WebAssembly locals (see the
+vendored `README` of guile_cpp, "WebAssembly").
+
 ## What the browser does not allow
 
 | desktop | in the browser |

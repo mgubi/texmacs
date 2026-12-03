@@ -36,6 +36,10 @@ ifeq ($(SCHEME),femtolisp)
 OBJ      := obj-femtolisp
 OUT      := out-femtolisp
 endif
+ifeq ($(SCHEME),guile_cpp)
+OBJ      := obj-guile_cpp
+OUT      := out-guile_cpp
+endif
 
 SOURCES  := $(shell cat $(W)/sources.txt)
 # the Scheme interpreter: S7 (the default) or femtolisp (SCHEME=femtolisp,
@@ -44,6 +48,17 @@ ifeq ($(SCHEME),femtolisp)
 SOURCES  := $(filter-out Scheme/S7/%,$(SOURCES)) \
   Scheme/Femtolisp/fl_core.c Scheme/Femtolisp/fl_llt.c \
   Scheme/Femtolisp/femtolisp_tm.cpp
+endif
+# guile_cpp (SCHEME=guile_cpp: Guile 1.8 in C++, src/Scheme/guile_cpp and
+# src/docs/guile_cpp.md), its objects in obj-guile_cpp; its collector sees
+# the Scheme values of C++, which the compiler keeps on the stack of
+# Emscripten there (see "WebAssembly" in the README of
+# src/Scheme/guile_cpp/guile_cpp)
+GCPP     := Scheme/guile_cpp/guile_cpp
+ifeq ($(SCHEME),guile_cpp)
+SOURCES  := $(filter-out Scheme/S7/%,$(SOURCES)) \
+  $(patsubst $(S)/%,%,$(wildcard $(S)/$(GCPP)/src/*.cpp)) \
+  Scheme/guile_cpp/guile_cpp_tm.cpp
 endif
 # node, as the shell finds it: make looks the command up itself, and takes
 # the first "node" on the PATH even when it is a directory, as the one of
@@ -81,6 +96,9 @@ CFLAGS   := $(OPT) $(EH) -w
 CXXFLAGS := $(OPT) $(EH) -w -std=c++17
 ifeq ($(SCHEME),femtolisp)
 CPPFLAGS += -DUSE_FEMTOLISP
+endif
+ifeq ($(SCHEME),guile_cpp)
+CPPFLAGS += -DUSE_GUILE_CPP
 endif
 
 # the GPU renderer of the Vue port (src/Plugins/Vue/vue_gpu.cpp), which the
@@ -324,6 +342,24 @@ PACKAGE_EXTRA := $(FL_CACHE):cache/femtolisp
 PACKAGE_DEPS  := femtolisp-cache
 endif
 
+# with guile_cpp, the Scheme library of Guile 1.8 (ice-9, oop, srfi), in
+# the boot package as /texmacs/boot/guile_cpp, where guile_cpp_tm.cpp looks
+# for it; the node build reads it in TeXmacs/boot/guile_cpp of the source
+# tree, where make copies it as on the desktop (GUILE_CPP_DATA of
+# Makefile.in)
+GCPP_DATA := $(S)/$(GCPP)/share/guile/1.8
+ifeq ($(SCHEME),guile_cpp)
+PACKAGE_EXTRA := $(GCPP_DATA):boot/guile_cpp
+NODE_DEPS     := guile-cpp-data
+endif
+
+guile-cpp-data: FORCE
+	@mkdir -p $(TM)/TeXmacs/boot/guile_cpp
+	@for d in ice-9 oop srfi; do \
+	  rm -rf $(TM)/TeXmacs/boot/guile_cpp/$$d; \
+	  cp -R $(GCPP_DATA)/$$d $(TM)/TeXmacs/boot/guile_cpp/ || exit 1; \
+	done
+
 femtolisp-cache: $(OUT)/node/texmacs.js $(TM)/TeXmacs/SVNREV plugins-sync
 	rm -rf $(FL_CACHE) $(FL_CACHE)-home
 	mkdir -p $(FL_CACHE) $(FL_CACHE)-home
@@ -356,7 +392,7 @@ FORCE:
 # a variant for node, which sees the host file system as it is (NODERAWFS)
 # and takes its environment: to test the build headless, see
 # docs/wasm/README.md
-node: $(OUT)/node/texmacs.js $(TM)/TeXmacs/SVNREV plugins-sync
+node: $(OUT)/node/texmacs.js $(TM)/TeXmacs/SVNREV plugins-sync $(NODE_DEPS)
 
 # the version TeXmacs checks its files against (test_texmacs_path): made by
 # configure, which a checkout of the sources (the CI) has not run; the node
@@ -400,6 +436,17 @@ $(HUNSPELL_OBJECTS): $(OBJ)/hunspell/%.o: $(HUNSPELL)/src/hunspell/%.cxx
 	em++ $(CXXFLAGS) -DHUNSPELL_STATIC -c $< -o $@
 
 $(OBJ)/Plugins/Ispell/ispell_hunspell.o: $(HUNSPELL)/src/hunspell/hunspell.hxx
+
+# guile_cpp: its headers are seen by its own objects and the binding only,
+# and -O3 as on the desktop (src/makefile.in); before the rule of all
+# the objects, which make 3.81 would take
+$(OBJ)/$(GCPP)/src/%.o: $(S)/$(GCPP)/src/%.cpp
+	@mkdir -p $(dir $@)
+	em++ $(CPPFLAGS) -I$(S)/$(GCPP)/include $(DEPFLAGS) $(CXXFLAGS) -O3 -c $< -o $@
+
+$(OBJ)/Scheme/guile_cpp/%.o: $(S)/Scheme/guile_cpp/%.cpp
+	@mkdir -p $(dir $@)
+	em++ $(CPPFLAGS) -I$(S)/$(GCPP)/include $(DEPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 $(OBJ)/%.o: $(S)/%.cpp
 	@mkdir -p $(dir $@)
@@ -447,4 +494,4 @@ $(OBJECTS): $(FLAGS_FILE)
 clean:
 	rm -rf $(OBJ) $(OUT)
 
-.PHONY: all web node clean licenses tikzjax asymptote python r artwork plugins-sync femtolisp-cache
+.PHONY: all web node clean licenses tikzjax asymptote python r artwork plugins-sync femtolisp-cache guile-cpp-data

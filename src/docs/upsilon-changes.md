@@ -12,8 +12,29 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 3 December 2026
+
+- **Sorting under guile_cpp no longer crashes** (desktop application,
+  guile_cpp build, the branch `wip_guile_cpp`): `sort` with a predicate
+  such as `<=` or `string<=?`, used by several menus, could read past the
+  end of its buffer and crash, a predicate which allocated could see
+  elements freed under it, and a circular list made `sort` take all the
+  memory. The sorts are now a merge sort, as in Guile 1.8: stable, with
+  Guile 1.8's results, safe with any predicate, and about twice faster.
+- **GOOPS objects and modules print under guile_cpp** (desktop
+  application, guile_cpp build): writing an instance or a class of
+  `(oop goops)`, or a module, failed with "Unbound variable:
+  object-address"; the primitive is there, as in Guile 1.8.
+
 ## 1 December 2026
 
+- **Scheme errors under guile_cpp say where they happened** (desktop
+  application, guile_cpp build, the branch `wip_guile_cpp`): an error in a
+  menu item, a key, a delayed command or a `-x` script is printed as with
+  Guile 1.8, with the file, line and column of the expression which failed
+  (also inside `with`, `when` and `tm-define`), and with the procedures
+  which led to it when backtraces are on (developer mode, Debug >
+  Backtrace errors). It only gave the message before.
 - **Guile's own messages on Windows are complete and go where they
   should** (desktop application, Windows, Guile build; #1006): the messages
   of Guile itself (errors, "Unrecognized switch"...) printed garbage in
@@ -57,6 +78,13 @@ have the details, and the problems go to the
 
 ## 28 November 2026
 
+- **A new Scheme backend, guile_cpp** (builds with
+  `--with-scheme=guile_cpp`, macOS and Linux; the branch `wip_guile_cpp`):
+  Guile 1.8 rewritten in C++ by PikachuHy, vendored in
+  `src/Scheme/guile_cpp` and built with TeXmacs (C++17, without its ARM64
+  JIT); it runs the Guile code of TeXmacs (`init-guile.scm`) without the
+  old Guile. Its Scheme library (`ice-9`...) is installed in
+  `TeXmacs/boot/guile_cpp`. The default stays s7.
 - **Long scripts use much less memory in the Cocoa application** (desktop
   application, Cocoa interface; #993): a script run with `-x` (batch
   conversions, the regression suites, `-headless` runs) kept every view
