@@ -427,7 +427,11 @@
     (with s (call-with-output-string
               (lambda (port) (display (current-module) port)))
       (check-true (string-starts? s "#<"))
-      (check-true (string-ends? s ">")))))
+      ;; boot-9's %print-module ends with the address in hex
+      (check-true (string-ends?
+                   s (string-append
+                      " " (number->string (object-address (current-module)) 16)
+                      ">"))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Urls and output

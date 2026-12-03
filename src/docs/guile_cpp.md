@@ -209,3 +209,15 @@ added or found unnecessary, and what remains of the standard library
   caller), and the frames of the evaluator are its applications only.
 - Trees used as keys of `equal?` hash tables are hashed by content
   (`hash_blackbox_smob`), Guile 1.8 gives smobs a constant hash.
+- Primitives of Guile 1.8 still unbound, used by vendored modules which
+  TeXmacs does not load: in ice-9/boot-9 `backtrace`, `fdes->ports`,
+  `primitive-move->fdes`, `get-print-state`, `port-with-print-state`,
+  `with-traps`, `SIGBUS`; the threads (`call-with-new-thread`,
+  `join-thread`, `wait-condition-variable`: ice-9 threads, occam-channel);
+  `dynamic-root` (ice-9 serialize); the old debugger (`frame-real?`,
+  `frame-number`, `frame-evaluating-args?`, `unmemoize-expr`,
+  `memoized-environment`, `guile-trap-features`: ice-9 debugger, debugging).
+  ice-9 debugging steps does not load (`(debug-options-interface 'help)`
+  gives the bare options, not Guile 1.8's `(name value doc)` entries), nor
+  debugging trace (which needs it) and lineio (ice-9 readline is not
+  vendored). GOOPS and the srfi modules have no gap.
