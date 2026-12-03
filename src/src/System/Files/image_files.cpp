@@ -307,7 +307,10 @@ ps_read_bbox (string buf, int& x1, int& y1, int& x2, int& y2 ) {
 
 void
 set_imgbox_cache(tree t, int w, int h, int xmin, int ymin){
-  img_box (t)= (imgbox) {w, h, xmin, ymin};
+  /* (a compound literal of C, which MSVC refuses in C++: C4576) */
+  imgbox  im;
+  im.w= w; im.h= h; im.xmin= xmin; im.ymin= ymin;
+  img_box (t)= im;
 }
 
 // (changes when sizes are dropped: the typesetter looks the pictures it

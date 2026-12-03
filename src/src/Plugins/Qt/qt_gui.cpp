@@ -1278,7 +1278,10 @@ qt_gui_rep::put_graphics_on_clipboard (url file) {
 * Miscellaneous
 ******************************************************************************/
 
-int char_clip = 0;
+/* (bool: the declaration of Texmacs/Texmacs/texmacs.cpp is "extern bool
+   char_clip", and a definition of another type leaves the symbol unresolved at
+   the link -- which MSVC reports and the compilers of Unix let pass) */
+bool char_clip = true;
 
 bool is_headless ();
 
