@@ -89,6 +89,30 @@ make -C build-wasm -f ../misc/wasm/Makefile SCHEME=guile_cpp -j8 node web
   `out-of-range` for `sorted?`). About twice faster than before. Checks
   in the `base` suite (a collection inside the predicate, non-strict and
   random predicates, a predicate which cuts the list, a circular list).
+- Raw values in the hot paths (3 December 2026): keeping every `SCM` in
+  memory cost a store and a load at each copy, also of a parameter of an
+  inlined predicate. The inline predicates and accessors (`is_pair`,
+  `car`, `obj_raw`...) take `const SCM&`; where nothing can collect, the
+  hot paths keep `RawSCM` (`value.hpp`: the same bits, in a local of
+  WebAssembly, which the collector does not see), the operands of the
+  instructions of the VM loop which allocate nothing, the callee of a
+  call (kept by its slot of the VM stack), `scm_ilength`; the lambdas of
+  the VM loop are always inlined with clang (`GCPP_LAMBDA_INLINE`, the
+  browser and macOS: an out-of-line one put its registers in memory; GCC
+  has no such attribute for a lambda, there `ensure_stack` and
+  `ensure_frames` are always inlined); `VM::apply` calls `<`, `+`... at once (the comparator of the
+  sorts went through the evaluator). The rule of `RawSCM` is in the
+  vendored `README` ("Roots"); `tools/check-roots.py` lists a `RawSCM`
+  which reaches a call which may collect. Under node (ms, median of 3,
+  before the values in memory / after / now): fib30 35 / 48 / 41,
+  lists300 242 / 449 / 337, strings150 56 / 87 / 76, sort150 430 / 489 /
+  177, hash1M 172 / 255 / 228, startup 1.19 / 1.37 / 1.27 s; the
+  conversions to PDF give the same pages, 2 to 4% faster. With
+  `GUILE_CPP_GC_STRESS=200` and `=1000`: the startup (21 072 collections
+  at 200), a reduced benchmark and the three conversions (identical
+  pages); the suites base, glue, tm-define (=1000) and markdown, treesit,
+  office (=10000) give the results without stress. A raw value held
+  across an allocation on purpose traps at the startup with `=10000`.
 - A tail call of C++ with an `SCM` argument is no longer a jump there (the
   callee gets the address of a temporary of the caller): a recursion on the
   cdr of a list must be a loop, else a long list exceeds the stack of the

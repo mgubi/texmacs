@@ -210,6 +210,28 @@ Other fixes of guile_cpp
   nothing). The arguments of the VM on its stack are roots only below the
   synchronized depth: an allocation which reads them (list_n of the
   arguments of a continuation call) synchronizes first (sync_gc).
+* Raw values (RawSCM, value.hpp): the same 64 bits as an SCM, which the
+  collector does not see in WebAssembly (see "WebAssembly" below;
+  natively the same code). A RawSCM may hold a value only while nothing
+  can collect between its production and its last use (no allocation,
+  no call into Scheme, no error: an error allocates), or while the value
+  is kept where the collector sees it (the VM stack below its
+  synchronized depth, an SCM in memory, a field of such an object which
+  nothing changes meanwhile), or when it has no object (a fixnum, a
+  character, a constant); before such a call it is made an SCM again
+  (scm ()) or read again from its rooted slot. Used where the time goes:
+  the operands of the instructions of the VM loop which allocate nothing
+  (arithmetic and comparisons of fixnums, car/cdr, the loads of locals,
+  boxes, globals and upvalues, branches, vector-ref/-set!, the calls of
+  closures and subrs: the callee stays at its slot of the stack), and
+  scm_ilength; the slow paths of the VM pass the SCM of the stack or an
+  SCM made after sync_gc. tools/check-roots.py lists a RawSCM local which
+  reaches, before one of its uses, a line which may collect (a heuristic
+  on the names: alloc, cons, list, make_, call, apply, eval, the errors,
+  sync_gc...; a block whose last statement at its own level is a jump or
+  an error is skipped, but for its condition; a
+  line which is safe says "not a root: ..."), with its cases in
+  tools/selftest/guile_cpp/src/planted-rawscm.cpp.
 * Stress mode: GUILE_CPP_GC_STRESS=N makes a collection every N
   allocations and poisons the freed cells of the slabs with the address
   of an inaccessible page (a use after free faults at once); off, it
@@ -341,11 +363,32 @@ WebAssembly (the browser version, SCHEME=guile_cpp of misc/wasm/Makefile)
   removed (and the collections at allocation), GUILE_CPP_GC_STRESS=1000
   traps at once at startup, with it 4215 collections of the startup and
   the conversions to PDF (pages identical) pass, and five regression
-  suites with =10000. The cost: a pure Scheme benchmark is 25 to 45%
+  suites with =10000. The cost: a pure Scheme benchmark was 25 to 45%
   slower (more with the collections it now has, which halve its memory),
   the startup and the conversions of documents the same as before (the
-  typesetting dominates); the hot paths (the VM loop, the accessors) could
-  keep raw values where nothing allocates. The gain: one call which
+  typesetting dominates). Most of it is won back (3 December 2026):
+  the inline predicates and accessors take const SCM& (a parameter by
+  value was a copy in memory at each call, also inlined), the hot paths
+  keep raw values where nothing collects (RawSCM, see "Roots" above: the
+  operands of the VM loop, the callee of a call, scm_ilength), and the
+  lambdas of the VM loop are always inlined with clang (GCPP_LAMBDA_INLINE:
+  the browser and macOS; GCC has no attribute for a lambda, there only
+  ensure_stack and ensure_frames are always inlined, which removes the
+  out-of-line calls which took sync_gc; one out-of-line call took the
+  captures by reference, and the registers sp_idx, pc... lived in
+  memory). Under node, in ms (median of 3; before d71cc725e9 / after it /
+  now): fib30 35 / 48 / 41, lists300 242 / 449 / 337, strings150 56 /
+  87 / 76, sort150 430 / 489 / 177 (VM::apply also calls < at once),
+  hash1M 172 / 255 / 228; startup 1.19 / 1.37 / 1.27 s; the conversions
+  to PDF 2 to 4% faster than after it, identical pages. What remains of
+  lists, strings and hash is mostly the collections inside the call (the
+  build before kept 960 MB instead of 500). Natively faster too, on
+  macOS (clang: the same code but the inlined lambdas, and VM::apply):
+  fib30 28 to 24, lists300 265 to 216, sort150 294 to 115, strings and
+  hash 5%; with GCC (Linux) the gain of VM::apply and of the always
+  inlined ensure_stack/ensure_frames, not measured. A RawSCM held across an allocation on purpose
+  (the cdr of cons popped before the allocation) traps under
+  GUILE_CPP_GC_STRESS=10000 at startup. The gain: one call which
   allocates much is collected (30 million (list i i i) in one -x: 470 MB
   against more than 1.8 GB and an abort), and the regression suites which
   exhausted the 2 GB (markdown, treesit, office) run.

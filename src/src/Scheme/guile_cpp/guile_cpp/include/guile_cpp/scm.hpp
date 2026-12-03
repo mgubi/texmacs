@@ -825,68 +825,68 @@ struct AsyncObj : Obj {
 // Inline Predicates & Accessors
 // ============================================================================
 
-inline bool is_keyword(SCM x) noexcept { return is_a<KeywordObj>(x, ObjTag::Keyword); }
-inline bool is_vector(SCM x) noexcept { return is_a<VectorObj>(x, ObjTag::Vector); }
-inline bool is_weak_vector(SCM x) noexcept { return is_a<WeakVectorObj>(x, ObjTag::WeakVector); }
-inline bool is_bignum(SCM x) noexcept { return is_a<BignumObj>(x, ObjTag::Bignum); }
-inline bool is_fraction(SCM x) noexcept { return is_a<FractionObj>(x, ObjTag::Fraction); }
-inline bool is_real_obj(SCM x) noexcept { return is_a<RealObj>(x, ObjTag::Real); }
-inline bool is_complex_obj(SCM x) noexcept { return is_a<ComplexObj>(x, ObjTag::Complex); }
-inline bool is_subr(SCM x) noexcept { return is_a<SubrObj>(x, ObjTag::Subr); }
-inline bool is_closure(SCM x) noexcept { return is_a<ClosureObj>(x, ObjTag::Closure); }
-inline bool is_macro(SCM x) noexcept { return is_a<MacroObj>(x, ObjTag::Macro); }
-inline bool is_variable(SCM x) noexcept { return is_a<VariableObj>(x, ObjTag::Variable); }
-inline bool is_port(SCM x) noexcept { return is_a<PortObj>(x, ObjTag::Port); }
-inline bool is_fluid(SCM x) noexcept { return is_a<FluidObj>(x, ObjTag::Fluid); }
-inline bool is_dynamic_state(SCM x) noexcept { return is_a<DynamicStateObj>(x, ObjTag::DynamicState); }
-inline bool is_hashtable(SCM x) noexcept { return is_a<HashTableObj>(x, ObjTag::HashTable); }
-inline bool is_struct(SCM x) noexcept { return is_a<StructObj>(x, ObjTag::Struct); }
-inline uint32_t struct_class_flags(SCM cls) noexcept {
+inline bool is_keyword(const SCM& x) noexcept { return is_a<KeywordObj>(x, ObjTag::Keyword); }
+inline bool is_vector(const SCM& x) noexcept { return is_a<VectorObj>(x, ObjTag::Vector); }
+inline bool is_weak_vector(const SCM& x) noexcept { return is_a<WeakVectorObj>(x, ObjTag::WeakVector); }
+inline bool is_bignum(const SCM& x) noexcept { return is_a<BignumObj>(x, ObjTag::Bignum); }
+inline bool is_fraction(const SCM& x) noexcept { return is_a<FractionObj>(x, ObjTag::Fraction); }
+inline bool is_real_obj(const SCM& x) noexcept { return is_a<RealObj>(x, ObjTag::Real); }
+inline bool is_complex_obj(const SCM& x) noexcept { return is_a<ComplexObj>(x, ObjTag::Complex); }
+inline bool is_subr(const SCM& x) noexcept { return is_a<SubrObj>(x, ObjTag::Subr); }
+inline bool is_closure(const SCM& x) noexcept { return is_a<ClosureObj>(x, ObjTag::Closure); }
+inline bool is_macro(const SCM& x) noexcept { return is_a<MacroObj>(x, ObjTag::Macro); }
+inline bool is_variable(const SCM& x) noexcept { return is_a<VariableObj>(x, ObjTag::Variable); }
+inline bool is_port(const SCM& x) noexcept { return is_a<PortObj>(x, ObjTag::Port); }
+inline bool is_fluid(const SCM& x) noexcept { return is_a<FluidObj>(x, ObjTag::Fluid); }
+inline bool is_dynamic_state(const SCM& x) noexcept { return is_a<DynamicStateObj>(x, ObjTag::DynamicState); }
+inline bool is_hashtable(const SCM& x) noexcept { return is_a<HashTableObj>(x, ObjTag::HashTable); }
+inline bool is_struct(const SCM& x) noexcept { return is_a<StructObj>(x, ObjTag::Struct); }
+inline uint32_t struct_class_flags(const SCM& cls) noexcept {
     return is_struct(cls) ? obj_raw<StructObj>(cls)->vtable_flags : 0u;
 }
-inline uint32_t obj_class_flags(SCM obj) noexcept {
+inline uint32_t obj_class_flags(const SCM& obj) noexcept {
     if (!is_struct(obj)) return 0u;
     SCM vt = obj_raw<StructObj>(obj)->vtable;
     return is_struct(vt) ? obj_raw<StructObj>(vt)->vtable_flags : 0u;
 }
-inline bool is_goops_instance(SCM x) noexcept {
+inline bool is_goops_instance(const SCM& x) noexcept {
     return is_struct(x) && ((obj_class_flags(x) & CLASSF_GOOPS) != 0);
 }
-inline bool is_goops_class(SCM x) noexcept {
+inline bool is_goops_class(const SCM& x) noexcept {
     return is_struct(x) && ((obj_class_flags(x) & CLASSF_METACLASS) != 0);
 }
-inline bool is_continuation(SCM x) noexcept { return is_a<ContinuationObj>(x, ObjTag::Continuation); }
-inline bool is_promise(SCM x) noexcept { return is_a<PromiseObj>(x, ObjTag::Promise); }
-inline bool is_values(SCM x) noexcept { return is_a<ValuesObj>(x, ObjTag::Values); }
-inline bool is_hook(SCM x) noexcept { return is_a<HookObj>(x, ObjTag::Hook); }
-inline bool is_guardian(SCM x) noexcept { return is_a<GuardianObj>(x, ObjTag::Guardian); }
-inline bool is_arbiter(SCM x) noexcept { return is_a<ArbiterObj>(x, ObjTag::Arbiter); }
-inline bool is_random_state(SCM x) noexcept { return is_a<RandomStateObj>(x, ObjTag::RandomState); }
-inline bool is_regexp(SCM x) noexcept { return is_a<RegexpObj>(x, ObjTag::Regexp); }
-inline bool is_dir(SCM x) noexcept { return is_a<DirObj>(x, ObjTag::Dir); }
-inline bool is_uniform_vector(SCM x) noexcept { return is_a<UniformVectorObj>(x, ObjTag::UniformVector); }
-inline bool is_bitvector(SCM x) noexcept { return is_a<BitVectorObj>(x, ObjTag::BitVector); }
-inline bool is_array(SCM x) noexcept { return is_a<ArrayObj>(x, ObjTag::Array); }
-inline bool is_charset(SCM x) noexcept { return is_a<CharSetObj>(x, ObjTag::CharSet); }
-inline bool is_proc_with_setter(SCM x) noexcept { return is_a<ProcWithSetterObj>(x, ObjTag::ProcWithSetter); }
-inline bool is_eval_closure(SCM x) noexcept { return is_a<EvalClosureObj>(x, ObjTag::EvalClosure); }
-inline bool is_smob(SCM x) noexcept { return is_a<SmobObj>(x, ObjTag::Smob); }
-inline bool is_stack(SCM x) noexcept { return is_a<StackObj>(x, ObjTag::Stack); }
-inline bool is_frame(SCM x) noexcept { return is_a<FrameObj>(x, ObjTag::Frame); }
-inline bool is_environment(SCM x) noexcept { return is_a<EnvironmentObj>(x, ObjTag::Environment); }
-inline bool is_observer(SCM x) noexcept { return is_a<ObserverObj>(x, ObjTag::Observer); }
-inline bool is_box(SCM x) noexcept { return is_a<BoxObj>(x, ObjTag::Box); }
-inline bool is_bytecode(SCM x) noexcept { return is_a<BytecodeObj>(x, ObjTag::Bytecode); }
+inline bool is_continuation(const SCM& x) noexcept { return is_a<ContinuationObj>(x, ObjTag::Continuation); }
+inline bool is_promise(const SCM& x) noexcept { return is_a<PromiseObj>(x, ObjTag::Promise); }
+inline bool is_values(const SCM& x) noexcept { return is_a<ValuesObj>(x, ObjTag::Values); }
+inline bool is_hook(const SCM& x) noexcept { return is_a<HookObj>(x, ObjTag::Hook); }
+inline bool is_guardian(const SCM& x) noexcept { return is_a<GuardianObj>(x, ObjTag::Guardian); }
+inline bool is_arbiter(const SCM& x) noexcept { return is_a<ArbiterObj>(x, ObjTag::Arbiter); }
+inline bool is_random_state(const SCM& x) noexcept { return is_a<RandomStateObj>(x, ObjTag::RandomState); }
+inline bool is_regexp(const SCM& x) noexcept { return is_a<RegexpObj>(x, ObjTag::Regexp); }
+inline bool is_dir(const SCM& x) noexcept { return is_a<DirObj>(x, ObjTag::Dir); }
+inline bool is_uniform_vector(const SCM& x) noexcept { return is_a<UniformVectorObj>(x, ObjTag::UniformVector); }
+inline bool is_bitvector(const SCM& x) noexcept { return is_a<BitVectorObj>(x, ObjTag::BitVector); }
+inline bool is_array(const SCM& x) noexcept { return is_a<ArrayObj>(x, ObjTag::Array); }
+inline bool is_charset(const SCM& x) noexcept { return is_a<CharSetObj>(x, ObjTag::CharSet); }
+inline bool is_proc_with_setter(const SCM& x) noexcept { return is_a<ProcWithSetterObj>(x, ObjTag::ProcWithSetter); }
+inline bool is_eval_closure(const SCM& x) noexcept { return is_a<EvalClosureObj>(x, ObjTag::EvalClosure); }
+inline bool is_smob(const SCM& x) noexcept { return is_a<SmobObj>(x, ObjTag::Smob); }
+inline bool is_stack(const SCM& x) noexcept { return is_a<StackObj>(x, ObjTag::Stack); }
+inline bool is_frame(const SCM& x) noexcept { return is_a<FrameObj>(x, ObjTag::Frame); }
+inline bool is_environment(const SCM& x) noexcept { return is_a<EnvironmentObj>(x, ObjTag::Environment); }
+inline bool is_observer(const SCM& x) noexcept { return is_a<ObserverObj>(x, ObjTag::Observer); }
+inline bool is_box(const SCM& x) noexcept { return is_a<BoxObj>(x, ObjTag::Box); }
+inline bool is_bytecode(const SCM& x) noexcept { return is_a<BytecodeObj>(x, ObjTag::Bytecode); }
 
-inline bool is_exact_integer(SCM x) noexcept { return x.is_fixnum() || is_bignum(x); }
-inline bool is_number(SCM x) noexcept {
+inline bool is_exact_integer(const SCM& x) noexcept { return x.is_fixnum() || is_bignum(x); }
+inline bool is_number(const SCM& x) noexcept {
     return x.is_fixnum() || is_bignum(x) || is_fraction(x) || is_real_obj(x) || is_complex_obj(x);
 }
 
-inline SCM car(SCM x) noexcept { return obj_raw<PairObj>(x)->car; }
-inline SCM cdr(SCM x) noexcept { return obj_raw<PairObj>(x)->cdr; }
-inline void set_car(SCM x, SCM v) noexcept { obj_raw<PairObj>(x)->car = v; }
-inline void set_cdr(SCM x, SCM v) noexcept { obj_raw<PairObj>(x)->cdr = v; }
+inline SCM car(const SCM& x) noexcept { return obj_raw<PairObj>(x)->car; }
+inline SCM cdr(const SCM& x) noexcept { return obj_raw<PairObj>(x)->cdr; }
+inline void set_car(const SCM& x, const SCM& v) noexcept { obj_raw<PairObj>(x)->car = v; }
+inline void set_cdr(const SCM& x, const SCM& v) noexcept { obj_raw<PairObj>(x)->cdr = v; }
 
 // C++ exception used for Scheme throw & error propagation
 struct SchemeThrow {
@@ -910,7 +910,7 @@ struct ContinuationEscape {
 
 namespace guile {
 // TeXmacs: the hash of the keys of hashmap and hashset (found by ADL)
-inline int hash(SCM x) {
+inline int hash(const SCM& x) {
     uint64_t h = x.bits;
     h ^= h >> 31; h *= 0x7fb5d329728ea185ULL; h ^= h >> 27;
     return static_cast<int>(h);
