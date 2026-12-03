@@ -163,6 +163,7 @@
 
 /* GUI */
 #cmakedefine QTTEXMACS 1
+#cmakedefine WINUI_TEXMACS 1
 
 /* The Vue (Clay, SDL3, MuPDF) and SDL (Widkit on SDL3) ports */
 #cmakedefine VUETEXMACS 1

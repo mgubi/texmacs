@@ -614,7 +614,7 @@ delete_renderer (renderer ren) {
   tm_delete (ren);
 }
 
-#if !(defined(QTTEXMACS) || defined(X11TEXMACS) || defined(SDLTEXMACS) || defined(VUETEXMACS) || defined(AQUATEXMACS))
+#if !(defined(QTTEXMACS) || defined(X11TEXMACS) || defined(SDLTEXMACS) || defined(VUETEXMACS) || defined(AQUATEXMACS) || defined(WINUI_TEXMACS))
 
 picture
 native_picture (int w, int h, int ox, int oy) {

@@ -18,6 +18,9 @@
 #include "iterator.hpp"
 #include "file.hpp"
 #include "effect.hpp"
+#ifdef WINUI_TEXMACS
+#include "WinUI/winui_icons.hpp"
+#endif
 #include "boot.hpp" // get_user_preference (the icon set)
 
 /******************************************************************************
@@ -328,6 +331,10 @@ load_xpm (url file_name) {
 #elif defined(MUPDF_RENDERER)
 
   picture pict=  mupdf_load_xpm (resolve ("$TEXMACS_PIXMAP_PATH" * file_name));
+
+#elif defined(WINUI_TEXMACS)
+
+  picture pict= winui_load_xpm (file_name);
 
 #else
 

@@ -17,6 +17,8 @@
 #include "message.hpp"
 #ifdef AQUATEXMACS
 #  include "NS/ns_simple_widget.h"
+#elif defined(WINUI_TEXMACS)
+#  include "WinUI/winui_simple_widget.hpp"
 #else
 #  if defined(QTTEXMACS) && !defined(QTWKTEXMACS)
 #    include "Qt/qt_simple_widget.hpp"
@@ -276,7 +278,13 @@ box_widget (scheme_tree p, string s, color col, bool trans, bool ink) {
   else fn= smart_font (family, fn_class, series, shape, sz, dpi);
   box  b = text_box (decorate (), 0, s, fn, col);
   if (ink) b= resize_box (decorate (), b, b->x3, b->y3, b->x4, b->y4, true);
+#ifdef WINUI_TEXMACS
+  widget result= box_widget (b, trans);
+  set_name (result, s);
+  return result;
+#else
   return box_widget (b, trans);
+#endif
 }
 
 tree enrich_embedded_document (tree body, tree style);

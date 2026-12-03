@@ -16,6 +16,8 @@
 (texmacs-module (kernel gui menu-widget)
   (:use (kernel gui menu-define) (kernel gui kbd-define)))
 
+(define winui-gui? (== (gui-version) "winui"))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Menu grammar
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -406,10 +408,11 @@
                    (when (active? style)
                      (if wrap (wrap action) (apply action '())))))
          (l (make-menu-label label style))
-         (pressed? (and bar? (!= check "")))
+         (unchecked? (and winui-gui? (== check "unchecked")))
+         (pressed? (and bar? (!= check "") (not unchecked?)))
          (new-style (logior style (if pressed? widget-style-pressed 0))))
     (with but (if bar?
-                  (widget-menu-button l command "" "" new-style)
+                  (widget-menu-button l command (if unchecked? check "") "" new-style)
                   (widget-menu-button l command check short style))
       (if bal? but (add-menu-entry-balloon but style action label)))))
 
@@ -430,7 +433,10 @@
                 (if source (kbd-find-shortcut source #t) "")))))
 
 (define (make-menu-entry-check-sub result propose)
-  (cond ((string? result) result)
+  (cond ((and winui-gui? propose (or (not result) (== result "")))
+         ;; Native toggle controls expose both states to UI Automation.
+         "unchecked")
+        ((string? result) result)
 	(result propose)
 	(else "")))
 
@@ -1384,21 +1390,20 @@
 (tm-define (interactive-color cmd proposals)
   (:interactive #t)
   (set! proposals (map tm->tree proposals))
-  (if (not (qt-gui?))
+  (if (not (or (qt-gui?) winui-gui?))
       (interactive-rgb-picker cmd proposals)
       (with p (lambda (com) (widget-color-picker com #f proposals))
         (with cmd* (lambda (t) (when t (cmd (tm->stree t))))
-          (interactive-window p cmd* "Choose color")))))
+          (interactive-window p cmd* (if winui-gui? "Color" "Choose color"))))))
 
 (tm-define (interactive-background cmd proposals)
   (:interactive #t)
   (set! proposals (map tm->tree proposals))
-  (if (not (qt-gui?))
+  (if (not (or (qt-gui?) winui-gui?))
       (interactive-rgb-picker cmd proposals)
-      ;;(with p (lambda (com) (widget-color-picker com #t proposals))
-      (with p (lambda (com) (widget-color-picker com #f proposals))
+      (with p (lambda (com) (widget-color-picker com winui-gui? proposals))
         (with cmd* (lambda (t) (when t (cmd (tm->stree t))))
-          (interactive-window p cmd* "Choose background")))))
+          (interactive-window p cmd* (if winui-gui? "Background" "Choose background"))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Reporting errors of system commands
@@ -1442,7 +1447,9 @@
 
 (tm-define (show-message msg title)
   (:interactive #t)
-  (dialogue-window (message-widget msg) noop title))
+  (if (and winui-gui? (string? msg) (string? title))
+      (tm-interactive noop (list (list title "message" (translate msg))))
+      (dialogue-window (message-widget msg) noop title)))
 
 (tm-define (restart-message)
   (:interactive #t)
@@ -1461,7 +1468,9 @@
 (tm-define (notify-now message)
   (delayed
     (:idle 1)
-    (dialogue-window (notify-dialogue message) noop "Notification")))
+    (if (and winui-gui? (string? message))
+        (show-message message "Notification")
+        (dialogue-window (notify-dialogue message) noop "Notification"))))
 
 (tm-define (notify-restart . args)
   (notify-now "Restart TeXmacs in order to let changes take effect"))
@@ -1711,7 +1720,8 @@
                  (text ,name)
                  >>
                  (division "plain"
-                   ("x" (tool-close :any ',(car tool) ,quit ,(cadr tool)))))))
+                   (,(if winui-gui? '(balloon (icon "tm_close_tool.xpm") "Close") "x")
+                    (tool-close :any ',(car tool) ,quit ,(cadr tool)))))))
          (assuming (tool-side? tool win)
            ,(finalize-side
              `(dynamic (,(car tool) ,(cadr tool)

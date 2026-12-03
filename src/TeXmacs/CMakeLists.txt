@@ -1,5 +1,5 @@
 if (WIN32)
-  install (DIRECTORY . DESTINATION ${CMAKE_INSTALL_PREFIX}
+  install (DIRECTORY . DESTINATION "${tm_windows_resource_destination}"
     FILE_PERMISSIONS OWNER_READ GROUP_READ WORLD_READ
     PATTERN "include" EXCLUDE
     PATTERN "CMakeLists.txt" EXCLUDE)

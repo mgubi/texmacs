@@ -197,13 +197,18 @@ edit_interface_rep::mouse_adjust (SI x, SI y, int mods) {
   y= (SI) (y * magf);
   abs_round (x, y);
   if (is_nil (popup_win)) {
+#ifndef WINUI_TEXMACS
     SI wx, wy;
     ::get_position (get_window (this), wx, wy);
+#endif
     widget wid;
     string menu= "texmacs-popup-menu";
     if ((mods & (ShiftMask + ControlMask)) != 0)
       menu= "texmacs-alternative-popup-menu";
     SERVER (menu_widget ("(vertical (link " * menu * "))", wid));
+#ifdef WINUI_TEXMACS
+    popup_win= show_popup_menu (wid, x, y);
+#else
     widget popup_wid= ::popup_widget (wid);
     popup_win= ::popup_window_widget (popup_wid, "Popup menu");
 #if defined (QTTEXMACS) || defined(AQUATEXMACS) || defined(VUETEXMACS)
@@ -216,6 +221,7 @@ edit_interface_rep::mouse_adjust (SI x, SI y, int mods) {
     set_visibility (popup_win, true);
     send_keyboard_focus (this);
     send_mouse_grab (popup_wid, true);
+#endif
   }
 }
 
@@ -650,7 +656,7 @@ relativize (tree t, url base) {
 
 static void
 call_drop_event (string kind, SI x, SI y, SI ticket, time_t t, url base) {
-#if defined (QTTEXMACS) || defined (VUETEXMACS) || defined (AQUATEXMACS)
+#if defined (QTTEXMACS) || defined (VUETEXMACS) || defined (AQUATEXMACS) || defined (WINUI_TEXMACS)
   (void) kind; (void) x; (void) y; (void) t;
   extern hashmap<int, tree> payloads;
   tree doc = payloads [ticket];
@@ -702,6 +708,15 @@ delayed_call_mouse_event (string kind, SI x, SI y, SI m, time_t t,
 void
 edit_interface_rep::handle_mouse (string kind, SI x, SI y, int m, time_t t,
                                   array<double> data) {
+#ifdef WINUI_TEXMACS
+  if (kind == "cancel-grab") {
+    drag_left_reset ();
+    drag_right_reset ();
+    left_last= 0;
+    mouse_adjusting= 0;
+    return;
+  }
+#endif
   if (is_nil (buf)) return;
   bool started= false;
 #ifdef USE_EXCEPTIONS
@@ -714,6 +729,13 @@ edit_interface_rep::handle_mouse (string kind, SI x, SI y, int m, time_t t,
     if (!got_focus) return;
     apply_changes ();
   }
+#ifdef WINUI_TEXMACS
+  if (kind == "keyboard-menu") {
+    cursor caret= get_cursor ();
+    mouse_adjust (caret->ox, caret->oy, 0);
+    return;
+  }
+#endif
   start_editing ();
   started= true;
   x= ((SI) (x / magf));

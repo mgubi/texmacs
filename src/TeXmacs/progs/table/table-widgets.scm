@@ -462,3 +462,7 @@
   (if (side-tools?)
       (tool-select :right 'table-properties-tool)
       (dialogue-window table-properties-widget noop "Table properties")))
+
+(when (== (gui-version) "winui")
+  (let ((form "$TEXMACS_PATH/progs/winui/cell.scm"))
+    (when (url-exists? form) (load (url-concretize form)))))

@@ -1271,9 +1271,13 @@ edit_interface_rep::apply_changes () {
     abs_round (ex1, ey1);
     abs_round (ex2, ey2);
     SI w, h;
+#ifdef WINUI_TEXMACS
+    document_canvas_size (cvw, w, h);
+#else
     widget me= ::get_canvas (widget (cvw));
     ::get_size (me, w, h);
-#if defined(X11TEXMACS) || defined(QTWKTEXMACS) || defined(SDLTEXMACS) || defined(VUETEXMACS)
+#endif
+#if defined(X11TEXMACS) || defined(QTWKTEXMACS) || defined(SDLTEXMACS) || defined(VUETEXMACS) || defined(WINUI_TEXMACS)
     w -= 2*PIXEL;
     h -= 2*PIXEL;
 #endif
@@ -1283,7 +1287,7 @@ edit_interface_rep::apply_changes () {
       if (medium == "automatic")
         ex2= ex1 + w;
       else {
-#if defined(X11TEXMACS) || defined(QTWKTEXMACS) || defined(SDLTEXMACS) || defined(VUETEXMACS)
+#if defined(X11TEXMACS) || defined(QTWKTEXMACS) || defined(SDLTEXMACS) || defined(VUETEXMACS) || defined(WINUI_TEXMACS)
         ex1= (ex1 + ex2 - w) / 2;
         abs_round (ex1);
         ex2= ex1 + w;
@@ -1294,7 +1298,7 @@ edit_interface_rep::apply_changes () {
       if (medium == "papyrus" || medium == "automatic")
         ey1= ey2 - h;
       else {
-#if defined(X11TEXMACS) || defined(QTWKTEXMACS) || defined(SDLTEXMACS) || defined(VUETEXMACS)
+#if defined(X11TEXMACS) || defined(QTWKTEXMACS) || defined(SDLTEXMACS) || defined(VUETEXMACS) || defined(WINUI_TEXMACS)
         ey1= (ey1 + ey2 - h) / 2;
         abs_round (ey1);
         ey2= ey1 + h;
