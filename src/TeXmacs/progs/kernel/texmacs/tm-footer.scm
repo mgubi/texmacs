@@ -311,3 +311,49 @@
                       (char-text at)
                       (operation-text at))))
           (concat-of (append cf (as-pieces lf)))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The messages of the keyboard (stage H2)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (has-char? s c)
+  (and (member c (string->list s)) #t))
+
+;; a shortcut of several keys was typed (edit_keyboard.cpp, try_shortcut):
+;; (comb rewritten-comb rewritten-result result), the keys as the keyboard
+;; tables rewrite them; the message tells it for a while, longer when the
+;; shortcut inserts something
+(define-public (keyboard-shortcut-message ctx)
+  (let* ((comb (tree->string (tree-ref ctx 0)))
+         (rew (tree-ref ctx 1))
+         (rhs (tree-ref ctx 2))
+         (shorth (tree->string (tree-ref ctx 3))))
+    (when (or (and (has-char? comb #\space) (!= comb " "))
+              (and (has-char? comb #\-) (!= comb "-")))
+      (let* ((t1 (if (and (tree-is? rhs 'render-key) (== (tree-arity rhs) 1))
+                     (tree-ref rhs 0) rhs))
+             (t2 (if (tree-is? t1 'with)
+                     (tree-ref t1 (- (tree-arity t1) 1)) t1))
+             (r (tstring t2)))
+        (when (and (string-starts? r "<") (not (string-starts? r "<#"))
+                   (!= (cork->utf8 r) r))
+          (set! rhs (tree 'concat rhs
+                          (string-append " ("
+                                         (substring r 1 (- (string-length r) 1))
+                                         ")"))))
+        (set-temporary-message (tree 'concat "keyboard shortcut: " rew)
+                               (tree 'verbatim rhs)
+                               (if (== shorth "") 1 3000))))))
+
+;; the footer of a LaTeX command ("latex", with its help) or of a hybrid
+;; one ("argument", "primitive", "macro" or "value"): its left and right
+(define-public (command-footer-text ctx)
+  (let ((kind (tree->string (tree-ref ctx 0)))
+        (name (tree->string (tree-ref ctx 1)))
+        (help (tree->string (tree-ref ctx 2)))
+        (key (kbd-system-rewrite "return")))
+    (if (== kind "latex")
+        (tree 'tuple (tree 'concat key (string-append ": " help))
+              "latex command")
+        (tree 'tuple (tree 'concat key (string-append ": insert " kind " ") name)
+              "hybrid command"))))

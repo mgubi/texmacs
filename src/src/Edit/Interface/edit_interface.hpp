@@ -224,6 +224,8 @@ public:
 
   /* the footer */
   tree footer_node (tree st, int l);
+  tree command_footer (string kind, string name, string help);
+  void hybrid_message (string kind, string name);
   bool set_latex_footer (tree st);
   bool set_hybrid_footer (tree st);
   void set_left_footer (tree l);

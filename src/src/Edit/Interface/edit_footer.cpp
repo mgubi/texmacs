@@ -128,6 +128,19 @@ edit_interface_rep::set_right_footer () {
 * Set footer with information about execution of latex command
 ******************************************************************************/
 
+// the footer of a LaTeX or hybrid command: its text, left and right
+tree
+edit_interface_rep::command_footer (string kind, string name, string help) {
+  return as_tree (call ("command-footer-text",
+                        object (tree (TUPLE, kind, name, help))));
+}
+
+void
+edit_interface_rep::hybrid_message (string kind, string name) {
+  tree t= command_footer (kind, name, "");
+  set_message (t[0], t[1]);
+}
+
 bool
 edit_interface_rep::set_latex_footer (tree st) {
   if (is_atomic (st)) 
@@ -137,8 +150,9 @@ edit_interface_rep::set_latex_footer (tree st) {
       string help;
       command cmd;
       if (HOST->kbd_get_command (s, help, cmd)) {
-        set_left_footer (concat (kbd ("return"), ": " * help));
-        set_right_footer ("latex command");
+        tree t= command_footer ("latex", s, help);
+        set_left_footer (t[0]);
+        set_right_footer (t[1]);
         return true;
       }
     }
@@ -159,22 +173,18 @@ edit_interface_rep::set_hybrid_footer (tree st) {
         int i, n= N(mt)-1;
         for (i=0; i<n; i++)
           if (mt[i] == name) {
-            set_message (concat (kbd ("return"), ": insert argument ", name),
-                         "hybrid command");
+            hybrid_message ("argument", name);
             return true;
           }
       }
       // macro application
       tree f= get_env_value (name);
       if (drd->contains (name) && (f == UNINIT))
-        set_message (concat (kbd ("return"), ": insert primitive ", name),
-                     "hybrid command");
+        hybrid_message ("primitive", name);
       else if (is_func (f, MACRO) || is_func (f, XMACRO))
-        set_message (concat (kbd ("return"), ": insert macro ", name),
-                     "hybrid command");
+        hybrid_message ("macro", name);
       else if (f != UNINIT)
-        set_message (concat (kbd ("return"), ": insert value ", name),
-                     "hybrid command");
+        hybrid_message ("value", name);
       else return false;
       return true;
     }

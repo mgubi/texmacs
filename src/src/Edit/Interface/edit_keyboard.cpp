@@ -124,21 +124,10 @@ edit_interface_rep::try_shortcut (string comb) {
     tree rew= HOST->kbd_system_rewrite (rew_s);
     if (N(help)>0) set_message (help, rew);
     tree rhs= (shorth == rew_s? tree (""): HOST->kbd_system_rewrite (shorth));
-    //cout << "Shortcut: " << sh_s << " -> " << rew << "\n";
-    if ((search_forwards (" ", comb) >= 0 && comb != " ") ||
-        (search_forwards ("-", comb) >= 0 && comb != "-")) {
-      tree t= rhs;
-      if (is_compound (t, "render-key", 1)) t= t[0];
-      if (is_func (t, WITH)) t= t[N(t)-1];
-      string r= as_string (t);
-      if (starts (r, "<") && !starts (r, "<#"))
-        if (cork_to_utf8 (r) != r)
-          rhs= tree (CONCAT, rhs, " (" * r(1, N(r)-1) * ")");
-      call ("set-temporary-message",
-            tree (CONCAT, "keyboard shortcut: ", rew),
-            verbatim (rhs),
-            shorth == ""? 1: 3000);
-    }
+    // (the temporary message which tells the shortcut: kernel/texmacs
+    // tm-footer)
+    call ("keyboard-shortcut-message",
+          object (tree (TUPLE, comb, rew, rhs, shorth)));
     if ((status & 1) == 1) cmd ();
     else if (N(shorth) > 0) call ("kbd-insert", shorth);
     //cout << "Mark= " << sh_mark << "\n";

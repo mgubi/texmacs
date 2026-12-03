@@ -2054,8 +2054,17 @@ the C++ they replace: the footers at every position of the cursor in
 seven documents (the samples of `tests/documents` and one with most of the
 primitives) are the same before and after. In the native core the new
 part costs about 35 µs per update of the footer; `footer-hook`, which ran
-before as well, costs about 220 µs. The footers of the LaTeX and hybrid
-commands are still in C++, as messages.
+before as well, costs about 220 µs.
+
+**The messages of the keyboard in Scheme (stage H2).** When a shortcut of
+several keys is typed, the editor rewrites the keys with the keyboard
+tables (a hot path, in C++) and Scheme says it
+(`keyboard-shortcut-message`): whether a message is shown, the name of a
+symbol which it inserts, and for how long. The footers of a LaTeX command
+and of a hybrid one (an argument, a primitive, a macro or a value) are
+composed by `command-footer-text`; the editor still finds what the
+command is. The messages and footers after hybrid and LaTeX commands and
+after shortcuts in text and in math are the same before and after.
 
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
