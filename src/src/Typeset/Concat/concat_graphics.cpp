@@ -14,7 +14,7 @@
 #include "drd_std.hpp"
 #include "hashset.hpp"
 #include "analyze.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "matrix.hpp"
 
 #define BEGIN_MAGNIFY                                           \
@@ -47,11 +47,8 @@ notify_graphics_extents (tree t, point lbot, point rtop) {
                      as_string (rtop[0]), as_string (rtop[1]));
     if (h[id] != val) {
       h (id)= val;
-      array<object> args;
-      args << object (id)
-           << object (lbot[0]) << object (lbot[1])
-           << object (rtop[0]) << object (rtop[1]);
-      call ("graphics-notify-extents", args);
+      call_service ("graphics-notify-extents", id,
+                    lbot[0], lbot[1], rtop[0], rtop[1]);
     }
   }
   else if (is_func (t, GRAPHICS) || is_func (t, GR_GROUP)) {

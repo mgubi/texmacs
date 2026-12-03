@@ -12,7 +12,7 @@
 #ifndef NEW_STYLE_H
 #define NEW_STYLE_H
 #include "drd_std.hpp"
-#include "scheme.hpp"
+#include "url.hpp"
 
 tree preprocess_style (tree st, url name);
 
@@ -27,10 +27,11 @@ drd_info get_style_drd (tree style);
 tree get_document_preamble (tree t);
 drd_info get_document_drd (tree doc);
 
-object get_style_menu ();
 bool   hidden_package (string name);
-object get_add_package_menu ();
-object get_remove_package_menu ();
-object get_toggle_package_menu ();
+string style_menu_source (int kind);
+
+// the body of a package (cached), and body with its definitions
+tree load_style_tree (string package);
+tree with_package_definitions (string package, tree body);
 
 #endif // NEW_STYLE_H

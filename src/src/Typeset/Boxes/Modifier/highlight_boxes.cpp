@@ -11,7 +11,7 @@
 
 #include "Boxes/change.hpp"
 #include "Boxes/construct.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "gui.hpp"
 #include "effect.hpp"
 #include "analyze.hpp"

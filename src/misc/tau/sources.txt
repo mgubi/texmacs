@@ -181,6 +181,7 @@ Graphics/Types/grid.cpp
 Graphics/Types/point.cpp
 Kernel/Abstractions/basic.cpp
 Kernel/Abstractions/command.cpp
+Kernel/Abstractions/services.cpp
 Kernel/Abstractions/observer.cpp
 Kernel/Abstractions/player.cpp
 Kernel/Containers/array.cpp
@@ -256,6 +257,7 @@ Scheme/S7/s7.c
 Scheme/S7/s7_tm.cpp
 Scheme/Scheme/glue.cpp
 Scheme/Scheme/object.cpp
+Scheme/Scheme/scheme_services.cpp
 System/Boot/init_texmacs.cpp
 System/Boot/init_upgrade.cpp
 System/Boot/preferences.cpp

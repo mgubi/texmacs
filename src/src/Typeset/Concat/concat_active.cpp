@@ -14,7 +14,7 @@
 #include "image_files.hpp"
 #include "sys_utils.hpp"
 #include "analyze.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "packrat.hpp"
 #include "convert.hpp"
 #include "converter.hpp"
@@ -153,11 +153,8 @@ build_locus (edit_env env, tree t, list<string>& ids, string& col, string &ref, 
         string cb= cork_to_utf8 (as_string (arg[1]));
         if (accessible) {
           if (env->secure ||
-              as_bool (call ("secure?",
-                             cons (symbol_object (cb),
-                                   list_object (object (false),
-                                                object (false),
-                                                object (false))))))
+              is_secure (service_list (service_symbol (cb),
+                                       false, false, false)))
             env->link_env->insert_locus (id, body, cb);
         }
         ids= list<string> (id, ids);

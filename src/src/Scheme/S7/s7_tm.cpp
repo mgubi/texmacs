@@ -442,6 +442,9 @@ initialize_scheme () {
   initialize_smobs ();
   initialize_glue ();
   object_stack= s7_name_to_value (tm_s7, "object-stack");
+  // what the lower layers ask of the application (services.hpp)
+  void register_scheme_services ();
+  register_scheme_services ();
   
     // uncomment to have a guile repl available at startup	
     //	gh_repl(guile_argc, guile_argv);

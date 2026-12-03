@@ -1564,6 +1564,15 @@ static bool exists_in_tex (url u) { (void) u; return false; }
 #include "patch.hpp"
 #include "packrat.hpp"
 #include "new_style.hpp"
+// the menus of the styles and of the packages, from their source (which
+// the styles give, new_style.cpp)
+static object
+style_menu (int kind) {
+  return eval ("(menu-dynamic " * style_menu_source (kind) * ")"); }
+static object get_style_menu () { return style_menu (0); }
+static object get_add_package_menu () { return style_menu (1); }
+static object get_remove_package_menu () { return style_menu (2); }
+static object get_toggle_package_menu () { return style_menu (3); }
 #include "persistent.hpp"
 
 #include "MuPDF/pdf_extract_attachment.hpp"

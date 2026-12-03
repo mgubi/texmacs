@@ -16,6 +16,7 @@
 #include "path.hpp"
 #include "command.hpp"
 #include "url.hpp"
+#include "services.hpp"
 
 class patch;
 
@@ -121,16 +122,14 @@ object scheme_cmd (const char* s);
 object scheme_cmd (string s);
 object scheme_cmd (object cmd);
 
+// (get_preference, set_preference, notify_preference: services.hpp, which
+// scheme_services.cpp implements)
 void notify_preferences_booted ();
-void set_preference (string var, string val);
-void notify_preference (string var);
-string get_preference (string var, string def= "default");
 
 object eval (const char* expr);
 object eval (string expr);
 object eval (object expr);
 object eval_secure (string expr);
-bool   use_module (string s);
 object eval_file (string name);
 bool   exec_file (url u);
 void   exec_delayed (object cmd);

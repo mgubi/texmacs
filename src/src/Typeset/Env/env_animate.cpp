@@ -10,7 +10,7 @@
 ******************************************************************************/
 
 #include "env.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "merge_sort.hpp"
 
 /******************************************************************************
@@ -480,7 +480,7 @@ insert_anim_ids (array<tree> a) {
         for (int i=0; i<N(b); i++)
           ins= ins && (is_compound (b[i]) && get_anim_id (b[i]) == "");
         if (ins) {
-          string id= as_string (call ("create-unique-id"));
+          string id= service_string (call_service ("create-unique-id"));
           for (int i=0; i<N(b); i++) {
             if (!is_func (b[i], WITH)) b[i]= tree (WITH, b[i]);
             b[i]= tree (WITH, ANIM_ID, id) * b[i];
@@ -508,7 +508,7 @@ insert_anim_ids (tree t) {
       if (is_func (t, GRAPHICS) && is_compound (t[i])) {
         string id= get_anim_id (t[i]);
         if (id == "") {
-          id= as_string (call ("create-unique-id"));
+          id= service_string (call_service ("create-unique-id"));
           if (!is_func (r[i], WITH)) r[i]= tree (WITH, r[i]);
           r[i]= tree (WITH, ANIM_ID, id) * r[i];
         }

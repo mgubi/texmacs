@@ -476,7 +476,7 @@ is_module_list (string s) {
 // Loads the modules or initialises the plugin named by the argument of a
 // <use-module>; false, and nothing evaluated, for anything else
 bool
-use_module (string s) {
+scheme_use_module (string s) {
   if (starts (s, "(")) {
     if (is_module_list (s)) { eval ("(use-modules " * s * ")"); return true; }
     std_error << "Not a module: " << s << "\n";
@@ -548,33 +548,7 @@ object call (object fun, array<object> a) {
 * User preferences
 ******************************************************************************/
 
-static bool preferences_ok= false;
-
-void
-notify_preferences_booted () {
-  preferences_ok= true;
-}
-
-void
-set_preference (string var, string val) {
-  if (!preferences_ok) set_user_preference (var, val);
-  else (void) call ("set-preference", var, val);
-}
-
-void
-notify_preference (string var) {
-  if (preferences_ok) (void) call ("notify-preference", var);
-}
-
-string
-get_preference (string var, string def) {
-  if (!preferences_ok)
-    return get_user_preference (var, def);
-  else {
-    string pref= as_string (call ("get-preference", var));
-    if (pref == "default") return def; else return pref;
-  }
-}
+// (the preferences: Scheme/Scheme/scheme_services.cpp)
 
 /******************************************************************************
 * Delayed evaluation

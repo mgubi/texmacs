@@ -11,7 +11,7 @@
 
 #include "Boxes/change.hpp"
 #include "Boxes/construct.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "gui.hpp"
 #include "effect.hpp"
 #include "analyze.hpp"
@@ -959,16 +959,13 @@ relay_box_rep::operator tree () {
 tree
 relay_box_rep::message (tree type, SI x, SI y, rectangles& rs) {
   if (N(args) == 0 || args[0] == "" || !is_atomic (args[0])) return "";
-  array<object> objs;
-  objs << symbol_object (args[0]->label);
-  objs << object (type) << object ((int) x) << object ((int) y);
-  for (int i=1; i<N(args); i++) objs << object (args[i]);
-  object cmd= as_list_object (objs);
-  object r= call ("secure-eval", cmd);
-  if (!is_bool (r) || as_bool (r))
+  array<blackbox> cmd;
+  service_args (cmd, service_symbol (args[0]->label), type, (int) x, (int) y);
+  for (int i=1; i<N(args); i++) cmd << service_box (args[i]);
+  blackbox r= call_service ("secure-eval", service_box (cmd));
+  if (service_bool (r))
     rs << rectangle (x3, y3, x4, y4);
-  if (is_string (r)) return as_string (r);
-  if (is_tree (r)) return as_tree (r);
+  if (service_is_string (r) || service_is_tree (r)) return service_tree (r);
   return "";
 }
 

@@ -1919,6 +1919,50 @@ the queue of `tau_link.cpp` (paints dropped when a whole one follows,
 frames put aside while a submenu is waited for) would change what it
 measures.
 
+### The layers (2026-12-03)
+
+Tau diverges from TeXmacs to try another organisation. The C++ is
+being put in layers, from the bottom; a file may include the headers of
+its own layer or of a lower one (`misc/tau/layers.txt`):
+
+| Layer | What |
+|---|---|
+| L0 base | the kernel, the system, the data structures (trees, strings, the DRD, the history, the observers, the parsers) |
+| L1 graphics | fonts, renderer, pictures, colours, FreeType and MuPDF |
+| L2 document engine | the typesetter and the styles of the documents (`Typeset/`, `Data/Document/`) |
+| L3 editor | `Edit/`, with its part of the buffer |
+| L4 application | Scheme, the converters, the buffers, views and windows (`Texmacs/`), the widgets; the interface itself is in Scheme |
+| L5 hosts | the core of Tau (`src/Tau`), the shell, Vue |
+
+**The check.** `misc/tau/check-layers.py` (`make layers-check`, part of
+`make check`) follows the includes of the three builds, with their `#if`
+evaluated, and the functions declared by hand in the lower layers which
+only a higher one defines. What is still wrong is listed in
+`misc/tau/layers-allow.txt`, which only shrinks: the check fails on what
+is new and on what was fixed and is still listed.
+
+**The services.** The layers below the application do not know the
+interpreter. What they ask of it (a function by its name, now or later, a
+script of a document, its module, whether a call is secure, the
+preferences) goes through `Kernel/Abstractions/services.hpp`, whose values
+are blackboxes (tree, string, url, int, double, bool, symbol, list).
+Scheme implements it (`Scheme/Scheme/scheme_services.cpp`), registered by
+`initialize_scheme`; without it a service does nothing and says so once,
+and a preference is that of the file.
+
+The stages, each tested by the suites, the browser check, the native core
+and the shell:
+- A: the check and its baseline.
+- B: the services; the typesetter and the graphics without Scheme.
+- C: the base clean (`convert.hpp` split, the kernel and the data off the
+  interpreter, files moved where they belong).
+- D: the lower layers linked into a program without Scheme.
+- E, F, G: the editor's buffer (`editor_buffer`), its window
+  (`editor_host`, no more `SERVER`), the editor not a widget
+  (`docs/editor-frontend-separation.md`).
+- H: what the interface decides into Scheme (the footer, the messages of
+  the shortcuts, the bars, the dialogs).
+
 ## Order of the work
 
 1. **The core alone.** Cut the tree; build without a GUI; under node:

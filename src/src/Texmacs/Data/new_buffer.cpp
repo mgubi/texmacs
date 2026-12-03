@@ -624,42 +624,7 @@ buffer_load (url name) {
   return buffer_import (name, name, fm);
 }
 
-hashmap<string,tree> style_tree_cache ("");
-
-tree
-load_style_tree (string package) {
-  if (style_tree_cache->contains (package))
-    return style_tree_cache [package];
-  url name= url_none ();
-  url styp= "$TEXMACS_STYLE_PATH";
-  if (ends (package, ".ts")) name= package;
-  else name= styp * (package * ".ts");
-  name= resolve (name);
-  string doc_s;
-  if (!load_string (name, doc_s, false)) {
-    tree doc= texmacs_document_to_tree (doc_s);
-    if (is_compound (doc)) doc= extract (doc, "body");
-    style_tree_cache (package)= doc;
-    return doc;
-  }
-  style_tree_cache (package)= "";
-  return "";
-}
-
-tree
-with_package_definitions (string package, tree body) {
-  // FIXME: it would be more robust to execute the package
-  // yet an alternative idea is to fetch the complete environment of
-  // a style using get_style_env.
-  tree w (WITH);
-  tree doc= load_style_tree (package);
-  if (!is_func (doc, DOCUMENT)) return body;
-  for (int i=0; i<N(doc); i++)
-    if (is_func (doc[i], ASSIGN, 2))
-      w << doc[i][0] << doc[i][1];
-  w << body;
-  return w;
-}
+// (load_style_tree, with_package_definitions: Data/Document/new_style.cpp)
 
 /******************************************************************************
 * Saving

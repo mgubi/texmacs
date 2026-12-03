@@ -15,7 +15,7 @@
 #include "file.hpp"
 #include "locale.hpp"
 #include "image_files.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "page_type.hpp"
 #include "typesetter.hpp"
 #include "drd_mode.hpp"
@@ -26,7 +26,6 @@
 
 extern int script_status;
 extern tree the_et;
-extern tree with_package_definitions (string package, tree body);
 static tree filter_style (tree t);
 
 /******************************************************************************
@@ -72,23 +71,16 @@ edit_env_rep::rewrite (tree t) {
       int i, n= N(t);
       if (n < 1) return tree (_ERROR, "invalid extern");
       string fun= tm_decode(exec_string (t[0]));
-      tree r (TUPLE, n);
+      array<tree> r;
       for (i=1; i<n; i++)
-	r[i]= exec (t[i]);
-      object expr= null_object ();
-      for (i=n-1; i>0; i--)
-	expr= cons (object (r[i]), expr);
-      expr= cons (string_to_object (fun), expr);
-      if (!secure && script_status < 2) {
-	if (!as_bool (call ("secure?", expr)))
-	  return tree (_ERROR, "insecure script");
-      }
+	r << exec (t[i]);
+      bool check= !secure && script_status < 2;
       edit_env old_env= current_rewrite_env;
       current_rewrite_env= edit_env (this);
       read_other ();
-      object o= eval (expr);
+      tree o= eval_script (fun, r, check);
       current_rewrite_env= old_env;
-      return content_to_tree (o);
+      return o;
     }
   case MAP_ARGS:
     {

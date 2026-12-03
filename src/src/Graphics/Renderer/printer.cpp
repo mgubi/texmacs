@@ -16,7 +16,7 @@
 #include "analyze.hpp"
 #include "iterator.hpp"
 #include "merge_sort.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "image_files.hpp"
 #include "link.hpp"
 #include "frame.hpp"
@@ -1116,7 +1116,7 @@ printer (url ps_file_name, int dpi, int nr_pages,
                                 page_type, landscape, paper_w, paper_h);
 #endif
   //cout << "Postscript print to " << ps_file_name << " at " << dpi << " dpi\n";
-  page_type= as_string (call ("standard-paper-size", object (page_type)));
+  page_type= service_string (call_service ("standard-paper-size", page_type));
   return tm_new<printer_rep> (ps_file_name, dpi, nr_pages,
                               page_type, landscape, paper_w, paper_h);
 }

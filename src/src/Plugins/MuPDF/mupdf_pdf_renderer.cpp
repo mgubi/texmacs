@@ -55,7 +55,7 @@ tex_encoding_char (string enc, string metric, int c) {
 #include "mupdf_picture.hpp"
 #include "analyze.hpp"
 #include "file.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "hashmap.hpp"
 #include "iterator.hpp"
 #include "hashset.hpp"

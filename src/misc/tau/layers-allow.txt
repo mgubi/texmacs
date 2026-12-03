@@ -21,7 +21,6 @@ L0 Kernel/Abstractions/basic.cpp -> L4 Data/Convert/convert.hpp
 L0 Kernel/Abstractions/basic.cpp -> L4 Scheme/scheme.hpp
 L0 Kernel/Abstractions/command.cpp -> L4 Scheme/scheme.hpp
 L0 System/Boot/preferences.cpp -> L4 Data/Convert/convert.hpp
-L0 System/Boot/preferences.cpp : extern notify_preference (L4)
 L0 System/Files/file.cpp -> L4 Data/Convert/convert.hpp
 L0 System/Files/file.cpp -> L4 Scheme/scheme.hpp
 L0 System/Files/make_file.cpp -> L1 System/Files/image_files.hpp
@@ -60,35 +59,20 @@ L1 Graphics/Renderer/basic_renderer.cpp -> L4 Data/Convert/convert.hpp
 L1 Graphics/Renderer/brush.cpp : extern as_percentage (L2)
 L1 Graphics/Renderer/brush.cpp : extern get_current_buffer_safe (L4)
 L1 Graphics/Renderer/brush.cpp : extern initialize_default_env (L2)
-L1 Graphics/Renderer/printer.cpp -> L4 Scheme/scheme.hpp
 L1 Graphics/Renderer/printer.cpp : extern use_mupdf_pdf (L3)
 L1 Graphics/Renderer/printer.cpp : extern use_pdf (L3)
 L1 Graphics/Renderer/printer.cpp : extern use_ps (L3)
 L1 Graphics/Renderer/renderer.cpp : extern as_percentage (L2)
 L1 Plugins/Freetype/rubber_unicode_font.cpp -> L4 Data/Convert/convert.hpp
-L1 Plugins/Freetype/tt_file.cpp -> L4 Scheme/scheme.hpp
-L1 Plugins/MuPDF/mupdf_pdf_renderer.cpp -> L4 Scheme/scheme.hpp
 L1 Plugins/MuPDF/mupdf_pdf_renderer.cpp : extern as_percentage (L2)
-L1 Plugins/MuPDF/mupdf_renderer.cpp -> L4 Scheme/scheme.hpp
 L1 System/Files/image_files.cpp -> L4 Data/Convert/convert.hpp
-L1 System/Files/image_files.cpp -> L4 Scheme/scheme.hpp
 L2 Data/Document/new_data.cpp -> L4 Data/Convert/convert.hpp
 L2 Data/Document/new_style.cpp -> L4 Data/Convert/convert.hpp
-L2 Data/Document/new_style.hpp -> L4 Scheme/scheme.hpp
 L2 Typeset/Boxes/Composite/case_boxes.cpp : extern the_editor_path (L3)
-L2 Typeset/Boxes/Composite/decoration_boxes.cpp -> L4 Scheme/scheme.hpp
 L2 Typeset/Boxes/Composite/decoration_boxes.cpp : extern in_presentation_mode (L4)
-L2 Typeset/Boxes/Modifier/art_boxes.cpp -> L4 Scheme/scheme.hpp
-L2 Typeset/Boxes/Modifier/change_boxes.cpp -> L4 Scheme/scheme.hpp
-L2 Typeset/Boxes/Modifier/highlight_boxes.cpp -> L4 Scheme/scheme.hpp
 L2 Typeset/Concat/concat_active.cpp -> L4 Data/Convert/convert.hpp
-L2 Typeset/Concat/concat_active.cpp -> L4 Scheme/scheme.hpp
 L2 Typeset/Concat/concat_active.cpp : extern get_subtree (L4)
-L2 Typeset/Concat/concat_graphics.cpp -> L4 Scheme/scheme.hpp
-L2 Typeset/Env/env_animate.cpp -> L4 Scheme/scheme.hpp
 L2 Typeset/Env/env_exec.cpp -> L4 Data/Convert/convert.hpp
-L2 Typeset/Env/env_exec.cpp -> L4 Scheme/scheme.hpp
-L2 Typeset/Env/env_exec.cpp : extern with_package_definitions (L4)
 L2 Typeset/Env/env_length.cpp -> L4 Data/Convert/convert.hpp
 L3 Edit/Editor/edit_main.cpp -> L4 Data/Convert/convert.hpp
 L3 Edit/Editor/edit_main.cpp -> L4 Graphics/Gui/message.hpp

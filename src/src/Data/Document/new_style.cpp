@@ -421,30 +421,52 @@ compute_style_menu (url u, int kind) {
   return "";
 }
 
-object
-get_style_menu () {
-  url sty_u= descendance ("$TEXMACS_STYLE_ROOT");
-  string sty= compute_style_menu (sty_u, 0);
-  return eval ("(menu-dynamic " * sty * ")");
+// the menu of the styles (kind 0) or of the packages to add (1), to remove
+// (2) or to toggle (3), as the source of a dynamic menu: Scheme makes the
+// menu (get_style_menu... in Texmacs/Data/new_buffer.cpp)
+string
+style_menu_source (int kind) {
+  url u= descendance (kind == 0? "$TEXMACS_STYLE_ROOT": "$TEXMACS_PACKAGE_ROOT");
+  return compute_style_menu (u, kind);
 }
 
-object
-get_add_package_menu () {
-  url pck_u= descendance ("$TEXMACS_PACKAGE_ROOT");
-  string pck= compute_style_menu (pck_u, 1);
-  return eval ("(menu-dynamic " * pck * ")");
+/******************************************************************************
+* The definitions of a package
+******************************************************************************/
+
+hashmap<string,tree> style_tree_cache ("");
+
+tree
+load_style_tree (string package) {
+  if (style_tree_cache->contains (package))
+    return style_tree_cache [package];
+  url name= url_none ();
+  url styp= "$TEXMACS_STYLE_PATH";
+  if (ends (package, ".ts")) name= package;
+  else name= styp * (package * ".ts");
+  name= resolve (name);
+  string doc_s;
+  if (!load_string (name, doc_s, false)) {
+    tree doc= texmacs_document_to_tree (doc_s);
+    if (is_compound (doc)) doc= extract (doc, "body");
+    style_tree_cache (package)= doc;
+    return doc;
+  }
+  style_tree_cache (package)= "";
+  return "";
 }
 
-object
-get_remove_package_menu () {
-  url pck_u= descendance ("$TEXMACS_PACKAGE_ROOT");
-  string pck= compute_style_menu (pck_u, 2);
-  return eval ("(menu-dynamic " * pck * ")");
-}
-
-object
-get_toggle_package_menu () {
-  url pck_u= descendance ("$TEXMACS_PACKAGE_ROOT");
-  string pck= compute_style_menu (pck_u, 3);
-  return eval ("(menu-dynamic " * pck * ")");
+tree
+with_package_definitions (string package, tree body) {
+  // FIXME: it would be more robust to execute the package
+  // yet an alternative idea is to fetch the complete environment of
+  // a style using get_style_env.
+  tree w (WITH);
+  tree doc= load_style_tree (package);
+  if (!is_func (doc, DOCUMENT)) return body;
+  for (int i=0; i<N(doc); i++)
+    if (is_func (doc[i], ASSIGN, 2))
+      w << doc[i][0] << doc[i][1];
+  w << body;
+  return w;
 }

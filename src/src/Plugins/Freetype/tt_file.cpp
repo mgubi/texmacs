@@ -17,7 +17,7 @@
 #include "hashmap.hpp"
 #include "tm_timer.hpp"
 #include "data_cache.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 static hashmap<string,string> tt_fonts ("no");
 static bool tt_indexed= false; // see tt_index_find

@@ -11,7 +11,7 @@
 
 #include "Boxes/composite.hpp"
 #include "Boxes/construct.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 bool in_presentation_mode ();
 
@@ -182,9 +182,7 @@ scrollbar_box_rep::message (tree type, SI x, SI y, rectangles& rs) {
   }
   if (u != t && is_accessible (obtain_ip (t))) {
     // (canvas-scroll-set: the canvas is not scrolled back to the cursor)
-    object fun= symbol_object ("canvas-scroll-set");
-    object cmd= list_object (fun, t, u);
-    exec_delayed (scheme_cmd (cmd));
+    call_service_later ("canvas-scroll-set", t, u);
   }
   return "done";
 }

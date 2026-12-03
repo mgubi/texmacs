@@ -33,7 +33,7 @@
 #include "sys_utils.hpp"
 #include "analyze.hpp"
 #include "hashmap.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "picture.hpp"
 #include "effect.hpp"
 #include "renderer.hpp" // PIXEL
@@ -670,10 +670,11 @@ call_scm_converter(url image, url dest) {
   if (DEBUG_CONVERT)
     debug_convert << "call_scm_converter, converting "
 		  << image << " into " << dest <<LF;
-  if (as_bool (call ("file-converter-exists?",
-                     "x." * suffix (image),
-                     "x." * suffix (dest)))) {
-    call ("file-convert", object (image), object (dest));
+  if (has_services () &&
+      service_bool (call_service ("file-converter-exists?",
+                                  "x." * suffix (image),
+                                  "x." * suffix (dest)))) {
+    call_service ("file-convert", image, dest);
     bool success= exists (dest);
     if (success && DEBUG_CONVERT)
       debug_convert << "call_scm_converter, converted "
