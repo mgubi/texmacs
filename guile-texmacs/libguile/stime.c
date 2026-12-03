@@ -886,6 +886,12 @@ scm_init_stime()
  scm_c_define_gsubr (s_scm_mktime, 1, 1, 0, (SCM (*)()) scm_mktime); ;
  scm_c_define_gsubr (s_scm_tzset, 0, 0, 0, (SCM (*)()) scm_tzset); ;
  scm_c_define_gsubr (s_scm_strftime, 2, 0, 0, (SCM (*)()) scm_strftime); ;
+#ifdef HAVE_TIMES
+ scm_c_define_gsubr (s_scm_times, 0, 0, 0, (SCM (*)()) scm_times);
+#endif
+#ifdef HAVE_STRPTIME
+ scm_c_define_gsubr (s_scm_strptime, 2, 0, 0, (SCM (*)()) scm_strptime);
+#endif
 
 }
 

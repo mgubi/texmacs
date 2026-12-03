@@ -696,6 +696,15 @@ scm_init_scmsigs ()
  scm_c_define_gsubr (s_scm_sleep, 1, 0, 0, (SCM (*)()) scm_sleep); ;
  scm_c_define_gsubr (s_scm_usleep, 1, 0, 0, (SCM (*)()) scm_usleep); ;
  scm_c_define_gsubr (s_scm_raise, 1, 0, 0, (SCM (*)()) scm_raise); ;
+#ifdef HAVE_SETITIMER
+ scm_c_define_gsubr (s_scm_setitimer, 5, 0, 0, (SCM (*)()) scm_setitimer);
+#endif
+#ifdef HAVE_GETITIMER
+ scm_c_define_gsubr (s_scm_getitimer, 1, 0, 0, (SCM (*)()) scm_getitimer);
+#endif
+#ifdef HAVE_PAUSE
+ scm_c_define_gsubr (s_scm_pause, 0, 0, 0, (SCM (*)()) scm_pause);
+#endif
 
 }
 
