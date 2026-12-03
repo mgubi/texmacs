@@ -1984,14 +1984,23 @@
   (let* ((un  (unix->url name))
          (u (url-relative (save-target-url) un))
          (suf (url-suffix un)))
-    (if (url-exists? u)
-        name
-      (with u1 (url-relative (current-buffer-url) un)
-        (if (url-exists? u1)
-          (receive (name-url name-string) (tmhtml-image-names suf name)
-            (system-copy u1 name-url)
-            name-string)
-           name))))) ;; image does not exist, can't do much
+    (cond ((and (not (url-rooted? un)) (url-exists? u))
+           name)
+          ((and (url-rooted? un) (url-exists? un))
+           ;; Images referenced through an absolute path (typically below
+           ;; $TEXMACS_PATH) are not accessible from the generated site:
+           ;; copy them next to the exported page instead of emitting a
+           ;; `file://...` URL.
+           (receive (name-url name-string) (tmhtml-image-names suf name)
+             (system-copy un name-url)
+             name-string))
+          (else
+           (with u1 (url-relative (current-buffer-url) un)
+             (if (url-exists? u1)
+                 (receive (name-url name-string) (tmhtml-image-names suf name)
+                   (system-copy u1 name-url)
+                   name-string)
+                 name)))))) ;; image does not exist, can't do much
 
 (define (html-embed-image-sub h)
   (cond ((not (list? h)) h)
@@ -2281,16 +2290,22 @@
   ;;(display* "x= " x* "\n")
   (let* ((opts (list (cons "texmacs->latex:mathjax" "on")))
          (x (tmhtml-mathjax-no-text-phantoms x* #f))
-         (s (serialize-latex (texmacs->latex x opts)))
-         (display? (ahash-ref tmhtml-env :math-display))
-         (style (if display? "\\displaystyle " ""))
-         (mj (string-append "\\(" style s "\\)")))
-    (when (and (string-starts? mj "\\(\\displaystyle \\begin{array}{rcl}")
-               (string-ends?   mj "\\end{array}\\)"))
-      (set! mj (string-append "\\begin{eqnarray*}"
-                              (substring mj 34 (- (string-length mj) 13))
-                              "\\end{eqnarray*}")))
-    (list mj)))
+         (s (serialize-latex (texmacs->latex x opts))))
+    (if (string-contains? s "\\includegraphics")
+        ;; Some TeXmacs markup inside formulas (e.g. <tree|...>) cannot be
+        ;; represented in LaTeX; the LaTeX exporter then embeds a bitmap.
+        ;; MathJax cannot render \includegraphics, so render the whole
+        ;; formula as an image instead.
+        (tmhtml-png `(with "mode" "math" ,x))
+        (let* ((display? (ahash-ref tmhtml-env :math-display))
+               (style (if display? "\\displaystyle " ""))
+               (mj (string-append "\\(" style s "\\)")))
+          (when (and (string-starts? mj "\\(\\displaystyle \\begin{array}{rcl}")
+                     (string-ends?   mj "\\end{array}\\)"))
+            (set! mj (string-append "\\begin{eqnarray*}"
+                                    (substring mj 34 (- (string-length mj) 13))
+                                    "\\end{eqnarray*}")))
+          (list mj)))))
 
 (define (tmhtml-mathjax-formula x)
   (cond ((tm-func? x 'with 1)
