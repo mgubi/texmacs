@@ -53,18 +53,17 @@ editor_rep::editor_rep ():
   cout << "TeXmacs] warning, this virtual constructor should never be called\n";
 }
 
-editor_rep::editor_rep (server_rep* sv2, editor_buffer buf2):
-  simple_widget_rep (), sv (sv2), cvw (NULL), mvw (NULL), buf (buf2),
+editor_rep::editor_rep (editor_buffer buf2):
+  simple_widget_rep (), cvw (NULL), mvw (NULL), buf (buf2),
   drd (buf->buf->title, std_drd), et (the_et), rp (buf2->rp) {}
 
 bool
 editor_rep::is_current_editor () {
-  editor ed= get_current_editor ();
-  return ed.rep == (editor_rep*) this;
+  return HOST->current_editor () == this;
 }
 
-edit_main_rep::edit_main_rep (server_rep* sv, editor_buffer buf):
-  editor_rep (sv, buf), props (UNKNOWN), ed_obs (edit_observer (this))
+edit_main_rep::edit_main_rep (editor_buffer buf):
+  editor_rep (buf), props (UNKNOWN), ed_obs (edit_observer (this))
 {
   attach_observer (subtree (et, rp), ed_obs);
   notify_change (THE_TREE);
@@ -76,8 +75,8 @@ edit_main_rep::~edit_main_rep () {
 }
 
 editor
-new_editor (server_rep* sv, editor_buffer buf) {
-  return tm_new<edit_main_rep> (sv, buf);
+new_editor (editor_buffer buf) {
+  return tm_new<edit_main_rep> (buf);
 }
 
 #ifdef NO_FAST_ALLOC
@@ -168,7 +167,7 @@ edit_main_rep::get_name () {
 
 void
 edit_main_rep::focus_on_this_editor () {
-  focus_on_editor (this);
+  HOST->focus_on_editor (this);
 }
 
 void
@@ -1031,7 +1030,9 @@ edit_main_rep::the_shifted_path () {
 
 path
 the_editor_path () {
-  return get_current_editor()->the_path ();
+  editor_rep* ed= HOST->current_editor ();
+  ASSERT (ed != NULL, "no current editor");
+  return ed->the_path ();
 }
 
 /******************************************************************************

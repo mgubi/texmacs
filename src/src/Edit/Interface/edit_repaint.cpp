@@ -391,7 +391,7 @@ edit_interface_rep::draw_keys (renderer ren) {
       if (i>0) s << " ";
       s << kbd_shown_keys[i];
     }
-    tree rew= get_server () -> kbd_system_rewrite (s);
+    tree rew= HOST->kbd_system_rewrite (s);
     if (!is_concat (rew)) rew= tree (CONCAT, rew);
     string ns;
     for (int i=0; i<N(rew); i++) {

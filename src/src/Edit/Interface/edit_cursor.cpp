@@ -698,9 +698,9 @@ edit_cursor_rep::search_label (string s, bool local) {
     u= buf->prj->buf->name;
   if (local || is_none (u)) return path ();
   if (u != buf->buf->name) {
-    url vw= get_passive_view (u);
-    if (is_none (vw)) return path ();
-    return view_to_editor (vw) -> search_label (s, true);
+    editor_rep* ed= HOST->passive_editor (u);
+    if (ed == NULL) return path ();
+    return ed->search_label (s, true);
   }
   return path ();
 }

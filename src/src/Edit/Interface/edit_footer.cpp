@@ -21,7 +21,7 @@
 
 void
 edit_interface_rep::set_left_footer (tree l) {
-  SERVER (set_left_footer (translate (l)));
+  HOST->set_left_footer (this, translate (l));
 }
 
 void
@@ -105,7 +105,7 @@ edit_interface_rep::set_left_footer () {
 
 void
 edit_interface_rep::set_right_footer (tree r) {
-  SERVER (set_right_footer (translate (r)));
+  HOST->set_right_footer (this, translate (r));
 }
 
 tree
@@ -426,7 +426,7 @@ edit_interface_rep::set_latex_footer (tree st) {
       string s= st->label;
       string help;
       command cmd;
-      if (sv->kbd_get_command (s, help, cmd)) {
+      if (HOST->kbd_get_command (s, help, cmd)) {
         set_left_footer (concat (kbd ("return"), ": " * help));
         set_right_footer ("latex command");
         return true;

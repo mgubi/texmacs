@@ -3,22 +3,18 @@
 L3 Edit/Editor/edit_main.cpp -> L4 Graphics/Gui/message.hpp
 L3 Edit/Editor/edit_tagger.cpp -> L4 Scheme/scheme.hpp
 L3 Edit/Interface/edit_graphics.cpp -> L4 Scheme/scheme.hpp
-L3 Edit/Interface/edit_graphics.cpp -> L4 Texmacs/server.hpp
 L3 Edit/Interface/edit_interface.cpp -> L4 Graphics/Gui/message.hpp
-L3 Edit/Interface/edit_interface.cpp -> L4 Texmacs/server.hpp
-L3 Edit/Interface/edit_interface.cpp -> L4 Texmacs/tm_window.hpp
 L3 Edit/Interface/edit_interface.cpp : extern box_broadcast (L4)
 L3 Edit/Interface/edit_interface.hpp -> L4 Graphics/Gui/widget.hpp
 L3 Edit/Interface/edit_mouse.cpp -> L4 Graphics/Gui/message.hpp
 L3 Edit/Interface/edit_mouse.cpp -> L4 Graphics/Gui/window.hpp
 L3 Edit/Interface/edit_repaint.cpp -> L4 Graphics/Gui/message.hpp
-L3 Edit/Modify/edit_modify.cpp -> L4 Texmacs/tm_window.hpp
 L3 Edit/Modify/edit_text.cpp -> L4 Scheme/scheme.hpp
 L3 Edit/Process/edit_process.cpp -> L4 Data/Convert/convert.hpp
 L3 Edit/Process/edit_process.cpp -> L4 Plugins/Bibtex/bibtex.hpp
 L3 Edit/Process/edit_process.cpp -> L4 Plugins/Bibtex/bibtex_functions.hpp
 L3 Edit/Process/edit_process.cpp -> L4 Scheme/scheme.hpp
-L3 Edit/editor.hpp -> L4 Texmacs/server.hpp
+L3 Edit/editor.hpp -> L4 Scheme/scheme.hpp
 L3 Edit/editor.hpp -> L5 Plugins/Vue/vue_widget.hpp
 L3 Edit/editor.hpp -> L5 Tau/tau_widget.hpp
 L4 Texmacs/Window/tm_button.cpp -> L5 Plugins/Vue/vue_widget.hpp

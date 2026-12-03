@@ -254,7 +254,7 @@ edit_interface_rep::mouse_adjust (SI x, SI y, int mods) {
     string menu= "texmacs-popup-menu";
     if ((mods & (ShiftMask + ControlMask)) != 0)
       menu= "texmacs-alternative-popup-menu";
-    SERVER (menu_widget ("(vertical (link " * menu * "))", wid));
+    HOST->menu_widget (this, "(vertical (link " * menu * "))", wid);
     widget popup_wid= ::popup_widget (wid);
     popup_win= ::popup_window_widget (popup_wid, "Popup menu");
 #if defined (QTTEXMACS) || defined(AQUATEXMACS) || (defined(VUETEXMACS) || defined(TAUTEXMACS))
@@ -278,9 +278,9 @@ edit_interface_rep::mouse_scroll (SI x, SI y, bool up) {
   if (!up) dy= -dy;
   path sp= find_innermost_scroll (eb, tp);
   if (is_nil (sp)) {
-    SERVER (scroll_where (x, y));
+    HOST->scroll_where (this, x, y);
     y += dy;
-    SERVER (scroll_to (x, y));
+    HOST->scroll_to (this, x, y);
   }
   else {
     SI x, y, sx, sy;

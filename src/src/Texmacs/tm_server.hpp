@@ -18,6 +18,9 @@
 #include "tm_data.hpp"
 bool is_server_started ();
 
+// the application as the host of its editors (tm_editor_host.cpp)
+void init_editor_host ();
+
 class tm_server_rep:
   public tm_config_rep,
   public tm_frame_rep

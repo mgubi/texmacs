@@ -19,6 +19,7 @@
 #include "widget.hpp"
 #include "boot.hpp"
 #include "editor.hpp"
+#include "server.hpp"
 #include "modification.hpp"
 #include "patch.hpp"
 #include "analyze.hpp"

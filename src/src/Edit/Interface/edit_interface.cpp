@@ -12,8 +12,6 @@
 #include "Interface/edit_interface.hpp"
 #include "file.hpp"
 #include "data_format.hpp"
-#include "server.hpp"
-#include "tm_window.hpp"
 #include "data_cache.hpp"
 #include "drd_std.hpp"
 #include "drd_mode.hpp"
@@ -47,7 +45,7 @@ static double
 get_zoom (editor_rep* ed, editor_buffer buf) {
   if (!is_nil (buf) && buf->data->init->contains ("no-zoom"))
     return as_double (buf->data->init [ZOOM_FACTOR]);
-  else return retina_zoom * ed->sv->get_default_zoom_factor ();
+  else return retina_zoom * HOST->get_default_zoom_factor ();
 }
 
 edit_interface_rep::edit_interface_rep ():
@@ -115,22 +113,22 @@ void
 edit_interface_rep::resume () {
   //cout << "Resume " << buf->buf->name << LF;
   got_focus= true;
-  SERVER (menu_main ("(horizontal (link texmacs-menu))"));
-  SERVER (menu_icons (0, "(horizontal (link texmacs-main-icons))"));
-  SERVER (menu_icons (1, "(horizontal (link texmacs-mode-icons))"));
-  SERVER (menu_icons (2, "(horizontal (link texmacs-focus-icons))"));
-  SERVER (menu_icons (3, "(horizontal (link texmacs-extra-icons))"));
-  array<url> a= buffer_to_windows (buf->buf->name);
-  if (N(a) > 0) {
-    string win = "(string->url \"" * as_string (a[0]) * "\")";
+  HOST->menu_main (this, "(horizontal (link texmacs-menu))");
+  HOST->menu_icons (this, 0, "(horizontal (link texmacs-main-icons))");
+  HOST->menu_icons (this, 1, "(horizontal (link texmacs-mode-icons))");
+  HOST->menu_icons (this, 2, "(horizontal (link texmacs-focus-icons))");
+  HOST->menu_icons (this, 3, "(horizontal (link texmacs-extra-icons))");
+  url w= HOST->editor_window (this);
+  if (!is_none (w)) {
+    string win = "(string->url \"" * as_string (w) * "\")";
     string ldyn= "(dynamic (texmacs-left-tools " * win * "))";
     string rdyn= "(dynamic (texmacs-side-tools " * win * "))";
     string bdyn= "(dynamic (texmacs-bottom-tools " * win * "))";
     string xdyn= "(dynamic (texmacs-extra-tools " * win * "))";
-    SERVER (side_tools (1, "(vertical " * ldyn * ")"));
-    SERVER (side_tools (0, "(vertical " * rdyn * ")"));
-    SERVER (bottom_tools (0, "(vertical " * bdyn * ")"));
-    SERVER (bottom_tools (1, "(vertical " * xdyn * ")"));
+    HOST->side_tools (this, 1, "(vertical " * ldyn * ")");
+    HOST->side_tools (this, 0, "(vertical " * rdyn * ")");
+    HOST->bottom_tools (this, 0, "(vertical " * bdyn * ")");
+    HOST->bottom_tools (this, 1, "(vertical " * xdyn * ")");
   }
   cur_sb= 2;
   env_change= env_change & (~THE_FREEZE);
@@ -211,7 +209,7 @@ edit_interface_rep::visible_part () {
 
 void
 edit_interface_rep::update_visible () {
-  SERVER (get_visible (vx1, vy1, vx2, vy2));
+  HOST->get_visible (this, vx1, vy1, vx2, vy2);
   vx1= (SI) (vx1 / magf); vy1= (SI) (vy1 / magf);
   vx2= (SI) (vx2 / magf); vy2= (SI) (vy2 / magf);
 }
@@ -305,7 +303,7 @@ edit_interface_rep::get_canvas_y () {
 SI
 edit_interface_rep::get_scroll_x () {
   SI scx, scy;
-  SERVER (scroll_where (scx, scy));
+  HOST->scroll_where (this, scx, scy);
   scx= (SI) (scx / magf);
   scy= (SI) (scy / magf);
   return scx;
@@ -314,7 +312,7 @@ edit_interface_rep::get_scroll_x () {
 SI
 edit_interface_rep::get_scroll_y () {
   SI scx, scy;
-  SERVER (scroll_where (scx, scy));
+  HOST->scroll_where (this, scx, scy);
   scx= (SI) (scx / magf);
   scy= (SI) (scy / magf);
   return scy;
@@ -324,7 +322,7 @@ void
 edit_interface_rep::scroll_to (SI x, SI y) {
   stored_rects= rectangles ();
   copy_always = rectangles ();
-  SERVER (scroll_to ((SI) (x * magf), ((SI) (y * magf))));
+  HOST->scroll_to (this, (SI) (x * magf), ((SI) (y * magf)));
 }
 
 SI
@@ -343,8 +341,8 @@ void
 edit_interface_rep::set_extents (SI x1, SI y1, SI x2, SI y2) {
   stored_rects= rectangles ();
   copy_always = rectangles ();
-  SERVER (set_extents ((SI) floor (x1*magf), (SI) floor (y1*magf),
-                       (SI) ceil  (x2*magf), (SI) ceil  (y2*magf)));
+  HOST->set_extents (this, (SI) floor (x1*magf), (SI) floor (y1*magf),
+                       (SI) ceil  (x2*magf), (SI) ceil  (y2*magf));
 }
 
 /******************************************************************************
@@ -372,7 +370,7 @@ edit_interface_rep::cursor_visible () {
         SI vw= vx2 - vx1, vh= vy2 - vy1;
         for (int i=0; i<N(pages); i++) {
           SI scx, scy;
-          SERVER (scroll_where (scx, scy));
+          HOST->scroll_where (this, scx, scy);
           scx= (SI) (scx / magf);
           scy= (SI) (scy / magf);
           SI x1= eb->sy(0)+ pages->sx1 (i);
@@ -793,27 +791,27 @@ struct menus_profile {
 void
 edit_interface_rep::update_menus () {
   menus_profile prof;
-  SERVER (menu_main ("(horizontal (link texmacs-menu))"));
+  HOST->menu_main (this, "(horizontal (link texmacs-menu))");
   prof.done ("menu bar");
-  SERVER (menu_icons (0, "(horizontal (link texmacs-main-icons))"));
+  HOST->menu_icons (this, 0, "(horizontal (link texmacs-main-icons))");
   prof.done ("main icons");
-  SERVER (menu_icons (1, "(horizontal (link texmacs-mode-icons))"));
+  HOST->menu_icons (this, 1, "(horizontal (link texmacs-mode-icons))");
   prof.done ("mode icons");
-  SERVER (menu_icons (2, "(horizontal (link texmacs-focus-icons))"));
+  HOST->menu_icons (this, 2, "(horizontal (link texmacs-focus-icons))");
   prof.done ("focus icons");
-  SERVER (menu_icons (3, "(horizontal (link texmacs-extra-icons))"));
+  HOST->menu_icons (this, 3, "(horizontal (link texmacs-extra-icons))");
   prof.done ("extra icons");
-  array<url> a= buffer_to_windows (buf->buf->name);
-  if (N(a) > 0) {
-    string win = "(string->url \"" * as_string (a[0]) * "\")";
+  url w= HOST->editor_window (this);
+  if (!is_none (w)) {
+    string win = "(string->url \"" * as_string (w) * "\")";
     string ldyn= "(dynamic (texmacs-left-tools " * win * "))";
     string rdyn= "(dynamic (texmacs-side-tools " * win * "))";
     string bdyn= "(dynamic (texmacs-bottom-tools " * win * "))";
     string xdyn= "(dynamic (texmacs-extra-tools " * win * "))";
-    SERVER (side_tools (1, "(vertical " * ldyn * ")"));
-    SERVER (side_tools (0, "(vertical " * rdyn * ")"));
-    SERVER (bottom_tools (0, "(vertical " * bdyn * ")"));
-    SERVER (bottom_tools (1, "(vertical " * xdyn * ")"));
+    HOST->side_tools (this, 1, "(vertical " * ldyn * ")");
+    HOST->side_tools (this, 0, "(vertical " * rdyn * ")");
+    HOST->bottom_tools (this, 0, "(vertical " * bdyn * ")");
+    HOST->bottom_tools (this, 1, "(vertical " * xdyn * ")");
   }
   prof.done ("tools");
   set_footer ();
@@ -1040,7 +1038,7 @@ edit_interface_rep::apply_changes () {
   // attached: the zoom of the window is the document's all the same, but
   // the stand-in has no size for an automatic page)
   bool attached= is_attached (this);
-  if ((attached || headless_mode) && has_current_window ()) {
+  if ((attached || headless_mode) && HOST->has_current_window ()) {
     tree new_zoom= as_string (zoomf);
     tree old_zoom= get_init_value (ZOOM_FACTOR);
     if (new_zoom == old_zoom) {
@@ -1090,7 +1088,7 @@ edit_interface_rep::apply_changes () {
         if (cw > 0 && ch > 0) { wx= cw; wy= ch; }
       }
       if (get_init_string (SCROLL_BARS) == "false") sb= 0;
-      if (get_server () -> in_full_screen_mode ()) sb= 0;
+      if (HOST->in_full_screen_mode ()) sb= 0;
       if (sb) wx -= scrollbar_width();
       // (also when the document lost the size it was given: its initial
       // environment is set again when it is loaded again, which the page of
@@ -1111,8 +1109,8 @@ edit_interface_rep::apply_changes () {
   if (get_init_string (PAGE_MEDIUM) == "beamer" && full_screen) sb= 0;
   if (sb != cur_sb) {
     cur_sb= sb;
-    if (has_current_window ())
-      get_server () -> set_scrollbars (sb);
+    if (HOST->has_current_window ())
+      HOST->set_scrollbars (sb);
   }
   init_env ("full-screen-mode", string (full_screen? "true": "false"));
 
@@ -1126,8 +1124,8 @@ edit_interface_rep::apply_changes () {
     if (wb != cur_wb) {
       cur_wb= wb;
       if (wb != 2) {
-        get_server () -> show_header (wb);
-        get_server () -> show_footer (wb);
+        HOST->show_header (wb);
+        HOST->show_footer (wb);
       }
     }
   }
@@ -1273,7 +1271,7 @@ edit_interface_rep::apply_changes () {
 #endif
       }
     }
-    SERVER (set_extents (ex1, ey1, ex2, ey2));
+    HOST->set_extents (this, ex1, ey1, ex2, ey2);
     //set_extents (eb->x1, eb->y1, eb->x2, eb->y2);
   }
   // the layout of a zoom which waited keeps the place of the text which was
@@ -1469,7 +1467,7 @@ edit_interface_rep::apply_changes () {
   }
 
   SI ser_scx, ser_scy;
-  SERVER (scroll_where (ser_scx, ser_scy));
+  HOST->scroll_where (this, ser_scx, ser_scy);
   bool sc_changed= ser_scx != last_scx || ser_scy != last_scy;
   last_scx= ser_scx; last_scy= ser_scy;
 
@@ -1553,7 +1551,7 @@ edit_interface_rep::apply_pending_changes () {
   // under -headless the window is a stand-in (headless_widget), to
   // which the view is never attached: apply the changes all the same,
   // but only to a view in a window (with-buffer makes views without)
-  if (applying_changes > 0 || !has_current_window () ||
+  if (applying_changes > 0 || !HOST->has_current_window () ||
       (!headless_mode && !is_attached (this)))
     return;
   // at once: a zoom which waits for more steps (zoom_defers) is laid out,
@@ -1609,14 +1607,14 @@ void
 edit_interface_rep::after_menu_action () {
   notify_change (THE_DECORATIONS);
   end_editing ();
-  windows_delayed_refresh (1);
+  HOST->windows_delayed_refresh (1);
 }
 
 void
 edit_interface_rep::cancel_menu_action () {
   notify_change (THE_DECORATIONS);
   cancel_editing ();
-  windows_delayed_refresh (1);
+  HOST->windows_delayed_refresh (1);
 }
 
 rectangle
@@ -1626,7 +1624,7 @@ edit_interface_rep::get_window_extents () {
   ::get_position (me, ox, oy);
   ::get_size (me, w, h);
   SI vx1, vy1, vx2, vy2;
-  SERVER (get_visible (vx1, vy1, vx2, vy2));
+  HOST->get_visible (this, vx1, vy1, vx2, vy2);
   ox -= vx1; oy -= vy2;
   return rectangle (ox, oy - h, ox + w, oy);
 }

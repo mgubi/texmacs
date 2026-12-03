@@ -2010,6 +2010,19 @@ before. `Edit/` no longer includes `tm_buffer.hpp` nor `tm_window.hpp`;
 it still includes `server.hpp` (through `editor.hpp`), which goes at stage
 F with `SERVER`.
 
+**The host of the editor (stage F).** What the editor asks of the
+application is `Edit/editor_host.hpp` (L3), one object which the
+application sets at its start (`init_editor_host`, in
+`Texmacs/Server/tm_editor_host.cpp`): the current editor and that of a
+buffer without a window, the keyboard tables (a hot path, kept in C++),
+the menus, bars and footers of the window of an editor, its scrolling and
+extents, the scroll bars, header and footer of the current window, and
+the default zoom. A call for the window of an editor is made with its view
+as the current one, as the macro `SERVER` did. Without an application the
+default host does nothing. `Edit/` no longer includes `server.hpp`, nor
+calls `get_server`, `get_current_editor` or `buffer_to_windows`; it now
+includes `scheme.hpp` itself (the calls to Scheme of the editor, stage J).
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.

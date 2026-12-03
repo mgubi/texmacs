@@ -20,7 +20,8 @@
 #else
 #  include "Tau/tau_widget.hpp"
 #endif
-#include "server.hpp"
+#include "scheme.hpp"
+#include "editor_host.hpp"
 #include "drd_info.hpp"
 #include "new_data.hpp"
 #include "editor_buffer.hpp"
@@ -43,14 +44,12 @@
 #define THE_MOVED ((int) 4096)
 
 class tm_view_rep;
-class server_rep;
 class modification;
 class editor;
 extern bool enable_fastenv;
 
 class editor_rep: public simple_widget_rep {
 public:
-  server_rep*  sv;   // the underlying texmacs server
   widget_rep*  cvw;  // non reference counted canvas widget
   tm_view_rep* mvw;  // master view
 
@@ -134,7 +133,7 @@ protected:
 
 public:
   editor_rep ();
-  editor_rep (server_rep* sv, editor_buffer buf);
+  editor_rep (editor_buffer buf);
   inline virtual ~editor_rep () {}
   bool is_current_editor ();
   // what the event loop does after the events: applies the changes to the
@@ -676,15 +675,11 @@ public:
 };
 EXTEND_NULL_CODE(widget,editor);
 
-editor new_editor (server_rep* sv, editor_buffer buf);
+editor new_editor (editor_buffer buf);
 path the_editor_path ();
 
-#define SERVER(cmd) {                 \
-  url temp= get_current_view_safe (); \
-  focus_on_this_editor ();            \
-  sv->cmd;                            \
-  set_current_view (temp);            \
-}
+// what the editor asks of the application which holds it (stage F)
+#define HOST editor_host ()
 
 // global variables for showing keypresses
 extern bool          kbd_show_keys;

@@ -109,6 +109,7 @@ Edit/Process/edit_process.cpp
 Edit/Replace/edit_search.cpp
 Edit/Replace/edit_select.cpp
 Edit/Replace/edit_spell.cpp
+Edit/editor_host.cpp
 Graphics/Bitmap_fonts/bitmap_font.cpp
 Graphics/Bitmap_fonts/glyph.cpp
 Graphics/Bitmap_fonts/glyph_analyze.cpp
@@ -318,6 +319,7 @@ Texmacs/Data/new_view.cpp
 Texmacs/Data/new_window.cpp
 Texmacs/Server/tm_config.cpp
 Texmacs/Server/tm_debug.cpp
+Texmacs/Server/tm_editor_host.cpp
 Texmacs/Server/tm_server.cpp
 Texmacs/Texmacs/texmacs.cpp
 Texmacs/Window/tm_button.cpp

@@ -301,7 +301,7 @@ get_new_view (url name) {
 
   create_buffer (name, tree (DOCUMENT));
   tm_buffer buf= concrete_buffer (name);
-  editor    ed = new_editor (get_server () -> get_server (), buf);
+  editor    ed = new_editor (buf);
   tm_view   vw = tm_new<tm_view_rep> (buf, ed);
   buf->vws << vw;
   ed->set_data (buf->data);

@@ -1063,7 +1063,9 @@ edit_select_rep::get_alt_selection (string name) {
 
 range_set
 current_alt_selection (string name) {
-  return get_current_editor()->get_alt_selection (name);
+  editor_rep* ed= HOST->current_editor ();
+  ASSERT (ed != NULL, "no current editor");
+  return ed->get_alt_selection (name);
 }
 
 // the previous or next hit of the search (tree_search.hpp)

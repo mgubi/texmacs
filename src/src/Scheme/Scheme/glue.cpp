@@ -26,6 +26,7 @@ typedef unsigned int uint;
 
 #include "boxes.hpp"
 #include "editor.hpp"
+#include "server.hpp"
 #include "typesetter.hpp" // get_typeset_check_mismatches
 #include "universal.hpp"
 #include "convert.hpp"

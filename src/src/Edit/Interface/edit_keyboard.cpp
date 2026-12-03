@@ -80,7 +80,7 @@ edit_interface_rep::in_spell_mode () {
 
 bool
 edit_interface_rep::kbd_get_command (string which, string& help, command& c) {
-  return sv->kbd_get_command (which, help, c);
+  return HOST->kbd_get_command (which, help, c);
 }
 
 /******************************************************************************
@@ -101,7 +101,7 @@ edit_interface_rep::try_shortcut (string comb) {
   string  shorth;
   string  help;
 
-  sv->get_keycomb (comb, status, cmd, shorth, help);
+  HOST->get_keycomb (comb, status, cmd, shorth, help);
   //cout << "Try " << comb << " -> " << shorth << ", " << help
   //<< "; " << sh_mark << ", " << status << "\n";
   if (status != 0) {
@@ -120,10 +120,10 @@ edit_interface_rep::try_shortcut (string comb) {
     sh_mark= new_marker ();
     mark_start (sh_mark);
     archive_state ();
-    string rew_s= sv->kbd_post_rewrite (sh_s);
-    tree rew= sv->kbd_system_rewrite (rew_s);
+    string rew_s= HOST->kbd_post_rewrite (sh_s);
+    tree rew= HOST->kbd_system_rewrite (rew_s);
     if (N(help)>0) set_message (help, rew);
-    tree rhs= (shorth == rew_s? tree (""): sv->kbd_system_rewrite (shorth));
+    tree rhs= (shorth == rew_s? tree (""): HOST->kbd_system_rewrite (shorth));
     //cout << "Shortcut: " << sh_s << " -> " << rew << "\n";
     if ((search_forwards (" ", comb) >= 0 && comb != " ") ||
         (search_forwards ("-", comb) >= 0 && comb != "-")) {
@@ -314,7 +314,7 @@ edit_interface_rep::key_press (string gkey) {
     if (try_shortcut (key)) return;
   }
 
-  string rew= sv->kbd_post_rewrite (key);
+  string rew= HOST->kbd_post_rewrite (key);
   if (N(rew) == 1) {
     int i ((unsigned char) rew[0]);
     if ((i >= 1 && i <= 127) || (i >= 128 && i <= 255) || (i == 25))
@@ -372,7 +372,7 @@ edit_interface_rep::emulate_keyboard (string keys, string action) {
 
 tree
 edit_interface_rep::kbd (string s) {
-  return sv->kbd_system_rewrite (s);
+  return HOST->kbd_system_rewrite (s);
 }
 
 tree

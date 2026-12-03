@@ -138,6 +138,7 @@ tm_server_rep::tm_server_rep ()
   : def_zoomf (1.0),
     idle_last_cpu_ms (0), idle_last_check_ms (0), idle_acc (0) {
   the_server= tm_new<server> (this);
+  init_editor_host ();
   initialize_scheme ();
   gui_interpose (texmacs_interpose_handler);
   set_wait_handler (texmacs_wait_handler);
