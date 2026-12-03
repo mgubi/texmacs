@@ -1098,6 +1098,10 @@ resolve (url u, string filter) {
   
 }
 
+// (set by System/Boot/init_texmacs.cpp, declared in boot.hpp)
+bool use_which = false;
+bool use_locate= false;
+
 url
 resolve_in_path (url u) {
 #ifdef OS_ANDROID

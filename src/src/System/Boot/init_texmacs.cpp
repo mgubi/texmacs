@@ -25,8 +25,7 @@
 
 tree texmacs_settings = tuple ();
 int  install_status   = 0;
-bool use_which        = false;
-bool use_locate       = false;
+// (use_which, use_locate: Kernel/Types/url.cpp)
 
 
 /******************************************************************************
@@ -149,30 +148,10 @@ make_dir (url which) {
   }
 }
 
-static url
-url_temp_dir_sub () {
-#if defined(OS_MINGW) && !defined(OS_MINGW64)
-  static url tmp_dir=
-    url_system (main_tmp_dir) * url_system (as_string (time (NULL)));
-#else
-  static url tmp_dir=
-    url_system (main_tmp_dir) * url_system (as_string ((int) getpid ()));
-#endif
-  return (tmp_dir);
-}
+// (url_temp_dir: System/Files/file.cpp)
 
-url
-url_temp_dir () {
-  static url u;
-  if (u == url_none()) {
-    u= url_temp_dir_sub ();
-    make_dir (u);
-  }
-  // (taken away under a program which runs: made again, or the next
-  // temporary file is an error which ends it)
-  else if (!is_directory (u)) make_dir (u);
-  return u;
-}
+string full_crash_report (const char* msg);   // Texmacs/Server/tm_debug.cpp
+void   init_inclusions ();                    // Texmacs/Data/new_buffer.cpp
 
 bool
 process_running (int pid) {
@@ -199,7 +178,7 @@ clean_temp_dirs () {
           system ("rm -rf", url (main_tmp_dir) * url (a[i]));
 #else
   /* delete the directories after 7 days */
-  time_t ts = as_int (basename (url_temp_dir_sub ())) - (3600 * 24 * 7 );
+  time_t ts = as_int (basename (url_temp_dir ())) - (3600 * 24 * 7 );
   for (int i=0; i<N(a); i++)     
     if (is_int (a[i])) {
       time_t td= as_int (a[i]);
@@ -573,6 +552,11 @@ setup_texmacs () {
 
 void
 init_texmacs () {
+  // what the lower layers ask of the application (docs/tau-design.md,
+  // "The layers"): the full report of an error, the importer of the
+  // included documents
+  set_crash_report (full_crash_report);
+  init_inclusions ();
   //cout << "Initialize -- Main paths\n";
   init_main_paths ();
   //cout << "Initialize -- User dirs\n";

@@ -346,7 +346,7 @@ public:
     // nothing was told, is seen when the window is closed again)
     core_say ("scheme (safely-quit-TeXmacs)");
   }
-  void apply (object args) { (void) args; apply (); }
+  void apply (const object& args) { (void) args; apply (); }
   tm_ostream& print (tm_ostream& out) { return out << "quit"; }
 };
 

@@ -8514,7 +8514,7 @@ public:
     else w->callback (NULL);
   }
   void apply () { answer (object (false)); }
-  void apply (object args) { answer (args); }
+  void apply (const object& args) { answer (args); }
   tm_ostream& print (tm_ostream& out) { return out << "<file chooser answer>"; }
 };
 

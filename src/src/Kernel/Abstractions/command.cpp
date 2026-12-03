@@ -11,7 +11,15 @@
 
 #include "command.hpp"
 
-// (the application of a command to the arguments of Scheme: object.cpp)
+// (the application of a command to the arguments of Scheme: object.cpp;
+// by default the arguments are ignored. The object is only declared here,
+// and passed by reference, so that the layer of the kernel has the vtable
+// of the commands without Scheme)
+void
+command_rep::apply (const object& args) {
+  (void) args;
+  apply ();
+}
 
 /******************************************************************************
 * standard commands without arguments

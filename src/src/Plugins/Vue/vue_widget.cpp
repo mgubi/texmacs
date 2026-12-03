@@ -223,7 +223,7 @@ public:
     tau_shell_footer_popup ();
 #endif
   }
-  void apply (object arg) { (void) arg; apply (); }
+  void apply (const object& arg) { (void) arg; apply (); }
   tm_ostream& print (tm_ostream& out) { return out << "<footer_popup_command>"; }
 };
 
@@ -1471,7 +1471,7 @@ class applied_command_rep: public command_rep {
 public:
   applied_command_rep (command _cmd, object _arg): cmd (_cmd), arg (_arg) {}
   void apply () { cmd (arg); }
-  void apply (object arg2) { cmd (arg2); }
+  void apply (const object& arg2) { cmd (arg2); }
   tm_ostream& print (tm_ostream& out) {
     return out << "<applied_command " << cmd << " " << arg << ">"; }
 };
@@ -1485,7 +1485,7 @@ class noop_command_rep: public command_rep {
 public:
   noop_command_rep () {}
   void apply () {}
-  void apply (object arg) { (void) arg; }
+  void apply (const object& arg) { (void) arg; }
   tm_ostream& print (tm_ostream& out) { return out << "<noop_command>"; }
 };
 
@@ -1909,7 +1909,7 @@ class enum_commit_command_rep: public command_rep {
 public:
   enum_commit_command_rep (command _cb): cb (_cb) {}
   void apply () {}
-  void apply (object args) {
+  void apply (const object& args) {
     if (is_list (args) && !is_null (args) && is_string (car (args))) cb (args);
   }
   tm_ostream& print (tm_ostream& out) { return out << "<enum_commit_command>"; }
@@ -8327,7 +8327,7 @@ public:
   inputs_list_command_rep (vue_inputs_list_widget_rep* _dlg, bool _ok)
     : dlg (_dlg), ok (_ok) {}
   void apply () { dlg->finish (ok); }
-  void apply (object args) {
+  void apply (const object& args) {
     bool canceled= is_list (args) && !is_null (args) &&
                    is_bool (car (args)) && !as_bool (car (args));
     dlg->finish (ok && !canceled);
@@ -8343,7 +8343,7 @@ class inputs_list_tab_rep: public command_rep {
 public:
   inputs_list_tab_rep (vue_inputs_list_widget_rep* _dlg, int _i): dlg (_dlg), i (_i) {}
   void apply () { dlg->focus_input (i+1); }
-  void apply (object args) {
+  void apply (const object& args) {
     bool forward= !(is_list (args) && !is_null (args) &&
                     is_bool (car (args)) && !as_bool (car (args)));
     dlg->focus_input (forward ? i+1 : i-1);

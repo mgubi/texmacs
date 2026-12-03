@@ -21,7 +21,7 @@ public:
   inline virtual ~command_rep () { TM_DEBUG(command_count--); }
   inline virtual tm_ostream& print (tm_ostream& out);
   virtual void apply () = 0;
-  virtual void apply (object args);
+  virtual void apply (const object& args);
 };
 
 class command {

@@ -142,9 +142,12 @@ bool debug_get (string s);
 
 #define USE_EXCEPTIONS
 void tm_failure (const char* msg);
+extern bool texmacs_started;   // (the application has started: basic.cpp)
 #ifdef USE_EXCEPTIONS
 extern string the_exception;
 void tm_throw (const char* msg);
+string get_crash_report (const char* msg);
+void set_crash_report (string (*f) (const char* msg));
 void handle_exceptions ();
 #define ASSERT(cond,msg) { if (!(cond)) tm_throw (msg); }
 #define FAILED(msg) { tm_throw (msg); }

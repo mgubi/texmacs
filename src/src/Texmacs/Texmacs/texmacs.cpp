@@ -65,7 +65,7 @@ extern int geometry_w, geometry_h;
 extern int geometry_x, geometry_y;
 
 extern tree the_et;
-extern bool texmacs_started;
+extern bool texmacs_started;   // (Kernel/Abstractions/basic.cpp)
 
 bool disable_error_recovery= false;
 bool start_server_flag= false;

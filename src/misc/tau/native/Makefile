@@ -23,6 +23,9 @@
 # messages of the shell are written to it, and what it says is checked
 # (misc/tau/test/native-test.mjs).
 #
+# proof_typeset is the lower layers alone (L0-L2 of misc/tau/layers.txt, as
+# libraries), without Scheme: proof-check, part of native-check.
+#
 # MuPDF, FreeType and SDL3 are those of the system (PREFIX, Homebrew here).
 
 TM       := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../../..)
@@ -54,7 +57,43 @@ CXXFLAGS := $(OPT) -w -std=c++17
 DEPFLAGS := -MMD -MP
 LIBS     := -L$(PREFIX)/lib -lmupdf -lmupdf-third -lfreetype -liconv -lz -lm
 
-all: tau_core tau_trial
+all: tau_core tau_trial proof_typeset
+
+# The lower layers as libraries (docs/tau-design.md, "The layers"):
+# proof_typeset links them alone, without the editor, the application and
+# Scheme, which proves that they need nothing above them.
+LAYER    = $(patsubst %,$(OBJ)/%.o,$(basename $(shell python3 $(W)/check-layers.py --sources $(1))))
+L0_OBJ   := $(call LAYER,0)
+L1_OBJ   := $(call LAYER,1)
+L2_OBJ   := $(call LAYER,2)
+
+libtau_l0.a: $(L0_OBJ)
+libtau_l1.a: $(L1_OBJ)
+libtau_l2.a: $(L2_OBJ)
+libtau_l%.a:
+	rm -f $@
+	$(AR) rcs $@ $^
+
+proof_typeset: $(OBJ)/proof_typeset.o libtau_l2.a libtau_l1.a libtau_l0.a
+	$(CXX) $(OPT) $^ $(LIBS) -o $@
+
+$(OBJ)/proof_typeset.o: $(N)/proof_typeset.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
+
+# the lower layers alone typeset a document of the examples to a PDF, with a
+# home directory of their own (the math grammar and the font profiles, which
+# Scheme gives, are missing: the formulas are not spaced as in TeXmacs)
+PROOF_DOC ?= $(TM)/TeXmacs/examples/texts/bracket-test.tm
+proof-check: proof_typeset
+	@if nm proof_typeset | grep -q ' _*s7_'; then echo "proof: FAILED, S7 is linked"; exit 1; fi
+	@home=$$(mktemp -d); \
+	  TEXMACS_PATH="$(TM)/TeXmacs" TEXMACS_HOME_PATH="$$home/.TeXmacs" HOME="$$home" \
+	    ./proof_typeset $(PROOF_DOC) $$home/proof.pdf > $$home/proof.log 2>&1; \
+	  if head -c 5 $$home/proof.pdf 2> /dev/null | grep -q '%PDF'; then \
+	    echo "proof: $(notdir $(PROOF_DOC)) -> PDF of $$(wc -c < $$home/proof.pdf | tr -d ' ') bytes, without Scheme"; \
+	    rm -rf $$home; \
+	  else echo "proof: FAILED, see $$home/proof.log"; exit 1; fi
 
 tau_core: $(OBJECTS)
 	$(CXX) $(OPT) $(OBJECTS) $(LIBS) -o $@
@@ -75,11 +114,11 @@ $(OBJ)/%.o: $(S)/%.c
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
 NODE     ?= $(shell command -v node)
-native-check: tau_core
+native-check: tau_core proof-check
 	$(NODE) $(W)/test/native-test.mjs --core tau_core --texmacs $(TM)/TeXmacs
 
 clean:
-	rm -rf $(OBJ) tau_core tau_trial
+	rm -rf $(OBJ) tau_core tau_trial proof_typeset libtau_l*.a
 
 -include $(OBJECTS:.o=.d)
-.PHONY: all clean native-check
+.PHONY: all clean native-check proof-check

@@ -29,7 +29,6 @@
 #include "web_files.hpp"
 
 server* the_server= NULL;
-bool texmacs_started= false;
 url tm_init_file= url_none ();
 url my_init_file= url_none ();
 string my_init_cmds= "";

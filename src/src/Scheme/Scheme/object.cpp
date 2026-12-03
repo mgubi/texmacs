@@ -28,12 +28,6 @@
 ******************************************************************************/
 
 void
-command_rep::apply (object args) {
-  (void) args;
-  apply ();
-}
-
-void
 command::operator () (object args) {
   rep->apply (args);
 }
@@ -405,7 +399,7 @@ class object_command_rep: public command_rep {
 public:
   object_command_rep (object obj2): obj (obj2) {}
   void apply () { (void) call_scheme (object_to_tmscm (obj)); }
-  void apply (object args) {
+  void apply (const object& args) {
     (void) call_scheme (object_to_tmscm (obj),
                         array_lookup (as_array_object (args))); }
   tm_ostream& print (tm_ostream& out) {

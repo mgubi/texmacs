@@ -449,6 +449,42 @@ is_newer (url which, url than) {
   return which_stat.st_mtime > than_stat.st_mtime;
 }
 
+// the folder of the temporary files of this process, in the home
+// (System/Boot/init_texmacs.cpp removes those of the processes which ended)
+static void
+make_temp_dir (url which) {
+  if (is_none (which)) return;
+  if (!is_directory (which)) {
+    make_temp_dir (head (which));
+    mkdir (which);
+  }
+}
+
+static url
+url_temp_dir_sub () {
+#if defined(OS_MINGW) && !defined(OS_MINGW64)
+  static url tmp_dir=
+    url_system ("$TEXMACS_HOME_PATH/system/tmp") * url_system (as_string (time (NULL)));
+#else
+  static url tmp_dir=
+    url_system ("$TEXMACS_HOME_PATH/system/tmp") * url_system (as_string ((int) getpid ()));
+#endif
+  return (tmp_dir);
+}
+
+url
+url_temp_dir () {
+  static url u;
+  if (u == url_none()) {
+    u= url_temp_dir_sub ();
+    make_temp_dir (u);
+  }
+  // (taken away under a program which runs: made again, or the next
+  // temporary file is an error which ends it)
+  else if (!is_directory (u)) make_temp_dir (u);
+  return u;
+}
+
 url
 url_temp (string suffix) {
 #ifdef OS_MINGW

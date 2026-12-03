@@ -146,8 +146,10 @@ tree_report (tree t, path p) {
 * Crash management
 ******************************************************************************/
 
+// (get_crash_report, Kernel/Abstractions/basic.cpp, gives this one once
+// init_texmacs has set it)
 string
-get_crash_report (const char* msg) {
+full_crash_report (const char* msg) {
   string r;
   r << "Error message:\n  " << msg << "\n"
     << "\n" << get_system_information ()

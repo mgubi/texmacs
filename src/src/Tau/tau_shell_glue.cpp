@@ -293,7 +293,7 @@ public:
     core_say ("chosen " + std::to_string (ticket) + " " + core_escaped ((char*) c));
     chooser= widget (); // (the two refer to each other)
   }
-  void apply (object args) { (void) args; apply (); }
+  void apply (const object& args) { (void) args; apply (); }
   tm_ostream& print (tm_ostream& out) { return out << "file " << ticket; }
 };
 

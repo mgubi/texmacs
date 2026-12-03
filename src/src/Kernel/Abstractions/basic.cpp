@@ -110,7 +110,7 @@ debug_get (string s) {
 
 tree debug_messages (TUPLE);
 bool debug_lf_flag= false;
-extern bool texmacs_started;
+bool texmacs_started= false;   // (set by the application, tm_server.cpp)
 
 void
 debug_message_sub (string channel, string msg) {
@@ -196,10 +196,26 @@ clear_debug_messages () {
   debug_lf_flag = false;
 }
 
+// The report of an error: the message and the stack by default; the
+// application adds the system and the state of the editor (tm_debug.cpp)
+static string (*crash_report) (const char* msg)= NULL;
+
+void
+set_crash_report (string (*f) (const char* msg)) {
+  crash_report= f;
+}
+
+string
+get_crash_report (const char* msg) {
+  if (crash_report != NULL) return crash_report (msg);
+  string r;
+  r << "Error message:\n  " << msg << "\n\n" << get_stacktrace ();
+  return r;
+}
+
 #ifdef USE_EXCEPTIONS
 string the_exception;
 string the_report;
-string get_crash_report (const char* msg);
 
 static string
 crash_report_key (string msg, string report, int& frames) {

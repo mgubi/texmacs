@@ -1968,6 +1968,38 @@ than of their folder (`layers.txt`): the tree cache, `make_file` and the
 zip archives in L1 (pictures, MuPDF), the spell checkers in L0. L0, L1 and
 L2 have no violation left.
 
+**The proof (stage D).** The checker sees the includes, not what the
+linker needs. `misc/tau/native/Makefile` makes the libraries
+`libtau_l0.a`, `libtau_l1.a` and `libtau_l2.a` from the files of each layer
+(`check-layers.py --sources N`), and links `proof_typeset`
+(`misc/tau/native/proof_typeset.cpp`) with them alone: it loads a
+document, makes its environment from its style, typesets it and prints its
+pages to a PDF, with no service registered and no Scheme (`make
+proof-check`, part of `native-check`, also fails if a symbol of S7 is
+linked). What the link found still above the layers was moved down:
+- the cache of the included documents (`Data/Document/new_inclusion.cpp`),
+  which reads files of TeXmacs by itself; the application gives it its
+  importer of all the formats (`set_inclusion_import`, from
+  `init_texmacs`);
+- the report of an error (`get_crash_report` in `basic.cpp`: the message
+  and the stack; the application adds the system and the editor,
+  `set_crash_report`);
+- the temporary folder (`url_temp_dir`, `file.cpp`), `use_which` and
+  `use_locate` (`url.cpp`), `texmacs_started` (`basic.cpp`),
+  `tm_style_sheet` (`renderer.cpp`), the Cork table of the unaccented
+  letters (`universal.cpp`);
+- the default `apply` of a command with arguments (`command.cpp`): it takes
+  `const object&`, so that the kernel has the vtable of the commands with
+  the object only declared.
+
+A host gives the platform services of `gui.hpp` (the proof: `check_event`)
+and the choices of the application at its start (the proof turns on the
+fonts of the database, `set_new_fonts`, as Scheme does). What Scheme
+gives as data is missing in the proof, and shows on its pages: the grammar
+of the formulas (`lazy-language-force-impl`: no spacing of the operators,
+the brackets not matched) and the profiles of the math fonts (the letters
+from the text italic). The macros which run scripts print "no scripts".
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.

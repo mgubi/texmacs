@@ -221,6 +221,13 @@ def upward_externs(externs, files):
     return out
 
 def main():
+    if "--sources" in sys.argv:
+        # the files of sources.txt in layer N (--sources N), for the
+        # libraries of misc/tau/native/Makefile
+        n = int(sys.argv[sys.argv.index("--sources") + 1])
+        for s in sources_txt():
+            if layer(s) == n: print(s)
+        return 0
     found, externs = {}, {}
     files = set()
     for b in BUILDS:

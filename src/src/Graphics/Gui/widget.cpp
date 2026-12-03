@@ -247,7 +247,7 @@ get_widget_size (widget w) {
 }
 
 bool use_native_menubar = true;
-string tm_style_sheet;
+// (tm_style_sheet: Graphics/Renderer/renderer.cpp)
 string tm_style_density;
 bool use_mini_bars= false;
 

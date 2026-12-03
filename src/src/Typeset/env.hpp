@@ -1043,7 +1043,8 @@ tm_ostream& operator << (tm_ostream& out, edit_env env);
 tree texmacs_exec (edit_env env, tree cmd);
 void exec_budget_start (int n);   // the evaluator gives an error after n steps
 int  exec_budget_end ();          // what is left (negative: the limit was reached)
-tree load_inclusion (url u); // implemented in tm_file.cpp
+tree load_inclusion (url u); // Data/Document/new_inclusion.cpp
+void set_inclusion_import (tree (*f) (url u));   // reads an included file
 bool inclusion_busy (url u);
 void inclusion_enter (url u);
 void inclusion_leave (url u);

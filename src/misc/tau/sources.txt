@@ -44,6 +44,7 @@ Data/Format/queryxml.cpp
 Data/Convert/Xml/xml.cpp
 Data/Document/new_data.cpp
 Data/Document/new_document.cpp
+Data/Document/new_inclusion.cpp
 Data/Document/new_style.cpp
 Data/Drd/drd_info.cpp
 Data/Drd/drd_mode.cpp

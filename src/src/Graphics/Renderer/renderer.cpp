@@ -19,6 +19,8 @@
 #include "sys_utils.hpp"
 
 int    std_shrinkf  = 5;
+// the style sheet of the interface (gui.hpp): its lengths (guipx) depend on it
+string tm_style_sheet;
 
 #if QT_VERSION < 0x060000
 bool   retina_manual= false;
