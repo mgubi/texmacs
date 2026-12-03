@@ -42,7 +42,6 @@ INCLUDE_DIRS := System System/Boot System/Classes System/Files System/Link \
   Graphics/Bitmap_fonts Graphics/Fonts Graphics/Gui Graphics/Mathematics \
   Graphics/Renderer Graphics/Handwriting Graphics/Types Graphics/Pictures \
   Graphics/Spacial Graphics/Colors Plugins Plugins/Unix \
-  Style/Memorizer Style/Environment Style/Evaluate \
   Typeset Typeset/Bridge Typeset/Concat Typeset/Page \
   Edit Edit/Editor Edit/Interface Edit/Modify \
   Texmacs Texmacs/Data Plugins/Gnutls

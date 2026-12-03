@@ -40,7 +40,6 @@ INCLUDE_DIRS := System System/Boot System/Classes System/Files System/Link \
   Graphics/Bitmap_fonts Graphics/Fonts Graphics/Gui Graphics/Mathematics \
   Graphics/Renderer Graphics/Handwriting Graphics/Types Graphics/Pictures \
   Graphics/Spacial Graphics/Colors Plugins Plugins/Unix \
-  Style/Memorizer Style/Environment Style/Evaluate \
   Typeset Typeset/Bridge Typeset/Concat Typeset/Page \
   Edit Edit/Editor Edit/Interface Edit/Modify \
   Texmacs Texmacs/Data Plugins/Gnutls
@@ -236,7 +235,7 @@ $(LINK_FILE): FORCE
 # the core alone under node: a document of the examples is typeset and
 # written as a PDF, with a home directory of its own
 CHECK_DOC ?= $(TM)/TeXmacs/examples/texts/accent-test.tm
-check: node
+check: layers-check node
 	@$(NODE) $(W)/test/keys-test.mjs
 	@home=$$(mktemp -d); \
 	  TEXMACS_PATH="$(TM)/TeXmacs" TEXMACS_HOME_PATH="$$home/.TeXmacs" HOME="$$home" \
@@ -246,6 +245,12 @@ check: node
 	    echo "check: $(notdir $(CHECK_DOC)) -> PDF of $$(wc -c < $$home/check.pdf | tr -d ' ') bytes"; \
 	  else echo "check: FAILED, see $$home/check.log"; exit 1; fi
 	@$(NODE) $(W)/test/suites-test.mjs --core $(OUT)/node/tau.js --texmacs $(TM)/TeXmacs
+
+# the layers of the C++ (misc/tau/layers.txt): no file includes a header of
+# a higher layer, except those which misc/tau/layers-allow.txt still lists
+PYTHON ?= python3
+layers-check:
+	@$(PYTHON) $(W)/check-layers.py
 
 # the page in a browser without a display (misc/tau/test/browser-test.mjs):
 # needs puppeteer-core (npm install puppeteer-core in $(TOOLS)) and Firefox
@@ -265,4 +270,4 @@ FORCE:
 clean:
 	rm -rf $(OBJ) $(OUT)
 
-.PHONY: browser-check all node web web-packages serve check clean plugins-sync
+.PHONY: layers-check browser-check all node web web-packages serve check clean plugins-sync

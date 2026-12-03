@@ -1,0 +1,77 @@
+# The layers of the C++ of Tau (docs/tau-design.md, "The layers"), from
+# the bottom: a file may include the headers of its own layer or of a
+# lower one. Each line gives a layer to a path of src/src, a directory
+# (ending with /) or a file; the longest path which fits wins.
+# misc/tau/check-layers.py checks it (make layers-check).
+#
+#   L0  base: the kernel, the system, the data structures
+#   L1  graphics: fonts, renderer, pictures, colours
+#   L2  the document engine: style, typesetter
+#   L3  the editor, with its part of the buffer
+#   L4  the application: Scheme, the converters, buffers, views, windows
+#   L5  the hosts: the core of Tau, the shell, Vue
+
+L0 Kernel/
+L0 System/
+L0 Data/String/
+L0 Data/Tree/
+L0 Data/Drd/
+L0 Data/History/
+L0 Data/Observers/
+L0 Data/Parser/
+L0 Data/Tmfs/
+L0 Plugins/Unix/
+L0 Plugins/Sqlite3/
+L0 Plugins/Gnutls/
+L0 Plugins/Openssl/
+
+# (the parts of System which are the application's)
+L4 System/Boot/init_texmacs.cpp
+L4 System/Boot/init_upgrade.cpp
+L4 System/Boot/init_texmacs.hpp
+L4 System/Link/connection.cpp
+L4 System/Link/connection.hpp
+L4 System/Link/texmacs_server.cpp
+L4 System/Link/texmacs_client.cpp
+L4 System/Link/tm_sockets.cpp
+L4 System/Link/tm_sockets.hpp
+L4 System/Link/lsp_link.cpp
+L4 System/Link/lsp_link.hpp
+L4 System/Link/request_link.cpp
+L4 System/Link/request_link.hpp
+# (pictures in files: graphics)
+L1 System/Files/image_files.cpp
+L1 System/Files/image_files.hpp
+
+L1 Graphics/
+L1 Plugins/Freetype/
+L1 Plugins/MuPDF/
+L1 Plugins/Html_math/
+L1 Plugins/Metafont/
+# (the widgets are the application's; gui.hpp, the services of the
+# platform, is not)
+L4 Graphics/Gui/widget.hpp
+L4 Graphics/Gui/widget.cpp
+L4 Graphics/Gui/window.hpp
+L4 Graphics/Gui/message.hpp
+L4 Graphics/Gui/gui_test.hpp
+L4 Graphics/Gui/gui_test.cpp
+
+L2 Typeset/
+L2 Style/
+L2 Data/Document/
+
+L3 Edit/
+L3 Plugins/Ispell/
+
+L4 Scheme/
+L4 Data/Convert/
+L4 Texmacs/
+L4 Plugins/
+L4 Plugins/Bibtex/
+L4 Plugins/Database/
+L4 Plugins/TreeSitter/
+L4 Plugins/Updater/
+
+L5 Tau/
+L5 Plugins/Vue/
