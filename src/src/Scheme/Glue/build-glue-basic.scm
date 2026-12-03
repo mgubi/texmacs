@@ -102,11 +102,11 @@
   (var-eval-system var_eval_system (string string))
   (evaluate-system evaluate_system
     (array_string array_string array_int array_string array_int))
-  (async-eval-system async_eval_system (bool string object))
+  (async-eval-system async_eval_system (bool string service_callback))
   (async-evaluate-system async_evaluate_system
-    (int array_string string object))
+    (int array_string string service_callback))
   (async-evaluate-cancel async_evaluate_cancel (void int))
-  (async-eval-system-full async_eval_system_full (bool string object))
+  (async-eval-system-full async_eval_system_full (bool string service_callback))
   (async-eval-pending async_eval_pending (void))
   ;; the pictures of a PDF file as SVG, where a library does it
   (pdf->svg-native native_pdf_to_svg (bool url url))
@@ -118,9 +118,9 @@
   (http-get http_get (string string array_string))
   (http-post http_post (string string array_string string))
   (http-post-query http_post_query (string string array_string array_string))
-  (async-http-post async_http_post (bool string array_string string object))
+  (async-http-post async_http_post (bool string array_string string service_callback))
   (async-http-post-query async_http_post_query (bool string array_string
-    array_string object))
+    array_string service_callback))
   (get-locale-language get_locale_language (string))
   (get-locale-charset get_locale_charset (string))
   (locale-to-language locale_to_language (string string))
@@ -635,7 +635,7 @@
   (packrat-inherit packrat_inherit (void string string))
   (packrat-parse packrat_parse (path string string content))
   (packrat-correct? packrat_correct (bool string string content))
-  (packrat-context packrat_context (object string string content path))
+  (packrat-context packrat_context_object (object string string content path))
   (syntax-read-preferences initialize_color_decodings (void string))
   
   ;; further conversion routines for trees and strings

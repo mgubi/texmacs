@@ -9,19 +9,18 @@
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 ******************************************************************************/
 
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "converter.hpp"
 #include "hashset.hpp"
 #include "path.hpp"
 #include "vars.hpp"
 #include "drd_std.hpp"
 #include <stdio.h>
-#include "scheme.hpp"
+#include "services.hpp"
 #include "tree_correct.hpp"
 #include "merge_sort.hpp"
 
 static bool upgrade_tex_flag= false;
-double get_magnification (string s);
 
 /******************************************************************************
 * Retrieve older operator hashmap

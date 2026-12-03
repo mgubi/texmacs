@@ -12,6 +12,7 @@
 #ifndef ENV_H
 #define ENV_H
 #include "vars.hpp"
+#include "tree_analyze.hpp"
 #include "drd_info.hpp"
 #include "gui.hpp"
 #include "font.hpp"
@@ -1069,11 +1070,8 @@ struct inclusion_guard {
   ~inclusion_guard () { inclusion_leave (u); }
 };
 tree tree_extents (tree t);
-bool is_percentage (tree t, string s);
-bool is_percentage (tree t);
-double as_percentage (tree t);
+// (is_percentage, as_percentage: tree_analyze.hpp)
 bool is_magnification (string s);
-double get_magnification (string s);
 int decode_alpha (string s);
 array<double> get_control_times (tree t);
 

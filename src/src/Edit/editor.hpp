@@ -699,4 +699,7 @@ extern int           kbd_hide_delay;
 bool get_show_kbd ();
 void set_show_kbd (bool flag);
 
+// the previous or next hit of the search in the current editor
+range_set navigate_search_hit (path cur, bool fw, bool extreme, bool strict);
+
 #endif // defined EDITOR_H

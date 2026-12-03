@@ -13,7 +13,11 @@
 #include "Boxes/construct.hpp"
 #include "services.hpp"
 
-bool in_presentation_mode ();
+// (whether the screen shows a presentation: the application's)
+static bool
+in_presentation_mode () {
+  return service_true (call_service ("full-screen?"));
+}
 
 /******************************************************************************
 * Specific boxes

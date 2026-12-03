@@ -12,7 +12,7 @@
 
 #include "analyze.hpp"
 #include "impl_language.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 fortran_language_rep::fortran_language_rep (string name):
   abstract_language_rep (name)

@@ -11,17 +11,14 @@
 
 #include "analyze.hpp"
 #include "impl_language.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 scheme_language_rep::scheme_language_rep (string name):
   language_rep (name), colored ("color")
 {
-  eval ("(use-modules (utils misc tm-keywords))");
-  list<string> l= as_list_string (eval ("(map symbol->string highlight-any)"));
-  while (!is_nil (l)) {
-    colored (l->item)= "alt-keyword-color";
-    l= l->next;
-  }
+  use_module ("(utils misc tm-keywords)");
+  array<string> l= service_strings (service_value ("highlight-any"));
+  for (int i= 0; i < N(l); i++) colored (l[i])= "alt-keyword-color";
 }
 
 text_property
@@ -100,7 +97,7 @@ scheme_language_rep::get_color (tree t, int start, int end) {
   string r= s (start, end);
   if (!colored->contains (r)) {
     colored (r)= "";
-    if (as_bool (call ("defined?", symbol_object (tm_decode (r)))))
+    if (service_true (call_service ("defined?", service_symbol (tm_decode (r)))))
       colored (r)= "defined-color";
   }
   return colored[r];

@@ -14,7 +14,7 @@
 #ifndef CLIENT_SERVER_H
 #define CLIENT_SERVER_H
 #include "string.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "server_log.hpp"
 #include <Gnutls/gnutls.hpp>
 

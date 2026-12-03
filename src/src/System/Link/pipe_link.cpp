@@ -41,9 +41,18 @@ hashset<pointer> pipe_link_set;
 void pipe_callback (void *obj, void *info);
 extern char **environ;
 void close_all_cmdlines ();
-void close_all_requests ();
 void process_all_cmdlines ();
-void process_all_requests ();
+
+// the links of the requests (request_link.cpp: the application's), which
+// are processed and closed with the pipes once one was made
+static void (*process_requests) ()= NULL;
+static void (*close_requests) ()= NULL;
+
+void
+set_request_links (void (*process) (), void (*close) ()) {
+  process_requests= process;
+  close_requests= close;
+}
 
 #define STDIN 0
 #define STDOUT 1
@@ -286,7 +295,7 @@ close_all_pipes () {
   }
 #endif
   close_all_cmdlines ();
-  close_all_requests ();
+  if (close_requests != NULL) close_requests ();
 }
 
 #ifdef OS_MINGW
@@ -329,7 +338,7 @@ process_all_pipes () {
     if (con->alive) con->apply_command ();
   }
   process_all_cmdlines ();
-  process_all_requests ();
+  if (process_requests != NULL) process_requests ();
 }
 
 /******************************************************************************

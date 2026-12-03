@@ -10,12 +10,12 @@
 ******************************************************************************/
 
 #include "tree_cache.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "drd_std.hpp"
 #include "hashmap.hpp"
 #include "image_files.hpp"
 #include "iterator.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "tm_ostream.hpp"
 #include "tm_timer.hpp"
 #include "tree.hpp"
@@ -388,7 +388,7 @@ tree_cache::lookup (string key, tree& out) {
     return CACHE_ERROR;
   }
 
-  tree t= stree_to_tree (string_to_object (content));
+  tree t= scheme_to_tree (content);
   if (key != tree_hash (t)) {
     io_error << "cache content from disk differs from requested : "
       << name << LF;
@@ -416,7 +416,7 @@ tree_cache::put (string key, tree t) {
 
   if (key != tree_hash (t)) return;
 
-  string tree_str= object_to_string (tree_to_stree (t));
+  string tree_str= tree_to_scheme (t);
   string name= entry_path (key);
   mkdir (url (entry_dir (key)));
   if (!persist (name, tree_str)) return;
@@ -526,7 +526,7 @@ tree_cache::update (tree t) {
     string name= entry_path (h);
     mkdir (url (entry_dir (h)));
 
-    string tree_str= object_to_string (tree_to_stree (t));
+    string tree_str= tree_to_scheme (t);
     if (!persist (name, tree_str))
       return result;
     debug_io << "wrote " << N(tree_str) << " bytes to tree cache at "

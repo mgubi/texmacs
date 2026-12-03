@@ -12,7 +12,7 @@
 
 #include "analyze.hpp"
 #include "impl_language.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 static void parse_number (string s, int& pos);
 

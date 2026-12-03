@@ -13,7 +13,7 @@
 #include "iterator.hpp"
 #include "analyze.hpp"
 #include "tree.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 keyword_parser_rep::keyword_parser_rep () {
   current_keyword= "";
@@ -58,10 +58,12 @@ keyword_parser_rep::do_parse (string s, int& pos) {
 
 void
 keyword_parser_rep::use_keywords_of_lang (string lang_code) {
-  string use_modules= "(use-modules (prog " * lang_code * "-lang))";
-  eval (use_modules);
-  string get_list_of_keywords_tree= "(map tm->tree (" * lang_code * "-keywords))";
-  list<tree> l= as_list_tree (eval (get_list_of_keywords_tree));
+  use_module ("(prog " * lang_code * "-lang)");
+  array<blackbox> groups=
+    service_array (call_service (lang_code * "-keywords"));
+  array<tree> l;
+  for (int i=0; i<N(groups); i++)
+    l << service_tree (call_service ("tm->tree", groups[i]));
   if (DEBUG_PARSER)
     debug_packrat << "Keywords definition of [" << lang_code << "] loaded!\n";
   for (int i=0; i<N(l); i++) {

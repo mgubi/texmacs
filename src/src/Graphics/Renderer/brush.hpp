@@ -63,6 +63,7 @@ bool  get_pattern_base (tree pattern, color& c);
 // plain color, the base color of @bg if it is a pattern which has one, and
 // else the default of the environment variable bg-color.
 color paper_color (brush bg);
+void set_default_paper_color (string (*f) ()); // (the typesetter's)
 string get_paper_color (tree bg);    // the same, for a tree, as #rrggbb
                                      // (never recursive: the base of a
                                      // pattern is read, not evaluated)

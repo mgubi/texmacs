@@ -13,7 +13,7 @@
 #include "analyze.hpp"
 #include "merge_sort.hpp"
 #include "converter.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "ntuple.hpp"
 
 /******************************************************************************
@@ -1248,6 +1248,19 @@ read_double (string s, int& i, double& result) {
   }
   result= as_double (s(start,i));
   return true;
+}
+
+// a magnification "*a/b..." (of a length)
+double
+get_magnification (string s) {
+  int i=0;
+  double magn= 1.0, result;
+  while (i<N(s)) {
+    if (s[i]=='*') { i++; read_double (s, i, result); magn *= result; }
+    else if (s[i]=='/') { i++; read_double (s, i, result); magn /= result; }
+    else return magn;
+  }
+  return magn;
 }
 
 bool

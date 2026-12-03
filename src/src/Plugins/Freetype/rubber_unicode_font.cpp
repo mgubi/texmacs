@@ -16,7 +16,7 @@
 #include "Freetype/tt_face.hpp"
 #include "Freetype/tt_tools.hpp"
 #include "translator.hpp"
-#include "convert.hpp" // string_to_scheme_tree
+#include "data_format.hpp" // string_to_scheme_tree
 
 #ifdef USE_FREETYPE
 

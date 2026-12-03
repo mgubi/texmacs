@@ -9,6 +9,7 @@
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 ******************************************************************************/
 
+#include "services.hpp"
 #include "packrat_grammar.hpp"
 #include "analyze.hpp"
 #include "iterator.hpp"
@@ -190,7 +191,7 @@ make_packrat_grammar (string s) {
 packrat_grammar
 find_packrat_grammar (string s) {
   if (packrat_grammar::instances -> contains (s)) return packrat_grammar (s);
-  eval ("(lazy-language-force " * s * ")");
+  call_service ("lazy-language-force-impl", service_symbol (s));
   return make_packrat_grammar (s);
 }
 

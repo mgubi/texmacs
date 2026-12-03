@@ -11,7 +11,7 @@
 
 #include "tree_correct.hpp"
 #include "tree_analyze.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "packrat.hpp"
 
 /******************************************************************************
@@ -1033,7 +1033,7 @@ math_status_print () {
 
 bool
 enabled_preference (string s) {
-  return call ("get-preference", s) == object ("on");
+  return get_preference (s) == "on";
 }
 
 tree

@@ -37,7 +37,7 @@ OBJECTS  := $(patsubst %,$(OBJ)/%.o,$(basename $(SOURCES)))
 
 INCLUDE_DIRS := System System/Boot System/Classes System/Files System/Link \
   System/Misc System/Language Kernel/Abstractions Kernel/Containers \
-  Kernel/Types Data/Convert Data/Drd Data/History Data/Observers \
+  Kernel/Types Data/Convert Data/Format Data/Drd Data/History Data/Observers \
   Data/Document Data/String Data/Tmfs Data/Tree Data/Parser Scheme \
   Graphics/Bitmap_fonts Graphics/Fonts Graphics/Gui Graphics/Mathematics \
   Graphics/Renderer Graphics/Handwriting Graphics/Types Graphics/Pictures \

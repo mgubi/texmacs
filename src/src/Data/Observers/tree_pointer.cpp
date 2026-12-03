@@ -15,7 +15,7 @@
 #include "modification.hpp"
 #include "link.hpp"
 #include "list.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 /******************************************************************************
 * Definition of the tree_pointer_rep class
@@ -65,21 +65,21 @@ tree_pointer_rep::announce (tree& ref, modification mod) {
   //cout << "Announce " << mod << "\n";
   (void) ref; link_announce (observer (this), mod);
   if (N(cb) != 0 && ip_attached (obtain_ip (ref)))
-    call (cb, symbol_object ("announce"), ref, mod);
+    call_service (cb, service_symbol ("announce"), ref, mod);
 }
 
 void
 tree_pointer_rep::done (tree& ref, modification mod) {
   //cout << "Done " << mod->p << "\n";
   if (N(cb) != 0 && ip_attached (obtain_ip (ref)))
-    call (cb, symbol_object ("done"), ref, mod);
+    call_service (cb, service_symbol ("done"), ref, mod);
 }
 
 void
 tree_pointer_rep::touched (tree& ref, path p) {
   //cout << "Touched " << p << "\n";
   if (N(cb) != 0 && ip_attached (obtain_ip (ref)))
-    call (cb, symbol_object ("touched"), ref, p);
+    call_service (cb, service_symbol ("touched"), ref, p);
 }
 
 /******************************************************************************

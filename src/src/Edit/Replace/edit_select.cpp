@@ -11,9 +11,10 @@
 
 #include "Replace/edit_select.hpp"
 #include "Interface/edit_interface.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "packrat.hpp"
 #include "tree_select.hpp"
+#include "tree_search.hpp"
 #include "drd_mode.hpp"
 
 /******************************************************************************
@@ -1063,6 +1064,18 @@ edit_select_rep::get_alt_selection (string name) {
 range_set
 current_alt_selection (string name) {
   return get_current_editor()->get_alt_selection (name);
+}
+
+// the previous or next hit of the search (tree_search.hpp)
+range_set
+navigate_search_hit (path cur, bool forward, bool extreme, bool strict) {
+  range_set sels= current_alt_selection ("alternate");
+  if ((N(sels) & 1) == 1) sels= range (sels, 0, N(sels) - 1);
+  if (N(sels) < 2) return range_set ();
+  if (extreme && !forward) return range (sels, 0, 2);
+  if (extreme && forward) return range (sels, N(sels)-2, N(sels));
+  if (!forward) return previous_search_hit (sels, cur, strict);
+  else return next_search_hit (sels, cur, strict);
 }
 
 void

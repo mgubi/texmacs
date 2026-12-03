@@ -10,6 +10,7 @@
 
 #include "impl_language.hpp"
 #include "packrat.hpp"
+#include "services.hpp"
 #include "analyze.hpp"
 #include "hyphenate.hpp"
 #include "iterator.hpp"
@@ -487,7 +488,7 @@ spell_done () {
 void
 spell_initialize (string lan) {
   if (!spell_init->contains (lan)) {
-    array<string> a= as_array_string (call ("spell-user-words", lan));
+    array<string> a= service_strings (call_service ("spell-user-words", lan));
     for (int i=0; i<N(a); i++) {
       string key= lan * ":" * a[i];
       spell_cache (key)= 1;

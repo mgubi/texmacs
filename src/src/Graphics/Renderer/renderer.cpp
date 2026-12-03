@@ -9,6 +9,7 @@
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 ******************************************************************************/
 
+#include "tree_analyze.hpp"
 #include "renderer.hpp"
 #include "gui.hpp"
 #include "rectangles.hpp"
@@ -428,8 +429,6 @@ renderer_rep::get_brush () {
   return brush (get_pencil () -> get_brush ());
 }
 
-bool is_percentage (tree t, string s= "%");
-double as_percentage (tree t);
 
 void
 renderer_rep::clear_pattern (SI mx1, SI my1, SI mx2, SI my2,

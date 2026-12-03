@@ -16,7 +16,7 @@
 #include "analyze.hpp"
 #include "services.hpp"
 #include "packrat.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "converter.hpp"
 #include "tree_cache.hpp"
 
@@ -124,9 +124,10 @@ build_locus (edit_env env, tree t, list<string>& ids, string& col, string &ref, 
         string id= as_string (arg[0]);
         if (accessible) env->link_env->insert_locus (id, body);
         else if (N (obtain_ip (body)) > 1) {
-          extern tree get_subtree (path p);
+          // (the subtree of the document of the editor at p)
           path p= path_up (reverse (descend_decode (obtain_ip (body), 1)));
-          env->link_env->insert_locus ("&" * id, get_subtree (p));
+          tree st= service_tree (call_service ("cpp-path->tree", p));
+          env->link_env->insert_locus ("&" * id, st);
         }
         ids= list<string> (id, ids);
         visited= visited || has_been_visited ("id:" * id);

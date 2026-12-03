@@ -2716,15 +2716,4 @@ next_search_hit (range_set sels, path cur, bool strict) {
   return range_set ();
 }
 
-range_set current_alt_selection (string name);
-
-range_set
-navigate_search_hit (path cur, bool forward, bool extreme, bool strict) {
-  range_set sels= current_alt_selection ("alternate");
-  if ((N(sels) & 1) == 1) sels= range (sels, 0, N(sels) - 1);
-  if (N(sels) < 2) return range_set ();
-  if (extreme && !forward) return range (sels, 0, 2);
-  if (extreme && forward) return range (sels, N(sels)-2, N(sels));
-  if (!forward) return previous_search_hit (sels, cur, strict);
-  else return next_search_hit (sels, cur, strict);
-}
+// (navigate_search_hit, in the hits of the current editor: edit_select.cpp)

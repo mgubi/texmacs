@@ -12,7 +12,7 @@
 
 #include "analyze.hpp"
 #include "impl_language.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 extern tree the_et;
 

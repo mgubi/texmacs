@@ -12,11 +12,10 @@
 #include "basic.hpp"
 #include "string.hpp"
 #include "analyze.hpp"
-#include "scheme.hpp"
-#include "Freetype/tt_file.hpp"
+#include "services.hpp"
 #include "dictionary.hpp"
 #include "sys_utils.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include <time.h>
 
 /******************************************************************************
@@ -149,7 +148,7 @@ void
 debug_message (string channel, string msg) {
   debug_message_sub (channel, msg);
   if (texmacs_started && channel != "debug-widgets")
-    call ("notify-debug-message", object (channel));
+    call_service ("notify-debug-message", channel);
 }
 
 void
@@ -158,7 +157,7 @@ debug_formatted (string channel, tree msg) {
   if (n>0 && is_tuple (debug_messages[n-1], channel)) {
     debug_messages[n-1][2]= msg;
     if (texmacs_started && channel != "debug-widgets")
-      call ("notify-debug-message", object (channel));
+      call_service ("notify-debug-message", channel);
   }
 }
 
@@ -435,19 +434,7 @@ bool os_android () {
 #endif
 }
 
-bool
-use_macos_fonts () {
-#ifdef OS_MACOS
-  if (gui_is_qt ()) return true;
-  string s= get_preference ("look and feel");
-  if (s != "default" && s != "macos") return false;
-  string l= get_output_language ();
-  if (l == "bulgarian" || l == "russian" || l == "ukrainian") return false;
-  return tt_font_exists ("LucidaGrande");
-#else
-  return false;
-#endif
-}
+// (use_macos_fonts: Graphics/Fonts/font.cpp)
 
 // The keyboard shortcuts written with the symbols of a Mac (the command
 // sign...) rather than as M-x: where the fonts of the Mac are (above), and in
@@ -459,8 +446,16 @@ use_macos_keys () {
   string s= get_preference ("look and feel");
   if (s == "default") s= default_look_and_feel ();
   return s == "macos";
+#elif defined (OS_MACOS)
+  // as use_macos_fonts (Graphics/Fonts/font.cpp), which also asks that
+  // the font of the Mac be there
+  if (gui_is_qt ()) return true;
+  string s= get_preference ("look and feel");
+  if (s != "default" && s != "macos") return false;
+  string l= get_output_language ();
+  return l != "bulgarian" && l != "russian" && l != "ukrainian";
 #else
-  return use_macos_fonts ();
+  return false;
 #endif
 }
 

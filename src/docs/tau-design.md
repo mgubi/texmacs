@@ -1945,10 +1945,28 @@ is new and on what was fixed and is still listed.
 interpreter. What they ask of it (a function by its name, now or later, a
 script of a document, its module, whether a call is secure, the
 preferences) goes through `Kernel/Abstractions/services.hpp`, whose values
-are blackboxes (tree, string, url, int, double, bool, symbol, list).
-Scheme implements it (`Scheme/Scheme/scheme_services.cpp`), registered by
-`initialize_scheme`; without it a service does nothing and says so once,
-and a preference is that of the file.
+are blackboxes (tree, string, url, path, modification, int, double,
+bool, symbol, list). A function of Scheme given to a lower layer (the
+callback of an asynchronous command, of a request on the web) is a
+blackbox too, which that layer keeps and calls back (`apply_service`; in
+the glue, the type `service_callback`). Scheme implements it
+(`Scheme/Scheme/scheme_services.cpp`), registered by `initialize_scheme`;
+without it a service does nothing and says so once, and a preference is
+that of the file.
+
+**Below the application (stage C).** The formats which the lower layers
+read and write (TeXmacs, Scheme, verbatim, the XML parser, JSON, and the
+format of a file by its suffix) are in `Data/Format/data_format.hpp`
+(L0); `Data/Convert/convert.hpp` includes it and keeps the conversions of
+the application (LaTeX, HTML, BibTeX, the AI). The kernel, the data, the
+languages, the files and the links ask the application only through the
+services; what a lower layer needs of a higher one in C++ is given to it
+when that one starts: the default background of the typesetter
+(`set_default_paper_color`), the request links of the pipes
+(`set_request_links`). Some files are in the layer of what they use rather
+than of their folder (`layers.txt`): the tree cache, `make_file` and the
+zip archives in L1 (pictures, MuPDF), the spell checkers in L0. L0, L1 and
+L2 have no violation left.
 
 The stages, each tested by the suites, the browser check, the native core
 and the shell:

@@ -12,7 +12,7 @@
 #include "Ispell/ispell.hpp"
 #include "file.hpp"
 #include "resource.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "locale.hpp"
 
 #if USE_ASPELL

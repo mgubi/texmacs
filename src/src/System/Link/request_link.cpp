@@ -86,8 +86,12 @@ request_link_rep::~request_link_rep () {
   request_link_set->remove ((pointer) this);
 }
 
+void close_all_requests ();
+
 tm_link
 make_request_link (string name, string session) {
+  // (the pipes process and close them: pipe_link.cpp)
+  set_request_links (process_all_requests, close_all_requests);
   return tm_new<request_link_rep> (name, session);
 }
 

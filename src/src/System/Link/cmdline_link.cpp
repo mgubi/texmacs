@@ -23,7 +23,7 @@
 #include "iterator.hpp"
 #include "tm_timer.hpp"
 #include "analyze.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include <stdio.h>
 #include <string.h>
 
@@ -236,7 +236,7 @@ cmdline_link_rep::write (string s, int channel) {
   while (ends (s, "\n")) s= s (0, N(s)-1);
   //cout << "Write[" << name << "] " << s << "\n";
   if (alive || (channel != LINK_IN)) return;
-  string cmd= as_string (call ("connection-cmdline", name, session, s));
+  string cmd= service_string (call_service ("connection-cmdline", name, session, s));
   if (cmd == "") return;
 #ifdef OS_MINGW
   // The command is a line of the command interpreter (%ComSpec% /d /s /c,

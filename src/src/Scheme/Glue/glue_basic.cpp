@@ -881,10 +881,10 @@ tmg_evaluate_system (tmscm arg1, tmscm arg2, tmscm arg3, tmscm arg4) {
 tmscm
 tmg_async_eval_system (tmscm arg1, tmscm arg2) {
   TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "async-eval-system");
-  TMSCM_ASSERT_OBJECT (arg2, TMSCM_ARG2, "async-eval-system");
+  TMSCM_ASSERT_SERVICE_CALLBACK (arg2, TMSCM_ARG2, "async-eval-system");
 
   string in1= tmscm_to_string (arg1);
-  object in2= tmscm_to_object (arg2);
+  service_callback in2= tmscm_to_service_callback (arg2);
 
   // TMSCM_DEFER_INTS;
   bool out= async_eval_system (in1, in2);
@@ -897,11 +897,11 @@ tmscm
 tmg_async_evaluate_system (tmscm arg1, tmscm arg2, tmscm arg3) {
   TMSCM_ASSERT_ARRAY_STRING (arg1, TMSCM_ARG1, "async-evaluate-system");
   TMSCM_ASSERT_STRING (arg2, TMSCM_ARG2, "async-evaluate-system");
-  TMSCM_ASSERT_OBJECT (arg3, TMSCM_ARG3, "async-evaluate-system");
+  TMSCM_ASSERT_SERVICE_CALLBACK (arg3, TMSCM_ARG3, "async-evaluate-system");
 
   array_string in1= tmscm_to_array_string (arg1);
   string in2= tmscm_to_string (arg2);
-  object in3= tmscm_to_object (arg3);
+  service_callback in3= tmscm_to_service_callback (arg3);
 
   // TMSCM_DEFER_INTS;
   int out= async_evaluate_system (in1, in2, in3);
@@ -926,10 +926,10 @@ tmg_async_evaluate_cancel (tmscm arg1) {
 tmscm
 tmg_async_eval_system_full (tmscm arg1, tmscm arg2) {
   TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "async-eval-system-full");
-  TMSCM_ASSERT_OBJECT (arg2, TMSCM_ARG2, "async-eval-system-full");
+  TMSCM_ASSERT_SERVICE_CALLBACK (arg2, TMSCM_ARG2, "async-eval-system-full");
 
   string in1= tmscm_to_string (arg1);
-  object in2= tmscm_to_object (arg2);
+  service_callback in2= tmscm_to_service_callback (arg2);
 
   // TMSCM_DEFER_INTS;
   bool out= async_eval_system_full (in1, in2);
@@ -1057,12 +1057,12 @@ tmg_async_http_post (tmscm arg1, tmscm arg2, tmscm arg3, tmscm arg4) {
   TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "async-http-post");
   TMSCM_ASSERT_ARRAY_STRING (arg2, TMSCM_ARG2, "async-http-post");
   TMSCM_ASSERT_STRING (arg3, TMSCM_ARG3, "async-http-post");
-  TMSCM_ASSERT_OBJECT (arg4, TMSCM_ARG4, "async-http-post");
+  TMSCM_ASSERT_SERVICE_CALLBACK (arg4, TMSCM_ARG4, "async-http-post");
 
   string in1= tmscm_to_string (arg1);
   array_string in2= tmscm_to_array_string (arg2);
   string in3= tmscm_to_string (arg3);
-  object in4= tmscm_to_object (arg4);
+  service_callback in4= tmscm_to_service_callback (arg4);
 
   // TMSCM_DEFER_INTS;
   bool out= async_http_post (in1, in2, in3, in4);
@@ -1076,12 +1076,12 @@ tmg_async_http_post_query (tmscm arg1, tmscm arg2, tmscm arg3, tmscm arg4) {
   TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "async-http-post-query");
   TMSCM_ASSERT_ARRAY_STRING (arg2, TMSCM_ARG2, "async-http-post-query");
   TMSCM_ASSERT_ARRAY_STRING (arg3, TMSCM_ARG3, "async-http-post-query");
-  TMSCM_ASSERT_OBJECT (arg4, TMSCM_ARG4, "async-http-post-query");
+  TMSCM_ASSERT_SERVICE_CALLBACK (arg4, TMSCM_ARG4, "async-http-post-query");
 
   string in1= tmscm_to_string (arg1);
   array_string in2= tmscm_to_array_string (arg2);
   array_string in3= tmscm_to_array_string (arg3);
-  object in4= tmscm_to_object (arg4);
+  service_callback in4= tmscm_to_service_callback (arg4);
 
   // TMSCM_DEFER_INTS;
   bool out= async_http_post_query (in1, in2, in3, in4);
@@ -7499,7 +7499,7 @@ tmg_packrat_context (tmscm arg1, tmscm arg2, tmscm arg3, tmscm arg4) {
   path in4= tmscm_to_path (arg4);
 
   // TMSCM_DEFER_INTS;
-  object out= packrat_context (in1, in2, in3, in4);
+  object out= packrat_context_object (in1, in2, in3, in4);
   // TMSCM_ALLOW_INTS;
 
   return object_to_tmscm (out);

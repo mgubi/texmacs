@@ -797,6 +797,7 @@ set (TeXmacs_Include_Dirs
   ${CMAKE_CURRENT_BINARY_DIR}/src/System
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Data/Convert
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/Data/Format
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Data/Document
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Data/Drd
   ${CMAKE_CURRENT_SOURCE_DIR}/src/Data/History

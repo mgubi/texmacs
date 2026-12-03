@@ -24,6 +24,26 @@
 #include "analyze.hpp"
 
 /******************************************************************************
+* The application of a command to arguments of Scheme (command.hpp)
+******************************************************************************/
+
+void
+command_rep::apply (object args) {
+  (void) args;
+  apply ();
+}
+
+void
+command::operator () (object args) {
+  rep->apply (args);
+}
+
+void
+apply (command cmd, object args) {
+  cmd (args);
+}
+
+/******************************************************************************
 * The object representation class
 ******************************************************************************/
 

@@ -11,7 +11,7 @@
 
 #include "analyze.hpp"
 #include "env.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "page_type.hpp"
 #include "typesetter.hpp"
 #include "Boxes/construct.hpp"
@@ -313,23 +313,7 @@ edit_env_rep::as_point (tree t) {
 * Percentages and magnifications
 ******************************************************************************/
 
-bool
-is_percentage (tree t, string s) {
-  return
-    is_atomic (t) &&
-    ends (t->label, s) &&
-    is_double (t->label (0, N (t->label) - 1));
-}
-
-bool
-is_percentage (tree t) {
-  return is_percentage (t, "%");
-}
-
-double
-as_percentage (tree t) {
-  return as_double (t->label (0, N (t->label) - 1)) / 100.0;
-}
+// (is_percentage, as_percentage: Data/Tree/tree_analyze.cpp)
 
 bool
 is_magnification (string s) {
@@ -343,17 +327,7 @@ is_magnification (string s) {
   return true;
 }
 
-double
-get_magnification (string s) {
-  int i=0;
-  double magn= 1.0, result;
-  while (i<N(s)) {
-    if (s[i]=='*') { i++; read_double (s, i, result); magn *= result; }
-    else if (s[i]=='/') { i++; read_double (s, i, result); magn /= result; }
-    else return magn;
-  }
-  return magn;
-}
+// (get_magnification: Data/String/analyze.cpp)
 
 /******************************************************************************
 * Built-in length units

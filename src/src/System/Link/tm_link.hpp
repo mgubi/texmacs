@@ -97,6 +97,8 @@ tm_link find_socket_link (int fd);
 
 void close_all_pipes ();
 void process_all_pipes ();
+// the links of the requests (request_link.cpp), processed with the pipes
+void set_request_links (void (*process) (), void (*close) ());
 void reap_pipe_children ();
 // the processing of the messages of a kind of links which is not part of
 // all builds (the language servers, see src/docs/code-features.md): it registers

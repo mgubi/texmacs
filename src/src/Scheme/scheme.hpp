@@ -55,6 +55,8 @@ CONCRETE_CODE(object);
 
 tm_ostream& operator << (tm_ostream& out, object obj);
 bool operator == (object obj1, object obj2);
+blackbox callback_box (object fun); // a callback, for the services
+object service_to_object (blackbox b); // a value of the services
 bool operator != (object obj1, object obj2);
 int hash (object obj);
 

@@ -39,6 +39,19 @@ call_service_later (string name, array<blackbox> args) {
   the_services->call_later (name, args);
 }
 
+blackbox
+service_value (string name) {
+  if (the_services == NULL) { missing (name); return blackbox (); }
+  return the_services->value (name);
+}
+
+blackbox
+apply_service (blackbox fun, array<blackbox> args) {
+  if (is_nil (fun)) return blackbox ();
+  if (the_services == NULL) { missing ("callbacks"); return blackbox (); }
+  return the_services->apply (fun, args);
+}
+
 tree
 eval_script (string fun, array<tree> args, bool check) {
   if (the_services == NULL) {
@@ -86,12 +99,16 @@ bool service_is_string (blackbox r) {
   return type_box (r) == type_helper<string>::id; }
 bool service_is_tree (blackbox r) {
   return type_box (r) == type_helper<tree>::id; }
+bool service_is_list (blackbox r) {
+  return type_box (r) == type_helper<array<blackbox> >::id; }
 bool service_is_bool (blackbox r) {
   return type_box (r) == type_helper<bool>::id; }
 
 string
 service_string (blackbox r) {
   if (service_is_string (r)) return open_box<string> (r);
+  if (type_box (r) == type_helper<service_symbol>::id)
+    return open_box<service_symbol> (r).name;
   if (service_is_tree (r) && is_atomic (open_box<tree> (r)))
     return open_box<tree> (r)->label;
   return "";
@@ -109,9 +126,44 @@ service_bool (blackbox r) {
   return !service_is_bool (r) || open_box<bool> (r);
 }
 
+bool
+service_true (blackbox r) {
+  return !is_nil (r) && service_bool (r);
+}
+
 int
 service_int (blackbox r) {
   if (type_box (r) == type_helper<int>::id) return open_box<int> (r);
   if (type_box (r) == type_helper<double>::id) return (int) open_box<double> (r);
   return 0;
+}
+
+array<blackbox>
+service_array (blackbox r) {
+  if (service_is_list (r)) return open_box<array<blackbox> > (r);
+  return array<blackbox> ();
+}
+
+array<string>
+service_strings (blackbox r) {
+  array<blackbox> a= service_array (r);
+  array<string> s;
+  for (int i= 0; i < N(a); i++) s << service_string (a[i]);
+  return s;
+}
+
+url
+service_url (blackbox r) {
+  if (type_box (r) == type_helper<url>::id) return open_box<url> (r);
+  if (service_is_string (r)) return url_system (open_box<string> (r));
+  return url_none ();
+}
+
+path
+service_path (blackbox r) {
+  if (type_box (r) == type_helper<path>::id) return open_box<path> (r);
+  array<blackbox> a= service_array (r);
+  path p;
+  for (int i= N(a)-1; i >= 0; i--) p= path (service_int (a[i]), p);
+  return p;
 }

@@ -12,7 +12,7 @@
 #include "analyze.hpp"
 #include "hyphenate.hpp"
 #include "impl_language.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 #define COLOR_MARKUP "#500d04"
 
@@ -23,12 +23,9 @@ static void advance_till( string s, int & pos, char c) ;
 r_language_rep::r_language_rep (string name):
   abstract_language_rep (name)
 { 
-  eval ("(use-modules (utils misc tm-keywords))");
-  list<string> l= as_list_string (eval ("(map symbol->string highlight-any)"));
-  while (!is_nil (l)) {
-    colored (l->item)= "blue";
-    l= l->next;
-  }
+  use_module ("(utils misc tm-keywords)");
+  array<string> l= service_strings (service_value ("highlight-any"));
+  for (int i= 0; i < N(l); i++) colored (l[i])= "blue";
   number_parser.use_r_style ();
 
   array<char> start_chars, extra_chars;

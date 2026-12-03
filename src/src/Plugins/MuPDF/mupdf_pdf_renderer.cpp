@@ -29,6 +29,7 @@
 *
 ******************************************************************************/
 
+#include "tree_analyze.hpp"
 #include "mupdf_pdf_renderer.hpp"
 #include <stdio.h>
 #include <sys/stat.h>
@@ -76,8 +77,6 @@ extern "C" {
 }
 
 extern url tt_font_find (string name); // font_select.cpp
-bool is_percentage (tree t, string s= "%"); // env_length.cpp, declared by
-double as_percentage (tree t);              // each user, as renderer.cpp does
 
 /******************************************************************************
 * The pieces which are written when the document is closed

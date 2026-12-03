@@ -14,6 +14,7 @@
 #include "string.hpp"
 #include "url.hpp"
 #include "array.hpp"
+#include "blackbox.hpp"
 
 #if defined (OS_MINGW64)
 #ifdef QTTEXMACS
@@ -54,12 +55,12 @@ array<string> evaluate_system (array<string> arg,
 			       array<int> fd_out);
 void secure_wipe (string s);
 
-class object;
-bool async_eval_system (string cmd, object call_back);
-bool async_eval_system_full (string cmd, object call_back);
+// (call_back: a function of the application, a blackbox of services.hpp)
+bool async_eval_system (string cmd, blackbox call_back);
+bool async_eval_system_full (string cmd, blackbox call_back);
 bool async_eval_system (string cmd, int& status, string& outbuf,
 			string& errbuf, bool& kill);
-int  async_evaluate_system (array<string> arg, string in, object call_back);
+int  async_evaluate_system (array<string> arg, string in, blackbox call_back);
 void async_evaluate_cancel (int id);
 void async_eval_pending ();
 void async_eval_cancel (string* outbuf);

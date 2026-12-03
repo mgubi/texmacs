@@ -292,7 +292,7 @@ tm_poll (struct tm_pollfd* fds, int nfds, int timeout_ms) {
 #include <stdlib.h>
 #include <pthread.h>
 #include <string.h>
-#include "scheme.hpp"
+#include "services.hpp"
 
 // (popen on Windows, and where processes are not made with posix_spawn)
 #if defined (OS_MINGW) || defined (OS_WIN) || defined (OS_ANDROID) || \
@@ -351,26 +351,24 @@ struct async_handle {
                           // pointers below are NULL, and it writes nothing
   int          mode;
   // either
-  object*      call_back; // (a pointer: the variant of a request link makes
-                          // no object, and needs no Scheme)
+  blackbox     call_back; // a function of the application (services.hpp)
   // or
   int*         status;
   string*      outbuf;
   string*      errbuf;
   bool*        kill;
-  async_handle (int mode2, object call_back2):
+  async_handle (int mode2, blackbox call_back2):
     done (false), exit_code (-1), killed (false), cancelled (false),
     mode (mode2),
-    call_back (tm_new<object> (call_back2)),
+    call_back (call_back2),
     status (NULL), outbuf (NULL), errbuf (NULL), kill (NULL) {
       pthread_mutex_init (&lock, NULL); }
   async_handle (int* st, string* out, string* err, bool* k):
     done (false), exit_code (-1), killed (false), cancelled (false),
     mode (ASYNC_POINTER),
-    call_back (NULL), status (st), outbuf (out), errbuf (err), kill (k) {
+    call_back (), status (st), outbuf (out), errbuf (err), kill (k) {
       pthread_mutex_init (&lock, NULL); }
   ~async_handle () {
-    if (call_back != NULL) tm_delete<object> (call_back);
     pthread_mutex_destroy (&lock); }
 };
 
@@ -558,13 +556,13 @@ async_start (string cmd, async_handle* handle) {
 }
 
 bool
-async_eval_system (string cmd, object call_back) {
+async_eval_system (string cmd, blackbox call_back) {
   // call_back gets the output of the command (its errors are dropped)
   return async_start (cmd, tm_new<async_handle> (ASYNC_OUTPUT, call_back));
 }
 
 bool
-async_eval_system_full (string cmd, object call_back) {
+async_eval_system_full (string cmd, blackbox call_back) {
   // call_back gets the exit code of the command (128 + the signal number if
   // a signal stopped it, -1 if it could not be waited for), its output and
   // its errors (empty on Windows)
@@ -587,8 +585,8 @@ async_eval_system (string cmd, int& status, string& outbuf,
 ******************************************************************************/
 
 struct async_process {
-  int    id;
-  object call_back;
+  int      id;
+  blackbox call_back;
 #if defined (OS_MINGW) || defined (OS_ANDROID)
   array<string> result;
 #else
@@ -600,7 +598,7 @@ static array<async_process*> async_processes;
 static int async_process_counter= 0;
 
 int
-async_evaluate_system (array<string> arg, string in, object call_back) {
+async_evaluate_system (array<string> arg, string in, blackbox call_back) {
   // Run arg[0] with arguments arg[i], i >= 1, without shell, sending in
   // to its standard input.  When the command terminates, call_back is
   // called with the list (exit-code stdout stderr).
@@ -643,20 +641,20 @@ static void
 async_evaluate_pending () {
   array<async_process*> done;
   array<async_process*> busy;
-  array<object> results;
+  array<blackbox> results;
   for (int i=0; i<N(async_processes); i++) {
     async_process* p= async_processes[i];
 #if defined (OS_MINGW) || defined (OS_ANDROID)
     int ret= as_int (p->result[0]);
     string out= p->result[1], err= p->result[2];
     done << p;
-    results << list_object (object (ret), object (out), object (err));
+    results << service_list (ret, out, err);
 #else
     int ret;
     string out, err;
     if (unix_system_finished (p->rep, ret, out, err)) {
       done << p;
-      results << list_object (object (ret), object (out), object (err));
+      results << service_list (ret, out, err);
     }
     else busy << p;
 #endif
@@ -664,7 +662,7 @@ async_evaluate_pending () {
   // NOTE: the call backs might start new processes
   async_processes= busy;
   for (int i=0; i<N(done); i++) {
-    call (done[i]->call_back, results[i]);
+    apply_service (done[i]->call_back, results[i]);
     tm_delete<async_process> (done[i]);
   }
 }
@@ -702,9 +700,9 @@ async_eval_pending () {
     string out (handle->out.a, handle->out.n);
     string err (handle->err.a, handle->err.n);
     if (handle->mode == ASYNC_OUTPUT)
-      call (*(handle->call_back), out);
+      apply_service (handle->call_back, out);
     else if (handle->mode == ASYNC_FULL)
-      call (*(handle->call_back), object (code), object (out), object (err));
+      apply_service (handle->call_back, code, out, err);
     else if (handle->killed || handle->cancelled);
       // (the link no longer waits for it)
     else {

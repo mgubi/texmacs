@@ -42,4 +42,12 @@ void          inform_about_dependencies ();
 void          native_image_size (url image, int& w, int& h);
 void          apply_effect (tree eff, array<url> src, url dest, int w, int h);
 
+// the files made from others (make_file.cpp): fetched from the web or a
+// server, or a picture with an effect; kept in the home, by their recipe
+#define CMD_GET_FROM_WEB    1
+#define CMD_GET_FROM_SERVER 2
+#define CMD_APPLY_EFFECT    3
+url make_file (int cmd, tree data, array<url> args);
+void remote_files_refresh ();
+
 #endif // defined IMAGE_FILES_H

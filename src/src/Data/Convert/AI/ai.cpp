@@ -394,7 +394,8 @@ ai_eval_command (tree t) {
 }
 
 bool
-ai_async_eval_command (tree t, object callback) {
+ai_async_eval_command (tree t, object call_back) {
+  blackbox callback= callback_box (call_back);
   if (is_compound (t, "eval_system", 1) && is_atomic (t[0]))
     return async_eval_system (t[0]->label, callback);
   if (is_compound (t, "http_post", 3) && is_atomic (t[0])

@@ -139,8 +139,8 @@ get_bounding_rectangle (tree t) {
   return ret;
 }
 
-bool use_mupdf_pdf (); // edit_main.cpp
-bool use_pdf ();       // edit_main.cpp
+bool use_mupdf_pdf (); // printer.cpp
+bool use_pdf ();       // printer.cpp
 
 bool
 supports_native_pdf () {
@@ -241,6 +241,15 @@ TMSCM_ASSERT (tmscm_is_blackbox (t), t, arg, rout)
 
 #define TMSCM_ASSERT_OBJECT(a,b,c)
 // no check
+
+// a function of Scheme given to the lower layers (services.hpp)
+typedef blackbox service_callback;
+#define TMSCM_ASSERT_SERVICE_CALLBACK(a,b,c)
+// no check
+static inline service_callback
+tmscm_to_service_callback (tmscm f) {
+  return callback_box (tmscm_to_object (f));
+}
 
 /******************************************************************************
 * Tree labels
@@ -1581,6 +1590,13 @@ static object get_toggle_package_menu () { return style_menu (3); }
 
 // (boxes.cpp: a picture of a symbol)
 void make_symbol_image (url dest, string sym);
+
+#include "packrat.hpp"
+// the functions which give a value of the services, as objects
+static object
+packrat_context_object (string lan, string s, tree in, path in_pos) {
+  return service_to_object (packrat_context (lan, s, in, in_pos));
+}
 
 #include "../Glue/glue_basic.cpp"
 #include "../Glue/glue_editor.cpp"

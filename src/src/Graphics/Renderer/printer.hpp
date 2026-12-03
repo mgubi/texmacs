@@ -122,6 +122,10 @@ public:
               SI w, SI h, SI x, SI y, int alpha);
 };
 
+// which writer makes a PDF or PostScript file (the preferences, the build)
+bool use_pdf ();
+bool use_ps ();
+bool use_mupdf_pdf ();
 renderer printer (url ps_file_name, int dpi, int nr_pages= 1,
 		  string page_type= "a4", bool landscape= false,
 		  double paper_w= 21.0, double paper_h= 29.7);

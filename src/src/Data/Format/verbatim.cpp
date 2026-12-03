@@ -9,14 +9,14 @@
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 ******************************************************************************/
 
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "converter.hpp"
 #include "locale.hpp"
 #include "wencoding.hpp"
 #include "vars.hpp"
 #include "drd_std.hpp"
 #include "analyze.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 /******************************************************************************
 * TeXmacs to verbatim
@@ -615,4 +615,18 @@ source_text_to_cork (string s) {
       j= i+1;
     }
   return r;
+}
+
+/******************************************************************************
+* The tags whose content is verbatim
+******************************************************************************/
+
+bool
+is_verbatim (tree t) {
+  return is_compound (t, "cpp-code") || is_compound (t, "mmx-code")   ||
+         is_compound (t, "scm-code") || is_compound (t, "shell-code") ||
+         is_compound (t, "code")     || is_compound (t, "verbatim")   ||
+         is_compound (t, "scilab-code") || is_compound (t, "scala-code") ||
+         is_compound (t, "java-code") || is_compound (t, "latex_preview") ||
+         is_compound (t, "picture-mixed");
 }

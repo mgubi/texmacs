@@ -17,8 +17,8 @@
 #include "merge_sort.hpp"
 #include "data_cache.hpp"
 #include "web_files.hpp"
-#include "scheme.hpp"
-#include "convert.hpp"
+#include "services.hpp"
+#include "data_format.hpp"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -320,11 +320,11 @@ is_of_type (url name, string filter) {
       case 'd': return false;
       case 'l': return false;
       case 'r':
-        if (!as_bool (call ("tmfs-permission?", name, "read")))
+        if (!service_true (call_service ("tmfs-permission?", name, "read")))
           return false;
         break;
       case 'w':
-        if (!as_bool (call ("tmfs-permission?", name, "write")))
+        if (!service_true (call_service ("tmfs-permission?", name, "write")))
           return false;
         break;
       case 'x': return false;
@@ -507,7 +507,7 @@ is_backup (url u) {
 string
 file_format (url u) {
   if (is_rooted_tmfs (u))
-    return as_string (call ("tmfs-format", object (u)));
+    return service_string (call_service ("tmfs-format", u));
   else return suffix_to_format (suffix (u));
 }
 

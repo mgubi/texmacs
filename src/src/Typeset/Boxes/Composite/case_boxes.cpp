@@ -13,8 +13,7 @@
 #include "Boxes/composite.hpp"
 #include "Boxes/construct.hpp"
 #include "analyze.hpp"
-
-path the_editor_path ();
+#include "services.hpp"
 
 /******************************************************************************
 * Case boxes
@@ -112,8 +111,10 @@ case_box_rep::satisfies (tree t, tree cond) {
   if (cond == "focus") {
     path cp= is_nil (ip)? ip: (ip->item < 0? ip->next: ip);
     cp= reverse (cp);
-    bool r= (cp < path_up (the_editor_path ()));
-    return r;
+    // (the cursor of the editor, which the application knows)
+    path tp= service_path (call_service ("cursor-path"));
+    if (is_nil (tp)) return false;
+    return cp < path_up (tp);
   }
   return false;
 }

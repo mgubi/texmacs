@@ -15,7 +15,7 @@
 #include "analyze.hpp"
 #include "hashmap.hpp"
 #include "iterator.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 #ifdef QTTEXMACS
 #include "qt_utilities.hpp"
@@ -238,14 +238,14 @@ web_post (string& ret, string url, array<string> headers_attr, string body) {
 struct web_async_handle {
   int id;
   string url;
-  object call_back;
+  blackbox call_back;
   int* status; string* outbuf; string* errbuf;
 };
 static array<web_async_handle*> web_async_busy;
 
 static bool
 web_async_post (string url, array<string> headers_attr, string body,
-                object call_back, int* status= NULL, string* outbuf= NULL,
+                blackbox call_back, int* status= NULL, string* outbuf= NULL,
                 string* errbuf= NULL) {
   web_async_handle* h= tm_new<web_async_handle> ();
   h->id= web_request (url, headers_attr, body, true, false);
@@ -292,7 +292,7 @@ web_async_pending () {
     }
     web_async_busy= append (range (web_async_busy, 0, i),
                             range (web_async_busy, i + 1, N(web_async_busy)));
-    if (h->status == NULL) call (h->call_back, out);
+    if (h->status == NULL) apply_service (h->call_back, out);
     else {
       // no answer at all (no network, or the site does not let a page ask
       // it: CORS) is said on the channel of the errors of the link
@@ -656,10 +656,10 @@ get_from_server (url u) {
   string name= as_string (u);
   if (ends (name, "~") || ends (name, "#")) {
     if (!is_rooted_tmfs (name)) return url_none ();
-    if (!as_bool (call ("tmfs-can-autosave?", unglue (u, 1))))
+    if (!service_true (call_service ("tmfs-can-autosave?", unglue (u, 1))))
       return url_none ();
   }
-  string r= as_string (call ("tmfs-load", object (name)));
+  string r= service_string (call_service ("tmfs-load", name));
   if (r == "") return url_none ();
   url tmp= url_temp (string (".") * suffix (name));
   (void) save_string (tmp, r, true);
@@ -675,7 +675,7 @@ bool
 save_to_server (url u, string s) {
   if (!is_rooted_tmfs (u)) return true;
   string name= as_string (u);
-  (void) call ("tmfs-save", object (name), object (s));
+  (void) call_service ("tmfs-save", name, s);
   return false;
 }
 
@@ -822,7 +822,7 @@ struct lc_request {
   CURL*       easy;
   curl_slist* headers;
   string      out;          // the answer, when it is not written to outbuf
-  object      callback;
+  blackbox    callback;
   bool        has_callback;
   int*        status;       // a request link: its status, output, errors
   string*     outbuf;
@@ -953,7 +953,7 @@ lc_forget (int i) {
 
 static bool
 lc_async (string url, array<string> headers_attr, string body,
-          object callback) {
+          blackbox callback) {
   lc_request* r= lc_make (url, headers_attr, body);
   if (r == NULL) return true;
   r->callback= callback;
@@ -1013,10 +1013,10 @@ http_async_pending () {
     if (r->has_callback) {
       if (code != CURLE_OK)
         io_error << "http_post: " << lc_error (r, code) << LF;
-      object cb= r->callback;
+      blackbox cb= r->callback;
       string out= (code == CURLE_OK)? r->out: string ("");
       lc_forget (i);
-      call (cb, out);
+      apply_service (cb, out);
     }
     else {
       if (code != CURLE_OK && !killed && r->errbuf != NULL)
@@ -1146,7 +1146,7 @@ http_post_query (string& ret, string url,
 
 bool
 async_http_post (string url, array<string> headers_attr,
-		 string data, object callback) {
+		 string data, blackbox callback) {
 #ifdef __EMSCRIPTEN__
   if (web_http_available ())
     return web_async_post (url, headers_attr, data, callback);
@@ -1160,7 +1160,7 @@ async_http_post (string url, array<string> headers_attr,
 
 bool
 async_http_post_json (string url, array<string> headers_attr,
-		      tree data, object callback) {
+		      tree data, blackbox callback) {
 #ifdef __EMSCRIPTEN__
   if (web_http_available ())
     return web_async_post (url, headers_attr, tree_to_json (data), callback);
@@ -1174,7 +1174,7 @@ async_http_post_json (string url, array<string> headers_attr,
 
 bool
 async_http_post_query (string url, array<string> headers_attr,
-		       array<string> attr, object callback) {
+		       array<string> attr, blackbox callback) {
 #ifdef __EMSCRIPTEN__
   if (web_http_available ())
     return web_async_post (url, headers_attr, web_query_body (attr), callback);
@@ -1192,7 +1192,7 @@ async_http_post_json (string url, array<string> headers_attr, tree data,
 		      bool& kill) {
 #ifdef __EMSCRIPTEN__
   if (web_http_available ())
-    return web_async_post (url, headers_attr, tree_to_json (data), object (),
+    return web_async_post (url, headers_attr, tree_to_json (data), blackbox (),
                            &status, &outbuf, &errbuf);
 #endif
 #ifdef USE_LIBCURL

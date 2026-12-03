@@ -10,9 +10,8 @@
 ******************************************************************************/
 
 #include "tree_analyze.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 
-drd_info get_style_drd (tree style);
 
 /******************************************************************************
 * Tokenize mathematical concats and recomposition
@@ -330,4 +329,26 @@ is_correctable_child (tree t, int i, bool noaround) {
 	   is_compound (t[i], "br"))
     return false;
   else return true;
+}
+
+/******************************************************************************
+* Percentages
+******************************************************************************/
+
+bool
+is_percentage (tree t, string s) {
+  return
+    is_atomic (t) &&
+    ends (t->label, s) &&
+    is_double (t->label (0, N (t->label) - 1));
+}
+
+bool
+is_percentage (tree t) {
+  return is_percentage (t, "%");
+}
+
+double
+as_percentage (tree t) {
+  return as_double (t->label (0, N (t->label) - 1)) / 100.0;
 }

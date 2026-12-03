@@ -11,7 +11,7 @@
 
 #include "font.hpp"
 #include "charmap.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 
 /******************************************************************************
 * The compound font class

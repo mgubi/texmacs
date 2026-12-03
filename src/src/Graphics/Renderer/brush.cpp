@@ -9,14 +9,12 @@
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 ******************************************************************************/
 
+#include "tree_analyze.hpp"
 #include "renderer.hpp"
 #include "gui.hpp"
 #include "image_files.hpp"
 #include "true_color.hpp"
-
-url get_current_buffer_safe ();
-bool is_percentage (tree t, string s= "%");
-double as_percentage (tree t);
+#include "services.hpp"
 
 /******************************************************************************
 * Equality
@@ -110,7 +108,7 @@ brush_rep::get_pattern_url () {
   url u= url_system (as_string (t[0]));
   url r= resolve_pattern (u);
   if (!is_none (r)) return r;
-  url base= get_current_buffer_safe ();
+  url base= service_url (call_service ("current-buffer-url"));
   r= resolve (relative (base, u));
   if (!is_none (r)) return r;
   return u;
@@ -130,8 +128,14 @@ get_pattern_base (tree pattern, color& c) {
   return true;
 }
 
-extern hashmap<string,tree> default_env;
-void initialize_default_env ();
+// the background of the default environment of the typesetter, which it
+// gives when it makes that environment (env_default.cpp): white before
+static string (*default_paper_color) ()= NULL;
+
+void
+set_default_paper_color (string (*f) ()) {
+  default_paper_color= f;
+}
 
 color
 paper_color (brush bg) {
@@ -140,8 +144,9 @@ paper_color (brush bg) {
   else if (bg->get_type () == brush_pattern &&
            get_pattern_base (bg->get_pattern (), c));
   else {
-    initialize_default_env ();
-    c= named_color (as_string (default_env [string ("bg-color")]));
+    string def= (default_paper_color == NULL? string ("white"):
+                 default_paper_color ());
+    c= named_color (def);
   }
   int r, g, b, a;
   get_rgb_color (c, r, g, b, a);

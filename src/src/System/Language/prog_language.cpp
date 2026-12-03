@@ -11,9 +11,9 @@
 ******************************************************************************/
 
 #include "analyze.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "impl_language.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 #include "tree.hpp"
 #include "iterator.hpp"
 
@@ -24,8 +24,7 @@ prog_language_rep::prog_language_rep (string name):
   if (DEBUG_PARSER)
     debug_packrat << "Building the " * name * " language parser" << LF;
 
-  string use_modules= "(use-modules (" * name * "-lang))";
-  eval (use_modules);
+  use_module ("(" * name * "-lang)");
 
   tree keyword_config= get_parser_config (name, "keyword");
   customize_keyword (keyword_parser, keyword_config);
@@ -48,8 +47,8 @@ prog_language_rep::prog_language_rep (string name):
 
 tree
 prog_language_rep::get_parser_config(string lan, string key) {
-  string cmd = "(tm->tree (parser-feature " * raw_quote (lan) * " " * raw_quote (key) * "))";
-  return as_tree (eval (cmd));
+  return service_tree (call_service ("tm->tree",
+                                     call_service ("parser-feature", lan, key)));
 }
 
 void

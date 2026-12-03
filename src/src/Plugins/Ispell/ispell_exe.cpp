@@ -13,7 +13,7 @@
 #include "file.hpp"
 #include "resource.hpp"
 #include "tm_link.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "locale.hpp"
 
 // The route of the external program (hunspell or aspell run through a pipe).

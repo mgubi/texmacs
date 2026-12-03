@@ -12,7 +12,7 @@
 #include "new_style.hpp"
 #include "file.hpp"
 #include "data_cache.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "../../Typeset/env.hpp"
 
 /******************************************************************************

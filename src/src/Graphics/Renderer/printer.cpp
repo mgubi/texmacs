@@ -1097,9 +1097,55 @@ printer_rep::generate_metadata () {
 * user interface
 ******************************************************************************/
 
-bool use_pdf ();
-bool use_ps ();
-bool use_mupdf_pdf ();
+// Is the native PDF written by the MuPDF renderer rather than PDFHummus?
+// (see docs/pdf-output-with-mupdf.md). Where PDFHummus is built (Qt,
+// Cocoa) it writes the PDF unless MuPDF is asked for, by the preference or
+// by the environment; elsewhere (Vue, SDL, the browser) MuPDF is the only
+// native writer and writes it, unless TEXMACS_PDF_MUPDF=0. Whether a native
+// writer is used at all is use_pdf ().
+bool
+use_mupdf_pdf () {
+#ifdef __EMSCRIPTEN__
+  return true; // the only way to a PDF in the browser (no Ghostscript)
+#elif defined(MUPDF_RENDERER)
+  string env= get_env ("TEXMACS_PDF_MUPDF");
+  if (env == "1") return true;
+  if (env == "0") return false;
+#ifdef PDF_RENDERER
+  return get_preference ("native pdf renderer", "default") == "mupdf";
+#else
+  return true;
+#endif
+#else
+  return false;
+#endif
+}
+
+bool
+use_pdf () {
+#ifdef PDF_RENDERER
+  return get_preference ("native pdf", "on") == "on";
+#else
+  // without PDFHummus the MuPDF renderer writes the PDF, unless the
+  // preference "native pdf" is off: then the document goes out as
+  // PostScript and Ghostscript makes the PDF, as without MuPDF
+  if (!use_mupdf_pdf ()) return false;
+#if defined(USE_GS) && !defined(__EMSCRIPTEN__)
+  return get_preference ("native pdf", "on") == "on";
+#else
+  return true;
+#endif
+#endif
+}
+
+bool
+use_ps () {
+#ifdef PDF_RENDERER
+  return get_preference ("native postscript", "on") == "on";
+#else
+  return true;
+#endif
+}
 
 renderer
 printer (url ps_file_name, int dpi, int nr_pages,

@@ -13,9 +13,16 @@
 
 /*static*/ hashmap<string,tree> default_env (UNINIT);
 
+// the background of the paper where nothing says it (brush.cpp)
+static string
+default_bg_color () {
+  return as_string (default_env [string ("bg-color")]);
+}
+
 /*static*/ void
 initialize_default_env () {
   if (N(default_env) != 0) return;
+  set_default_paper_color (default_bg_color);
   hashmap<string,tree>& env= default_env;
 
   tree identity_m (MACRO, "x", tree (ARG, "x"));

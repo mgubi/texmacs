@@ -19,8 +19,10 @@
 * the preferences, or its default).
 *
 * The values which go to a service and come back are blackboxes: a tree, a
-* string, a url, an int, a double, a bool, a symbol (service_symbol), or a list of
-* them (array<blackbox>).
+* string, a url, a path, a modification, an int, a double, a bool, a symbol
+* (service_symbol), or a list of them (array<blackbox>). A function of the
+* application given to a lower layer (a callback) is a blackbox too, which
+* the lower layer keeps and gives back to apply_service.
 ******************************************************************************/
 
 #ifndef SERVICES_H
@@ -29,6 +31,8 @@
 #include "tree.hpp"
 #include "array.hpp"
 #include "url.hpp"
+#include "path.hpp"
+#include "modification.hpp"
 
 // a symbol, for the services which take code as data
 struct service_symbol {
@@ -49,6 +53,8 @@ inline blackbox service_box (int i) { return close_box<int> (i); }
 inline blackbox service_box (double x) { return close_box<double> (x); }
 inline blackbox service_box (bool b) { return close_box<bool> (b); }
 inline blackbox service_box (url u) { return close_box<url> (u); }
+inline blackbox service_box (path p) { return close_box<path> (p); }
+inline blackbox service_box (modification m) { return close_box<modification> (m); }
 inline blackbox service_box (service_symbol s) { return close_box<service_symbol> (s); }
 inline blackbox service_box (array<blackbox> l) { return close_box<array<blackbox> > (l); }
 
@@ -66,10 +72,16 @@ service_list (R... l) {
 bool   service_is_string (blackbox r);
 bool   service_is_tree (blackbox r);
 bool   service_is_bool (blackbox r);
+bool   service_is_list (blackbox r);
 string service_string (blackbox r);
 tree   service_tree (blackbox r);    // a tree, or a string as a tree
 bool   service_bool (blackbox r);    // false only for false (as in Scheme)
+bool   service_true (blackbox r);    // the same, and false for nothing
 int    service_int (blackbox r);
+url    service_url (blackbox r);     // a url, or a string as a url (or none)
+path   service_path (blackbox r);    // a path, or a list of numbers
+array<blackbox> service_array (blackbox r);  // a list (or none)
+array<string>   service_strings (blackbox r); // a list of strings
 
 /******************************************************************************
 * The services
@@ -82,6 +94,10 @@ public:
   virtual blackbox call (string name, array<blackbox> args) = 0;
   // the same, once the application has a moment
   virtual void call_later (string name, array<blackbox> args) = 0;
+  // the value of a variable of the application
+  virtual blackbox value (string name) = 0;
+  // a function of the application which was given as a value (a callback)
+  virtual blackbox apply (blackbox fun, array<blackbox> args) = 0;
   // a script of a document (<extern|fun|args>): fun is code, the args
   // trees; check: refused (an error tree) unless the code is secure
   virtual tree eval_script (string fun, array<tree> args, bool check) = 0;
@@ -108,6 +124,12 @@ void call_service_later (string name, array<blackbox> args);
 template<typename... R> inline void
 call_service_later (string name, R... args) {
   array<blackbox> a; service_args (a, args...); call_service_later (name, a); }
+
+blackbox service_value (string name);
+blackbox apply_service (blackbox fun, array<blackbox> args);
+template<typename... R> inline blackbox
+apply_service (blackbox fun, R... args) {
+  array<blackbox> a; service_args (a, args...); return apply_service (fun, a); }
 
 tree eval_script (string fun, array<tree> args, bool check);
 bool is_secure (blackbox call);

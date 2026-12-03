@@ -14,7 +14,7 @@
 #include "drd_mode.hpp"
 #include "analyze.hpp"
 #include "hashset.hpp"
-#include "scheme.hpp"
+#include "services.hpp"
 
 /******************************************************************************
 * Accessability
@@ -649,13 +649,12 @@ init_sections () {
     section_traverse_tags->insert (make_tree_label ("live-io*"));
   }
   if (N(section_tags) == 0) {
-    eval ("(use-modules (text text-drd))");
-    object l= eval ("(append (section-tag-list) (section*-tag-list))");
-    while (!is_null (l)) {
-      // make_tree_label: the labels may not exist yet (see is_equation_env)
-      section_tags->insert (make_tree_label (as_symbol (car (l))));
-      l= cdr (l);
-    }
+    use_module ("(text text-drd)");
+    array<string> l= service_strings (call_service ("section-tag-list"));
+    l << service_strings (call_service ("section*-tag-list"));
+    // make_tree_label: the labels may not exist yet (see is_equation_env)
+    for (int i= 0; i < N(l); i++)
+      section_tags->insert (make_tree_label (l[i]));
   }
 }
 

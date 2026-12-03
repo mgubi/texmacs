@@ -1,91 +1,13 @@
 # What is known to break the layers of misc/tau/layers.txt
 # (misc/tau/check-layers.py --update writes it; it only shrinks)
-L0 Data/Observers/tree_pointer.cpp -> L4 Scheme/scheme.hpp
-L0 Data/Parser/keyword_parser.cpp -> L4 Scheme/scheme.hpp
-L0 Data/Parser/operator_parser.cpp -> L4 Scheme/scheme.hpp
-L0 Data/String/analyze.cpp -> L4 Scheme/scheme.hpp
-L0 Data/String/converter.cpp -> L4 Data/Convert/convert.hpp
-L0 Data/Tree/tree_analyze.cpp -> L4 Data/Convert/convert.hpp
-L0 Data/Tree/tree_analyze.cpp : extern get_style_drd (L2)
-L0 Data/Tree/tree_brackets.cpp -> L4 Scheme/scheme.hpp
-L0 Data/Tree/tree_cache.cpp -> L1 System/Files/image_files.hpp
-L0 Data/Tree/tree_cache.cpp -> L4 Data/Convert/convert.hpp
-L0 Data/Tree/tree_cache.cpp -> L4 Scheme/scheme.hpp
-L0 Data/Tree/tree_correct.cpp -> L4 Scheme/scheme.hpp
-L0 Data/Tree/tree_correct.cpp : extern expand_needs_surrounding (L4)
-L0 Data/Tree/tree_math_stats.cpp -> L4 Scheme/scheme.hpp
-L0 Data/Tree/tree_search.cpp : extern current_alt_selection (L3)
-L0 Data/Tree/tree_traverse.cpp -> L4 Scheme/scheme.hpp
-L0 Kernel/Abstractions/basic.cpp -> L1 Plugins/Freetype/tt_file.hpp
-L0 Kernel/Abstractions/basic.cpp -> L4 Data/Convert/convert.hpp
-L0 Kernel/Abstractions/basic.cpp -> L4 Scheme/scheme.hpp
-L0 Kernel/Abstractions/command.cpp -> L4 Scheme/scheme.hpp
-L0 System/Boot/preferences.cpp -> L4 Data/Convert/convert.hpp
-L0 System/Files/file.cpp -> L4 Data/Convert/convert.hpp
-L0 System/Files/file.cpp -> L4 Scheme/scheme.hpp
-L0 System/Files/make_file.cpp -> L1 System/Files/image_files.hpp
-L0 System/Files/make_file.cpp -> L4 Data/Convert/convert.hpp
-L0 System/Files/web_files.cpp -> L4 Scheme/scheme.hpp
-L0 System/Files/web_files.hpp -> L4 Data/Convert/convert.hpp
-L0 System/Files/web_files.hpp -> L4 Scheme/scheme.hpp
-L0 System/Files/zip_files.cpp : extern mupdf_deflate (L1)
-L0 System/Language/code_regions.cpp -> L4 Data/Convert/convert.hpp
-L0 System/Language/cpp_language.cpp -> L4 Scheme/scheme.hpp
-L0 System/Language/dictionary.cpp -> L4 Data/Convert/convert.hpp
-L0 System/Language/dictionary.cpp -> L4 Scheme/scheme.hpp
-L0 System/Language/fortran_language.cpp -> L4 Scheme/scheme.hpp
-L0 System/Language/language.cpp -> L3 Plugins/Ispell/ispell.hpp
-L0 System/Language/mathemagix_language.cpp -> L4 Scheme/scheme.hpp
-L0 System/Language/packrat.hpp -> L4 Scheme/scheme.hpp
-L0 System/Language/prog_language.cpp -> L4 Data/Convert/convert.hpp
-L0 System/Language/prog_language.cpp -> L4 Scheme/scheme.hpp
-L0 System/Language/r_language.cpp -> L4 Scheme/scheme.hpp
-L0 System/Language/scheme_language.cpp -> L4 Scheme/scheme.hpp
-L0 System/Language/scilab_language.cpp -> L4 Scheme/scheme.hpp
-L0 System/Language/verb_language.cpp -> L4 Scheme/scheme.hpp
-L0 System/Link/client_server.hpp -> L4 Scheme/scheme.hpp
-L0 System/Link/cmdline_link.cpp -> L4 Scheme/scheme.hpp
-L0 System/Link/pipe_link.cpp : extern close_all_requests (L4)
-L0 System/Link/pipe_link.cpp : extern process_all_requests (L4)
-L0 System/Misc/data_cache.cpp -> L4 Data/Convert/convert.hpp
-L0 System/Misc/sys_utils.cpp -> L4 Scheme/scheme.hpp
-L1 Graphics/Fonts/compound_font.cpp -> L4 Data/Convert/convert.hpp
-L1 Graphics/Fonts/font.cpp -> L4 Data/Convert/convert.hpp
-L1 Graphics/Fonts/font_database.cpp -> L4 Data/Convert/convert.hpp
-L1 Graphics/Fonts/math_font.cpp -> L4 Data/Convert/convert.hpp
-L1 Graphics/Fonts/smart_font.cpp -> L4 Data/Convert/convert.hpp
-L1 Graphics/Fonts/translator.cpp -> L4 Data/Convert/convert.hpp
-L1 Graphics/Renderer/basic_renderer.cpp -> L4 Data/Convert/convert.hpp
-L1 Graphics/Renderer/brush.cpp : extern as_percentage (L2)
-L1 Graphics/Renderer/brush.cpp : extern get_current_buffer_safe (L4)
-L1 Graphics/Renderer/brush.cpp : extern initialize_default_env (L2)
-L1 Graphics/Renderer/printer.cpp : extern use_mupdf_pdf (L3)
-L1 Graphics/Renderer/printer.cpp : extern use_pdf (L3)
-L1 Graphics/Renderer/printer.cpp : extern use_ps (L3)
-L1 Graphics/Renderer/renderer.cpp : extern as_percentage (L2)
-L1 Plugins/Freetype/rubber_unicode_font.cpp -> L4 Data/Convert/convert.hpp
-L1 Plugins/MuPDF/mupdf_pdf_renderer.cpp : extern as_percentage (L2)
-L1 System/Files/image_files.cpp -> L4 Data/Convert/convert.hpp
-L2 Data/Document/new_data.cpp -> L4 Data/Convert/convert.hpp
-L2 Data/Document/new_style.cpp -> L4 Data/Convert/convert.hpp
-L2 Typeset/Boxes/Composite/case_boxes.cpp : extern the_editor_path (L3)
-L2 Typeset/Boxes/Composite/decoration_boxes.cpp : extern in_presentation_mode (L4)
-L2 Typeset/Concat/concat_active.cpp -> L4 Data/Convert/convert.hpp
-L2 Typeset/Concat/concat_active.cpp : extern get_subtree (L4)
-L2 Typeset/Env/env_exec.cpp -> L4 Data/Convert/convert.hpp
-L2 Typeset/Env/env_length.cpp -> L4 Data/Convert/convert.hpp
-L3 Edit/Editor/edit_main.cpp -> L4 Data/Convert/convert.hpp
 L3 Edit/Editor/edit_main.cpp -> L4 Graphics/Gui/message.hpp
 L3 Edit/Editor/edit_main.cpp -> L4 Texmacs/tm_buffer.hpp
 L3 Edit/Editor/edit_tagger.cpp -> L4 Scheme/scheme.hpp
-L3 Edit/Editor/edit_typeset.cpp -> L4 Data/Convert/convert.hpp
 L3 Edit/Editor/edit_typeset.cpp -> L4 Texmacs/tm_buffer.hpp
 L3 Edit/Editor/edit_typeset.cpp -> L4 Texmacs/tm_window.hpp
 L3 Edit/Interface/edit_cursor.cpp -> L4 Texmacs/tm_buffer.hpp
-L3 Edit/Interface/edit_footer.cpp -> L4 Data/Convert/convert.hpp
 L3 Edit/Interface/edit_graphics.cpp -> L4 Scheme/scheme.hpp
 L3 Edit/Interface/edit_graphics.cpp -> L4 Texmacs/server.hpp
-L3 Edit/Interface/edit_interface.cpp -> L4 Data/Convert/convert.hpp
 L3 Edit/Interface/edit_interface.cpp -> L4 Graphics/Gui/message.hpp
 L3 Edit/Interface/edit_interface.cpp -> L4 Texmacs/server.hpp
 L3 Edit/Interface/edit_interface.cpp -> L4 Texmacs/tm_window.hpp
@@ -103,11 +25,8 @@ L3 Edit/Process/edit_process.cpp -> L4 Plugins/Bibtex/bibtex.hpp
 L3 Edit/Process/edit_process.cpp -> L4 Plugins/Bibtex/bibtex_functions.hpp
 L3 Edit/Process/edit_process.cpp -> L4 Scheme/scheme.hpp
 L3 Edit/Process/edit_process.cpp -> L4 Texmacs/tm_buffer.hpp
-L3 Edit/Replace/edit_select.cpp -> L4 Data/Convert/convert.hpp
 L3 Edit/editor.hpp -> L4 Texmacs/server.hpp
 L3 Edit/editor.hpp -> L5 Plugins/Vue/vue_widget.hpp
 L3 Edit/editor.hpp -> L5 Tau/tau_widget.hpp
-L3 Plugins/Ispell/ispell.cpp -> L4 Data/Convert/convert.hpp
-L3 Plugins/Ispell/ispell_exe.cpp -> L4 Data/Convert/convert.hpp
 L4 Texmacs/Window/tm_button.cpp -> L5 Plugins/Vue/vue_widget.hpp
 L4 Texmacs/Window/tm_button.cpp -> L5 Tau/tau_widget.hpp

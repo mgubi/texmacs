@@ -33,6 +33,10 @@ to_object (blackbox b) {
   if (t == type_helper<double>::id) return object (open_box<double> (b));
   if (t == type_helper<bool>::id) return object (open_box<bool> (b));
   if (t == type_helper<url>::id) return object (open_box<url> (b));
+  if (t == type_helper<path>::id) return object (open_box<path> (b));
+  if (t == type_helper<modification>::id)
+    return object (open_box<modification> (b));
+  if (t == type_helper<object>::id) return open_box<object> (b);
   if (t == type_helper<service_symbol>::id)
     return symbol_object (open_box<service_symbol> (b).name);
   if (t == type_helper<array<blackbox> >::id) {
@@ -52,9 +56,12 @@ to_blackbox (object o) {
   if (is_string (o)) return service_box (as_string (o));
   if (is_symbol (o)) return service_box (service_symbol (as_symbol (o)));
   if (is_tree (o)) return service_box (as_tree (o));
+  if (is_url (o)) return service_box (as_url (o));
   if (is_list (o)) {
+    // (is_list: also a dotted pair, whose last cdr ends the list here)
     array<blackbox> a;
-    for (; !is_null (o); o= cdr (o)) a << to_blackbox (car (o));
+    for (; is_list (o) && !is_null (o); o= cdr (o)) a << to_blackbox (car (o));
+    if (!is_null (o)) a << to_blackbox (o);
     return service_box (a);
   }
   return blackbox ();
@@ -65,6 +72,17 @@ to_objects (array<blackbox> a) {
   array<object> r;
   for (int i= 0; i < N(a); i++) r << to_object (a[i]);
   return r;
+}
+
+object
+service_to_object (blackbox b) {
+  return to_object (b);
+}
+
+// a function of Scheme as the value of a service (a callback)
+blackbox
+callback_box (object fun) {
+  return close_box<object> (fun);
 }
 
 /******************************************************************************
@@ -93,6 +111,14 @@ public:
       cmd= cons (list_object (quote, to_object (args[i])), cmd);
     cmd= cons (symbol_object (name), cmd);
     exec_delayed (scheme_cmd (cmd));
+  }
+
+  blackbox value (string name) {
+    return to_blackbox (eval (symbol_object (name)));
+  }
+
+  blackbox apply (blackbox fun, array<blackbox> args) {
+    return to_blackbox (::call (to_object (fun), to_objects (args)));
   }
 
   tree eval_script (string fun, array<tree> args, bool check) {

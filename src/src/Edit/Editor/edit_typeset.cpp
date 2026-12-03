@@ -13,7 +13,7 @@
 #include "edit_typeset.hpp"
 #include "tm_buffer.hpp"
 #include "tm_window.hpp" // tm_view_rep (the other views of the buffer)
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "file.hpp"
 #include "analyze.hpp"
 #include "tm_timer.hpp"

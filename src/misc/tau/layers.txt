@@ -20,10 +20,13 @@ L0 Data/History/
 L0 Data/Observers/
 L0 Data/Parser/
 L0 Data/Tmfs/
+L0 Data/Format/
 L0 Plugins/Unix/
 L0 Plugins/Sqlite3/
 L0 Plugins/Gnutls/
 L0 Plugins/Openssl/
+# (the spell checkers, which the languages ask)
+L0 Plugins/Ispell/
 
 # (the parts of System which are the application's)
 L4 System/Boot/init_texmacs.cpp
@@ -42,6 +45,13 @@ L4 System/Link/request_link.hpp
 # (pictures in files: graphics)
 L1 System/Files/image_files.cpp
 L1 System/Files/image_files.hpp
+L1 System/Files/make_file.cpp
+# (archives, deflated by MuPDF; only the application writes them)
+L1 System/Files/zip_files.cpp
+L1 System/Files/zip_files.hpp
+# (the cache of the trees of a remote document, which measures its pictures)
+L1 Data/Tree/tree_cache.cpp
+L1 Data/Tree/tree_cache.hpp
 
 L1 Graphics/
 L1 Plugins/Freetype/
@@ -62,7 +72,6 @@ L2 Style/
 L2 Data/Document/
 
 L3 Edit/
-L3 Plugins/Ispell/
 
 L4 Scheme/
 L4 Data/Convert/

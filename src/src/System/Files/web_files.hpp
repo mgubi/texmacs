@@ -14,7 +14,7 @@
 #define WEB_FILES_H
 #include "url.hpp"
 #include "array.hpp"
-#include "scheme.hpp"
+#include "blackbox.hpp"
 
 void web_cache_invalidate (url u);
 void web_cache_refresh ();
@@ -35,6 +35,8 @@ string curl_post_command (string address, array<string> headers_attr, string dat
 
 // HTTP requests
 #if defined(QTTEXMACS) && AC_QT_MAJOR_VERSION >= 6
+// (the port of Qt keeps the callbacks as objects of Scheme)
+#include "scheme.hpp"
 
 tree qt_http_from_json (string s);
 int qt_http_post (string& ret, string url, array<string> headers_attr,
@@ -105,7 +107,8 @@ async_http_post_json (string url, array<string> headers_attr, tree data,
 
 #else
 
-#include "convert.hpp"
+// (callback: a function of the application, a blackbox of services.hpp)
+#include "data_format.hpp"
 
 inline tree
 http_from_json (string s) {
@@ -120,11 +123,11 @@ int http_post_json (string& ret, string url, array<string> headers_attr,
 int http_post_query (string& ret, string url, array<string> headers_attr,
 		     array<string> attr);
 bool async_http_post (string url, array<string> headers_attr,
-		      string data, object callback);
+		      string data, blackbox callback);
 bool async_http_post_json (string url, array<string> headers_attr,
-			   tree data, object callback);
+			   tree data, blackbox callback);
 bool async_http_post_query (string url, array<string> headers_attr,
-			    array<string> attr, object callback);
+			    array<string> attr, blackbox callback);
 bool async_http_post_json (string url, array<string> headers_attr, tree data,
 			   int& status, string& outbuf, string& errbuf,
 			   bool& kill);

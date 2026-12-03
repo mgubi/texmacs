@@ -11,11 +11,13 @@
 
 #include "boot.hpp"
 #include "font.hpp"
+#include "services.hpp"
+#include "dictionary.hpp"
 #include "gui.hpp"
 #include "Freetype/tt_file.hpp"
 #include "iterator.hpp"
 #include "file.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 
 RESOURCE_CODE(font);
 
@@ -625,6 +627,21 @@ set_hand_tuned_math_fonts (bool val) {
 }
 
 bool get_hand_tuned_math_fonts () { return hand_tuned_math_fonts; }
+
+// the fonts of the Mac for the interface (and its keys: use_macos_keys)
+bool
+use_macos_fonts () {
+#ifdef OS_MACOS
+  if (gui_is_qt ()) return true;
+  string s= get_preference ("look and feel");
+  if (s != "default" && s != "macos") return false;
+  string l= get_output_language ();
+  if (l == "bulgarian" || l == "russian" || l == "ukrainian") return false;
+  return tt_font_exists ("LucidaGrande");
+#else
+  return false;
+#endif
+}
 
 string
 hand_tuned_suffix () {

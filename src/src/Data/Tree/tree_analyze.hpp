@@ -89,4 +89,9 @@ array<int> symbol_priorities (array<tree> a);
 drd_info get_document_drd (tree doc);
 bool is_correctable_child (tree t, int i, bool noaround= false);
 
+// a length "x%" and its value (x/100)
+bool is_percentage (tree t, string s);
+bool is_percentage (tree t);
+double as_percentage (tree t);
+
 #endif // defined TREE_ANALYZE_H

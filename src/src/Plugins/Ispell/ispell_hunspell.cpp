@@ -24,7 +24,7 @@
 
 #include "file.hpp"
 #include "resource.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "analyze.hpp"
 #include "web_files.hpp"
 #include <hunspell/hunspell.hxx>

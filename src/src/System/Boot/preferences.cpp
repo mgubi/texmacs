@@ -13,7 +13,7 @@
 #include "file.hpp"
 #include "sys_utils.hpp"
 #include "analyze.hpp"
-#include "convert.hpp"
+#include "data_format.hpp"
 #include "merge_sort.hpp"
 #include "iterator.hpp"
 #ifdef QTTEXMACS

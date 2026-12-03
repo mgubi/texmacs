@@ -1,7 +1,7 @@
 
 /******************************************************************************
 * MODULE     : convert.hpp
-* DESCRIPTION: various conversion routines
+* DESCRIPTION: the conversions to and from other formats
 * COPYRIGHT  : (C) 1999  Joris van der Hoeven
 *******************************************************************************
 * This software falls under the GNU general public license version 3 or later.
@@ -11,68 +11,18 @@
 
 #ifndef CONVERT_H
 #define CONVERT_H
-#include "analyze.hpp"
-#include "hashmap.hpp"
-typedef tree scheme_tree;
-class url;
+// (the formats of TeXmacs itself, Scheme, verbatim, XML and JSON, which
+// the lower layers use, are in Data/Format/data_format.hpp)
+#include "data_format.hpp"
 class object;
 
-/*** Miscellaneous ***/
-bool   is_snippet (tree doc);
-void   set_file_focus (url u);
-url    get_file_focus ();
-
-/*** Generic ***/
-string suffix_to_format (string suffix);
-string format_to_suffix (string format);
-bool   format_exists (string format);
-string get_format (string s, string suffix);
-tree   generic_to_tree (string s, string format);
-string tree_to_generic (tree doc, string format);
+/*** Indexation ***/
 array<string> compute_keys (string s, string fm);
 array<string> compute_keys (tree t, string fm);
 array<string> compute_keys (url u);
 scheme_tree compute_index (string s, string fm);
 scheme_tree compute_index (tree t, string fm);
 scheme_tree compute_index (url u);
-
-/*** Texmacs ***/
-tree   texmacs_to_tree (string s);
-tree   texmacs_document_to_tree (string s);
-int    texmacs_skipped_nestings ();
-tree   texmacs_nesting_error (string name);
-string tree_to_texmacs (tree t);
-tree   extract (tree doc, string attr);
-tree   extract_document (tree doc);
-tree   change_doc_attr (tree doc, string attr, tree val);
-tree   remove_doc_attr (tree doc, string attr);
-hashmap<string,int> get_codes (string version);
-tree   string_to_tree (string s, string version);
-tree   upgrade (tree t, string version);
-tree   substitute (tree t, tree which, tree by);
-tree   nonumber_to_eqnumber (tree t);
-tree   eqnumber_to_nonumber (tree t);
-string search_metadata (tree doc, string kind);
-
-/*** Scheme ***/
-string scheme_tree_to_string (scheme_tree t);
-string scheme_tree_to_block (scheme_tree t);
-scheme_tree tree_to_scheme_tree (tree t);
-string tree_to_scheme (tree t);
-scheme_tree string_to_scheme_tree (string s);
-scheme_tree block_to_scheme_tree  (string s);
-tree   scheme_tree_to_tree (scheme_tree t);
-tree   scheme_tree_to_tree (scheme_tree t, string version);
-tree   scheme_to_tree (string s);
-tree   scheme_document_to_tree (string s);
-
-/*** Verbatim ***/
-string tree_to_verbatim (tree t, bool wrap= false, string enc= "default");
-tree   verbatim_to_tree (string s, bool wrap= false, string enc= "default");
-tree   verbatim_document_to_tree (string s, bool w= false, string e= "default");
-tree   source_document_to_tree (string s);
-tree   source_snippet_to_tree (string s);
-string source_text_to_cork (string s);
 
 /*** Latex ***/
 tree   parse_latex (string s, bool change= false, bool as_pic= false);
@@ -84,7 +34,6 @@ string latex_verbarg_to_string (tree t);
 string get_latex_style (tree t);
 string string_arg (tree t, bool u= false);
 array<tree> tokenize_concat (tree t, array<tree> a, bool keep= false);
-bool   is_verbatim (tree t);
 int    latex_search_forwards (string s, int pos, string in);
 int    latex_search_forwards (string s, string in);
 tree   tracked_latex_to_texmacs (string s, bool as_pic);
@@ -107,17 +56,11 @@ string tm_to_xml_name (string s);
 string xml_name_to_tm (string s);
 string xml_unspace (string s, bool first, bool last);
 
-tree   parse_xml (string s);
-tree   parse_plain_html (string s);
-tree   parse_html (string s);
 tree   clean_html (tree t);
 tree   tmml_upgrade (scheme_tree t);
 tree   upgrade_mathml (tree t);
 tree   retrieve_mathjax (int id);
 
-tree   find_first_element_by_name (tree t, string name);
-string get_attr_from_element (tree t, string name, string default_value);
-int    parse_xml_length (string length);
 
 /*** BibTeX ***/
 tree   parse_bib (string s);
@@ -160,11 +103,6 @@ struct compress_scope {
 tree ai_chat_key (string model, string chat);
 string ai_engine (string model);
 void ai_chat_close (string model, string chat);
-tree json_to_tree (string s, int mode= 0);
-string tree_to_json (tree t, int mode= 0);
-tree json_get (tree t, tree key, int mode= 0);
-tree json_to_typed_tree (string s);
-string typed_tree_to_json (tree t);
 string lantool_correct (string s, string out);
 tree ai_command (string s, string model, string agent,
 		 string chat= "", bool history= false);
@@ -194,32 +132,5 @@ void ai_set_prices (string json);
 string ai_chat (string s, string model, string agent, string chat= "");
 tree ai_translate (tree t, string from, string into, string m, string c= "");
 tree ai_correct (tree t, string lan, string model, string chat= "");
-
-#define JSON_NULL           1
-#define JSON_BOOLEAN        2
-#define JSON_NUMBER         4
-tree json_null (int mode);
-tree json_boolean (string s, int mode);
-tree json_number (string s, int mode);
-inline tree json_string (string s) { return tree (s); }
-tree json_array (array<tree> v);
-inline tree json_array () {
-  return json_array (array<tree> ()); }
-inline tree json_array (tree x0) {
-  array<tree> v; v << x0;
-  return json_array (v); }
-inline tree json_array (tree x0, tree x1) {
-  return json_array (array<tree> (x0, x1)); }
-inline tree json_array (tree x0, tree x1, tree x2) {
-  return json_array (array<tree> (x0, x1, x2)); }
-inline tree json_array (tree x0, tree x1, tree x2, tree x3) {
-  return json_array (array<tree> (x0, x1, x2, x3)); }
-tree json_object (array<tree> v);
-inline tree json_object () {
-  return json_object (array<tree> ()); }
-inline tree json_object (tree x0, tree x1) {
-  return json_object (array<tree> (x0, x1)); }
-inline tree json_object (tree x0, tree x1, tree x2, tree x3) {
-  return json_object (array<tree> (x0, x1, x2, x3)); }
 
 #endif // defined CONVERT_H
