@@ -18,6 +18,7 @@
 #include "picture.hpp"
 #include "scalable.hpp"
 #include "spacial.hpp"
+#include "path.hpp"
 
 #define PIXEL          256
 #define PICTURE_ZOOM   1.0
@@ -35,6 +36,57 @@ class frame;
 typedef list<rectangle> rectangles;
 extern int std_shrinkf;
 
+/******************************************************************************
+* Tagged PDF (docs/pdf-tagging.md): the structure of what is drawn
+******************************************************************************/
+
+// A structure element: key names it (the place of its node in the
+// document), role is its standard type (Document, P, H2, Formula, L...),
+// alt its alternate description, pos the place of its node, for the order
+// of the elements
+struct tag_node {
+  string key, role, alt;
+  path   pos;
+  string attrs;   // integer attributes of the table: "ColSpan=2 RowSpan=3"
+  bool   own_alt; // the alternative text is the user's (not a caption's)
+  bool   picture; // the element of an image itself
+  tag_node (): own_alt (false), picture (false) {}
+  tag_node (string k, string r, path p, string a= ""):
+    key (k), role (r), alt (a), pos (p), own_alt (false), picture (false) {}
+};
+inline bool operator == (const tag_node& a, const tag_node& b) {
+  return a.key == b.key; }
+inline bool operator != (const tag_node& a, const tag_node& b) {
+  return a.key != b.key; }
+
+// What a tagging renderer asks about what it draws (made by print_doc)
+class tagger_rep {
+public:
+  virtual ~tagger_rep () {}
+  // the elements around the content of the box of inverse path ip, the
+  // outermost (the document) first, and the place of that content; none
+  // for an artifact (a header, a footer, a page number)
+  virtual array<tag_node> resolve (path ip, path& pos) = 0;
+  // the cells of the row at pos which are not covered by a span (TD)
+  virtual array<tag_node> row_cells (path pos) = 0;
+  virtual string language () = 0;   // of the document, as en or de-CH
+  virtual string title () = 0;
+  // the places of the pictures drawn without an alternative text of the
+  // user's, in the body (they are described by a caption or a file name)
+  virtual array<path> pictures_without_alt () { return array<path> (); }
+};
+
+// What the last tagged PDF drew (print_doc, for pdf-tag-check): whether a
+// tagged PDF was made, the places of its pictures without an alternative
+// text of the user's in the body which it printed, those pictures, the
+// included files which hold them and the marks of pdf-tag-check on them
+bool          pdf_tag_printed ();
+array<path>   pdf_tag_printed_places ();
+array<tree>   pdf_tag_printed_images ();
+array<string> pdf_tag_printed_files ();
+array<string> pdf_tag_printed_sources ();
+void          pdf_tag_printed_reset ();
+
 class renderer_rep {
 public:
   SI  ox, oy;               // origin
@@ -50,6 +102,8 @@ public:
   renderer master;          // master renderer in case of shadow renderers
   rectangles clip_stack;    // stack with clipping regions
   int cur_page;             // current page number
+  tagger_rep* tagger;       // a tagging renderer: the structure, or NULL
+  path tag_ip;              // ... and the inverse path of the box drawn
 
 public:
   renderer_rep (bool screen_flag, double pixel_ratio= 1);
@@ -109,6 +163,9 @@ public:
   virtual void arc (SI x1, SI y1, SI x2, SI y2, int alpha, int delta) = 0;
   virtual void fill_arc (SI x1, SI y1, SI x2, SI y2, int alpha, int delta) = 0;
   virtual void polygon (array<SI> x, array<SI> y, bool convex=true) = 0;
+  virtual void rounded_rectangle (SI x1, SI y1, SI x2, SI y2,
+                                  SI r_tl, SI r_tr, SI r_br, SI r_bl,
+                                  bool filled);
   virtual void draw_triangle (SI x1, SI y1, SI x2, SI y2, SI x3, SI y3);
   virtual void draw_spacial (spacial obj);
   virtual void draw_rectangles (rectangles rs);
@@ -130,13 +187,27 @@ public:
 
   /* special routines for printers */
   virtual bool is_printer ();
+  virtual bool compiled_extensions ();
   virtual void get_extents (SI& w, SI& h);
   virtual void set_page_nr (int nr);
   virtual void next_page ();
   virtual void anchor (string label, SI x1, SI y1, SI x2, SI y2);
   virtual void href (string label, SI x1, SI y1, SI x2, SI y2);
+  virtual void embed_video (url u, int ms, bool repeat,
+                            SI x1, SI y1, SI x2, SI y2);
   virtual void toc_entry (string kind, string title, SI x, SI y);
+  // the characters (in Cork) which the drawings until end_actual_text stand
+  // for, as the text of a PDF ("" for none: the layers of an emoji)
+  virtual void begin_actual_text (string s);
+  virtual void end_actual_text ();
+  // a glyph as text only, invisible (the characters of an emoji drawn in
+  // layers, for the text of a PDF), its width scaled by hscale: nothing on
+  // a screen
+  virtual void draw_invisible (int char_code, font_glyphs fn, SI x, SI y,
+                               double hscale= 1.0);
   virtual void set_metadata (string kind, string val);
+  // whether the renderer writes a tagged PDF when given a tagger
+  virtual bool supports_tagging ();
 };
 
 /* native pictures and rendering on pictures */
@@ -176,5 +247,10 @@ void   set_retina_factor (int f);
 void   set_retina_zoom (int z);
 void   set_retina_icons (int i);
 void   set_retina_scale (double s);
+
+// An MP4 video of the frames of the animated image u, each during ms
+// milliseconds, for a PDF (ImageMagick and ffmpeg); url_none () when it
+// cannot be made. The file is added to temps, to be removed by the caller.
+url video_for_pdf (url u, int ms, array<url>& temps);
 
 #endif // defined RENDERER_H

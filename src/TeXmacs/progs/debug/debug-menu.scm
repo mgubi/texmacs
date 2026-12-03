@@ -19,7 +19,7 @@
 
 (define (show-memory-information t)
   (let* ((s (tree->stree t))
-         (a `(concat ,s " [" ,(number->string (texmacs-memory)) " bytes]")))
+         (a `(concat ,s " [" ,(number->string (inexact->exact (texmacs-memory))) " bytes]")))
     (stree->tree a)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -109,4 +109,5 @@
   ("parser" (debug-toggle "parser"))
   ("correct" (debug-toggle "correct"))
   ("convert" (debug-toggle "convert"))
-  ("remote" (debug-toggle "remote")))
+  ("remote" (debug-toggle "remote"))
+  ("fonts" (debug-toggle "fonts")))

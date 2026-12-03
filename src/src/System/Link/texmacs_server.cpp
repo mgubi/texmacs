@@ -19,6 +19,10 @@
 
 #ifdef QTTEXMACS
 #include "Qt/QTMSockets.hpp"
+#else
+#include "tm_sockets.hpp"
+#endif
+#if 1 // the sockets exist in every build now
 
 /******************************************************************************
 * Server mode?
@@ -85,29 +89,6 @@ server_can_start () {
 }
 
 void
-server_define_error_codes () {
-  (void) eval ("(define tm_net_success " * as_string (TM_NET_SUCCESS) * ")");
-  (void) eval ("(define tm_net_wrong_arguments "
-      * as_string (TM_NET_WRONG_ARGUMENTS) * ")");
-  (void) eval ("(define tm_net_invalid_host "
-      * as_string (TM_NET_INVALID_HOST) * ")");
-  (void) eval ("(define tm_net_invalid_port "
-      * as_string (TM_NET_INVALID_PORT) * ")");
-  (void) eval ("(define tm_net_internal_error "
-      * as_string (TM_NET_INTERNAL_ERROR) * ")");
-  (void) eval ("(define tm_net_contact_dead "
-      * as_string (TM_NET_CONTACT_DEAD) * ")");
-  (void) eval ("(define tm_net_wrong_protocol "
-      * as_string (TM_NET_WRONG_PROTOCOL) * ")");
-  (void) eval ("(define tm_net_no_gnutls "
-      * as_string (TM_NET_NO_GNUTLS) * ")");
-  (void) eval ("(define tm_net_connection_failed "
-      * as_string (TM_NET_CONNECTION_FAILED) * ")");
-  (void) eval ("(define tm_net_session_inactive "
-      * as_string (TM_NET_SESSION_INACTIVE) * ")");
-}
-
-void
 server_start () {
   if (net_server != NULL) {
     io_warning << "Cannot start server because it is already running." << LF;
@@ -137,6 +118,9 @@ server_start () {
     tm_delete (net_server);
     net_server= NULL;
   }
+  // the module is loaded before the server is started, and it is not
+  // loaded again when the server is restarted
+  else call ("server-backup-register");
 }
 
 void
@@ -210,98 +194,32 @@ set_reset_admin_password (bool value) {
   reset_admin_password = value;
 }
 
-#else
-
-/******************************************************************************
-* Server mode?
-******************************************************************************/
-
-bool
-is_server () { return false; }
-
-void
-set_server () {}
-
-void
-unset_server () {}
-
-int
-server_port_in_use () { return 0; }
-
-/******************************************************************************
-* Server side
-******************************************************************************/
-
-void
-server_start () {
-  io_error << "server is not implemented.";
-}
-
-void
-server_stop () {
-  io_error << "server is not implemented.";
-}
-
-bool
-server_started () {
-  return false;
-}
-
-string
-server_read (int fd) {
-  (void) fd;
-  io_error << "server is not implemented.";
-  return "";
-}
-
-void
-server_write (int fd, string s) {
-  io_error << "server is not implemented.";
-  (void) fd; (void) s;
-}
-
-int
-number_of_servers () {
-  return 0;
-}
-
-void
-server_listen_connections (int msecs) {}
-
-int
-get_server_port () {
-  io_error << "server is not implemented.";
-  return 0;
-}
-
-void
-set_server_port (int port) {
-  io_error << "server is not implemented.";
-  (void) port;
-}
-
-bool
-should_reset_preferences () {
-  io_error << "server is not implemented.";
-  return false;
-}
-
-bool
-should_reset_admin_password () {
-  io_error << "server is not implemented.";
-  return false;
-}
-
-void
-set_reset_preferences (bool value) {
-  io_error << "server is not implemented.";
-  (void) value;
-}
-
-void
-set_reset_admin_password (bool value) {
-  io_error << "server is not implemented.";
-  (void) value;
-}
-
 #endif
+
+/******************************************************************************
+* Error codes (also without a server: the scripts of the network use them)
+******************************************************************************/
+
+void
+server_define_error_codes () {
+  (void) eval ("(define tm_net_success " * as_string (TM_NET_SUCCESS) * ")");
+  (void) eval ("(define tm_net_wrong_arguments "
+      * as_string (TM_NET_WRONG_ARGUMENTS) * ")");
+  (void) eval ("(define tm_net_invalid_host "
+      * as_string (TM_NET_INVALID_HOST) * ")");
+  (void) eval ("(define tm_net_invalid_port "
+      * as_string (TM_NET_INVALID_PORT) * ")");
+  (void) eval ("(define tm_net_internal_error "
+      * as_string (TM_NET_INTERNAL_ERROR) * ")");
+  (void) eval ("(define tm_net_contact_dead "
+      * as_string (TM_NET_CONTACT_DEAD) * ")");
+  (void) eval ("(define tm_net_wrong_protocol "
+      * as_string (TM_NET_WRONG_PROTOCOL) * ")");
+  (void) eval ("(define tm_net_no_gnutls "
+      * as_string (TM_NET_NO_GNUTLS) * ")");
+  (void) eval ("(define tm_net_connection_failed "
+      * as_string (TM_NET_CONNECTION_FAILED) * ")");
+  (void) eval ("(define tm_net_session_inactive "
+      * as_string (TM_NET_SESSION_INACTIVE) * ")");
+}
+

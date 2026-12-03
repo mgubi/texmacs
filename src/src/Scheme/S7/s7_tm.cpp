@@ -61,9 +61,24 @@ start_scheme (int argc, char** argv, void (*call_back) (int, char**)) {
   // instead of growing it step by step, with fewer collections meanwhile
   s7_eval_c_string (tm_s7, "(set! (*s7* 'heap-size) 1024000)");
 
+  // grow the heap four times (instead of twice) only when less than half of
+  // it is free after a collection, not 2/3: with a long file (s7.c, 100000
+  // lines) about 1.5M cells live, a heap of 4M was then often quadrupled,
+  // and a heap never shrinks (16M cells, 400 MB more than 8M)
+  s7_eval_c_string (tm_s7, "(set! (*s7* 'gc-resize-heap-by-4-fraction) 0.5)");
+
   // expand each macro call once and keep its expansion, as Guile does,
   // instead of expanding it at each evaluation (local patch 0005)
   s7_eval_c_string (tm_s7, "(set! (*s7* 'cache-macro-expansions?) #t)");
+
+  // write and display lists and vectors in full, as Guile does: s7 prints
+  // only their first 40 elements and then "..." (#840), which truncated
+  // without error the data written to files (e.g. a tree->stree dump).
+  // (Not the largest fixnum: s7 adds to print-length, e.g. len + 2 in
+  // object_to_string_truncated for the forms quoted in syntax errors,
+  // which then overflowed and quoted only "(let"; 2^40 is more than any
+  // string s7 makes, max-string-length being 2^30)
+  s7_eval_c_string (tm_s7, "(set! (*s7* 'print-length) (ash 1 40))");
 
   // make a new user environment (used in evaluation)
   user_env = s7_inlet (tm_s7, s7_nil (tm_s7));

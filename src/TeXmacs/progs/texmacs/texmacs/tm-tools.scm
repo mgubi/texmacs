@@ -73,7 +73,8 @@
       "$TEXMACS_HOME_PATH/system/cache/font_cache.scm"
       "$TEXMACS_HOME_PATH/fonts/font-database.scm"
       "$TEXMACS_HOME_PATH/fonts/font-features.scm"
-      "$TEXMACS_HOME_PATH/fonts/font-characteristics.scm")))
+      "$TEXMACS_HOME_PATH/fonts/font-characteristics.scm"
+      "$TEXMACS_HOME_PATH/fonts/shipped-stamp.scm")))
 
 (tm-define (scan-disk-for-fonts)
   (:interactive #t)
@@ -87,5 +88,8 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (tm-define (picture-gc)
+  ;; the pictures are loaded again, and the remote ones downloaded again
+  ;; (the views are only typeset again where a picture changed)
+  (remote-files-refresh)
   (picture-cache-reset)
-  (update-all-buffers))
+  (update-picture-buffers))

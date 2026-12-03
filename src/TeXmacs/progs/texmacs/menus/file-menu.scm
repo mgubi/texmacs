@@ -52,9 +52,32 @@
          (l3 (list-difference l2 (list (current-buffer)))))
     (buffer-list-menu (list-difference l1 l3))))
 
+(define (window-number win)
+  ;; the rank of @win among the windows of its buffer, from 1
+  (let loop ((l (buffer->windows (window->buffer win))) (i 1))
+    (cond ((null? l) 1)
+          ((== (car l) win) i)
+          (else (loop (cdr l) (+ i 1))))))
+
+(tm-menu (window-list-menu l)
+  ;; one entry per window: a buffer shown in several windows (clone-window)
+  ;; has one entry for each of them, numbered
+  (for (win l)
+    (let* ((name (window->buffer win))
+           (abbr (buffer-get-title name))
+           (abbr* (if (== abbr "") (url->system (url-tail name)) abbr))
+           (nr (if (<= (length (buffer->windows name)) 1) ""
+                   (string-append " (" (number->string (window-number win))
+                                  ")")))
+           (mod? (buffer-modified? name))
+           (short-name `(verbatim ,(string-append abbr* nr (if mod? " *" ""))))
+           (long-name `(verbatim ,(url->system name))))
+      ((check (balloon (eval short-name) (eval long-name)) "v"
+              (== (current-window) win))
+       (switch-to-window win)))))
+
 (tm-define (buffer-windows-menu)
-  (let* ((l1 (map window->buffer (window-list))))
-    (buffer-list-menu l1)))
+  (window-list-menu (window-list)))
 
 (tm-define (buffer-invisible-list n)
   (let* ((l1 (list-difference (buffer-menu-list n) (linked-file-list)))
@@ -82,17 +105,32 @@
     (let* ((short-name `(verbatim ,(short-menu-name name)))
            (long-name `(verbatim ,(long-menu-name name))))
       ((balloon (eval short-name) (eval long-name))
-       (if win? (load-document name) (load-buffer name))))))
+       (if (and win? (window-per-buffer?))
+           (load-buffer-in-new-window name :confirm-large)
+           (load-buffer name :confirm-large))))))
+
+(define (recent->url s)
+  ;; a file whose name the parser would change is named as it is (#905): a
+  ;; star (a*b.tm, not a pattern), a colon (a:b.tm, not a list of paths), a
+  ;; folder named ~ or $X (not expanded); the names are stored by url->unix,
+  ;; so an ordinary path reads back the same (and Windows has none of these)
+  (with u (unix->url s)
+    (if (and (string-starts? s "/")
+             (not (or (os-mingw?) (os-win32?)))
+             (!= u (system-literal->url s))
+             (url-exists? (system-literal->url s)))
+        (system-literal->url s)
+        u)))
 
 (tm-define (recent-file-list nr)
   (let* ((l1 (map cdar (learned-interactive "recent-buffer")))
-         (l2 (map unix->url l1))
+         (l2 (map recent->url l1))
          (l3 (list-filter l2 buffer-in-recent-menu?)))
     (sublist l3 0 (min (length l3) nr))))
 
 (tm-define (recent-unloaded-file-list nr)
   (let* ((l1 (map cdar (learned-interactive "recent-buffer")))
-         (l2 (map unix->url l1))
+         (l2 (map recent->url l1))
          (l3 (list-filter l2 buffer-in-recent-menu?))
          (dl (list-difference l3 (buffer-list))))
     (sublist dl 0 (min (length dl) nr))))
@@ -163,12 +201,15 @@
     ("New document" (new-document))
     (if (not (support-functionality? "tab"))
       ("New window" (new-document*))))
-  ;;("Clone window" (clone-window))
-  )
+  ("Clone window" (clone-window)))
 
 (menu-bind load-menu
   ("Load" (open-document))
   ("Revert" (revert-buffer))
+  ;; the browser build: the files kept in the page (web-files is defined
+  ;; by the Vue plugin there)
+  (if (defined? 'web-files)
+      ("Files in this browser..." (web-files)))
   (if (not (window-per-buffer?))
       ("Load in new window" (open-document*)))
   ---
@@ -209,6 +250,10 @@
 
 (menu-bind print-menu
   ("Preview" (preview-buffer))
+  (if (defined? 'web-open-pdf)
+      ;; in the browser: the PDF in a tab, whose viewer prints it (as
+      ;; Preview, but named for what it is for; print-buffer is interactive)
+      ("Print" (preview-buffer)))
   (if (use-print-dialog?)
       (if (has-printing-cmd?) ("Print" (print-buffer)))
       ("Print to file"
@@ -223,6 +268,10 @@
 
 (menu-bind print-menu-inline
   ("Preview" (preview-buffer))
+  (if (defined? 'web-open-pdf)
+      ;; in the browser: the PDF in a tab, whose viewer prints it (as
+      ;; Preview, but named for what it is for; print-buffer is interactive)
+      ("Print" (preview-buffer)))
   (if (use-print-dialog?)
       (if (has-printing-cmd?) ("Print" (print-buffer)))
       ("Print to file"
@@ -250,19 +299,21 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (wrapped-import-pdf-embeded-with-tm tem-pdf)
+  ;; the linked files (images, included documents...) come out of the PDF
+  ;; next to its document, which is therefore what their paths are made
+  ;; relative to: with PDFHummus that is <pdf-name>-attachments next to the
+  ;; PDF, with MuPDF a directory of their own (see mupdf_attachments.cpp)
   (let* ((tem-dir (url-temp-dir))
+         (tem-tm (url-append tem-dir "tem.tm"))
          (tem-tm2 (url-append tem-dir "extracted.tm"))
          (main-tm (and (extract-attachments tem-pdf)
-                       (pdf-get-attached-main-tm tem-pdf))))
+                       (url-relative tem-tm
+                                     (pdf-get-attached-main-tm tem-pdf)))))
     (if (and main-tm (not (url-none? main-tm)))
         (begin
-          ;; the attachments were extracted into <pdf-name>-attachments
-          ;; next to the pdf; make the links of the main document point there
           (string-save
             (serialize-texmacs
-              (pdf-replace-linked-path
-                (tree-import main-tm "texmacs")
-                main-tm))
+              (pdf-replace-linked-path (tree-import main-tm "texmacs") main-tm))
             tem-tm2)
           (load-buffer tem-tm2))
         (begin
@@ -295,6 +346,8 @@
       ---
       ("Pdf" (choose-file wrapped-print-to-file "Save pdf file" "pdf"))
       ("Pdf with embedded document" (choose-file wrapped-print-to-pdf-embeded-with-tm "Save pdf file" "pdf"))
+      (when (pdf-encryption?)
+        ("Pdf with password" (choose-file choose-pdf-with-password "Save pdf file" "pdf")))
       ("Postscript"
        (choose-file wrapped-print-to-file "Save postscript file" "postscript"))
       (when (selection-active-any?)
@@ -302,6 +355,7 @@
             (link export-as-image-menu))))
   ---
   (if (window-per-buffer?)
+      ("Clone window" (clone-window))
       ("Close window" (close-document)))
   (if (not (window-per-buffer?))
       ("Close document" (close-document)))

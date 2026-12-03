@@ -9,7 +9,7 @@
  ******************************************************************************/
 
 #include "mac_app.h"
-#include "Cocoa/mac_cocoa.h"
+#include "MacOS/mac_cocoa.h"
 #include "mac_utilities.h"
 #include "url.hpp"
 #include "converter.hpp"
@@ -36,8 +36,9 @@ from_nsstring (NSString *s) {
 - (BOOL)application:(NSApplication *)theApplication openFile:(NSString *)filename 
 {
   (void) theApplication;
-  call ("load-buffer", object (url_system (from_nsstring (filename))),
-                       eval (":new-window"));
+  // the path is taken as it is, not as a pattern or a list of paths (#905)
+  call ("load-buffer", object (url_system_literal (from_nsstring (filename))),
+                       eval (":new-window"), eval (":confirm-large"));
   return YES;
 }
 @end

@@ -105,6 +105,7 @@ public:
   virtual void   inclusions_gc (string which= "*") = 0;
   virtual void   typeset_update (path p) = 0;
   virtual void   typeset_update_all () = 0;
+  virtual void   typeset_update_pictures () = 0;
   virtual bool   is_yes (string s) = 0;
   virtual void   quit () = 0;
   virtual void   shell (string s) = 0;
@@ -123,6 +124,7 @@ public:
 };
 
 int cpu_idle_time ();
+void delete_deferred_widgets ();
 extern bool rescue_mode;
 scheme_tree menu_merge (scheme_tree m1, scheme_tree m2);
 server get_server ();

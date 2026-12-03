@@ -294,6 +294,14 @@ to_qstringlist (array<string> l) {
   return ql;
 }
 
+QStringList
+to_qstringlist_value (array<string> l) {
+  QStringList ql;
+  for(int i=0; i<N(l); ++i)
+    ql << to_qstring_value (l[i]);
+  return ql;
+}
+
 /* HACK!!! Something has to be done wrt. to internal encoding: most of the times
  it's cork, but often it's utf8. For instance when the title is built in a tmfs
  title handler in scheme, it is sent to us as an utf8 string. Should we convert
@@ -306,6 +314,18 @@ to_qstringlist (array<string> l) {
  */
 QString //uses heuristics
 to_qstring (const string& s) {
+  if (looks_utf8 (s) && !(looks_ascii (s) || looks_universal (s)))
+    return utf8_to_qstring (s);
+  else
+    return utf8_to_qstring (cork_text_to_utf8 (s));
+}
+
+// The text which a field or a list of choices shows and gives back
+// (through from_qstring, whose utf8_to_cork writes the macron and the dot
+// accent as the Cork bytes 0x09 and 0x0A): its 0x09 and 0x0A are these
+// glyphs, not a tab and a newline, which a line of text cannot hold (#439)
+QString
+to_qstring_value (const string& s) {
   if (looks_utf8 (s) && !(looks_ascii (s) || looks_universal (s)))
     return utf8_to_qstring (s);
   else
@@ -1212,11 +1232,18 @@ qt_download_file(string _urlStr, string _outputFile) {
     return 1;
   }
 
+  // Give up when nothing is received for a while (by default 10s, as in
+  // qt_http.cpp): a server which takes the request and never answers, or
+  // a connection which is lost, would otherwise block TeXmacs for ever
   QNetworkRequest request(url);
+  string s= get_preference ("http request timeout");
+  int timeout= 10000;
+  if (is_int (s) && as_int (s) > 0) timeout= 1000 * as_int (s);
+  request.setTransferTimeout (timeout);
   QNetworkReply* reply = manager.get(request);
 
   QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-  loop.exec();
+  if (!reply->isFinished ()) loop.exec();
 
   if (reply->error() != QNetworkReply::NoError) {
     std_warning << "Error downloading file: " 

@@ -9,6 +9,7 @@
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 ******************************************************************************/
 
+#include <math.h>
 #include "env.hpp"
 #include "page_type.hpp"
 #include "typesetter.hpp"
@@ -40,10 +41,13 @@ initialize_default_var_type () {
   var_type (FONT_SIZE)          = Env_Font_Size;
   var_type (FONT_BASE_SIZE)     = Env_Font_Size;
   var_type (FONT_EFFECTS)       = Env_Font;
+  var_type (FONT_FEATURES)      = Env_Font;
   var_type (MAGNIFICATION)      = Env_Magnification;
   var_type (MAGNIFY)            = Env_Magnify;
   var_type (COLOR)              = Env_Color;
   var_type (OPACITY)            = Env_Color;
+  var_type (BG_COLOR)           = Env_Color;
+  var_type (ADAPT_DARK_COLORS)  = Env_Color;
   var_type (NO_PATTERNS)        = Env_Pattern_Mode;
   var_type (LANGUAGE)           = Env_Language;
   var_type (SPACING_POLICY)     = Env_Spacing;
@@ -316,7 +320,7 @@ edit_env_rep::get_page_width (bool deco) {
   SI w= page_user_width + page_odd_margin + page_right_margin;
   if (get_string (PAGE_MEDIUM) == "paper" &&
       get_string (PAGE_BORDER) != "none" &&
-      deco) w += 20 * pixel;
+      deco) w += 20 * get_pixel ();
   return w;
 }
 
@@ -326,11 +330,11 @@ edit_env_rep::get_pages_width (bool deco) {
   if (get_string (PAGE_MEDIUM) == "paper" &&
       get_string (PAGE_BORDER) != "attached" &&
       get_string (PAGE_BORDER) != "none" &&
-      deco) w += 20 * pixel;
+      deco) w += 20 * get_pixel ();
   w= w * page_packet;
   if (get_string (PAGE_MEDIUM) == "paper" &&
       get_string (PAGE_BORDER) == "attached" &&
-      deco) w += 20 * pixel;
+      deco) w += 20 * get_pixel ();
   return w;
 }
 
@@ -339,7 +343,7 @@ edit_env_rep::get_page_height (bool deco) {
   SI h= page_user_height + page_top_margin + page_bottom_margin;
   if (get_string (PAGE_MEDIUM) == "paper" &&
       get_string (PAGE_BORDER) != "none" &&
-      deco) h += 20 * pixel;
+      deco) h += 20 * get_pixel ();
   return h;
 }
 
@@ -547,32 +551,67 @@ edit_env_rep::get_script_size (int sz, int level) {
 * Updating the environment from the variables
 ******************************************************************************/
 
+static string
+text_font_for_language (string fam, string lan) {
+  // The CJK characters which the text font lacks come from the font of the
+  // language of the text, so that the Han characters of a Japanese text
+  // (kanji) or of a Korean text (hanja) are not taken from the Chinese
+  // font of the fallback, next to kana or Hangul from another font
+  if (lan != "japanese" && lan != "korean") return fam;
+  if (starts (fam, "sys-") || occurs ("cjk=", fam)) return fam;
+  string lfam= (lan == "japanese"? default_japanese_font_name ():
+                                   default_korean_font_name ());
+  if (lfam == "" || lfam == "roman" || lfam == fam) return fam;
+  return fam * ",cjk=" * lfam;
+}
+
+font
+edit_env_rep::make_current_font (int sz) {
+  switch (mode) {
+  case 2:
+    return smart_font (get_string (MATH_FONT), get_string (MATH_FONT_FAMILY),
+                       get_string (MATH_FONT_SERIES),
+                       get_string (MATH_FONT_SHAPE),
+                       get_string (FONT), get_string (FONT_FAMILY),
+                       get_string (FONT_SERIES), "mathitalic",
+                       sz, (int) (magn*dpi));
+  case 3:
+    return smart_font (get_string (PROG_FONT), get_string (PROG_FONT_FAMILY),
+                       get_string (PROG_FONT_SERIES),
+                       get_string (PROG_FONT_SHAPE),
+                       get_string (FONT), get_string (FONT_FAMILY) * "-tt",
+                       get_string (FONT_SERIES), get_string (FONT_SHAPE),
+                       sz, (int) (magn*dpi));
+  default:
+    return smart_font (text_font_for_language (get_string (FONT),
+                                               get_string (LANGUAGE)),
+                       get_string (FONT_FAMILY),
+                       get_string (FONT_SERIES), get_string (FONT_SHAPE),
+                       sz, (int) (magn*dpi));
+  }
+}
+
 void
 edit_env_rep::update_font () {
   fn_size= (int) (((double) get_int (FONT_BASE_SIZE)) *
 		  get_double (FONT_SIZE) + 0.5);
-  switch (mode) {
-  case 0:
-  case 1:
-    fn= smart_font (get_string (FONT), get_string (FONT_FAMILY),
-                    get_string (FONT_SERIES), get_string (FONT_SHAPE),
-                    get_script_size (fn_size, index_level), (int) (magn*dpi));
-    break;
-  case 2:
-    fn= smart_font (get_string (MATH_FONT), get_string (MATH_FONT_FAMILY),
-                    get_string (MATH_FONT_SERIES), get_string (MATH_FONT_SHAPE),
-                    get_string (FONT), get_string (FONT_FAMILY),
-                    get_string (FONT_SERIES), "mathitalic",
-                    get_script_size (fn_size, index_level), (int) (magn*dpi));
-    break;
-  case 3:
-    fn= smart_font (get_string (PROG_FONT), get_string (PROG_FONT_FAMILY),
-                    get_string (PROG_FONT_SERIES), get_string (PROG_FONT_SHAPE),
-                    get_string (FONT), get_string (FONT_FAMILY) * "-tt",
-                    get_string (FONT_SERIES), get_string (FONT_SHAPE),
-                    get_script_size (fn_size, index_level), (int) (magn*dpi));
-    break;
+  int sz= get_script_size (fn_size, index_level);
+  fn= make_current_font (sz);
+  // fonts with an OpenType MATH table prescribe their own script sizes,
+  // unless the document sets math-font-sizes explicitly
+  if (index_level > 0 && fn->ot_math &&
+      math_font_sizes == "default") {
+    int pct= (index_level == 1)? fn->script_percent: fn->script_script_percent;
+    if (pct > 0) {
+      int nsz= max (1, (int) tm_round (fn_size * pct / 100.0));
+      if (nsz != sz) fn= make_current_font (nsz);
+    }
+    // script size alternates (GSUB feature ssty) of untuned OpenType fonts
+    if (fn->math_type == MATH_TYPE_OPENTYPE)
+      fn= feature_font (fn, "ssty", min (index_level, 2) - 1);
   }
+  string feat= get_string (FONT_FEATURES);
+  if (N(feat) != 0) fn= apply_features (fn, feat);
   string eff= get_string (FONT_EFFECTS);
   if (N(eff) != 0) fn= apply_effects (fn, eff);
 }
@@ -595,6 +634,49 @@ decode_alpha (string s) {
   }
 }
 
+static double
+relative_luminance (int r, int g, int b) {
+  double v[3]= { r / 255.0, g / 255.0, b / 255.0 };
+  for (int i=0; i<3; i++)
+    v[i]= (v[i] <= 0.03928? v[i] / 12.92: pow ((v[i] + 0.055) / 1.055, 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+}
+
+static double
+contrast_ratio (double l1, double l2) {
+  if (l1 < l2) { double t= l1; l1= l2; l2= t; }
+  return (l1 + 0.05) / (l2 + 0.05);
+}
+
+color
+edit_env_rep::adapt_color (color c) {
+  // when adapt-dark-colors is set: lighten the color c, towards white,
+  // until its contrast with the background bg-color is at least 4.5
+  // (WCAG); the colors which have it, and all colors on a bright
+  // background, are kept.  Used for the literal colors of highlighters
+  // and flags, and for the text color (a color set with <with|color|..>)
+  if (!get_bool (ADAPT_DARK_COLORS)) return c;
+  tree bg= read (BG_COLOR);
+  if (!is_atomic (bg) || bg == "") return c;
+  int r, g, b, a, br, bgr, bb, ba;
+  get_rgb_color (named_color (bg->label), br, bgr, bb, ba);
+  double lb= relative_luminance (br, bgr, bb);
+  // (white has a contrast of 4.5 only up to a luminance of 1.05/4.5-0.05)
+  if (lb > 0.18) return c;
+  get_rgb_color (c, r, g, b, a);
+  if (contrast_ratio (relative_luminance (r, g, b), lb) >= 4.5) return c;
+  double lo= 0.0, hi= 1.0;
+  for (int i=0; i<12; i++) {
+    double t= (lo + hi) / 2;
+    int r2= r + (int) ((255 - r) * t), g2= g + (int) ((255 - g) * t);
+    int b2= b + (int) ((255 - b) * t);
+    if (contrast_ratio (relative_luminance (r2, g2, b2), lb) >= 4.5) hi= t;
+    else lo= t;
+  }
+  return rgb_color (r + (int) ((255 - r) * hi), g + (int) ((255 - g) * hi),
+                    b + (int) ((255 - b) * hi), a);
+}
+
 void
 edit_env_rep::update_color () {
   alpha= decode_alpha (get_string (OPACITY));
@@ -603,7 +685,11 @@ edit_env_rep::update_color () {
   if (pc == "none") pen= pencil (false);
   else {
     if (L(pc) == _PATTERN) pc= exec (pc);
-    pen= pencil (pc, alpha, get_length (LINE_WIDTH));
+    if (is_atomic (pc) && get_bool (ADAPT_DARK_COLORS))
+      // (a dark text color on the dark paper of a dark theme)
+      pen= pencil (adapt_color (named_color (pc->label, alpha)),
+                   get_length (LINE_WIDTH));
+    else pen= pencil (pc, alpha, get_length (LINE_WIDTH));
   }
   if (fc == "none") fill_brush= brush (false);
   else {
@@ -617,15 +703,15 @@ edit_env_rep::update_pattern_mode () {
   no_patterns= (get_string (NO_PATTERNS) == "true");
   if (no_patterns) {
     tree c= env[COLOR];
-    if (is_func (c, _PATTERN, 4)) env (COLOR)= exec (c);
+    if ((is_func (c, _PATTERN, 4) || is_func (c, _PATTERN, 5))) env (COLOR)= exec (c);
     c= env[BG_COLOR];
-    if (is_func (c, _PATTERN, 4)) env (BG_COLOR)= exec (c);
+    if ((is_func (c, _PATTERN, 4) || is_func (c, _PATTERN, 5))) env (BG_COLOR)= exec (c);
     c= env[FILL_COLOR];
-    if (is_func (c, _PATTERN, 4)) env (FILL_COLOR)= exec (c);
+    if ((is_func (c, _PATTERN, 4) || is_func (c, _PATTERN, 5))) env (FILL_COLOR)= exec (c);
     c= env[ORNAMENT_COLOR];
-    if (is_func (c, _PATTERN, 4)) env (ORNAMENT_COLOR)= exec (c);
+    if ((is_func (c, _PATTERN, 4) || is_func (c, _PATTERN, 5))) env (ORNAMENT_COLOR)= exec (c);
     c= env[ORNAMENT_EXTRA_COLOR];
-    if (is_func (c, _PATTERN, 4)) env (ORNAMENT_EXTRA_COLOR)= exec (c);
+    if ((is_func (c, _PATTERN, 4) || is_func (c, _PATTERN, 5))) env (ORNAMENT_EXTRA_COLOR)= exec (c);
     update_color ();
   }
 }
@@ -928,9 +1014,18 @@ edit_env_rep::update_line_arrows () {
 }
 
 void
+edit_env_rep::update_zoom () {
+  // (not a read of the zoom factor: what depends on it reads it with
+  // get_pixel, and the zoom factor is not part of the derived state)
+  tree z= env.value (ZOOM_FACTOR);
+  zoomf= normal_zoom (is_atomic (z)? as_double (z->label): 1.0);
+  zoom_pixel= (SI) tm_round ((std_shrinkf * PIXEL) / zoomf);
+}
+
+void
 edit_env_rep::update () {
-  zoomf          = normal_zoom (get_double (ZOOM_FACTOR));
-  pixel          = (SI) tm_round ((std_shrinkf * PIXEL) / zoomf);
+  struct deriving { deriving () { env_deriving++; } ~deriving () { env_deriving--; } } d;
+  update_zoom ();
   magn           = get_double (MAGNIFICATION);
   magn_len       = (get_string (LENGTH_MODE) == "fixed"? 1.0: magn);
   index_level    = get_int (MATH_LEVEL);
@@ -983,14 +1078,14 @@ edit_env_rep::update () {
 
 void
 edit_env_rep::update (string s) {
+  struct deriving { deriving () { env_deriving++; } ~deriving () { env_deriving--; } } d;
   switch (var_type[s]) {
   case Env_User:
     break;
   case Env_Fixed:
     break;
   case Env_Zoom:
-    zoomf= normal_zoom (get_double (ZOOM_FACTOR));
-    pixel= (SI) tm_round ((std_shrinkf * PIXEL) / zoomf);
+    update_zoom ();
     break;
   case Env_Magnification:
     magn= get_double (MAGNIFICATION);
@@ -1007,6 +1102,7 @@ edit_env_rep::update (string s) {
     break;
   case Env_Language:
     update_language ();
+    if (s == LANGUAGE) update_font ();
     break;
   case Env_Mode:
     update_mode ();

@@ -10,6 +10,7 @@
 ******************************************************************************/
 
 #include "font.hpp"
+#include "hashset.hpp"
 #include "Freetype/tt_tools.hpp"
 #include "analyze.hpp"
 
@@ -267,6 +268,18 @@ Replace (string s, string w, string b) {
   return s (0, 1) * replace (s (1, N(s)), w, b);
 }
 
+// A name which is neither a known family nor a known master is reported
+// once and not at every lookup: a document in a font the database does not
+// know used to print thousands of identical lines while it was typeset.
+static bool
+report_once (string kind, string name) {
+  static hashset<string> seen;
+  string key= kind * ":" * name;
+  if (seen->contains (key)) return false;
+  seen->insert (key);
+  return true;
+}
+
 string
 family_to_master (string f) {
   if (occurs (",", f) && occurs ("=", f)) f= main_family (f);
@@ -274,7 +287,8 @@ family_to_master (string f) {
   font_database_load ();
   if (!font_features->contains (tree (f)) &&
       f != "tcx" && f != "tc") {
-    cout << "TeXmacs] missing '" << f << "' family\n";
+    if (report_once ("family", f))
+      cout << "TeXmacs] missing '" << f << "' family\n";
     font_database_global_load ();
   }
   if (font_features->contains (tree (f))) {
@@ -328,7 +342,8 @@ master_to_families (string m) {
   font_database_load ();
   if (!font_variants->contains (tree (m)) &&
       m != "tcx" && m != "tc") {
-    cout << "TeXmacs] missing '" << m << "' master\n";
+    if (report_once ("master", m))
+      cout << "TeXmacs] missing '" << m << "' master\n";
     font_database_global_load ();
   }
   array<string> r;
@@ -592,7 +607,7 @@ distance (string s1, string s2, bool asym) {
   return D_HUGE;
 }
 
-bool
+static bool
 contains (array<string> a, bool (*pred) (string)) {
   for (int i=0; i<N(a); i++)
     if (pred (a[i])) return true;
@@ -667,6 +682,18 @@ remove_other (array<string> a, bool keep_glyphs) {
   return r;
 }
 
+// The words Regular, Book and Medium of a style name all stand for the
+// normal weight and are not features, so that a family with a Regular and
+// a Medium face has two faces at the same distance of a request. The
+// regular face is the one to take then, a Book face comes next, and a
+// Medium face is only for a family which has nothing else.
+static int
+normal_weight_rank (string style) {
+  if (occurs ("Medium", style)) return 2;
+  if (occurs ("Book", style)) return 1;
+  return 0;
+}
+
 void
 search_font_among (array<string> v, array<string> fams, array<string> avoid,
                    int& best_d1, array<string>& best_result, bool strict) {
@@ -681,6 +708,7 @@ search_font_among (array<string> v, array<string> fams, array<string> avoid,
   best_d1= D_INFINITY;
   int best_d2= D_INFINITY + 1;
   double best_d3= 1000000.0;
+  int best_d4= 0;
   best_result= array<string> (v[0], string ("Unknown"));
   for (int i=0; i<N(fams); i++)
     if (N (avoid) == 0 || !contains (family_to_master (fams[i]), avoid)) {
@@ -692,18 +720,26 @@ search_font_among (array<string> v, array<string> fams, array<string> avoid,
 	if (!strict) wx= remove_other (wx);
 	int d1= distance (v, vx, w, wx);
         //cout << "  " << w << ", " << wx << " -> " << d1 << "\n";
+	// the finer distances are only needed for a candidate which may
+	// win; one which wins on the first distance needs them too, for
+	// the next candidates to be compared with
 	int d2= D_INFINITY + 1;
-	if (d1 == best_d1 || best_d2 == D_INFINITY + 1)
+	if (d1 <= best_d1 || best_d2 == D_INFINITY + 1)
 	  d2= distance (remove_other (vx, false), remove_other (wx, false));
 	double d3= 1000000.0;
-	if ((d1 == best_d1 && d2 <= best_d2) || best_d3 == 1000000.0)
+	if (d1 < best_d1 || (d1 == best_d1 && d2 <= best_d2) ||
+	    best_d3 == 1000000.0)
 	  d3= guessed_distance (v[0], w[0]);
+	int d4= normal_weight_rank (stys[j]);
 	if ((d1 <  best_d1) ||
 	    (d1 == best_d1 && d2 <  best_d2) ||
-	    (d1 == best_d1 && d2 == best_d2 && d3 < best_d3)) {
+	    (d1 == best_d1 && d2 == best_d2 && d3 < best_d3) ||
+	    (d1 == best_d1 && d2 == best_d2 && d3 == best_d3 &&
+	     d4 < best_d4)) {
 	  best_d1= d1;
 	  best_d2= d2;
 	  best_d3= d3;
+	  best_d4= d4;
 	  best_result= array<string> (fams[i], stys[j]);
 	  //cout << "  Better " << w << ", " << wx
 	  //     << " -> " << d1 << ", " << d2 << ", " << d3 << "\n";
@@ -884,15 +920,33 @@ add_properties (array<string> v, tree props) {
   return r;
 }
 
-array<string>
-apply_substitutions (array<string> v) {
+static array<string>
+apply_substitutions (array<string> v, int depth) {
   if (N(v) <= 0) return v;
+  if (depth > 10) {
+    static bool warned= false;
+    if (!warned)
+      cout << "TeXmacs] warning, the font substitutions loop for " << v << "\n";
+    warned= true;
+    return v;
+  }
   tree t= font_database_substitutions (v[0]);
   for (int i=0; i<N(t); i++)
     if (match_properties (v, t[i][0])) {
-      v= remove_properties (v, t[i][0]);
-      v= add_properties (v, t[i][1]);
-      return apply_substitutions (v);
+      array<string> w= remove_properties (v, t[i][0]);
+      w= add_properties (w, t[i][1]);
+      // The glyphs asked for stay asked for: (roman cjk) becomes (SimSun cjk),
+      // not (SimSun). Without them, the fallback fonts after SimSun were the
+      // fonts closest to SimSun, Courier New and others without CJK, and the
+      // CJK characters which SimSun lacks were drawn as their names.
+      for (int j=1; j<N(v); j++)
+        if (is_glyphs (v[j]) && !contains (v[j], w)) w << v[j];
+      return apply_substitutions (w, depth + 1);
     }
   return v;
+}
+
+array<string>
+apply_substitutions (array<string> v) {
+  return apply_substitutions (v, 0);
 }

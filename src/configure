@@ -626,6 +626,7 @@ enable_option_checking=no
 ac_subst_vars='subdirs_extra
 LTLIBOBJS
 LIBOBJS
+CONFIG_TREE_SITTER
 SIGNID
 tm_windows_release
 tm_underscore_stable
@@ -650,16 +651,28 @@ PDF_CFLAGS
 PDF_CPP
 PDF_CXX
 CONFIG_PDF
+CONFIG_MUPDF
+VUE_LDFLAGS
+VUE_CFLAGS
+SDL_LDFLAGS
+SDL_CFLAGS
+COCOA_LDFLAGS
+COCOA_CFLAGS
 QT_PLUGINS_LIST
 QT_PLUGINS_PATH
 QT_FRAMEWORKS_PATH
 CONFIG_GUI_DEFINE
 CONFIG_GUI
+CONFIG_VUE
+CONFIG_SDL
 CONFIG_QT
 CONFIG_COCOA
 CONFIG_X11
-COCOA_LDFLAGS
-COCOA_CFLAGS
+SDL3_LIBS
+SDL3_LDFLAGS
+SDL3_CFLAGS
+SDL3_CPP
+SDL3_CXX
 X_EXTRA_LIBS
 X_LIBS
 X_PRE_LIBS
@@ -696,6 +709,11 @@ HAS_RESVG
 RESVG_LIBS
 RESVG_LDFLAGS
 RESVG_CFLAGS
+MUPDF_LIBS
+MUPDF_LDFLAGS
+MUPDF_CFLAGS
+MUPDF_CPP
+MUPDF_CXX
 APPCAST
 SPARKLE_LIBS
 SPARKLE_LDFLAGS
@@ -705,6 +723,11 @@ SPARKLE_CXX
 WINSPARKLE_PATH
 WINSPARKLE_DLL
 CONFIG_SPARKLE
+LIBCURL_LIBS
+LIBCURL_LDFLAGS
+LIBCURL_CFLAGS
+LIBCURL_CPP
+LIBCURL_CXX
 GNUTLS_LIBS
 GNUTLS_LDFLAGS
 GNUTLS_CFLAGS
@@ -752,6 +775,7 @@ ICONV_CPP
 ICONV_CXX
 CXXCPP
 SCHEME_DIR
+CHEZ_DIR
 CHEZ_LIBS
 CHEZ_BIN
 GUILE_LIBS
@@ -928,21 +952,25 @@ with_axel
 enable_gs
 with_sqlite3
 with_gnutls
+with_libcurl
 with_sparkle
 with_appcast
+with_mupdf
 with_resvg
 enable_fastalloc
 enable_macosx_extensions
 with_sdk
 with_osx
 enable_windows_pbd
-enable_qt
+with_gui
 with_qt_find_method
 enable_qt_new
 with_qt
 with_x
+with_metal
+with_sdl3
+with_thorvg
 enable_qtpipes
-enable_cocoa
 enable_pdf_renderer
 enable_profile
 enable_debug
@@ -954,6 +982,8 @@ enable_preproc
 enable_sanitizers
 enable_optimize
 enable_sign
+enable_tree_sitter
+enable_lsp
 '
       ac_precious_vars='build_alias
 host_alias
@@ -1611,10 +1641,8 @@ if test -n "$ac_init_help"; then
                           do not use Mac specific services (spellchecker,
                           image handling, ...)
   --enable-windows-pbd    enable windows debug symbols
-  --disable-qt            replace Qt by X11 interface
   --enable-qt-new         Use the new Qt implementation
   --enable-qtpipes        replace UNIX pipes by Qt pipes
-  --enable-cocoa          replace X11 by Cocoa interface
   --disable-pdf-renderer  use hummus support for native pdf exports
   --enable-profile        enable gcc compilation flag for profiling with gprof
   --enable-debug[=ARG]    install a debugging enable executable [-ggdb]
@@ -1628,6 +1656,9 @@ if test -n "$ac_init_help"; then
                           [-fsanitize=address,undefined,...]
   --enable-optimize[=ARG] compile with optimizations [guessed]
   --enable-sign[=ARG]     Code signing ID
+  --disable-tree-sitter   without the syntax trees of tree-sitter for program
+                          code
+  --disable-lsp           without the language servers for program code
 
 Optional Packages:
   --with-PACKAGE[=ARG]    use PACKAGE [ARG=yes]
@@ -1635,7 +1666,7 @@ Optional Packages:
   --with-tmrepo[=no]      absolute texmacs sdk path
   --with-texmacs-builder[=no]
                           absolute texmacs builder path
-  --with-scheme[=s7|guile|femtolisp|chez]
+  --with-scheme[=s7|guile|femtolisp|chez|guile_cpp]
                           Scheme interpreter to use [default=s7]
   --with-guile[=system]   path to to find guile-config or [embedded] if any
                           tm-guile package included
@@ -1649,13 +1680,24 @@ Optional Packages:
   --with-axel[=ARG]       with axel support [ARG=no]
   --with-sqlite3[=ARG]    with sqlite3 support [ARG=no]
   --with-gnutls[=ARG]     with GnuTLS support [ARG=no]
+  --with-libcurl[=ARG]    make the HTTP requests with libcurl [ARG=yes when
+                          found]
   --with-sparkle[=ARG]    with Sparkle autoupdater [ARG=no or path for
                           winSparkle or yes for mac (framework should be in
                           the standard user frameworks location)]
   --with-appcast[=ARG]    path for the appcast updater file
+  --with-mupdf=DIR        Path to MuPDF installation prefix (optional)
   --with-resvg[=DIR]      with resvg support [ARG=auto]
   --with-sdk[=none]       Apple SDK level (i.e 10.6)
   --with-osx[=none]       targeted configuration (i.e 10.6)
+  --with-gui=GUI          GUI type selector:
+                            qt     Qt 5/6 with native Qt widgets (default)
+                            qtwk   Qt as platform layer, TeXmacs Widkit widgets
+                            x11    plain X11 with the Widkit widgets
+                            cocoa  native macOS port (also: aqua)
+                            sdl    SDL with the Widkit widgets
+                            vue    SDL3 windows, widgets drawn by Clay,
+                                   MuPDF rendering
   --with-qt-find-method=METHOD
                           Method to find Qt (autotroll, autotrollstatic,
                           pkgconfig)
@@ -1663,6 +1705,12 @@ Optional Packages:
                           a path to Qt binaries; if `yes' or empty, use PATH
                           and some default directories to find Qt binaries
   --with-x                use the X Window System
+  --with-metal[=ARG]      the Metal backend of the GPU renderer of the Vue
+                          port, on macOS [ARG=yes]
+  --with-sdl3[=ARG]       with sdl3 support [ARG=no]
+  --with-thorvg[=ARG]     the GPU renderer of the Vue port, with ThorVG
+                          installed in ARG (default: found by itself; no: draw
+                          with MuPDF)
 
 Some influential environment variables:
   CC          C compiler command
@@ -13462,6 +13510,7 @@ printf '%s\n' "$CHEZ_DIR" >&6; }
   CHEZ_LIBS="$CHEZ_LIBS -lpthread"
 
 
+
 printf '%s\n' "#define CHEZ_BOOT_DIR \"$CHEZ_DIR\"" >>confdefs.h
 
   if test -z "$CHEZ_BIN"; then
@@ -13476,8 +13525,20 @@ printf '%s\n' "#define USE_CHEZ 1" >>confdefs.h
 
       SCHEME_DIR=Chez
       ;;
+    (guile_cpp | guile-cpp)
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: using guile_cpp, Guile 1.8 in C++ (vendored in src/Scheme/guile_cpp)" >&5
+printf '%s\n' "$as_me: using guile_cpp, Guile 1.8 in C++ (vendored in src/Scheme/guile_cpp)" >&6;}
+
+printf '%s\n' "#define USE_GUILE_CPP 1" >>confdefs.h
+
+      SCHEME_DIR=guile_cpp
+      case "$host_os" in
+        (mingw* | cygwin*)
+          as_fn_error $? "guile_cpp needs a POSIX system (macOS or Linux)" "$LINENO" 5 ;;
+      esac
+      ;;
     (*)
-      as_fn_error $? "unknown Scheme interpreter '$with_scheme', use s7, guile, femtolisp or chez" "$LINENO" 5
+      as_fn_error $? "unknown Scheme interpreter '$with_scheme', use s7, guile, femtolisp, chez or guile_cpp" "$LINENO" 5
       ;;
   esac
 
@@ -23249,6 +23310,110 @@ printf '%s\n' "$as_me: GNUTLS_LDFLAGS:$GNUTLS_LDFLAGS" >&6;}
 
 
 
+# Check whether --with-libcurl was given.
+if test ${with_libcurl+y}
+then :
+  withval=$with_libcurl; with_libcurl=$withval
+else case e in #(
+  e) with_libcurl="auto" ;;
+esac
+fi
+
+
+  SAVE_CPPFLAGS="$CPPFLAGS"
+  SAVE_LDFLAGS="$LDFLAGS"
+  SAVE_LIBS="$LIBS"
+  if test "$with_libcurl" = "no"; then
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabling libcurl support" >&5
+printf '%s\n' "disabling libcurl support" >&6; }
+  else
+    if command -v curl-config > /dev/null 2>&1; then
+      CPPFLAGS=`curl-config --cflags`
+      LIBS=`curl-config --libs`
+    else
+      CPPFLAGS=`pkg-config --cflags libcurl 2> /dev/null`
+      LIBS=`pkg-config --libs libcurl 2> /dev/null`
+      if test "$LIBS" = ""; then LIBS="-lcurl"; fi
+    fi
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for libcurl" >&5
+printf %s "checking for libcurl... " >&6; }
+    cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#include <curl/curl.h>
+
+int
+main (void)
+{
+
+    CURLM* m= curl_multi_init ();
+    curl_multi_cleanup (m);
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_cxx_try_link "$LINENO"
+then :
+
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+
+printf '%s\n' "#define USE_LIBCURL 1" >>confdefs.h
+
+      LIBCURL_CPPFLAGS="$CPPFLAGS"
+      LIBCURL_LDFLAGS="$LIBS"
+      # (the proxies of the settings of macOS: CFNetwork)
+      if test "$CONFIG_OS" = "MACOS"; then
+        LIBCURL_LDFLAGS="$LIBCURL_LDFLAGS -framework CFNetwork -framework CoreFoundation"
+      fi
+
+else case e in #(
+  e)
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+      if test "$with_libcurl" = "yes"; then
+        as_fn_error $? "libcurl was asked for but cannot be linked" "$LINENO" 5
+      fi
+     ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+  fi
+  CPPFLAGS="$SAVE_CPPFLAGS"
+  LDFLAGS="$SAVE_LDFLAGS"
+  LIBS="$SAVE_LIBS"
+
+
+  LIBCURL_CXX=$LIBCURL_CXXFLAGS
+
+  LIBCURL_CPP=$LIBCURL_CPPFLAGS
+
+  if [[ $enable_dumpflags =~ $(echo "(^|[[:space:]])(LIBCURL|ALL)($|[[:space:]])") ]]
+  then
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: LIBCURL_CFLAGS:$LIBCURL_CFLAGS" >&5
+printf '%s\n' "$as_me: LIBCURL_CFLAGS:$LIBCURL_CFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: LIBCURL_CXXFLAGS:$LIBCURL_CXXFLAGS" >&5
+printf '%s\n' "$as_me: LIBCURL_CXXFLAGS:$LIBCURL_CXXFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: LIBCURL_CPPFLAGS:$LIBCURL_CPPFLAGS" >&5
+printf '%s\n' "$as_me: LIBCURL_CPPFLAGS:$LIBCURL_CPPFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: LIBCURL_LIBS:$LIBCURL_LIBS" >&5
+printf '%s\n' "$as_me: LIBCURL_LIBS:$LIBCURL_LIBS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: LIBCURL_LDFLAGS:$LIBCURL_LDFLAGS" >&5
+printf '%s\n' "$as_me: LIBCURL_LDFLAGS:$LIBCURL_LDFLAGS" >&6;}
+
+
+  fi
+# adaptation layer remove when finished
+  LIBCURL_CFLAGS="$LIBCURL_CXXFLAGS $LIBCURL_CPPFLAGS"
+
+
+
+
+
+
+
 
 
 # Check whether --with-sparkle was given.
@@ -24950,6 +25115,133 @@ then :
 
 
 fi
+
+
+
+
+
+# Check whether --with-mupdf was given.
+if test ${with_mupdf+y}
+then :
+  withval=$with_mupdf; MUPDF_DIR=$withval
+else case e in #(
+  e) MUPDF_DIR=""
+   ;;
+esac
+fi
+
+
+
+  # MuPDF's own build and Homebrew have the third-party libraries in
+  # libmupdf-third; the distributions (Arch, MSYS2, ...) link libmupdf
+  # against their own and give its flags with pkg-config instead
+  if test "x$MUPDF_DIR" != "x"; then
+    MUPDF_CFLAGS="-I$MUPDF_DIR/include"
+    MUPDF_LIBS="-L$MUPDF_DIR/lib -lmupdf"
+    if ls "$MUPDF_DIR"/lib/libmupdf-third.* > /dev/null 2>&1; then
+      MUPDF_LIBS="$MUPDF_LIBS -lmupdf-third"
+    fi
+    # a static MuPDF only (misc/vue/build-deps.sh): with the libraries of
+    # the system it was built with (FreeType, zlib)
+    if test -f "$MUPDF_DIR/lib/libmupdf.a" &&
+       ! ls "$MUPDF_DIR"/lib/libmupdf.so* "$MUPDF_DIR"/lib/libmupdf*.dylib \
+            "$MUPDF_DIR"/lib/libmupdf*.dll* > /dev/null 2>&1; then
+      MUPDF_SYS_LIBS=`pkg-config --static --libs freetype2 2> /dev/null`
+      test -z "$MUPDF_SYS_LIBS" && MUPDF_SYS_LIBS="-lfreetype"
+      MUPDF_LIBS="$MUPDF_LIBS $MUPDF_SYS_LIBS -lz -lm"
+    fi
+  elif pkg-config --exists mupdf 2> /dev/null; then
+    MUPDF_CFLAGS=`pkg-config --cflags mupdf`
+    MUPDF_LIBS=`pkg-config --libs mupdf`
+  else
+    MUPDF_CFLAGS=""
+    MUPDF_LIBS="-lmupdf -lmupdf-third"
+  fi
+
+  CPPFLAGS_SAVED="$CPPFLAGS"
+  LDFLAGS_SAVED="$LDFLAGS"
+  LIBS_SAVED="$LIBS"
+
+  CPPFLAGS="$CPPFLAGS $MUPDF_CFLAGS"
+  LDFLAGS="$LDFLAGS $MUPDF_LIBS"
+  LIBS="$LIBS $MUPDF_LIBS"
+
+  ac_fn_cxx_check_header_compile "$LINENO" "mupdf/pdf.h" "ac_cv_header_mupdf_pdf_h" "$ac_includes_default"
+if test "x$ac_cv_header_mupdf_pdf_h" = xyes
+then :
+
+fi
+
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for usable MuPDF" >&5
+printf %s "checking for usable MuPDF... " >&6; }
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+
+      #include <mupdf/fitz.h>
+
+int
+main (void)
+{
+
+      fz_context *ctx = fz_new_context(NULL, NULL, FZ_STORE_DEFAULT);
+      fz_drop_context(ctx);
+
+  ;
+  return 0;
+}
+
+_ACEOF
+if ac_fn_cxx_try_link "$LINENO"
+then :
+
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+    mupdf_usable=yes
+    MUPDF_CPPFLAGS="$CPPFLAGS"
+    MUPDF_LDFLAGS="$LDFLAGS"
+    if test "$with_mupdf" = "linked" ; then
+      MUPDF_LIBS="$LIBS"
+    fi
+
+else case e in #(
+  e)
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+    mupdf_usable=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+
+  CPPFLAGS="$CPPFLAGS_SAVED"
+  LDFLAGS="$LDFLAGS_SAVED"
+  LIBS="$LIBS_SAVED"
+
+
+  MUPDF_CXX=$MUPDF_CXXFLAGS
+
+  MUPDF_CPP=$MUPDF_CPPFLAGS
+
+  if [[ $enable_dumpflags =~ $(echo "(^|[[:space:]])(MUPDF|ALL)($|[[:space:]])") ]]
+  then
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: MUPDF_CFLAGS:$MUPDF_CFLAGS" >&5
+printf '%s\n' "$as_me: MUPDF_CFLAGS:$MUPDF_CFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: MUPDF_CXXFLAGS:$MUPDF_CXXFLAGS" >&5
+printf '%s\n' "$as_me: MUPDF_CXXFLAGS:$MUPDF_CXXFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: MUPDF_CPPFLAGS:$MUPDF_CPPFLAGS" >&5
+printf '%s\n' "$as_me: MUPDF_CPPFLAGS:$MUPDF_CPPFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: MUPDF_LIBS:$MUPDF_LIBS" >&5
+printf '%s\n' "$as_me: MUPDF_LIBS:$MUPDF_LIBS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: MUPDF_LDFLAGS:$MUPDF_LDFLAGS" >&5
+printf '%s\n' "$as_me: MUPDF_LDFLAGS:$MUPDF_LDFLAGS" >&6;}
+
+
+  fi
+# adaptation layer remove when finished
+  MUPDF_CFLAGS="$MUPDF_CXXFLAGS $MUPDF_CPPFLAGS"
+
+
 
 
 
@@ -27125,10 +27417,10 @@ printf '%s\n' "$as_me: WARNING: Drop duplicate flag $LC_MERGE_FLAGS_flag" >&2;}
   unset ${!LC_MERGE_FLAGS_*}
 
 
-  LC_MERGE_FLAGS_list="-Wl,-macosx_version_min,$withval"
+  LC_MERGE_FLAGS_list="-mmacosx-version-min=$withval"
   if [[ "LDFLAGS" =~ $(echo "(^|_)LIBS") ]]
   then
-  LC_PREPEND_LIST_nlist="-Wl,-macosx_version_min,$withval"
+  LC_PREPEND_LIST_nlist="-mmacosx-version-min=$withval"
   #pop the old list
 
   LC_GETPOP_FLAG_sepa=-
@@ -27440,19 +27732,21 @@ printf '%s\n' "signtool found at $SIGNTOOL_PATH" >&6; }
   CONFIG_X11=""
   CONFIG_COCOA=""
   CONFIG_GUI="X11"
+  CONFIG_QTPIPES="no"
 
-  # Check whether --enable-qt was given.
-if test ${enable_qt+y}
+
+# Check whether --with-gui was given.
+if test ${with_gui+y}
 then :
-  enableval=$enable_qt;
+  withval=$with_gui; gui_selector="$withval"
 else case e in #(
-  e) enable_qt="yes" ;;
+  e) gui_selector="qt" ;;
 esac
 fi
 
 
-  case "$enable_qt" in
-      yes)
+  case "$gui_selector" in
+      qt | qtwk)
 
   typeset xtralibs
   case $CONFIG_OS in
@@ -31392,6 +31686,7 @@ $at_mod"
   echo "
       LIBS += $LDFLAGS
       QTPLUGIN = qjpeg qgif qico qsvg
+      qtHaveModule(websockets): QT += websockets
     " >>"$pro_file"
 
 
@@ -32299,6 +32594,15 @@ fi
     QT_PACKAGES="$QT_PACKAGES Qt${QT_MAJOR}Svg$QT_PKGCONFIG_SUFFIX"
     QT_PACKAGES="$QT_PACKAGES Qt${QT_MAJOR}PrintSupport$QT_PKGCONFIG_SUFFIX"
     QT_PACKAGES="$QT_PACKAGES Qt${QT_MAJOR}Network$QT_PKGCONFIG_SUFFIX"
+    # optional: the WebSocket clients of the server (QTMSockets.cpp, Qt 6)
+    if test $QT_MAJOR -ge 6 && $PKG_CONFIG --exists Qt${QT_MAJOR}WebSockets$QT_PKGCONFIG_SUFFIX
+then :
+
+      QT_PACKAGES="$QT_PACKAGES Qt${QT_MAJOR}WebSockets$QT_PKGCONFIG_SUFFIX"
+      # moc has to see the classes which depend on it
+      QT_CPPFLAGS="$QT_CPPFLAGS -DQT_WEBSOCKETS_LIB"
+
+fi
     # if CONFIG_OS is GNU_LINUX and QT_VERSION is higher than 6, use wayland
     if test "x$CONFIG_OS" = "xGNU_LINUX"
 then :
@@ -34242,9 +34546,15 @@ fi
          if test x"$at_cv_qt_build" = xko; then
             as_fn_error $? "cannot find Qt!" "$LINENO" 5
          else
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling Qt port" >&5
+            if test x"$gui_selector" = xqt; then
+               { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling Qt port" >&5
 printf '%s\n' "enabling Qt port" >&6; }
-            CONFIG_GUI="QT"
+               CONFIG_GUI="QT"
+            else
+               { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling Qt port with Widkit" >&5
+printf '%s\n' "enabling Qt port with Widkit" >&6; }
+               CONFIG_GUI="QTWK"
+            fi
             if test x"$CONFIG_OS" = xMACOS; then
                # on Mac we rely on some ObjC code contained in
                # src/Plugins/MacOS
@@ -34255,10 +34565,14 @@ printf '%s\n' "enabling Qt port" >&6; }
             then QT_PLUGINS_LIST="imageformats,platforms,iconengines"
             else QT_PLUGINS_LIST="accessible,imageformats"
             fi
+            # the TLS of Qt 6 (WebSocket clients of the server over TLS)
+            if test $QT_MAJOR -ge 6
+            then QT_PLUGINS_LIST="$QT_PLUGINS_LIST,tls"
+            fi
          fi
+         CONFIG_QTPIPES="yes"
          ;;
-      no)
-         CONFIG_QTPIPES="no"
+      x11)
          { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling X11 port" >&5
 printf '%s\n' "enabling X11 port" >&6; }
 
@@ -36257,13 +36571,400 @@ fi
 
 fi
 
+         if test x"$no_x" = xyes; then
+            as_fn_error $? "cannot find X11 (use --x-includes and --x-libraries)" "$LINENO" 5
+         fi
+         X11_CXX="$X_CFLAGS"
          ;;
-      *)
-         CONFIG_QTPIPES="no"
-         as_fn_error $? "bad option --enable-qt=$enable_qt" "$LINENO" 5
-         ;;
+      cocoa | aqua)
+         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling experimental Cocoa port" >&5
+printf '%s\n' "enabling experimental Cocoa port" >&6; }
+         # the Cocoa port uses Plugins/MacOS (images, spell checking, ...)
+         if test -z "$CONFIG_MACOS"; then
+            as_fn_error $? "the Cocoa port needs the Mac OS X extensions (do not use --disable-macosx-extensions)" "$LINENO" 5
+         fi
+         # the canvases drawn by the GPU renderer of the Vue port, with Metal
+
+
+# Check whether --with-metal was given.
+if test ${with_metal+y}
+then :
+  withval=$with_metal;
+fi
+
+
+  METAL_LDFLAGS=""
+  case "${host}" in
+    *darwin*)
+      if test "$with_metal" = "no" ; then
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabling the Metal backend of the GPU renderer" >&5
+printf '%s\n' "disabling the Metal backend of the GPU renderer" >&6; }
+      else
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling the Metal backend of the GPU renderer" >&5
+printf '%s\n' "enabling the Metal backend of the GPU renderer" >&6; }
+
+printf '%s\n' "#define USE_METAL 1" >>confdefs.h
+
+        METAL_LDFLAGS="-framework Metal -framework QuartzCore -framework CoreGraphics -framework IOSurface"
+      fi
+      ;;
   esac
 
+         COCOA_CFLAGS=""
+         COCOA_LDFLAGS="-framework Cocoa -framework PDFKit -framework QuartzCore $METAL_LDFLAGS"
+         CONFIG_GUI="COCOA"
+         ;;
+      sdl)
+         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling experimental SDL port" >&5
+printf '%s\n' "enabling experimental SDL port" >&6; }
+
+
+# Check whether --with-sdl3 was given.
+if test ${with_sdl3+y}
+then :
+  withval=$with_sdl3;
+fi
+
+
+  SAVE_CPPFLAGS="$CPPFLAGS"
+  SAVE_LDFLAGS="$LDFLAGS"
+  SAVE_LIBS="$LIBS"
+  if test "$with_sdl3" = "no" -o "$with_sdl3" = "" ; then
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabling sdl3 support" >&5
+printf '%s\n' "disabling sdl3 support" >&6; }
+  else
+      # SDL3_ttf is used for the text of the SDL (non MuPDF) renderer
+      CPPFLAGS=`pkg-config --cflags sdl3 sdl3-ttf`
+      LIBS=`pkg-config --libs sdl3 sdl3-ttf`
+      ac_fn_cxx_check_header_compile "$LINENO" "SDL3/SDL.h" "ac_cv_header_SDL3_SDL_h" "$ac_includes_default"
+if test "x$ac_cv_header_SDL3_SDL_h" = xyes
+then :
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for sdl3" >&5
+printf %s "checking for sdl3... " >&6; }
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#include <SDL3/SDL.h>
+
+int
+main (void)
+{
+
+SDL_Init(SDL_INIT_VIDEO);
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_cxx_try_link "$LINENO"
+then :
+
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+
+printf '%s\n' "#define USE_SDL3 1" >>confdefs.h
+
+      SDL3_CPPFLAGS="$CPPFLAGS"
+      SDL3_LDFLAGS="$LIBS"
+
+else case e in #(
+  e)
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; } ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
+
+  fi
+
+  CPPFLAGS="$SAVE_CPPFLAGS"
+  LDFLAGS="$SAVE_LDFLAGS"
+  LIBS="$SAVE_LIBS"
+
+
+  SDL3_CXX=$SDL3_CXXFLAGS
+
+  SDL3_CPP=$SDL3_CPPFLAGS
+
+  if [[ $enable_dumpflags =~ $(echo "(^|[[:space:]])(SDL3|ALL)($|[[:space:]])") ]]
+  then
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_CFLAGS:$SDL3_CFLAGS" >&5
+printf '%s\n' "$as_me: SDL3_CFLAGS:$SDL3_CFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_CXXFLAGS:$SDL3_CXXFLAGS" >&5
+printf '%s\n' "$as_me: SDL3_CXXFLAGS:$SDL3_CXXFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_CPPFLAGS:$SDL3_CPPFLAGS" >&5
+printf '%s\n' "$as_me: SDL3_CPPFLAGS:$SDL3_CPPFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_LIBS:$SDL3_LIBS" >&5
+printf '%s\n' "$as_me: SDL3_LIBS:$SDL3_LIBS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_LDFLAGS:$SDL3_LDFLAGS" >&5
+printf '%s\n' "$as_me: SDL3_LDFLAGS:$SDL3_LDFLAGS" >&6;}
+
+
+  fi
+# adaptation layer remove when finished
+  SDL3_CFLAGS="$SDL3_CXXFLAGS $SDL3_CPPFLAGS"
+
+
+
+
+
+         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: SDL3_CFLAGS=$SDL3_CFLAGS" >&5
+printf '%s\n' "SDL3_CFLAGS=$SDL3_CFLAGS" >&6; }
+         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: SDL3_LDFLAGS=$SDL3_LDFLAGS" >&5
+printf '%s\n' "SDL3_LDFLAGS=$SDL3_LDFLAGS" >&6; }
+         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: SDL3_LIBS=$SDL3_LIBS" >&5
+printf '%s\n' "SDL3_LIBS=$SDL3_LIBS" >&6; }
+         SDL_CFLAGS="$SDL3_CFLAGS"
+         SDL_LDFLAGS="$SDL3_LDFLAGS"
+         SDL_LIBS="$SDL3_LIBS"
+         CONFIG_GUI="SDL"
+         ;;
+      vue)
+         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling experimental Vue/SDL immediate mode GUI" >&5
+printf '%s\n' "enabling experimental Vue/SDL immediate mode GUI" >&6; }
+
+
+# Check whether --with-sdl3 was given.
+if test ${with_sdl3+y}
+then :
+  withval=$with_sdl3;
+fi
+
+
+  SAVE_CPPFLAGS="$CPPFLAGS"
+  SAVE_LDFLAGS="$LDFLAGS"
+  SAVE_LIBS="$LIBS"
+  if test "$with_sdl3" = "no" -o "$with_sdl3" = "" ; then
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabling sdl3 support" >&5
+printf '%s\n' "disabling sdl3 support" >&6; }
+  else
+      # SDL3_ttf is used for the text of the SDL (non MuPDF) renderer
+      CPPFLAGS=`pkg-config --cflags sdl3 sdl3-ttf`
+      LIBS=`pkg-config --libs sdl3 sdl3-ttf`
+      ac_fn_cxx_check_header_compile "$LINENO" "SDL3/SDL.h" "ac_cv_header_SDL3_SDL_h" "$ac_includes_default"
+if test "x$ac_cv_header_SDL3_SDL_h" = xyes
+then :
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for sdl3" >&5
+printf %s "checking for sdl3... " >&6; }
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#include <SDL3/SDL.h>
+
+int
+main (void)
+{
+
+SDL_Init(SDL_INIT_VIDEO);
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_cxx_try_link "$LINENO"
+then :
+
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+
+printf '%s\n' "#define USE_SDL3 1" >>confdefs.h
+
+      SDL3_CPPFLAGS="$CPPFLAGS"
+      SDL3_LDFLAGS="$LIBS"
+
+else case e in #(
+  e)
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; } ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
+
+  fi
+
+  CPPFLAGS="$SAVE_CPPFLAGS"
+  LDFLAGS="$SAVE_LDFLAGS"
+  LIBS="$SAVE_LIBS"
+
+
+  SDL3_CXX=$SDL3_CXXFLAGS
+
+  SDL3_CPP=$SDL3_CPPFLAGS
+
+  if [[ $enable_dumpflags =~ $(echo "(^|[[:space:]])(SDL3|ALL)($|[[:space:]])") ]]
+  then
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_CFLAGS:$SDL3_CFLAGS" >&5
+printf '%s\n' "$as_me: SDL3_CFLAGS:$SDL3_CFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_CXXFLAGS:$SDL3_CXXFLAGS" >&5
+printf '%s\n' "$as_me: SDL3_CXXFLAGS:$SDL3_CXXFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_CPPFLAGS:$SDL3_CPPFLAGS" >&5
+printf '%s\n' "$as_me: SDL3_CPPFLAGS:$SDL3_CPPFLAGS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_LIBS:$SDL3_LIBS" >&5
+printf '%s\n' "$as_me: SDL3_LIBS:$SDL3_LIBS" >&6;}
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: SDL3_LDFLAGS:$SDL3_LDFLAGS" >&5
+printf '%s\n' "$as_me: SDL3_LDFLAGS:$SDL3_LDFLAGS" >&6;}
+
+
+  fi
+# adaptation layer remove when finished
+  SDL3_CFLAGS="$SDL3_CXXFLAGS $SDL3_CPPFLAGS"
+
+
+
+
+
+         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: SDL3_CFLAGS=$SDL3_CFLAGS" >&5
+printf '%s\n' "SDL3_CFLAGS=$SDL3_CFLAGS" >&6; }
+         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: SDL3_LDFLAGS=$SDL3_LDFLAGS" >&5
+printf '%s\n' "SDL3_LDFLAGS=$SDL3_LDFLAGS" >&6; }
+         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: SDL3_LIBS=$SDL3_LIBS" >&5
+printf '%s\n' "SDL3_LIBS=$SDL3_LIBS" >&6; }
+
+
+# Check whether --with-thorvg was given.
+if test ${with_thorvg+y}
+then :
+  withval=$with_thorvg;
+fi
+
+
+  THORVG_CFLAGS=""
+  THORVG_LDFLAGS=""
+  if test "$with_thorvg" = "no" ; then
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabling the GPU renderer (--with-thorvg=no)" >&5
+printf '%s\n' "disabling the GPU renderer (--with-thorvg=no)" >&6; }
+  else
+    if test "$with_thorvg" = "" -o "$with_thorvg" = "yes" ; then
+      tm_places=""
+      if test -n "$PKG_CONFIG" -o -n "`which pkg-config 2>/dev/null`" ; then
+        tm_places="`${PKG_CONFIG:-pkg-config} --variable=prefix thorvg-1 2>/dev/null`"
+      fi
+      if test "$prefix" != "NONE" ; then tm_places="$tm_places $prefix" ; fi
+      tm_places="$tm_places /usr/local /opt/homebrew /usr"
+    else
+      tm_places="$with_thorvg"
+    fi
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for ThorVG with its OpenGL engine" >&5
+printf %s "checking for ThorVG with its OpenGL engine... " >&6; }
+    tm_found=""
+    for tm_place in $tm_places ; do
+
+  tm_thorvg_cflags=""
+  tm_thorvg_ldflags=""
+  tm_p="$tm_place"
+  if test -n "$tm_p" -a -f "$tm_p/include/thorvg-1/thorvg.h" ; then
+    tm_cflags="-I$tm_p/include/thorvg-1 -DGL_SILENCE_DEPRECATION"
+    if test -f "$tm_p/lib/libthorvg-1.a" ; then
+      tm_cflags="$tm_cflags -DTVG_STATIC"
+      tm_ldflags="$tm_p/lib/libthorvg-1.a"
+    else
+      tm_ldflags="-L$tm_p/lib -lthorvg-1"
+    fi
+    case "${host}" in
+      *darwin*) tm_ldflags="$tm_ldflags -framework OpenGL" ;;
+      *mingw* | *cygwin* | *msys*) tm_ldflags="$tm_ldflags -lopengl32" ;;
+      *) tm_ldflags="$tm_ldflags -lGL -lpthread" ;;
+    esac
+    ac_ext=cpp
+ac_cpp='$CXXCPP $CPPFLAGS'
+ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
+
+    tm_save_CXXFLAGS="$CXXFLAGS"
+    tm_save_LIBS="$LIBS"
+    CXXFLAGS="$CXXFLAGS -std=c++17 $tm_cflags"
+    LIBS="$tm_ldflags $LIBS"
+    cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <thorvg.h>
+int
+main (void)
+{
+return tvg::GlCanvas::gen () == nullptr;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_cxx_try_link "$LINENO"
+then :
+  tm_thorvg_cflags="$tm_cflags"; tm_thorvg_ldflags="$tm_ldflags"
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+    CXXFLAGS="$tm_save_CXXFLAGS"
+    LIBS="$tm_save_LIBS"
+    ac_ext=cpp
+ac_cpp='$CXXCPP $CPPFLAGS'
+ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
+
+  fi
+
+      if test -n "$tm_thorvg_ldflags" ; then tm_found="$tm_place" ; break ; fi
+    done
+    if test -n "$tm_found" ; then
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: in $tm_found" >&5
+printf '%s\n' "in $tm_found" >&6; }
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling the GPU renderer with ThorVG in $tm_found" >&5
+printf '%s\n' "enabling the GPU renderer with ThorVG in $tm_found" >&6; }
+
+printf '%s\n' "#define USE_THORVG 1" >>confdefs.h
+
+      THORVG_CFLAGS="$tm_thorvg_cflags"
+      THORVG_LDFLAGS="$tm_thorvg_ldflags"
+    else
+      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+      if test "$with_thorvg" = "" ; then
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: no ThorVG with its OpenGL engine: the Vue port draws with MuPDF (build ThorVG with misc/thorvg/build-thorvg.sh <prefix>, then --with-thorvg=<prefix>)" >&5
+printf '%s\n' "$as_me: WARNING: no ThorVG with its OpenGL engine: the Vue port draws with MuPDF (build ThorVG with misc/thorvg/build-thorvg.sh <prefix>, then --with-thorvg=<prefix>)" >&2;}
+      else
+        as_fn_error $? "no ThorVG with its OpenGL engine in $tm_places (see misc/thorvg/build-thorvg.sh)" "$LINENO" 5
+      fi
+    fi
+  fi
+
+
+
+# Check whether --with-metal was given.
+if test ${with_metal+y}
+then :
+  withval=$with_metal;
+fi
+
+
+  METAL_LDFLAGS=""
+  case "${host}" in
+    *darwin*)
+      if test "$with_metal" = "no" ; then
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabling the Metal backend of the GPU renderer" >&5
+printf '%s\n' "disabling the Metal backend of the GPU renderer" >&6; }
+      else
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling the Metal backend of the GPU renderer" >&5
+printf '%s\n' "enabling the Metal backend of the GPU renderer" >&6; }
+
+printf '%s\n' "#define USE_METAL 1" >>confdefs.h
+
+        METAL_LDFLAGS="-framework Metal -framework QuartzCore -framework CoreGraphics -framework IOSurface"
+      fi
+      ;;
+  esac
+
+         VUE_CFLAGS="$SDL3_CFLAGS $THORVG_CFLAGS"
+         VUE_LDFLAGS="$SDL3_LDFLAGS $THORVG_LDFLAGS $METAL_LDFLAGS"
+         VUE_LIBS="$SDL3_LIBS"
+         CONFIG_GUI="VUE"
+         ;;
+      *)
+         as_fn_error $? "bad option --with-gui=$gui_selector" "$LINENO" 5
+         ;;
+  esac
 
   # Qt Pipes
   # Check whether --enable-qtpipes was given.
@@ -36278,15 +36979,18 @@ fi
 
   case "$enable_qtpipes" in
       yes)
-         if test x"$CONFIG_GUI" = xQT; then
+         case "$CONFIG_GUI" in
+            QT | QTWK )
 
 printf '%s\n' "#define QTPIPES 1" >>confdefs.h
 
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling Qt pipes" >&5
+               { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling Qt pipes" >&5
 printf '%s\n' "enabling Qt pipes" >&6; }
-         else
-            as_fn_error $? "QT not enabled!" "$LINENO" 5
-         fi
+               ;;
+            *)
+               as_fn_error $? "QT not enabled!" "$LINENO" 5
+               ;;
+         esac
          ;;
       no)
          if test x"$CONFIG_GUI" = xQT; then
@@ -36296,32 +37000,6 @@ printf '%s\n' "disabling Qt pipes" >&6; }
          ;;
       *)
          as_fn_error $? "bad option --enable-qtpipes=$enable_qtpipes" "$LINENO" 5
-         ;;
-  esac
-
-  # Check whether --enable-cocoa was given.
-if test ${enable_cocoa+y}
-then :
-  enableval=$enable_cocoa;
-else case e in #(
-  e) enable_cocoa="no" ;;
-esac
-fi
-
-  case "$enable_cocoa" in
-      yes)
-         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling experimental Cocoa port" >&5
-printf '%s\n' "enabling experimental Cocoa port" >&6; }
-         COCOA_CFLAGS=""
-         COCOA_LDFLAGS="-framework Cocoa"
-         CONFIG_GUI="COCOA"
-         ;;
-      no)
-         { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabling experimental Cocoa port" >&5
-printf '%s\n' "disabling experimental Cocoa port" >&6; }
-         ;;
-      *)
-         as_fn_error $? "bad option --enable-cocoa=$enable_cocoa" "$LINENO" 5
          ;;
   esac
 
@@ -36337,7 +37015,7 @@ printf '%s\n' "#define X11TEXMACS 1" >>confdefs.h
 
          ;;
       COCOA)
-         CONFIG_COCOA="Cocoa"
+         CONFIG_COCOA="NS"
          CONFIG_GUI_DEFINE="AQUATEXMACS"
 
 printf '%s\n' "#define AQUATEXMACS 1" >>confdefs.h
@@ -36348,6 +37026,31 @@ printf '%s\n' "#define AQUATEXMACS 1" >>confdefs.h
          CONFIG_GUI_DEFINE="QTTEXMACS"
 
 printf '%s\n' "#define QTTEXMACS 1" >>confdefs.h
+
+         ;;
+      QTWK)
+         CONFIG_QT="Qtwk Widkit"
+         # HACK!
+         CONFIG_GUI_DEFINE="QTWKTEXMACS -DQTTEXMACS"
+
+printf '%s\n' "#define QTTEXMACS 1" >>confdefs.h
+
+
+printf '%s\n' "#define QTWKTEXMACS 1" >>confdefs.h
+
+         ;;
+      SDL)
+         CONFIG_SDL="SDL Widkit"
+         CONFIG_GUI_DEFINE="SDLTEXMACS"
+
+printf '%s\n' "#define SDLTEXMACS 1" >>confdefs.h
+
+         ;;
+      VUE)
+         CONFIG_VUE="Vue"
+         CONFIG_GUI_DEFINE="VUETEXMACS"
+
+printf '%s\n' "#define VUETEXMACS 1" >>confdefs.h
 
          ;;
   esac
@@ -36363,6 +37066,61 @@ printf '%s\n' "#define QTTEXMACS 1" >>confdefs.h
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+  CONFIG_MUPDF=""
+  case "$CONFIG_GUI" in
+    X11 | COCOA | QT | QTWK)
+      if test "$mupdf_usable" = yes; then
+        if test "x$with_mupdf" != x -a "x$with_mupdf" != xno; then
+          as_fn_error $? "--with-gui=$gui_selector cannot draw with MuPDF: configure it without --with-mupdf" "$LINENO" 5
+        fi
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: not using MuPDF with --with-gui=$gui_selector" >&5
+printf '%s\n' "not using MuPDF with --with-gui=$gui_selector" >&6; }
+      fi
+      MUPDF_CFLAGS=""
+      MUPDF_LIBS=""
+      MUPDF_CPPFLAGS=""
+      MUPDF_LDFLAGS=""
+      ;;
+    *)
+      if test "$mupdf_usable" = yes; then
+
+printf '%s\n' "#define USE_MUPDF 1" >>confdefs.h
+
+        if test "$with_mupdf" = "linked" ; then
+
+printf '%s\n' "#define LINKED_MUPDF 1" >>confdefs.h
+
+        fi
+
+printf '%s\n' "#define MUPDF_RENDERER 1" >>confdefs.h
+
+        CONFIG_MUPDF="MuPDF" # the directory Plugins/MuPDF (filesystems with case)
+      else
+        case "$CONFIG_GUI" in
+          SDL | VUE)
+            as_fn_error $? "--with-gui=$gui_selector needs MuPDF: use --with-mupdf=DIR" "$LINENO" 5 ;;
+        esac
+        # NOTE: not the libraries which were tried (-lmupdf -lmupdf-third
+        # when there is no MuPDF at all), which the link would ask for
+        MUPDF_CFLAGS=""
+        MUPDF_LIBS=""
+        MUPDF_CPPFLAGS=""
+        MUPDF_LDFLAGS=""
+      fi
+      ;;
+  esac
 
 
 
@@ -36382,11 +37140,11 @@ printf %s "checking hummus support for native pdf exports... " >&6; }
   exec 3>&6 6>/dev/null
 
   if [[ "$enableval" != no ]]
-  then if [[ $CONFIG_GUI != QT ]]
+  then if [[ $CONFIG_GUI != QT && $CONFIG_GUI != COCOA ]]
     then
   exec 6>&3
-  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabled: needs Qt" >&5
-printf '%s\n' "disabled: needs Qt" >&6; }
+  { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabled: needs Qt or Cocoa" >&5
+printf '%s\n' "disabled: needs Qt or Cocoa" >&6; }
 
     else
       ac_fn_cxx_check_header_compile "$LINENO" "zlib.h" "ac_cv_header_zlib_h" "$ac_includes_default"
@@ -37671,6 +38429,51 @@ printf '%s\n' "no code signing available yet" >&6; };;
   fi
 
 
+  # Check whether --enable-tree-sitter was given.
+if test ${enable_tree_sitter+y}
+then :
+  enableval=$enable_tree_sitter;
+else case e in #(
+  e) enable_tree_sitter="yes" ;;
+esac
+fi
+
+  if test "$enable_tree_sitter" = "no"; then
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabling tree-sitter" >&5
+printf '%s\n' "disabling tree-sitter" >&6; }
+    CONFIG_TREE_SITTER=""
+
+  else
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling tree-sitter" >&5
+printf '%s\n' "enabling tree-sitter" >&6; }
+
+printf '%s\n' "#define USE_TREE_SITTER 1" >>confdefs.h
+
+    CONFIG_TREE_SITTER="TreeSitter"
+
+  fi
+
+  # Check whether --enable-lsp was given.
+if test ${enable_lsp+y}
+then :
+  enableval=$enable_lsp;
+else case e in #(
+  e) enable_lsp="yes" ;;
+esac
+fi
+
+  if test "$enable_lsp" = "no"; then
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: disabling language servers" >&5
+printf '%s\n' "disabling language servers" >&6; }
+  else
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: enabling language servers" >&5
+printf '%s\n' "enabling language servers" >&6; }
+
+printf '%s\n' "#define USE_LSP 1" >>confdefs.h
+
+  fi
+
+
 #--------------------------------------------------------------------
 # final adjustement for Texmacs compile and run
 #--------------------------------------------------------------------
@@ -37685,6 +38488,10 @@ if [[ "0$QT_MAJOR" -ge 6 ]]; then
       if [[ "${CXX}" =~ "clang" ]]; then
         A=(${CXX// / })
         CXX="${A[0]} -std=c++17"
+      fi
+      if [[ "${OBJCXX}" =~ "clang" ]]; then
+        A=(${OBJCXX// / })
+        OBJCXX="${A[0]} -std=c++17"
       fi
     ;;
   esac

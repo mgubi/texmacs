@@ -31,11 +31,18 @@
 (define tmhtml-css? #t)
 (define tmhtml-mathjax? #f)
 (define tmhtml-mathml? #f)
+(define tmhtml-static-math? #f)
+(define tmhtml-static-cache (make-ahash-table))
+(define tmhtml-in-file? #f)
 (define tmhtml-images? #f)
+(define tmhtml-image-embed? #f)
 (define tmhtml-image-serial 0)
 (define tmhtml-image-cache (make-ahash-table))
+(define tmhtml-snippet-ids (make-ahash-table))
+(define tmhtml-static-texs (make-ahash-table))
 (define tmhtml-image-root-url (unix->url "image"))
 (define tmhtml-image-root-string "image")
+(define tmhtml-image-loose? #t)
 (define tmhtml-site-version #f)
 (define tmhtml-web-formats (list "gif" "jpg" "jpeg" "png" "bmp" "svg"))
 
@@ -49,19 +56,30 @@
 	(== (assoc-ref opts "texmacs->html:mathml") "on"))
   (set! tmhtml-images?
 	(== (assoc-ref opts "texmacs->html:images") "on"))
+  (set! tmhtml-image-embed?
+	(== (assoc-ref opts "texmacs->html:image-embed") "on"))
+  (set! tmhtml-static-math?
+	(== (assoc-ref opts "texmacs->html:static-math") "on"))
+  ;; MathML only when it is the format of the formulas, for the doctype and
+  ;; the suffix of the links: an older preference may remain on with another
+  (when (or tmhtml-static-math? tmhtml-mathjax?)
+    (set! tmhtml-mathml? #f))
+  (set! tmhtml-static-cache (make-ahash-table))
+  (set! tmhtml-in-file? #f)
+  (when tmhtml-static-math? (html-math-defs))
   (set! tmhtml-image-cache (make-ahash-table))
-  (let* ((suffix (url-suffix current-save-target))
-	 (n (+ (string-length suffix) 1)))
-    (if (in? suffix '("html" "xhtml" "htm"))
-	(begin
-	  (set! tmhtml-image-serial 0)
-	  (set! tmhtml-image-root-url (url-unglue current-save-target n))
-	  (set! tmhtml-image-root-string
-		(url->unix (url-tail tmhtml-image-root-url))))
-	(begin
-	  (set! tmhtml-image-serial 0)
-	  (set! tmhtml-image-root-url (unix->url "image"))
-	  (set! tmhtml-image-root-string "image")))))
+  (set! tmhtml-snippet-ids (make-ahash-table))
+  (set! tmhtml-static-texs (make-ahash-table))
+  (set! tmhtml-image-serial 0)
+  (set! tmhtml-image-loose? (url-none? current-save-target))
+  (if tmhtml-image-loose?
+      (begin
+	(set! tmhtml-image-root-url (unix->url "image"))
+	(set! tmhtml-image-root-string "image"))
+      (begin
+	(set! tmhtml-image-root-url (url-drop-suffix current-save-target))
+	(set! tmhtml-image-root-string
+	      (url->unix (url-tail tmhtml-image-root-url))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Empty handler and strings
@@ -151,6 +169,7 @@
           "padding-right: 0.75em; font-weight: bold; } "
           "dd { margin-left: 2.75em; padding-bottom: 0.25em; } "
           "dd p { padding-top: 0em; } "
+          "dd div:where(.tmhtml-p) { padding-top: 0em; } "
 	  ".subsup { display: inline; vertical-align: -0.2em } "
 	  ".subsup td { padding: 0px; text-align: left} "
 	  ".fraction { display: inline; vertical-align: -0.8em } "
@@ -158,8 +177,13 @@
 	  ".wide { position: relative; margin-left: -0.4em } "
 	  ".accent { position: relative; margin-left: -0.4em; top: -0.1em } "
 	  ".title-block { width: 100%; text-align: center } "
+	  ;; div:where(.tmhtml-p) ranks like a p (see par-div-with-class)
+	  "div:where(.tmhtml-p) { margin-top: 1em; margin-bottom: 1em } "
 	  ".title-block p { margin: 0px } "
+	  ".title-block div:where(.tmhtml-p) { margin: 0px } "
 	  ".compact-block p { margin-top: 0px; margin-bottom: 0px } "
+	  ".compact-block div:where(.tmhtml-p)"
+	  " { margin-top: 0px; margin-bottom: 0px } "
 	  ".left-tab { text-align: left } "
 	  ".center-tab { text-align: center } "
           ".balloon-anchor { border-bottom: 1px dotted #000000; outline: none;"
@@ -200,6 +224,7 @@
     (with-extract-sub w var post)))
 
 (define (tmhtml-file l)
+  (set! tmhtml-in-file? #t)
   ;; This handler is special:
   ;; Since !file is a special node used only at the top of trees
   ;; it produces a single node, and not a nodeset like other handlers.
@@ -268,7 +293,13 @@
           (with script `(h:script (@ (language "javascript")
                                      (defer "<implicit>")) ,code)
             (set! xhead (append xhead (list script))))))
-    (if tmhtml-mathjax?
+    (if tmhtml-static-math?
+	(with style `(h:style (@ (type "text/css"))
+		      ,(string-append ".tm-src { " tmhtml-static-hidden " } "
+                                      ".tm-math { " tmhtml-static-math " } "
+                                      ".tm-tex { " tmhtml-static-text " }"))
+	  (set! xhead (append xhead (list style)))))
+    (if (and tmhtml-mathjax? (not tmhtml-static-math?))
 	(let* ((site "https://cdn.jsdelivr.net/")
                (loc "npm/mathjax@3/es5/tex-mml-chtml.js")
                (src (string-append site loc))
@@ -289,7 +320,7 @@
 		  (content ,(string-append "TeXmacs " (texmacs-version)))))
        ,css
        ,@xhead)
-      (h:body ,@body))))
+      (h:body ,@(tmhtml-static-defs) ,@body))))
 
 (define (tmhtml-finalize-document top)
   ;; @top must be a node produced by tmhtml-file
@@ -329,10 +360,22 @@
       (tmhtml (list (car x) (list 'document (cadr x))))
       (tmhtml x)))
 
-(define (tmhtml-compute-max-vspace l after?)
+;; How deep the conversion looks into the <with>, <concat> and <surround>
+;; below a paragraph or a block, for the vertical spaces of the paragraph
+;; and for the body of the block (blockify). The conversion looks at each
+;; paragraph and block of a nesting, and all the levels below each of them
+;; made the HTML export of a nesting 1000 deep take minutes. A <vspace>
+;; deeper in a block nesting is that of the inner block; deeper in inline
+;; markup, it is lost
+(define tmhtml-scan-depth 64)
+
+;; The space before (or after) a paragraph is that of the <vspace*> (or
+;; <vspace>) in its <concat> and <with> descendants
+
+(define (tmhtml-compute-max-vspace l after? depth)
   (and (nnull? l)
-    (with s1 (tmhtml-compute-vspace (car l) after?)
-      (with s2 (tmhtml-compute-max-vspace (cdr l) after?)
+    (with s1 (tmhtml-compute-vspace (car l) after? depth)
+      (with s2 (tmhtml-compute-max-vspace (cdr l) after? depth)
 	(cond ((not s1) s2)
 	      ((not s2) s1)
 	      (else
@@ -343,16 +386,18 @@
 			s1 ;; FIXME: do something more subtle here
 			)))))))))
 
-(define (tmhtml-compute-vspace x after?)
-  (cond ((and (not after?) (func? x 'vspace* 1)) (tmhtml-force-string (cadr x)))
-	((and after? (func? x 'vspace 1)) (tmhtml-force-string (cadr x)))
-	;;((and (not after?) (func? x 'document)) (tmhtml-compute-vspace (cadr x) #f))
-	;;((and after? (func? x 'document)) (tmhtml-compute-vspace (cAr x) #t))
-	((func? x 'concat) (tmhtml-compute-max-vspace (cdr x) after?))
-	((func? x 'with) (tmhtml-compute-vspace (cAr x) after?))
-	;;((func? x 'surround) (tmhtml-compute-max-vspace (cDdr x) after?))
-	;;((func? x 'surround) (tmhtml-compute-max-vspace (cdr x) after?))
-	(else #f)))
+(define (tmhtml-compute-vspace x after? . opt-depth)
+  (with depth (if (null? opt-depth) tmhtml-scan-depth (car opt-depth))
+    (cond ((and (not after?) (func? x 'vspace* 1)) (tmhtml-force-string (cadr x)))
+	  ((and after? (func? x 'vspace 1)) (tmhtml-force-string (cadr x)))
+	  ((<= depth 0) #f)
+	  ;;((and (not after?) (func? x 'document)) (tmhtml-compute-vspace (cadr x) #f))
+	  ;;((and after? (func? x 'document)) (tmhtml-compute-vspace (cAr x) #t))
+	  ((func? x 'concat) (tmhtml-compute-max-vspace (cdr x) after? (- depth 1)))
+	  ((func? x 'with) (tmhtml-compute-vspace (cAr x) after? (- depth 1)))
+	  ;;((func? x 'surround) (tmhtml-compute-max-vspace (cDdr x) after?))
+	  ;;((func? x 'surround) (tmhtml-compute-max-vspace (cdr x) after?))
+	  (else #f))))
 
 (define (tmhtml-div-merged-attrs x1 x2)
   (let* ((c1 (sxml-attr x1 'class))
@@ -395,15 +440,43 @@
             (cons `(h:div (@ (style "display: inline")) ,@s) r)))))
 
 (define (as-block x)
+  ;; A <p> may only contain phrasing content: a paragraph with a block in
+  ;; it (an inline table on a line of text, a <div>...) is a <div>, the runs
+  ;; of inline items between its blocks in inline <div>. It stayed a <p>,
+  ;; which a browser closed before the block, leaving an empty <p> after
+  ;; it (#903)
   ;;(display* "--- " x "\n")
   (cond ((func? x 'h:div) (tmhtml-simplify-div x))
-        ((and (func? x 'h:p)
-              (not (forall? (negate xhtml-block?) (sxml-content x)))
-              (not (forall? xhtml-block? (sxml-content x))))
+        ((and (func? x 'h:p) (exists? xhtml-block? (sxml-content x)))
          (let* ((a (sxml-attr-list x))
-                (m (mixed-block (sxml-content x))))
-           (if (null? a) `(h:p ,@m) `(h:p (@ ,@a) ,@m))))
+                (c (sxml-content x))
+                (m (if (forall? xhtml-block? c) c (mixed-block c))))
+           (par-div-with-class
+            (tmhtml-simplify-div
+             (if (null? a) `(h:div ,@m) `(h:div (@ ,@a) ,@m))))))
         (else x)))
+
+;; The <div> of a paragraph has the class tmhtml-p, which gives it the
+;; margins of a <p> in the CSS of the export, also in the blocks where a
+;; <p> has none (.compact-block...): without them, a line with a table was
+;; closer to the paragraphs around it (#903). The vertical spaces of the
+;; paragraph are in its style, which wins over the class. The CSS selects
+;; it as div:where(.tmhtml-p), which ranks like p against the other rules
+;; (those of the stylesheets which style p, the classes of the div), also in
+;; web/css (#929)
+(define (par-div-with-class x)
+  (let* ((c (sxml-attr x 'class))
+         (other (list-filter (sxml-attr-list x)
+                             (lambda (a) (not (func? a 'class))))))
+    (if (par-div? x) x
+        `(h:div (@ (class ,(if c (string-append c " tmhtml-p") "tmhtml-p"))
+                   ,@other)
+                ,@(sxml-content x)))))
+
+(define (par-div? x)
+  (and (func? x 'h:div)
+       (and-with c (sxml-attr x 'class)
+         (in? "tmhtml-p" (string-tokenize-by-char c #\space)))))
 
 (define (force-block? x)
   (or (and (tm-in? x '(h:p h:div h:center h:pre h:h1 h:h2 h:h3 h:h4
@@ -415,44 +488,95 @@
       (and (tm-in? x '(h:i h:b h:u h:var h:font h:class))
            ;; FIXME: we should really restructure this kind of Html output
            ;; such that these tags never contain block content
-           (exists? force-block? (sxml-content x)))))
+           (inline-with-block? x))))
+
+;; Whether inline markup (<font>, <b>...) contains a block is asked at each
+;; level of a nesting of such markup around a block, and the answer went
+;; down all the levels below: the export of (document (with "color" "red"
+;; t)) 2000 deep took 6 s, quadratic in its depth. The answers are kept for
+;; the conversion (tmhtml-root), by node (eq?): a node is never changed
+(define tmhtml-block-memo #f)
+(define tmhtml-hashq? (defined? 'hashq-ref))
+
+(define (make-block-memo)
+  (if tmhtml-hashq? (make-hash-table 64) (make-hash-table 64 eq?)))
+
+(define (inline-with-block? x)
+  (if (not tmhtml-block-memo)
+      (exists? force-block? (sxml-content x))
+      (let ((m (if tmhtml-hashq?
+                   (hashq-ref tmhtml-block-memo x #f)
+                   (hash-table-ref tmhtml-block-memo x))))
+        (if m (eq? m 'yes)
+            (let ((r (exists? force-block? (sxml-content x))))
+              (if tmhtml-hashq?
+                  (hashq-set! tmhtml-block-memo x (if r 'yes 'no))
+                  (hash-table-set! tmhtml-block-memo x (if r 'yes 'no)))
+              r)))))
+
+(define (split-blocks sl)
+  ;; The items @sl of a paragraph cut at its blocks: each block, and each
+  ;; run of items between them in a paragraph of its own
+  (let loop ((sl sl) (run '()) (acc '()))
+    (cond ((null? sl)
+           (reverse (if (null? run) acc (cons `(h:p ,@(reverse run)) acc))))
+          ((force-block? (car sl))
+           (loop (cdr sl) '()
+                 (cons (car sl)
+                       (if (null? run) acc
+                           (cons `(h:p ,@(reverse run)) acc)))))
+          (else (loop (cdr sl) (cons (car sl) run) acc)))))
 
 (define (as-blocks l)
+  ;; One pass over the items of each paragraph: cutting them one block at
+  ;; a time made the export of nested documents cubic in their depth
   (cond ((null? l) l)
         ((and (func? (car l) 'h:p) (list-find (cdar l) force-block?))
-         (let* ((sl (cdar l))
-                (i  (list-find-index sl force-block?))
-                (l1 (sublist sl 0 i))
-                (x2 (list-ref sl i))
-                (l2 (sublist sl (+ i 1) (length sl)))
-                (h  (if (null? l1) (list x2) (list `(h:p ,@l1) x2)))
-                (t  (if (null? l2) (cdr l) (cons `(h:p ,@l2) (cdr l)))))
-           (append (map as-block h) (as-blocks t))))
+         (append (map as-block (split-blocks (cdar l)))
+                 (as-blocks (cdr l))))
         (else (cons (as-block (car l))
                     (as-blocks (cdr l))))))
 
 (define (add-style-attr x s1 s2)
+  ;; the block @x with the margins @s1 (top) and @s2 (bottom). A <p> (or
+  ;; the <div> of a paragraph, #903) which has a style (the margins of a paragraph of a nested document, which
+  ;; gets those of the outer paragraph too) takes them in its style, as
+  ;; tmhtml-simplify-div merges a <div> with the <div> in it: a margin of
+  ;; both is the larger one, as their margins collapse in a browser. It
+  ;; was put in a <div> in the <p> with its attributes as the first child,
+  ;; which made the export fail
   (with s (or (and s1 s2 (string-append s1 "; " s2)) s1 s2)
     (cond ((not s) x)
           ((and (xhtml-block? x) (null? (sxml-attr-list x)))
            `(,(car x) (@ (style ,s)) ,@(cdr x)))
           ((and (xhtml-block? x) (not (sxml-attr x 'style)))
            `(,(car x) (@ (style ,s) ,@(sxml-attr-list x)) ,@(sxml-content x)))
-          ((func? x 'h:p)
-           `(h:p (@ (style ,s)) (h:div ,(cdr x))))
+          ((or (func? x 'h:p) (par-div? x))
+           (let* ((old (sxml-attr x 'style))
+                  (other (list-filter (sxml-attr-list x)
+                                      (lambda (a) (not (func? a 'style))))))
+             `(,(car x) (@ (style ,(css-merge-styles old s)) ,@other)
+                        ,@(sxml-content x))))
           (else `(h:div (@ (style ,s)) ,x)))))
 
-(define (tmhtml-p x)
-  (let* ((body (tmhtml-document-elem x))
-         (bl (as-blocks (list `(h:p ,@body))))
-	 (l1 (tmhtml-compute-vspace x #f))
+(define (tmhtml-margins x)
+  ;; the styles of the margins of the paragraph @x: its vertical spaces
+  (let* ((l1 (tmhtml-compute-vspace x #f))
 	 (l2 (tmhtml-compute-vspace x #t))
 	 (h1 (and l1 (tmlength->htmllength l1 #t)))
-	 (h2 (and l2 (tmlength->htmllength l2 #t)))
-	 (s1 (and h1 (string-append "margin-top: " h1)))
-	 (s2 (and h2 (string-append "margin-bottom: " h2))))
-    ;;(display* "  <<<<< " body "\n")
-    ;;(display* "  >>>>> " bl "\n")
+	 (h2 (and l2 (tmlength->htmllength l2 #t))))
+    (cons (and h1 (string-append "margin-top: " h1))
+          (and h2 (string-append "margin-bottom: " h2)))))
+
+(define (tmhtml-p x)
+  (tmhtml-p-blocks x (tmhtml-document-elem x)))
+
+(define (tmhtml-p-blocks x body)
+  ;; the blocks of the paragraph @x, whose HTML is @body
+  (let* ((bl (as-blocks (list `(h:p ,@body))))
+         (m (tmhtml-margins x))
+         (s1 (car m))
+         (s2 (cdr m)))
     (cond ((null? bl) bl)
           ((null? (cdr bl)) (list (add-style-attr (car bl) s1 s2)))
           (else (append (list (add-style-attr (car bl) s1 #f))
@@ -466,11 +590,272 @@
 	  (list-concatenate
 	   ((cut list-intersperse <> '("\n"))
 	    (map tmhtml l)))))
-	(else
-          (with pars (map tmhtml-p l)
-            ;;(display* "===== Got  " l "\n")
-            ;;(display* "----- Post " (apply append pars) "\n\n")
-            (apply append pars)))))
+	(else (reverse (car (tmhtml-pars l '() #f))))))
+
+;; A paragraph which is a document is converted as a paragraph (tmhtml-p):
+;; the blocks of its paragraphs are made blocks again (as-blocks). In a
+;; nesting of documents, the blocks of the inner paragraphs were made
+;; blocks again at each level, and copied by append, which made the export
+;; quadratic in the depth (cubic with the old as-blocks). The blocks of the
+;; paragraphs of a nesting are now put on one list, once. A block is stable
+;; when it is a block which as-block leaves as it is: as-blocks leaves a
+;; list of stable blocks as it is, and applies as-block to each block of a
+;; list of blocks. So at each level, as-blocks only changes the blocks
+;; which are not stable yet (a <div> which as-block merges with the <div>
+;; in it, one level at a time) and the items which are not blocks. The
+;; same holds for a paragraph which is a <concat> with documents among its
+;; items (tmhtml-concat-document)
+
+(define (stable-block? x)
+  (and (force-block? x) (eq? (as-block x) x)))
+
+(define (push-blocks l acc unstable)
+  ;; the blocks @l pushed on @acc: (acc unstable bottom), with the cells of
+  ;; those which are not stable added to @unstable, and the cell of the
+  ;; first one (#f if @l is empty)
+  (let loop ((l l) (acc acc) (unstable unstable) (bottom #f))
+    (if (null? l) (list acc unstable bottom)
+        (with acc2 (cons (car l) acc)
+          (loop (cdr l) acc2
+                (if (stable-block? (car l)) unstable (cons acc2 unstable))
+                (or bottom acc2))))))
+
+(define (full-document? x)
+  (and (func? x 'document) (nnull? (cdr x))))
+
+(define (tmhtml-pars l acc nested?)
+  ;; the blocks of the paragraphs @l, in reverse order, on @acc: a list
+  ;; (acc unstable bottom), with (when @nested?) the cells of the blocks
+  ;; which are not stable, in the order of acc, and the cell of the first
+  ;; block, below the others (#f if there is none)
+  (let loop ((l l) (acc acc) (unstable '()) (bottom #f))
+    (if (null? l) (list acc unstable bottom)
+        (let* ((x (car l))
+               (r (cond ((and (full-document? x)
+                              (not (ahash-ref tmhtml-env :math)))
+                         (tmhtml-nested-document x acc))
+                        ((tmhtml-concat-document? x)
+                         (tmhtml-concat-document x acc))
+                        (nested? (push-blocks (tmhtml-p x) acc '()))
+                        (else (list (reverse-onto (tmhtml-p x) acc) '() #f)))))
+          (loop (cdr l) (car r)
+                (if nested? (append (cadr r) unstable) '())
+                (or bottom (caddr r)))))))
+
+(define (reverse-onto l acc)
+  (if (null? l) acc (reverse-onto (cdr l) (cons (car l) acc))))
+
+(define (as-blocks-cells! u bottom)
+  ;; As-blocks of a list of blocks, in place. @u are the cells of the
+  ;; blocks which are not stable, in the order of the list (the cells are
+  ;; those of this conversion, shared with nothing else), and @bottom is
+  ;; the cell of the first block. As-blocks applies as-block to each block,
+  ;; which leaves the stable ones as they are, and to the paragraph of each
+  ;; run of items which are not blocks; these items are not stable: the
+  ;; runs are runs of cells of @u, each replaced by its first cell in @u.
+  ;; Returns (keep . bottom): the cells of the blocks which are not stable,
+  ;; in reverse order (the first block first), and the cell of the first
+  ;; block
+  (let loop ((u u) (keep '()) (bottom bottom))
+    (cond ((null? u) (cons keep bottom))
+          ((force-block? (caar u))
+           (set-car! (car u) (as-block (caar u)))
+           (loop (cdr u)
+                 (if (stable-block? (caar u)) keep (cons (car u) keep))
+                 bottom))
+          (else
+           (let run ((v (cdr u)) (last (car u)) (items (list (caar u))))
+             (if (and (pair? v) (eq? (cdr last) (car v))
+                      (not (force-block? (caar v))))
+                 (run (cdr v) (car v) (cons (caar v) items))
+                 (with c (car u)
+                   (set-car! c (as-block `(h:p ,@items)))
+                   (set-cdr! c (cdr last))
+                   (loop v (if (stable-block? (car c)) keep (cons c keep))
+                         (if (eq? last bottom) c bottom)))))))))
+
+(define (tmhtml-nested-document x acc)
+  ;; the blocks of the paragraph @x, a document, as (tmhtml-p x) makes
+  ;; them, in reverse order on @acc, as tmhtml-pars. (tmhtml-p of a
+  ;; document adds no margins: tmhtml-compute-vspace of a document is #f)
+  (let* ((r (tmhtml-pars (cdr x) acc #t))
+         (k (as-blocks-cells! (cadr r) (caddr r))))
+    (list (car r) (reverse (car k)) (cdr k))))
+
+;; A paragraph which is a <concat> with documents among its items, such as
+;; (concat "a" (document t)), is converted by tmhtml-p: the HTML of its
+;; items, which includes the blocks of the documents, goes through
+;; tmhtml-concat (glued labels, merged strings...) and as-blocks; in a
+;; nesting, the blocks of the inner levels were copied and looked at again
+;; at each level, and the export of 2000 levels took 6 to 20 s, quadratic
+;; in the depth. The blocks of the documents are now pushed on the blocks
+;; of the nesting once, as for nested documents. Tmhtml-concat only looks
+;; at the first and the last block of a document, beside the other items:
+;; a label before a table or after it is glued to it, and the first
+;; element which is not a label may be a heading. It is applied to the
+;; HTML of the other items, with a mark in place of the blocks of each
+;; document, which is no label, table, heading or string. When the first
+;; or the last block of a document would matter there, the paragraph is
+;; converted as before, from the blocks of its documents
+
+(define (tmhtml-concat-document? x)
+  (and (func? x 'concat)
+       (not (ahash-ref tmhtml-env :math))
+       (list-any full-document? (concat-items (cdr x)))))
+
+(define (tmhtml-concat-document x acc)
+  ;; the blocks of the paragraph @x, a <concat> with documents among its
+  ;; items, as (tmhtml-p x) makes them, in reverse order on @acc, as
+  ;; tmhtml-pars
+  (with l (tmconcat-simplify-tabs
+           (tmhtml-glue-scripts (concat-items (cdr x))))
+    (if (list-any (cut func? <> 'htab) l)
+        ;; the line is cut at its tabs (tmconcat-structure-tabs)
+        (push-blocks (tmhtml-p x) acc '())
+        (let loop ((l l) (top acc) (seg '()) (docs '()))
+          ;; @seg: the HTML of the items since the last document (reversed);
+          ;; @docs: for each document (the last first), the HTML of the
+          ;; items before it, the cell for that HTML below its blocks (if
+          ;; there is any), its mark, the cells of its last and first
+          ;; blocks, and the cells of its blocks which are not stable
+          (cond ((null? l)
+                 (concat-document-blocks x acc top (reverse seg)
+                                         (reverse docs)))
+                ((full-document? (car l))
+                 (let* ((s (reverse seg))
+                        (place (and (pair? s) (cons #f top)))
+                        (r (tmhtml-pars (cdar l) (or place top) #t)))
+                   (loop (cdr l) (car r) '()
+                         (cons (list s place (list 'tmhtml-document-mark)
+                                     (car r) (caddr r) (cadr r))
+                               docs))))
+                (else
+                 ;; (the HTML bound before the call of loop: under s7, a
+                 ;; call of loop whose argument converts a document in
+                 ;; inline markup, which comes back here, saw the @x and
+                 ;; @acc of that inner call, audit 1 of #896)
+                 (with h (tmhtml (car l))
+                   (loop (cdr l) top (reverse-onto h seg) docs))))))))
+
+(define (doc-seg d) (car d))
+(define (doc-place d) (cadr d))
+(define (doc-mark d) (caddr d))
+(define (doc-top d) (cadddr d))
+(define (doc-bottom d) (list-ref d 4))
+(define (doc-unstable d) (list-ref d 5))
+
+(define (concat-document-exact? h docs)
+  ;; does tmhtml-concat of the HTML @h, with the marks of the documents
+  ;; @docs, treat each mark as the blocks of its document?
+  (let ((labels? (list-any sxhtml-label? h))
+        (d1 (car docs)))
+    (and
+     ;; the first element which is not a label is no heading
+     (not (and labels? (forall? sxhtml-label? (doc-seg d1))
+               (sxhtml-heading? (car (doc-bottom d1)))))
+     ;; no label before or after a table
+     (let loop ((h h) (prev #f) (docs docs))
+       (cond ((null? h) #t)
+             ((and (pair? docs) (eq? (car h) (doc-mark (car docs))))
+              (let ((d (car docs)))
+                (and (not (and prev (sxhtml-label? prev)
+                               (sxhtml-table? (car (doc-bottom d)))))
+                     (not (and (pair? (cdr h)) (sxhtml-label? (cadr h))
+                               (sxhtml-table? (car (doc-top d)))))
+                     (loop (cdr h) (car h) (cdr docs)))))
+             (else (loop (cdr h) (car h) docs))))
+     ;; not one block alone (which may be a tab, made inline)
+     (not (and (null? (cdr h)) (eq? (doc-top d1) (doc-bottom d1)))))))
+
+(define (doc-blocks d)
+  ;; the blocks of the document @d, from its cells
+  (let loop ((c (doc-top d)) (r '()))
+    (if (eq? c (doc-bottom d)) (cons (car c) r)
+        (loop (cdr c) (cons (car c) r)))))
+
+(define (split-at-marks l docs)
+  ;; the items of @l between the marks of @docs, or #f
+  (let loop ((l l) (docs docs) (seg '()) (r '()))
+    (cond ((null? l)
+           (and (null? docs) (reverse (cons (reverse seg) r))))
+          ((and (pair? docs) (eq? (car l) (doc-mark (car docs))))
+           (loop (cdr l) (cdr docs) '() (cons (reverse seg) r)))
+          (else (loop (cdr l) docs (cons (car l) seg) r)))))
+
+(define (fill-place! place items)
+  ;; the cell @place made the cells of @items (the last one in @place),
+  ;; above the cells below it; returns the cells, the last item first
+  (let loop ((l items) (below (cdr place)) (cells '()))
+    (if (null? (cdr l))
+        (begin
+          (set-car! place (car l))
+          (set-cdr! place below)
+          (cons place cells))
+        (with c (cons (car l) below)
+          (loop (cdr l) c (cons c cells))))))
+
+(define (concat-document-blocks x acc top last-seg docs)
+  ;; the end of tmhtml-concat-document: @acc is the list below the blocks
+  ;; of @x, @top the list of its blocks, @last-seg the HTML of its items
+  ;; after its last document, and @docs as there
+  (let* ((h (append (append-map (lambda (d)
+                                  (append (doc-seg d) (list (doc-mark d))))
+                                docs)
+                    last-seg))
+         (segs (and (concat-document-exact? h docs)
+                    (split-at-marks (tmhtml-concat-post h) docs))))
+    (if (not segs)
+        (push-blocks
+         (tmhtml-p-blocks
+          x (tmhtml-concat-post
+             (append (append-map (lambda (d)
+                                   (append (doc-seg d) (doc-blocks d)))
+                                 docs)
+                     last-seg)))
+         acc '())
+        (let loop ((docs docs) (segs segs) (u '()) (bottom #f))
+          (if (pair? docs)
+              (let* ((d (car docs))
+                     (place (doc-place d))
+                     (cells (cond ((not place) '())
+                                  ((null? (car segs))
+                                   ;; no HTML before the document
+                                   (set-cdr! (doc-bottom d) (cdr place))
+                                   '())
+                                  (else (fill-place! place (car segs)))))
+                     (u2 (append (doc-unstable d)
+                                 (list-filter cells
+                                              (lambda (c)
+                                                (not (stable-block? (car c)))))
+                                 u)))
+                (loop (cdr docs) (cdr segs) u2
+                      (or bottom (and (pair? cells) (cAr cells))
+                          (doc-bottom d))))
+              (let* ((r (push-blocks (car segs) top '()))
+                     (k (as-blocks-cells! (append (cadr r) u) bottom)))
+                (concat-document-margins x (car r) (car k) (cdr k))))))))
+
+(define (concat-document-margins x top keep bottom)
+  ;; the margins of the paragraph @x on its first and its last block, the
+  ;; cells @bottom and @top; @keep are the cells of its blocks which are
+  ;; not stable, the first block first. Returns (top unstable bottom)
+  (let* ((m (tmhtml-margins x))
+         (s1 (car m))
+         (s2 (cdr m)))
+    (when (or s1 s2)
+      (if (eq? top bottom)
+          (set-car! top (add-style-attr (car top) s1 s2))
+          (begin
+            (set-car! bottom (add-style-attr (car bottom) s1 #f))
+            (set-car! top (add-style-attr (car top) #f s2)))))
+    (let* ((k1 (if (or (stable-block? (car bottom))
+                       (and (pair? keep) (eq? (car keep) bottom)))
+                   keep (cons bottom keep)))
+           (k2 (reverse k1))
+           (k3 (if (or (stable-block? (car top))
+                       (and (pair? k2) (eq? (car k2) top)))
+                   k2 (cons top k2))))
+      (list top k3 bottom))))
 
 (define (tmhtml-paragraph l)
   (let rec ((l l))
@@ -544,11 +929,15 @@
 	((func? x 'with) (block-document? (cAr x)))
 	(else #f)))
 
-(define (blockify x)
-  (cond ((func? x 'document) x)
-	((or (func? x 'surround 3) (func? x 'with))
-	 (rcons (cDr x) (blockify (cAr x))))
-	(else `(document ,x))))
+(define (blockify x . opt-depth)
+  ;; @x with its body in a <document>, below its <surround> and <with>,
+  ;; down to tmhtml-scan-depth levels (a <with> of a block in a nesting is
+  ;; made a block at each level, by tmhtml-with-block)
+  (with depth (if (null? opt-depth) tmhtml-scan-depth (car opt-depth))
+    (cond ((func? x 'document) x)
+	  ((and (or (func? x 'surround 3) (func? x 'with)) (> depth 0))
+	   (rcons (cDr x) (blockify (cAr x) (- depth 1))))
+	  (else `(document ,x)))))
 
 (define (tmhtml-surround l)
   (let* ((r1 `(surround ,@l))
@@ -615,21 +1004,38 @@
 	  (else (cons x knil))))
   (list-fold-right glue-label-to-table '() l))
 
+(define (concat-items l)
+  ;; the items of a <concat>, those of the <concat> among them included: a
+  ;; tab in an inner <concat> is a tab of the line (#883)
+  (if (not (list-any (cut func? <> 'concat) l)) l
+      (let loop ((l l) (stack '()) (r '()))
+        (cond ((pair? l)
+               (if (func? (car l) 'concat)
+                   (loop (cdar l) (cons (cdr l) stack) r)
+                   (loop (cdr l) stack (cons (car l) r))))
+              ((pair? stack) (loop (car stack) (cdr stack) r))
+              (else (reverse r))))))
+
 (define (tmhtml-concat l)
-  (set! l (tmhtml-glue-scripts l))
+  (set! l (tmhtml-glue-scripts (concat-items l)))
   ;;(display* "l << " l "\n")
   (set! l (tmconcat-structure-tabs l))
   ;;(display* "l >> " l "\n")
-  (tmhtml-post-simplify-nodes
-   (let ((l (tmhtml-list l)))
-     (cond ((null? l) '())
-	   ((string? (car l)) l)
-	   ((heading? l) (tmhtml-post-heading l))
-	   ((list-any sxhtml-table? l) (tmhtml-post-table l))
-	   ((and (null? (cdr l)) (pair? (car l))
-		 (== (caar l) 'h:div) (== (cadar l) '(@ (class "left-tab"))))
-	    (cddar l))
-	   (else l)))))
+  (tmhtml-concat-post (tmhtml-list l)))
+
+(define (tmhtml-concat-post l)
+  ;; the HTML @l of the items of a <concat>, labels glued to the headings
+  ;; and tables, strings merged, and punctuation bound to static formulas
+  (tmhtml-static-bind-punctuation
+   (tmhtml-post-simplify-nodes
+    (cond ((null? l) '())
+          ((string? (car l)) l)
+          ((heading? l) (tmhtml-post-heading l))
+          ((list-any sxhtml-table? l) (tmhtml-post-table l))
+          ((and (null? (cdr l)) (pair? (car l))
+                (== (caar l) 'h:div) (== (cadar l) '(@ (class "left-tab"))))
+           (cddar l))
+          (else l)))))
 
 (define (tmhtml-align-left l)
   (with r (tmhtml-concat l)
@@ -666,6 +1072,14 @@
 ;; Formatting text
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(define (tmhtml-error l)
+  ;; an error in the document, red as on the screen: a part nested too
+  ;; deep, cut by the reader of .tm files or when a list of Scheme is made
+  ;; into a tree, "nesting too deep" (#813); it was left out
+  (if (and (= (length l) 1) (string? (car l)))
+      (tmhtml `(with "color" "red" ,(car l)))
+      '()))
+
 (define (tmhtml-hidden l)
   ;; FIXME: distinguish inline and block?
   (with r (tmhtml (car l))
@@ -680,6 +1094,11 @@
   (with len (tmlength->htmllength (if (list-1? l) (car l) (cadr l)) #t)
     (if (not len) '()
 	`((h:span (@ (style ,(string-append "margin-left: " len))))))))
+
+(define (tmhtml-htab l)
+  ;; a tab which does not cut a line: a space of its length (the second
+  ;; argument is "first", "last" or a weight, #883)
+  (tmhtml-hspace (list (car l))))
 
 (define (tmhtml-vspace l)
   '())
@@ -816,7 +1235,83 @@
 ;; Color conversions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define (tmcolor->htmlcolor x)
+;; A value which goes into a style attribute cannot end its declaration or
+;; call a script: only the characters of colors and lengths are kept, and
+;; url(, expression( and the like are refused.
+(tm-define (tmhtml-css-safe s fallback)
+  (let ((low (string-downcase s)))
+    (if (and (null? (filter (lambda (c) (not (or (char-alphabetic? c)
+                                                 (char-numeric? c)
+                                                 (in? c '(#\space #\# #\( #\)
+                                                          #\, #\. #\% #\+
+                                                          #\- #\/ #\_)))))
+                            (string->list s)))
+             (not (string-occurs? "url(" low))
+             (not (string-occurs? "expression" low))
+             (not (string-occurs? "javascript" low)))
+        s
+        fallback)))
+
+;; The address of a link or of an image: javascript:, vbscript: and data:
+;; (but data:image/png, jpeg, gif and webp for an image) are not followed.
+;; The scheme is read as a browser reads it, without spaces and controls,
+;; with the entities for the colon and the other ones removed.
+;; only ASCII matters for the scheme of an address (integer->char fails above
+;; 255 on Guile 1.8): any other code point is a placeholder, removed later
+(define (tmhtml-entity-char n)
+  (if (and (> n 32) (< n 127)) (integer->char n) #\space))
+
+(define (tmhtml-url-normalize u)
+  ;; &#106; &#x6A; (leading zeros, the ; is optional) and the names colon, Tab
+  ;; and NewLine are decoded as a browser does before the scheme is read
+  (let ((n (string-length u)))
+    (define (digits i hex?)
+      (let loop ((j i))
+        (if (and (< j n)
+                 (let ((c (char-downcase (string-ref u j))))
+                   (or (char-numeric? c)
+                       (and hex? (string-index "abcdef" c)))))
+            (loop (+ j 1))
+            j)))
+    (let loop ((i 0) (acc '()))
+      (if (>= i n)
+          (string-downcase (apply string-append (reverse acc)))
+          (let ((c (string-ref u i)))
+            (cond ((and (== c #\&) (< (+ i 1) n) (== (string-ref u (+ i 1)) #\#))
+                   (let* ((hex? (and (< (+ i 2) n)
+                                     (in? (string-ref u (+ i 2)) '(#\x #\X))))
+                          (start (if hex? (+ i 3) (+ i 2)))
+                          (end (digits start hex?)))
+                     (if (= end start)
+                         (loop (+ i 1) (cons "&" acc))
+                         (let* ((code (string->number (substring u start end)
+                                                      (if hex? 16 10)))
+                                (next (if (and (< end n) (== (string-ref u end) #\;))
+                                          (+ end 1) end)))
+                           (loop next (cons (if (or (<= code 32) (== code 127)) ""
+                                                 (string (tmhtml-entity-char code)))
+                                            acc))))))
+                  ((and (== c #\&) (htmlout-entity-end u i))
+                   (let* ((e (htmlout-entity-end u i))
+                          (name (string-downcase (substring u (+ i 1) e))))
+                     (loop (+ e 1) (cons (if (== name "colon") ":" "") acc))))
+                  ((or (<= (char->integer c) 32) (== (char->integer c) 127))
+                   (loop (+ i 1) acc))
+                  (else (loop (+ i 1) (cons (string c) acc)))))))))
+
+(tm-define (tmhtml-safe-url u . image?)
+  (let ((n (tmhtml-url-normalize u)))
+    (if (or (string-starts? n "javascript:") (string-starts? n "vbscript:")
+            (and (string-starts? n "data:")
+                 (not (and (list>0? image?) (car image?)
+                           (or (string-starts? n "data:image/png")
+                               (string-starts? n "data:image/jpeg")
+                               (string-starts? n "data:image/gif")
+                               (string-starts? n "data:image/webp"))))))
+        "#"
+        u)))
+
+(tm-define (tmcolor->htmlcolor x)
   (with s (tmhtml-force-string x)
     (cond ((== s "light grey") "#d0d0d0")
 	  ((== s "pastel grey") "#dfdfdf")
@@ -838,9 +1333,9 @@
 	  ((== s "pastel cyan") "#dfffff")
 	  ((== s "pastel orange") "#ffdfbf")
 	  ((== s "pastel brown") "#dfbfbf")
-	  (else s))))
+	  (else (tmhtml-css-safe s "inherit")))))
 
-(define (tmbgcolor->htmlbgcolor x)
+(tm-define (tmbgcolor->htmlbgcolor x)
   (with s (tmhtml-force-string x)
     (cond ((== s "light grey") "#80808060")
 	  ((== s "pastel grey") "#80808040")
@@ -898,7 +1393,7 @@
 			       (= x (exact->inexact (inexact->exact x))))
 			  (inexact->exact x) x))))
 
-(define (tmlength->htmllength len . css?)
+(tm-define (tmlength->htmllength len . css?)
   (if (list>0? css?) (set! css? (car css?)) (set! css? #t))
   (and-let* ((s (tmhtml-force-string len))
              (len-str (if (string->number s) (string-append s "tmpt") s))
@@ -908,7 +1403,11 @@
 	     (unit (symbol->string (tmlength-unit tmlen)))
 	     (incm (ahash-ref tmhtml-length-table unit))
 	     (cmpx (/ 1 (ahash-ref tmhtml-length-table "px"))))
-    (cond ((== unit "px") (number->htmlstring val))
+    ;; a length of CSS has a unit: a bare number is only for the attributes
+    ;; of HTML (width="10"), a bare number in a style was dropped by the
+    ;; browsers (vspace "10px" gave margin-bottom: 10, #901)
+    (cond ((== unit "px")
+           (string-append (number->htmlstring val) (if css? "px" "")))
 	  ((in? unit '("par" "pag"))
 	   (string-append (number->htmlstring (/ (round (* val 10000)) 100)) "%"))
 	  ((and css? (== unit "tmpt"))
@@ -920,7 +1419,7 @@
 	  ((and css? (== unit "ln"))
 	   (string-append (number->htmlstring val) "px"))
 	  ((and css? (== unit "@")) "auto")
-	  (css? len)
+	  (css? (tmhtml-css-safe s "auto"))
 	  (else (number->htmlstring (* cmpx val incm))))))
 
 (define (tmlength->px len)
@@ -949,7 +1448,7 @@
 
 (define (tmhtml-with-font-size val arg)
   (ahash-with tmhtml-env :mag val
-    (let* ((x (* (string->number val) 100))
+    (let* ((x (* (or (string->number val) 1) 100))
            (c (string-append "font-size: " (number->string x) "%"))
 	   (s (cond ((< x 1) "-4") ((< x 55) "-4") ((< x 65) "-3")
 		    ((< x 75) "-2") ((< x 95) "-1") ((< x 115) "0")
@@ -1019,6 +1518,9 @@
 	((null? (cdr l)) (tmhtml (car l)))
 	((null? (cddr l)) '())
 	((func? (cAr l) 'graphics) (tmhtml-png (cons 'with l)))
+	;; not through tmhtml-with-one: each number is a new value
+	((== (car l) "html-formula-env")
+	 (tmhtml-with-formula-env (cadr l) `(with ,@(cddr l))))
 	(else
 	 (let* ((var (tmhtml-force-string (car l)))
 		(val (tmhtml-force-string (cadr l)))
@@ -1039,7 +1541,7 @@
 
 (define (tmhtml-include l)
   (if (or (npair? l) (nstring? (car l))) '()
-      (with u (url-relative current-save-source (unix->url (car l)))
+      (with u (url-relative (save-source-url) (unix->url (car l)))
 	(if (not (url-exists? u)) '()
 	    (with-global current-save-source u
 	      (with t (tree-inclusion u)
@@ -1116,13 +1618,25 @@
   ;; TODO: change label at start of content into ID attribute, move other
   ;; labels out (A elements cannot be nested!).
   (let* ((body (tmhtml (first l)))
-	 (to (cork->html (force-string (second l)))))
+	 (to (tmhtml-safe-url (cork->html (force-string (second l))))))
     (if (string-starts? to "$")
 	body ;; temporary fix for URLs like $TEXMACS_PATH/...
 	`((h:a (@ (href ,(tmhtml-suffix to))) ,@body)))))
 
+(define (tmhtml-hyperlink* l)
+  ;; a link with a title
+  (let ((r (tmhtml-hyperlink l))
+	(title (if (< (length l) 3) ""
+		   (cork->html (tmhtml-force-string (third l))))))
+    (if (and (list-1? r) (func? (car r) 'h:a) (!= title ""))
+	`((h:a (@ ,@(cdadar r) (title ,title)) ,@(cddar r)))
+	r)))
+
 (define (tmhtml-specific l)
-  (cond ((== (car l) "html") (list (tmstring->string (force-string (cadr l)))))
+  ;; raw HTML: <less> and <gtr> give its markup, the other characters
+  ;; (Cork or <name>) are written in UTF-8 like the rest of the page; it is
+  ;; text, whose newlines and tabs stay newlines and tabs (#439)
+  (cond ((== (car l) "html") (list (cork-text->utf8 (force-string (cadr l)))))
 	((== (car l) "html*") (tmhtml (cadr l)))
 	((== (car l) "image") (tmhtml-png (cadr l)))
 	(else '())))
@@ -1149,13 +1663,51 @@
 	      (set! html (cons `(style ,style) html))))
 	`((@ ,@html)))))
 
+;; the base color of a pattern (5th argument), opaque, under the image
+(define (html-css-pattern-base x)
+  (and (tm-func? x 'pattern 5)
+       (with c (tmhtml-force-string (tm-ref x 4))
+         (and (!= c "") (!= c "none")
+              (with h (tmcolor->htmlcolor c)
+                (string-append "background-color: "
+                               (if (and (string-starts? h "#")
+                                        (== (string-length h) 9))
+                                   (substring h 0 7)
+                                   h)))))))
+
+(tm-define (tmhtml-css-url u)
+  ;; the address in url('...'): no quote, parenthesis, backslash or ; in it,
+  ;; except the ; of data:image/png;base64,
+  (define data? (string-starts? (tmhtml-url-normalize u) "data:image/"))
+  (apply string-append
+         (map (lambda (c)
+                (if (or (in? c '(#\' #\" #\( #\) #\\ #\< #\>))
+                        (and (== c #\;) (not data?))
+                        (< (char->integer c) 32))
+                    (string-append "%" (number->string (char->integer c) 16))
+                    (string c)))
+              (string->list (tmhtml-safe-url u #t)))))
+
+(tm-define (tmhtml-pattern-address s)
+  ;; the address of the image of a pattern for the page: the export gives
+  ;; the file it found as a name of the system, which on Windows is
+  ;; D:\a\b.png, a file:///D:/a/b.png for a browser
+  (if (and (>= (string-length s) 3)
+           (char-alphabetic? (string-ref s 0))
+           (== (string-ref s 1) #\:)
+           (in? (string-ref s 2) '(#\\ #\/)))
+      (string-append "file:///" (string-replace s "\\" "/"))
+      s))
+
 (define (html-css-pattern x)
-  (let* ((u (tmhtml-force-string (cadr x)))
+  (let* ((u (tmhtml-css-url
+             (tmhtml-pattern-address (tmhtml-force-string (cadr x)))))
          (w (or (tmlength->htmllength (caddr x) #t) "100%"))
          (h (or (tmlength->htmllength (cadddr x) #t) "100%"))
          (im (string-append "background: url('" u "')"))
-         (sz (string-append "background-size: " w " " h)))
-    (string-append im "; " sz)))
+         (sz (string-append "background-size: " w " " h))
+         (base (html-css-pattern-base x)))
+    (string-append im "; " sz (if base (string-append "; " base) ""))))
 
 (define (length-attr what x . opt)
   (with len (tmlength->htmllength x #t)
@@ -1180,7 +1732,9 @@
                ((tm-atomic? (cadr x))
                 (string-append "background-color: "
                                (tmbgcolor->htmlbgcolor (cadr x))))
-               ((tm-func? (cadr x) 'pattern 3)
+               ((or (tm-func? (cadr x) 'pattern 3)
+                    (tm-func? (cadr x) 'pattern 4)
+                    (tm-func? (cadr x) 'pattern 5))
                 (html-css-pattern (cadr x)))
                (else #f)))
 	((== (car x) "cell-lborder") (border-attr "border-left" (cadr x)))
@@ -1278,7 +1832,7 @@
 (define (tmhtml-table l)
   (list (tmhtml-make-table (cons 'table l) '() '() '() '())))
 
-(define (tmhtml-tformat l)
+(tm-define (tmhtml-tformat l)
   (with t (tmtable-normalize (cons 'tformat l))
     (receive (tablef colf rowf cellf) (tmtable-properties* t)
       (list (tmhtml-make-table (cAr t) tablef colf rowf cellf)))))
@@ -1297,32 +1851,84 @@
   (map (lambda (id) `(h:a (@ (id ,(cork->html (cadr id))))))
        (tmhtml-collect-labels x)))
 
-(define (tmhtml-image-names ext)
+(define (tmhtml-image-names ext key)
   (set! tmhtml-image-serial (+ tmhtml-image-serial 1))
   (let* ((postfix (string-append
 		   "-" (number->string tmhtml-image-serial) "." ext))
 	 (name-url (url-glue tmhtml-image-root-url postfix))
 	 (name-string (string-append tmhtml-image-root-string postfix)))
-    (values name-url name-string)))
+    (if tmhtml-image-loose?
+	(loose-image-names key (string-append "." ext))
+	(values name-url name-string))))
 
 (define (magic-png-number)
   (let* ((css (get-preference "texmacs->html:css-stylesheet"))
          (s (url->string (url-tail css))))
     (if (string-starts? s "web-") 19000.0 20625.0)))
 
-(define (tmhtml-png y)
-  ;; converts generic markup that can be displayed on screen to png format
-  (let* ((mag (ahash-ref tmhtml-env :mag))
+(define (tmhtml-formula-with? x)
+  ;; a formula of the expansion of a buffer: a with whose first variable is
+  ;; the number of the environment of the formula (see exec_with)
+  (and (func? x 'with) (>= (length x) 4) (== (cadr x) "html-formula-env")))
+
+(define (tmhtml-formula-body x)
+  ;; the formula x without the number of its environment
+  (cons 'with (cdddr x)))
+
+(define (tmhtml-formula-env-of x)
+  ;; the number of the environment of the formula x, under the with and the
+  ;; documents around it, but not of a formula inside other markup of x
+  (cond ((tmhtml-formula-with? x) (string->number (caddr x)))
+        ((func? x 'with) (tmhtml-formula-env-of (cAr x)))
+        ((func? x 'document 1) (tmhtml-formula-env-of (cadr x)))
+        (else #f)))
+
+(define (tmhtml-without-envs x)
+  (cond ((nlist? x) x)
+        ((tmhtml-formula-with? x)
+         (tmhtml-without-envs (tmhtml-formula-body x)))
+        (else (cons (car x) (map tmhtml-without-envs (cdr x))))))
+
+(define (tmhtml-snippet-key x nr)
+  ;; the key of x in the caches of the export, before it is typeset; the
+  ;; same formula in the same environment without looking again
+  (if (not nr) (object->string x)
+      (let* ((k (object->string (cons nr x)))
+             (id (or (ahash-ref tmhtml-snippet-ids k) (html-snippet-id x nr))))
+        (and (>= id 0) (begin (ahash-set! tmhtml-snippet-ids k id) id)))))
+
+(define (tmhtml-snippet-made x nr)
+  ;; the key of x once it is typeset, or #f when its inputs are not known
+  (if (not nr) (object->string x)
+      (with id (html-snippet-last)
+        (and (>= id 0)
+             (begin
+               (ahash-set! tmhtml-snippet-ids (object->string (cons nr x)) id)
+               id)))))
+
+(define (tmhtml-png y*)
+  ;; converts generic markup that can be displayed on screen to png format;
+  ;; a formula in its environment, at the size of the text around it
+  (let* ((nr (or (tmhtml-formula-env-of y*) (ahash-ref tmhtml-env :static-env)))
+         (y (if nr `(with "font-size" "1" ,(tmhtml-without-envs y*)) y*))
+         (mag (ahash-ref tmhtml-env :mag))
 	 (x (if (or tmhtml-css? (nstring? mag) (== mag "1")) y
                 (with nmag `(times (value "magnification") ,mag)
                   `(with "magnification" ,nmag ,y))))
 	 (l1 (tmhtml-collect-labels y))
 	 (l2 (if (null? l1) l1 (list (car l1)))))
-    (with cached (ahash-ref tmhtml-image-cache x)
+    ;; a formula by the number of what its typesetting read (equal formulas
+    ;; whose environments differ in nothing which they read are the same),
+    ;; something else as a string (the hash of Guile only sees the top of a
+    ;; list)
+    (with cached (ahash-ref tmhtml-image-cache (tmhtml-snippet-key x nr))
       (if (not cached)
-	  (receive (name-url name-string) (tmhtml-image-names "png")
+	  (receive (name-url name-string) (tmhtml-image-names "png" x)
 	    ;;(display* x " -> " name-url ", " name-string "\n")
-	    (let* ((extents (print-snippet name-url x #t))
+	    (let* ((cleared? (image-target-clear name-url))
+                   (extents (if nr (print-snippet-in name-url x nr)
+                                (print-snippet name-url x #t)))
+                   (written (image-target-written name-url cleared?))
                    (m (magic-png-number))
                    (unit (/ 6000.0 (* (ninth extents) (tenth extents) m)))
 		   (x3 (* (first extents) unit))
@@ -1353,7 +1959,8 @@
                             `())))
 	      ;;(display* x " -> " extents "\n")
 	      (set! cached img)
-	      (ahash-set! tmhtml-image-cache x cached)))
+	      (with key (tmhtml-snippet-made x nr)
+                (when key (ahash-set! tmhtml-image-cache key cached)))))
 	  cached))))
 
 (define (tmhtml-graphics l)
@@ -1375,38 +1982,65 @@
   ;; make sure image is accessible from html
   ;; FIXME: we should replace ~, environment variables, etc.
   (let* ((un  (unix->url name))
-         (u (url-relative current-save-target un))
+         (u (url-relative (save-target-url) un))
          (suf (url-suffix un)))
     (if (url-exists? u)
         name
       (with u1 (url-relative (current-buffer-url) un)
         (if (url-exists? u1)
-          (receive (name-url name-string) (tmhtml-image-names suf)
+          (receive (name-url name-string) (tmhtml-image-names suf name)
             (system-copy u1 name-url)
             name-string)
            name))))) ;; image does not exist, can't do much
+
+(define (html-embed-image-sub h)
+  (cond ((not (list? h)) h)
+	((func? h 'src 1)
+	 (let* ((image-name (second h))
+		(suf (url-suffix image-name))
+		(s (string-load image-name)))
+	   (if (== s "")
+	       h
+	       `(src ,(string-append "data:image/" suf ";base64,"
+				     (encode-base64 s))))))
+	(else (map html-embed-image-sub h))))
+
+(define (html-embed-image h)
+  (cond ((not (list? h)) h)
+        ((func? h 'h:img 1) (html-embed-image-sub h))
+        (else (map html-embed-image h))))
 
 (define (tmhtml-image l)
   ;; FIXME: Should also test that width and height are not magnifications.
   ;; Currently, magnifications make tmlength->htmllength return #f.
   (cond ((nin? (tmhtml-image-suffix (car l)) tmhtml-web-formats)
-         ;; linked or embedded non-web image: convert & save to png  
-         (tmhtml-png (cons 'image l)))
+         ;; linked or embedded non-web image: convert & save to png
+         (with h (tmhtml-png (cons 'image l))
+	   (if tmhtml-image-embed?
+	       (set! h (html-embed-image h)))
+	   h))
         ((and (func? (car l) 'tuple 2)
               (func? (cadar l) 'raw-data 1)
               (string? (cadr (cadar l)))
               (string? (caddar l)))
-         ;; embedded web image, extract it    
+         ;; embedded web image
          (receive (name-url name-string)
-                  (tmhtml-image-names (url-suffix (cork->utf8 (caddar l))))
-           (string-save (cadr (cadar l)) name-url)
-           (tmhtml-image (cons name-string (cdr l)))))
+	          (tmhtml-image-names (url-suffix (cork->utf8 (caddar l)))
+				      (cadr (cadar l)))
+	   (with cleared? (image-target-clear name-url)
+	     (string-save (cadr (cadar l)) name-url)
+	     (image-target-written name-url cleared?))
+	   (with h (tmhtml-image (cons name-string (cdr l)))
+	     (if tmhtml-image-embed?
+		 (set! h (html-embed-image h)))
+	     h)))
         ((nstring? (first l))
          ;; treat complex images as generic markup
          (tmhtml-png (cons 'image l)))
         (else
           ;; web images
-          (let* ((s (tmhtml-web-image-name (first l)))
+          (let* ((s (tmhtml-safe-url
+                     (cork->html (tmhtml-web-image-name (first l))) #t))
                  (w (tmlength->htmllength (second l) #f))
                  (h (tmlength->htmllength (third l) #f)))
             `((h:img (@ (class "image")
@@ -1436,10 +2070,10 @@
                    (list-intersperse
                      (cond ((== (length args) (length sty))
                             (map (lambda (x y)
-                                   (string-append x ":" (f y))) sty args))
+                                   (string-append x ":" (or (f y) "0"))) sty args))
                            ((>= 1 (length sty))
                             (map (lambda (y)
-                                   (string-append (car sty) ":" (f y))) args))
+                                   (string-append (car sty) ":" (or (f y) "0"))) args))
                            (else '()))
                      ";"))))
              funs args stys) ";"))))
@@ -1503,22 +2137,37 @@
 ;; ID attribute of the resulting xhtml element. When that is done, remove the
 ;; warning comment from htmltm-handler.
 
+(define (tmhtml-static-bold thunk)
+  ;; for the formulas which thunk writes: the tag is written in bold
+  (ahash-with tmhtml-env :static-bold #t
+    (thunk)))
+
 (define (tmhtml-post-item args)
   (let* ((i (car args))
          (r (tmhtml (cadr args))))
     (if (or (tm-is? i 'item) (null? (cdr i)))
         `((h:li ,@r))
-        `((h:dt ,@(tmhtml (cadr i)))
-          (h:dd ,@r)))))
+        (with desc? (ahash-ref tmhtml-env :description)
+          `((h:dt ,@(if (and tmhtml-static-math? (not desc?))
+                        ;; a name in bold is proper to description
+                        '((@ (style "font-weight: normal"))) '())
+                  ,@(if (and tmhtml-static-math? desc?)
+                        (tmhtml-static-bold (lambda () (tmhtml (cadr i))))
+                        (tmhtml (cadr i))))
+            (h:dd ,@r))))))
 
 (define (tmhtml-itemize args)
-  `((h:ul ,@(tmhtml (transform-items (car args))))))
+  (ahash-with tmhtml-env :description #f
+    `((h:ul ,@(tmhtml (transform-items (car args)))))))
 
 (define (tmhtml-enumerate args)
-  `((h:ol ,@(tmhtml (transform-items (car args))))))
+  (ahash-with tmhtml-env :description #f
+    `((h:ol ,@(tmhtml (transform-items (car args)))))))
 
 (define (tmhtml-description args)
-  `((h:dl ,@(tmhtml (transform-items (car args))))))
+  ;; the names of its items are bold, unlike those of itemize
+  (ahash-with tmhtml-env :description #t
+    `((h:dl ,@(tmhtml (transform-items (car args)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Verbatim
@@ -1580,21 +2229,58 @@
   (with first (simplify-document (car l))
     (with x `(with "mode" "math" (with "math-display" "true" ,first))
       (ahash-with tmhtml-env :math-display #t
-        `((h:center ,@(tmhtml x)))))))
+        (if tmhtml-static-math?
+            ;; boxes of formulas have no line height around them
+            `((h:center (@ (style "margin: 0.5em 0"))
+                        ,@(tmhtml (if (tmhtml-recorded? (car l)) (car l) x))))
+            `((h:center ,@(tmhtml x))))))))
+
+(define (tmhtml-recorded? x)
+  ;; a formula of the expansion of a buffer (see tmhtml-display-body)
+  (cond ((tmhtml-formula-with? x) #t)
+        ((func? x 'with) (tmhtml-recorded? (cAr x)))
+        ((func? x 'document 1) (tmhtml-recorded? (cadr x)))
+        (else #f)))
 
 (define (tmhtml-equation-lab l)
   (with first (simplify-document (car l))
-    (with x `(with "mode" "math" (with "math-display" "true" ,first))
+    (with x (if (and tmhtml-static-math? (tmhtml-recorded? (car l))) (car l)
+                `(with "mode" "math" (with "math-display" "true" ,first)))
       (ahash-with tmhtml-env :math-display #t
-        `((h:table (@ (width "100%"))
+        `((h:table (@ (width "100%")
+                      ,@(if tmhtml-static-math?
+                            '((style "margin: 0.5em 0")) '()))
                    (h:tr (h:td (@ (align "center") (width "100%"))
                                ,@(tmhtml x))
                          (h:td (@ (align "right"))
                                "(" ,@(tmhtml (cadr l)) ")"))))))))
 
-(define (tmhtml-mathjax-formula* x)
-  ;;(display* "x= " x "\n")
+(define (tmhtml-mathjax-mode-after l text?)
+  ;; is it text after the variables @l of a with, which end with its body?
+  (cond ((or (null? l) (null? (cdr l))) text?)
+        ((== (car l) "mode")
+         (tmhtml-mathjax-mode-after (cddr l) (!= (cadr l) "math")))
+        (else (tmhtml-mathjax-mode-after (cddr l) text?))))
+
+(define (tmhtml-mathjax-no-text-phantoms x text?)
+  ;; MathJax runs no macros in \text: the phantom would be shown as its source
+  (cond ((or (nlist? x) (null? x)) x)
+        ((and text? (in? (car x) '(phantom hphantom vphantom))) "")
+        (else
+         (let ((in-text?
+                (cond ((tm-func? x 'with)
+                       (tmhtml-mathjax-mode-after (cdr x) text?))
+                      ((== (car x) 'text) #t)
+                      ((== (car x) 'math) #f)
+                      (else text?))))
+           (cons (car x)
+                 (map (cut tmhtml-mathjax-no-text-phantoms <> in-text?)
+                      (cdr x)))))))
+
+(define (tmhtml-mathjax-formula* x*)
+  ;;(display* "x= " x* "\n")
   (let* ((opts (list (cons "texmacs->latex:mathjax" "on")))
+         (x (tmhtml-mathjax-no-text-phantoms x* #f))
          (s (serialize-latex (texmacs->latex x opts)))
          (display? (ahash-ref tmhtml-env :math-display))
          (style (if display? "\\displaystyle " ""))
@@ -1615,6 +2301,468 @@
          (ahash-with tmhtml-env :math-display #t
            (tmhtml-mathjax-formula (cadddr x))))
         (else (tmhtml-mathjax-formula* x))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Static formulas: typeset here and written as SVG (Plugins/Html_math)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (tmhtml-static-defs)
+  ;; the outlines of the glyphs used so far, once for the whole document
+  (with defs (html-math-defs)
+    (if (null? defs) '() (list `(*RAW* ,defs)))))
+
+;; Tags kept as tags in HTML, which write the text in them in bold
+(define tmhtml-static-bold-tags
+  '(strong chapter-title section-title subsection-title subsubsection-title
+    paragraph-title subparagraph-title))
+
+(define (tmhtml-static-strip-labels x)
+  ;; their anchors are written apart; typesetting them here would change the
+  ;; references of the buffer
+  (cond ((nlist? x) x)
+        ((func? x 'label) "")
+        ((null? (tmhtml-collect-labels x)) x)
+        (else (cons (car x) (map tmhtml-static-strip-labels (cdr x))))))
+
+(define (tmhtml-static-strip-numbering x)
+  ;; the counters, which the import would set again
+  (cond ((nlist? x) x)
+        ((tm-in? x '(assign hidden-binding)) "")
+        (else (cons (car x) (map tmhtml-static-strip-numbering (cdr x))))))
+
+(define (tmhtml-static-tree x)
+  ;; its size follows the HTML text around it, and so does bold
+  `(with "mode" "math" "magnification" "1" "font-size" "1"
+         ,@(if (ahash-ref tmhtml-env :static-bold)
+               '("font-series" "bold" "math-font-series" "bold") '())
+         ,(tmhtml-static-strip-labels x)))
+
+(define (tmhtml-display-formula x)
+  ;; the body of a displayed formula, see tmhtml-display-body
+  (and (func? x 'with) (>= (length x) 4) (== (cadr x) "html-formula")
+       (cons* 'with "mode" "math" (cdddr x))))
+
+(define (tmhtml-with-formula-env val arg)
+  ;; a formula, with the number of its environment (see exec_with)
+  (ahash-with tmhtml-env :static-env (string->number val)
+    (tmhtml (or (tmhtml-display-formula arg) arg))))
+
+(define tmhtml-keep-envs? #f)
+
+(define (tmhtml-keep-env x y)
+  ;; y for the formula x of the expansion, with its environment if it is kept
+  (if tmhtml-keep-envs?
+      `(with "html-formula-env" ,(caddr x)
+             ,@(if (func? y 'with) (cdr y) (list y)))
+      y))
+
+(define (tmhtml-unrecord x)
+  ;; the expansion as for the other ways to write formulas: their tags, and
+  ;; only for images the environments of formulas (see tmhtml-png)
+  (cond ((nlist? x) x)
+        ((tmhtml-formula-with? x)
+         (tmhtml-keep-env x (tmhtml-unrecord (tmhtml-formula-body x))))
+        ((func? x 'html-display)
+         (cons 'equation* (map tmhtml-undisplay (cdr x))))
+        ((func? x 'html-equations-base)
+         (cons 'equations-base (map tmhtml-undisplay (cdr x))))
+        ((func? x 'html-equation-lab)
+         (cons 'equation-lab (map tmhtml-undisplay (cdr x))))
+        (else (cons (car x) (map tmhtml-unrecord (cdr x))))))
+
+(define (tmhtml-recorded-somewhere? x)
+  (and (pair? x)
+       (or (tmhtml-formula-with? x)
+           (list-or (map tmhtml-recorded-somewhere? (cdr x))))))
+
+(define (tmhtml-record x)
+  ;; a tree which is not the expansion of a buffer is expanded as one, in the
+  ;; current buffer, so that its formulas have their environment
+  (cond ((tmhtml-recorded-somewhere? x) x)
+        ((func? x '!file)
+         `(!file ,(tree->stree (html-expand (stree->tree (cadr x))))
+                 ,@(cddr x)))
+        (else (tree->stree (html-expand (stree->tree x))))))
+
+(define (tmhtml-undisplay x)
+  ;; the formula of tmhtml-display-body, which equation* makes again; the
+  ;; with of math-colored around it only serves the static formulas
+  (or (tmhtml-undisplay-body x) (tmhtml-unrecord x)))
+
+(define (tmhtml-undisplay-body x)
+  (cond ((and (func? x 'with 5)
+              (== (cdr (cDr x)) '("html-formula" "display"
+                                  "math-display" "true")))
+         (tmhtml-unrecord (cAr x)))
+        ((tmhtml-formula-with? x)
+         (with y (tmhtml-undisplay-body (tmhtml-formula-body x))
+           (and y (tmhtml-keep-env x y))))
+        ((and (func? x 'with) (pair? (cdr x))) (tmhtml-undisplay-body (cAr x)))
+        (else #f)))
+
+(define (tmhtml-static-links s)
+  ;; the targets of the links, as those of the links of the text
+  (with start "<a href=\""
+    (let loop ((pos 0) (acc '()))
+      (let ((i (string-search-forwards start pos s)))
+        (if (< i 0)
+            (apply string-append
+                   (reverse (cons (substring s pos (string-length s)) acc)))
+            (let* ((b (+ i (string-length start)))
+                   (e (string-search-forwards "\"" b s)))
+              (loop e (cons* (tmhtml-suffix (substring s b e))
+                             (substring s pos b) acc))))))))
+
+(define (tmhtml-static-svgs x)
+  ;; several boxes for a long inline formula, for the browser to break it
+  (let* ((nr (or (ahash-ref tmhtml-env :static-env) -1))
+         (t (tmhtml-static-tree x))
+         (key (tmhtml-snippet-key t nr))
+         (known (and key (ahash-ref tmhtml-static-cache key))))
+    (or known
+        ;; a displayed formula is not cut: html_math_snippet sees it
+        (let* ((r (html-math-snippet t nr #t))
+               (l (map (lambda (s) `(*RAW* ,(tmhtml-static-links s)))
+                       (if (string? r) (list r) r)))
+               (made (tmhtml-snippet-made t nr)))
+          (when made (ahash-set! tmhtml-static-cache made l))
+          l))))
+
+(define tmhtml-static-hidden
+  (string-append "position:absolute;width:1px;height:1px;overflow:hidden;"
+                 "clip:rect(0 0 0 0);-webkit-user-select:none;user-select:none"))
+
+;; A formula is selected as a whole: Safari otherwise selects its hidden
+;; MathML when a drag starts on it (it needs the -webkit- prefixes)
+(define tmhtml-static-math
+  "position:relative;-webkit-user-select:all;user-select:all")
+
+;; The formula as LaTeX, as transparent text over it: it is found by the
+;; search of the browser and copied with the text around it (the hidden
+;; MathML, for screen readers, is not selected); the links of the formula
+;; are below it
+(define tmhtml-static-text
+  (string-append "position:absolute;left:0;top:0;width:100%;height:100%;"
+                 "overflow:hidden;white-space:nowrap;color:transparent;"
+                 "pointer-events:none"))
+
+(define (tmhtml-static-pictures? x)
+  (and (pair? x)
+       (or (in? (car x) '(graphics image draw-over draw-under tree))
+           (and (== (car x) 'specific) (pair? (cdr x)) (== (cadr x) "image"))
+           (list-or (map tmhtml-static-pictures? (cdr x))))))
+
+(define (tmhtml-static-tex x)
+  ;; the LaTeX of the formula x, or #f: none for a formula with pictures,
+  ;; which the converter would write as files; a cell of a displayed table
+  ;; is a formula of the text
+  (let* ((display? (and (ahash-ref tmhtml-env :math-display)
+                        (not (ahash-ref tmhtml-env :static-cell))))
+         (key (object->string (cons display? x)))
+         (known (ahash-ref tmhtml-static-texs key)))
+    (if known (car known)
+        (with r (and (not (tmhtml-static-pictures? x))
+                     (tmhtml-static-tex* x (if display? "$$" "$")))
+          (ahash-set! tmhtml-static-texs key (list r))
+          r))))
+
+(define (tmhtml-static-tex* x d)
+  (catch #t
+    (lambda ()
+      (let* ((opts (list (cons "texmacs->latex:mathjax" "on")))
+             (y (tmhtml-unrecord
+                 (tmhtml-static-strip-numbering
+                  (tmhtml-static-strip-labels x))))
+             (z (tmhtml-mathjax-no-text-phantoms y #f))
+             (s (serialize-latex (texmacs->latex z opts)))
+             ;; (the lines of the LaTeX are one line of text)
+             (t (and (string? s) (string-replace s "\n" " "))))
+        (and t (not (string-null? (tm-string-trim-both t)))
+             (cork->html (string-append d t d)))))
+    (lambda args #f)))
+
+(define (tmhtml-static-text-layer x)
+  (with s (tmhtml-static-tex x)
+    (if (not s) '()
+        (list `(h:span (@ (class "tm-tex") (aria-hidden "true")
+                          ,@(if tmhtml-in-file? '()
+                                `((style ,tmhtml-static-text))))
+                       ,s)))))
+
+;; The MathML of a formula is written as one string, not as part of the SXML
+;; tree of the document, so that its many nodes do not go through the later
+;; passes on the tree and the writer of HTML one by one.
+(define (tmhtml-markup x)
+  (if (string? x) x
+      (let* ((s (symbol->string (car x)))
+             (n (if (string-starts? s "m:")
+                    (substring s 2 (string-length s)) s))
+             (at? (and (pair? (cdr x)) (func? (cadr x) '@)))
+             (at (if at? (cdadr x) '()))
+             (kids (if at? (cddr x) (cdr x))))
+        (string-append
+         "<" n
+         (apply string-append
+                (map (lambda (a)
+                       (string-append " " (symbol->string (car a)) "=\""
+                                      (tmmath-escape (cadr a) #t)
+                                      "\""))
+                     at))
+         ">" (apply string-append (map tmhtml-markup kids)) "</" n ">"))))
+
+(define (tmhtml-static-source x)
+  ;; hidden MathML: for screen readers, and to read the formula back
+  (catch #t
+    (lambda ()
+      (list `(*RAW* ,(tmhtml-markup
+                      `(math (@ (xmlns "http://www.w3.org/1998/Math/MathML")
+                                ,(if tmhtml-in-file?
+                                     '(class "tm-src")
+                                     `(style ,tmhtml-static-hidden)))
+                             ,(texmacs->mathml x tmhtml-env))))))
+    (lambda args '())))
+
+;; Browsers break lines after an inline <svg>, even before a comma (and
+;; a word joiner does not prevent it): the last box of a formula and the
+;; punctuation after it go together. Outside the formula: on import it is
+;; replaced by its source, and the punctuation remains.
+
+(define (tmhtml-static-node? x)
+  (and (pair? x) (== (car x) 'h:span)
+       (pair? (cdr x)) (func? (cadr x) '@)
+       (in? '(class "tm-math") (cdadr x))))
+
+(define (tmhtml-static-box? x)
+  ;; a box of a formula, not its glyphs nor its hidden MathML
+  (and (func? x '*RAW*)
+       (string-starts? (cadr x)
+                       (string-append "<svg xmlns=\"http://www.w3.org/2000/"
+                                      "svg\" aria-hidden=\"true\" fill="))))
+
+(define (tmhtml-punctuation-end s)
+  ;; the number of punctuation characters at the beginning of s
+  (let loop ((i 0))
+    (if (and (< i (string-length s))
+             (in? (string-ref s i)
+                  '(#\, #\. #\; #\: #\! #\? #\) #\])))
+        (loop (+ i 1))
+        i)))
+
+(define (tmhtml-static-bind-punctuation l)
+  (cond ((or (not tmhtml-static-math?) (null? l) (null? (cdr l))) l)
+        ((and (tmhtml-static-node? (car l)) (string? (cadr l))
+              (> (tmhtml-punctuation-end (cadr l)) 0))
+         (let* ((n (tmhtml-punctuation-end (cadr l)))
+                (rest (substring (cadr l) n (string-length (cadr l))))
+                (kids (cddr (car l)))
+                (boxes (list-filter kids tmhtml-static-box?))
+                (others (list-filter kids (non tmhtml-static-box?))))
+           (append
+            ;; (a formula of one box goes with the punctuation as a whole,
+            ;; with its text, see tmhtml-static-text)
+            (if (null? (cDr boxes))
+                (list `(h:span (@ (style "white-space:nowrap")) ,(car l)
+                               ,(substring (cadr l) 0 n)))
+                (list `(h:span ,(cadr (car l)) ,@(cDr boxes) ,@others)
+                      `(h:span (@ (style "white-space:nowrap")) ,(cAr boxes)
+                               ,(substring (cadr l) 0 n))))
+            (if (string-null? rest) '() (list rest))
+            (tmhtml-static-bind-punctuation (cddr l)))))
+        (else (cons (car l) (tmhtml-static-bind-punctuation (cdr l))))))
+
+(define (tmhtml-static-unwrap x vars)
+  ;; the body of a displayed formula, and the variables of the with around it
+  (cond ((and (func? x 'with) (even? (length x)))
+         (tmhtml-static-unwrap (cAr x) (append vars (cDr (cdr x)))))
+        ((func? x 'document 1) (tmhtml-static-unwrap (cadr x) vars))
+        (else (cons vars x))))
+
+(define (tmhtml-static-table-parts x formats)
+  ;; the table of nested tformat, and their formats
+  (cond ((func? x 'tformat)
+         (tmhtml-static-table-parts (cAr x) (append formats (cDr (cdr x)))))
+        ((func? x 'table) (cons formats x))
+        ((func? x 'document 1) (tmhtml-static-table-parts (cadr x) formats))
+        (else #f)))
+
+(define (tmhtml-static-table-width formats)
+  ;; the width of a table as wide as the paragraph, in HTML
+  (let* ((l (list-filter formats
+                         (lambda (f) (and (func? f 'twith 2)
+                                          (== (cadr f) "table-width")))))
+         (w (and (nnull? l) (caddr (cAr l)))))
+    (and (string? w) (string-ends? w "par")
+         (with n (string->number (substring w 0 (- (string-length w) 3)))
+           (and n (string-append (number->string (* 100 n)) "%"))))))
+
+(define (tmhtml-static-cell-format formats row rows col cols var)
+  ;; the value of a variable of a cell, the last which the formats give
+  (let loop ((l formats) (val #f))
+    (if (null? l) val
+        (let* ((f (car l))
+               (index (lambda (s n)
+                        (with i (and (string? s) (string->number s))
+                          (if (and i (< i 0)) (+ n i 1) (or i 0)))))
+               (hit? (and (func? f 'cwith 6) (== (list-ref f 5) var)
+                          (<= (index (list-ref f 1) rows) row)
+                          (>= (index (list-ref f 2) rows) row)
+                          (<= (index (list-ref f 3) cols) col)
+                          (>= (index (list-ref f 4) cols) col))))
+          (loop (cdr l) (if hit? (list-ref f 6) val))))))
+
+(define (tmhtml-static-text? y)
+  ;; text, in any markup: a with which sets the mode to text
+  (and (tm-func? y 'with)
+       (or (let loop ((l (cDr (cdr y))))
+             (and (pair? l) (pair? (cdr l))
+                  (or (and (== (car l) "mode") (== (cadr l) "text"))
+                      (loop (cddr l)))))
+           (tmhtml-static-text? (cAr y)))))
+
+(define (tmhtml-static-number? x)
+  ;; what is after an htab of a displayed formula is its number (a label of
+  ;; any form, as text) when it is text, besides counters and labels
+  (with l (if (tm-func? x 'concat) (tm-children x) (list x))
+    (and (list-or (map tmhtml-static-text? l))
+         (list-and (map (lambda (y)
+                          (or (== y "") (tmhtml-static-text? y)
+                              (tm-in? y '(assign hidden-binding label))))
+                        l)))))
+
+(define (tmhtml-static-cell vars x align width)
+  `(h:td (@ (align ,align) ,@(if width `((width ,width)) '()))
+         ,@(if (== x "") '()
+               (ahash-with tmhtml-env :math #t
+                 (ahash-with tmhtml-env :static-cell #t
+                   (tmhtml-static-formula*
+                    (if (null? vars) x `(with ,@vars ,x))))))))
+
+(define (tmhtml-static-number-cell x)
+  `(h:td (@ (align "right"))
+         ,@(ahash-with tmhtml-env :math #f
+             (ahash-with tmhtml-env :math-display #f
+               (tmhtml x)))))
+
+(define (tmhtml-static-cell-body c)
+  (if (func? c 'cell 1) (cadr c) c))
+
+(define (tmhtml-static-htab? x)
+  (list-or (map (lambda (y) (tm-func? y 'htab)) (tm-concat-children x))))
+
+(define (tmhtml-static-row vars row r rows cols formats numbers?)
+  (let* ((cells (map tmhtml-static-cell-body (cdr row)))
+         (last (split-htab (cAr cells)))
+         (number? (tmhtml-static-number? (cadr last)))
+         (cells* (if number? (append (cDr cells) (list (car last))) cells))
+         (parts (map (lambda (c)
+                       (or (string->number
+                            (or (tmhtml-static-cell-format formats 1 rows c cols
+                                                           "cell-hpart")
+                                "0"))
+                           0))
+                     (... 1 cols)))
+         (sum (apply + parts))
+         (cell (lambda (c col)
+                 (let* ((h (tmhtml-static-cell-format formats r rows col cols
+                                                      "cell-halign"))
+                        (p (if (<= col cols) (list-ref parts (- col 1)) 0)))
+                   (tmhtml-static-cell
+                    vars c
+                    ;; the default of TeXmacs is left
+                    (cond ((== h "c") "center") ((== h "r") "right")
+                          (else "left"))
+                    (and (> sum 0) (> p 0)
+                         (string-append
+                          (number->string (inexact->exact
+                                           (round (/ (* 100 p) sum))))
+                          "%")))))))
+    `(h:tr ,@(map cell cells* (... 1 (length cells*)))
+           ,@(if numbers?
+                 (list (tmhtml-static-number-cell (if number? (cadr last) "")))
+                 '()))))
+
+(define (tmhtml-static-split-htabs x)
+  ;; the parts of x between its htab
+  (with s (split-htab x)
+    (if (tmhtml-static-htab? (cadr s))
+        (cons (car s) (tmhtml-static-split-htabs (cadr s)))
+        (list (car s) (cadr s)))))
+
+(define (tmhtml-static-display-table x)
+  ;; a displayed formula which is laid out on the page, in a table of HTML:
+  ;; its parts are formulas and its numbers text; or #f
+  (let* ((u (tmhtml-static-unwrap x '()))
+         (vars (car u))
+         (body (cdr u))
+         (tab (tmhtml-static-table-parts body '())))
+    (cond (tab
+           (let* ((rows (list-filter (cddr tab) (cut func? <> 'row)))
+                  (cols (if (null? rows) 0 (length (cdar rows))))
+                  (number-of (lambda (r)
+                               (cadr (split-htab
+                                      (tmhtml-static-cell-body (cAr r))))))
+                  (numbers? (list-or (map (lambda (r)
+                                            (tmhtml-static-number?
+                                             (number-of r)))
+                                          rows))))
+             (and (> cols 0)
+                  `((h:table (@ ,@(with w (tmhtml-static-table-width (car tab))
+                                    (if w `((width ,w)) '())))
+                             ,@(map (lambda (row r)
+                                      (tmhtml-static-row
+                                       vars row r (length rows)
+                                       cols (car tab) numbers?))
+                                    rows (... 1 (length rows))))))))
+          ((and (tm-func? body 'concat) (tmhtml-static-htab? body))
+           (let* ((parts (tmhtml-static-split-htabs body))
+                  (number? (tmhtml-static-number? (cAr parts)))
+                  (fs (if number? (cDr parts) parts))
+                  (n (length fs))
+                  ;; the space of the htab, shared
+                  (cell (lambda (f i)
+                          (tmhtml-static-cell
+                           vars f "center"
+                           (string-append
+                            (number->string (quotient 100 n)) "%")))))
+             `((h:table (@ (width "100%"))
+                        (h:tr ,@(map cell fs (... 1 n))
+                              ,@(if number?
+                                    (list (tmhtml-static-number-cell
+                                           (cAr parts)))
+                                    '()))))))
+          (else #f))))
+
+(define (tmhtml-static-source-tree x)
+  ;; the formula, with the tags of the expansion of a buffer as in TeXmacs
+  (with y (if (func? x 'with 1) (cadr x) x)
+    (cork->html (object->string
+                 (tmhtml-unrecord
+                  (tmhtml-static-strip-numbering
+                   (tmhtml-static-strip-labels y)))))))
+
+(define (tmhtml-static-formula x)
+  (or (and (ahash-ref tmhtml-env :math-display)
+           (tmhtml-static-display-table x))
+      (tmhtml-static-formula* x)))
+
+(define (tmhtml-static-formula* x)
+  (with svgs (tmhtml-static-svgs x)
+    (cond ((nnull? svgs)
+           (append (tmhtml-math-labels x)
+                   (list `(h:span (@ (class "tm-math")
+                                     ,@(if tmhtml-in-file? '()
+                                           `((style ,tmhtml-static-math)))
+                                     ;; to read it back
+                                     (data-tm ,(tmhtml-static-source-tree x)))
+                                  ,@(tmhtml-static-text-layer x)
+                                  ,@svgs
+                                  ,@(tmhtml-static-source x)))))
+          ((!= tmhtml-image-root-string "image")
+           (tmhtml-png `(with "mode" "math" ,x)))
+          (else (append (tmhtml-math-labels x)
+                        (list `(m:math
+                                (@ (xmlns "http://www.w3.org/1998/Math/MathML"))
+                                ,(texmacs->mathml x tmhtml-env))))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Equation arrays
@@ -1729,7 +2877,7 @@
 		      (src ,(tmhtml-force-string (car l)))))))
 
 (define (tmhtml-html-video l)
-  (let* ((dest (cork->html (force-string (car l))))
+  (let* ((dest (tmhtml-safe-url (cork->html (force-string (car l)))))
          (mp4 (string-append dest ".mp4"))
          (ogg (string-append dest ".ogg"))
          (webm (string-append dest ".webm"))
@@ -1863,6 +3011,11 @@
 		 (append x (tmhtml-list (cdr l))))))))
 
 (define (tmhtml-implicit-compound l)
+  (if (and tmhtml-static-math? (in? (car l) tmhtml-static-bold-tags))
+      (tmhtml-static-bold (lambda () (tmhtml-implicit-compound* l)))
+      (tmhtml-implicit-compound* l)))
+
+(define (tmhtml-implicit-compound* l)
   (or (tmhtml-dispatch 'tmhtml-stdmarkup% l)
       (and (!= tmhtml-site-version "2")
            (tmhtml-dispatch 'tmhtml-tmdocmarkup% l))
@@ -1876,13 +3029,16 @@
           (ahash-with tmhtml-env :verbatim #f
             (ahash-with tmhtml-env :left-margin 0
               (ahash-with tmhtml-env :right-margin 0
-                (tmhtml x)))))))))
+                (with-global tmhtml-block-memo (make-block-memo)
+                  (tmhtml x))))))))))
 
 (define (tmhtml x)
   ;; Main conversion function.
   ;; Takes a TeXmacs tree in Scheme notation and produce a SXML node-set.
   ;; All handler functions have a similar prototype.
-  (cond ((and tmhtml-mathjax? (ahash-ref tmhtml-env :math))
+  (cond ((and tmhtml-static-math? (ahash-ref tmhtml-env :math))
+         (tmhtml-static-formula x))
+        ((and tmhtml-mathjax? (ahash-ref tmhtml-env :math))
          (append (tmhtml-math-labels x)
                  (tmhtml-mathjax-formula x)))
         ((and tmhtml-mathml? (ahash-ref tmhtml-env :math))
@@ -1909,13 +3065,14 @@
   (rigid tmhtml-id)
   (hgroup tmhtml-id)
   (hidden tmhtml-hidden)
+  (error tmhtml-error)
   (freeze tmhtml-id)
   (unfreeze tmhtml-id)
   (hspace tmhtml-hspace)
   (vspace* tmhtml-vspace)
   (vspace tmhtml-vspace)
   (space tmhtml-hspace)
-  (htab tmhtml-hspace)
+  (htab tmhtml-htab)
   (split tmhtml-noop)
   (move tmhtml-move)
   (shift tmhtml-move)
@@ -2017,6 +3174,7 @@
   (reference tmhtml-noop)
   (pageref tmhtml-noop)
   (hlink tmhtml-hyperlink)
+  (hlink* tmhtml-hyperlink*)
   (action tmhtml-action)
   (write tmhtml-noop)
   
@@ -2089,7 +3247,10 @@
   (doc-title-block ,tmhtml-doc-title-block)
   (equation* ,tmhtml-equation*)
   (equation-lab ,tmhtml-equation-lab)
+  (html-equation-lab ,tmhtml-equation-lab)
   (equations-base ,tmhtml-equation*)
+  (html-display ,tmhtml-equation*)
+  (html-equations-base ,tmhtml-equation*)
   (wide-float ,tmhtml-float)
   (draw-over ,tmhtml-draw-over)
   (draw-under ,tmhtml-draw-under)
@@ -2164,9 +3325,13 @@
   (("font-shape" "small-caps")
    (h:class (@ (style "font-variant: small-caps")))))
 
-(logic-table tmhtml-with-cmd% ; deprecated
-  (("par-mode" "left") (h:div (@ (align "left"))))
-  (("par-mode" "justify") (h:div (@ (align "justify"))))
+;; the alignments of the paragraphs: in CSS (the attribute align of <div> is
+;; not HTML5); "right" was missing, and the alignment of padded-right-aligned
+;; was lost (#904)
+(logic-table tmhtml-with-cmd%
+  (("par-mode" "left") (h:div (@ (style "text-align: left"))))
+  (("par-mode" "justify") (h:div (@ (style "text-align: justify"))))
+  (("par-mode" "right") (h:div (@ (style "text-align: right"))))
   (("par-mode" "center") (h:center)))
 
 (logic-table tmhtml-with-cmd% ; netscape4
@@ -2180,6 +3345,60 @@
 ;; Interface
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(define tmhtml-max-depth 512)
+
+(define tmhtml-prune-error '(with "color" "red" "nesting too deep"))
+
+(define (tmhtml-deeper? x depth)
+  ;; is @x deeper than @depth? the recursion goes no deeper than @depth
+  (and (pair? x)
+       (or (<= depth 0)
+           (let loop ((l (cdr x)))
+             (and (pair? l)
+                  (or (tmhtml-deeper? (car l) (- depth 1))
+                      (loop (cdr l))))))))
+
+(define (tmhtml-prune-table x)
+  ;; the error in place of the table @x, which stays a table
+  (cond ((func? x 'cell) `(cell ,tmhtml-prune-error))
+        ((func? x 'row) `(row (cell ,tmhtml-prune-error)))
+        (else `(table (row (cell ,tmhtml-prune-error))))))
+
+(define (tmhtml-prune x depth)
+  ;; @x with what is deeper than @depth replaced by an error; the structure
+  ;; of a table is kept for 16 more levels at most, then it is a table whose
+  ;; cell is the error (the error alone in place of a table is not a table:
+  ;; no HTML at all); the other children of a table (<cwith>) are kept if
+  ;; no deeper than 8 levels; the recursion goes no deeper than @depth + 24
+  (cond ((npair? x) x)
+        ((and (<= depth 0) (in? (car x) '(tformat table row cell)))
+         (if (<= depth -16) (tmhtml-prune-table x)
+             (cons (car x)
+                   (map (lambda (y)
+                          (cond ((== (car x) 'cell) tmhtml-prune-error)
+                                ((and (pair? y)
+                                      (in? (car y) '(tformat table row cell)))
+                                 (tmhtml-prune y (- depth 1)))
+                                ((tmhtml-deeper? y 8) tmhtml-prune-error)
+                                (else y)))
+                        (cdr x)))))
+        ((<= depth 0) tmhtml-prune-error)
+        (else (cons (car x)
+                    (map (lambda (y) (tmhtml-prune y (- depth 1)))
+                         (cdr x))))))
+
+(define (tmhtml-convert x opts)
+  (tmhtml-initialize opts)
+  (set! tmhtml-keep-envs?
+        (and tmhtml-images? (not tmhtml-mathjax?) (not tmhtml-mathml?)))
+  (set! x (if tmhtml-static-math? (tmhtml-record x) (tmhtml-unrecord x)))
+  (if (func? x '!file)
+      (tmhtml-finalize-document (tmhtml-root x))
+      (with l (tmhtml-root x)
+        ;; the glyphs of static formulas once, after them
+        (tmhtml-finalize-selection
+         (if tmhtml-static-math? (append l (tmhtml-static-defs)) l)))))
+
 (tm-define (texmacs->html x opts)
   (if (tmfile? x)
       (let* ((body (tmfile-extract x 'body))
@@ -2189,9 +3408,29 @@
 	     (doc (list '!file body style lan
                         (url->string (get-texmacs-path)))))
 	(texmacs->html doc opts))
-      (begin
-	(tmhtml-initialize opts)
-	((if (func? x '!file)
-	     tmhtml-finalize-document
-	     tmhtml-finalize-selection)
-	 (tmhtml-root x)))))
+      ;; a tree nested too deep for the recursions of the conversion (a
+      ;; macro which calls itself, stopped by the evaluator after thousands
+      ;; of levels) overflows the stack of Guile, on every system (Guile
+      ;; has a limit on Windows too, init-guile.scm): it is converted
+      ;; again, cut at a depth which the conversion takes, and the HTML is
+      ;; written with an error there (#813). How deep that is depends on the
+      ;; markup and on the system; a tree which does not overflow is
+      ;; converted whole (always under s7, whose stack is on the heap)
+      (let retry ((depth #f))
+        (catch 'stack-overflow
+          (lambda ()
+            (tmhtml-convert (if depth (tmhtml-prune x depth) x) opts))
+          (lambda args
+            (with next (if depth (quotient depth 2) tmhtml-max-depth)
+              (if (< next 16) (apply throw args)
+                  (begin
+                    (display* "TeXmacs] HTML export: the document nests "
+                              "too deep, cut at depth " next "\n")
+                    (retry next)))))))))
+
+(tm-define (texmacs->html* x)
+  (texmacs->html x '(("texmacs->html:image-embed" . "on")
+		     ("texmacs->html:mathjax" . "off")
+		     ("texmacs->html:mathml" . "on")
+		     ("texmacs->html:images" . "off")
+		     ("texmacs->html:css-stylesheet" . "---"))))

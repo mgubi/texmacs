@@ -34,7 +34,30 @@
 #include "analyze.hpp"
 #include "hashmap.hpp"
 #include "scheme.hpp"
+#include "picture.hpp"
+#include "effect.hpp"
+#include "renderer.hpp" // PIXEL
 #include "Imlib2/imlib2.hpp"
+#ifdef MUPDF_RENDERER
+// in Plugins/MuPDF/mupdf_picture.cpp (declared here: this file is compiled
+// without the headers of MuPDF)
+bool mupdf_image_size (url u, int& w, int& h);
+bool mupdf_native_image_size (url u, int& w, int& h);
+// in Plugins/MuPDF/mupdf_pdf_renderer.cpp
+bool mupdf_pdf_to_svg (url pdf, url svg);
+#endif
+
+// The first page of a PDF as an SVG, without another program: true if it
+// was written. Only the builds with MuPDF can do it.
+bool
+native_pdf_to_svg (url pdf, url svg) {
+#ifdef MUPDF_RENDERER
+  return mupdf_pdf_to_svg (pdf, svg);
+#else
+  (void) pdf; (void) svg;
+  return false;
+#endif
+}
 
 #ifdef MACOSX_EXTENSIONS
 #include "MacOS/mac_images.h"
@@ -287,13 +310,24 @@ set_imgbox_cache(tree t, int w, int h, int xmin, int ymin){
   img_box (t)= (imgbox) {w, h, xmin, ymin};
 }
 
+// (changes when sizes are dropped: the typesetter looks the pictures it
+// has up again then, see edit_env_rep::picture_value)
+static unsigned long long imgbox_version= 1;
+
+unsigned long long
+imgbox_stamp () {
+  return imgbox_version;
+}
+
 void
 clear_imgbox_cache(tree t){
+  if (img_box->contains (t)) imgbox_version++;
   img_box->reset (t);
 }
 
 void
 clearall_imgbox_cache() {
+  if (N(img_box) != 0) imgbox_version++;
   img_box = hashmap<tree,imgbox> ();
 }
 
@@ -386,6 +420,16 @@ image_size_sub (url image, int& w, int& h) { // returns w,h in units of pt (1/72
     return;
   }
 #endif
+#ifdef MUPDF_RENDERER
+  // bitmaps and svg (the browser has neither the system loaders nor the
+  // external programs)
+  if (mupdf_image_size (image, w, h)) {
+    if (DEBUG_CONVERT)
+      debug_convert << "image_size_sub, size found by mupdf_image_size: "
+		    << w << " x " << h << "\n";
+    return;
+  }
+#endif
   if(imagemagick_image_size(image, w, h)) {
     if (DEBUG_CONVERT)
       debug_convert<< "image_size_sub, size found by imagemagick_image_size: "
@@ -411,6 +455,9 @@ pdf_image_size (url image, int& w, int& h) {
   hummus_pdf_image_size (image, w, h);
   return;
 #endif
+#ifdef MUPDF_RENDERER
+  if (mupdf_image_size (image, w, h)) return;
+#endif
 #ifdef USE_GS
   gs_PDFimage_size (image, w, h);
   return;
@@ -427,12 +474,8 @@ svg_image_size (url image, int& w, int& h) {
     if (w > 0 && h > 0) return;
   }
 #endif
-#if QTTEXMACS
-  if (qt_supports (image)) {
-    qt_image_size (image, w, h);
-    return;
-  }
-#endif
+  // the size which the SVG declares, before the one of Qt, which renders
+  // a length in points as pixels and then counts 96 pixels in an inch
   string content;
   bool err= load_string (image, content, false);
   if (!err) {
@@ -442,9 +485,17 @@ svg_image_size (url image, int& w, int& h) {
     string height= get_attr_from_element (result, "height", "");
     int try_width= parse_xml_length (width);
     int try_height= parse_xml_length (height);
-    if (try_width > 0) w= try_width;
-    if (try_height > 0) h= try_height;
+    if (try_width > 0 && try_height > 0) {
+      w= try_width; h= try_height;
+      return;
+    }
   }
+#if QTTEXMACS
+  if (qt_supports (image)) {
+    qt_image_size (image, w, h);
+    return;
+  }
+#endif
 }
  
 /******************************************************************************
@@ -476,7 +527,9 @@ image_to_eps (url image, url eps, int w_pt, int h_pt, int dpi) {
   // Note: since inkscape would most likely be the prog called to
   // translate svg we could at no additional cost allow other
   // vector formats supported by inkscape : ai, svgz, cdr, wmf ...
-  if ((s == "svg") && !wrap_qt_supports (image) &&
+  if ((s == "svg") &&
+      (!wrap_qt_supports (image) ||
+       get_preference ("image->texmacs:svg-prefer-inkscape") == "on") &&
       (call_scm_converter (image, eps))) return;
   
 #ifdef USE_GS
@@ -532,7 +585,9 @@ image_to_pdf (url image, url pdf, int w_pt, int h_pt, int dpi,
 		  << " into " << pdf << LF;
   string s= suffix (image);
   // First try to preserve "vectorialness"
-  if ((s == "svg") && !wrap_qt_supports (image) &&
+  if ((s == "svg") &&
+      (!wrap_qt_supports (image) ||
+       get_preference ("image->texmacs:svg-prefer-inkscape") == "on") &&
       call_scm_converter (image, pdf)) return;
 #ifdef USE_GS
   if (gs_supports (image)) {
@@ -544,7 +599,9 @@ image_to_pdf (url image, url pdf, int w_pt, int h_pt, int dpi,
 #endif
   //converters below will yield only raster images.
 #ifdef QTTEXMACS
-  if (qt_supports (image) && qt_supports (pdf)) {
+  // not qt_supports (pdf), which is always false: Qt writes PDF files;
+  // not svg either, which qt_image_to_pdf would only read as a raster QImage
+  if (qt_supports (image) && s != "svg") {
     if (DEBUG_CONVERT)
       debug_convert << "image_to_pdf, using qt_image_to_pdf"<< LF;
     qt_image_to_pdf (image, pdf, w_pt, h_pt, dpi);
@@ -663,7 +720,18 @@ call_imagemagick_convert (url image, url dest, int w_pt, int h_pt, int dpi) {
   if (has_image_magick ()) { 
     string cmd= imagemagick_cmd ();
     string s= suffix (image);
-    if (s != "pdf" && s != "ps" && s != "eps" &&
+    string d= suffix (dest);
+    if (s == "svg" && (d == "eps" || d == "ps") && w_pt <= 0 && h_pt <= 0) {
+      // ImageMagick takes the pixels of its rendering of an SVG for points,
+      // and that rendering is not at the same resolution for every version
+      // (72 dpi for its own renderer, 96 dpi through rsvg-convert): the
+      // result gets the size which the SVG has for TeXmacs
+      int w, h;
+      image_size (image, w, h);
+      if (w > 0 && h > 0)
+        cmd << " -resize " * as_string (w) * "x" * as_string (h) * "!";
+    }
+    else if (s != "pdf" && s != "ps" && s != "eps" &&
         dpi > 0 && w_pt > 0 && h_pt > 0) {
       int ww= w_pt * dpi / 72; //number of pixels @dpi to make w_pt
       int hh= h_pt * dpi / 72;
@@ -744,7 +812,17 @@ native_image_size (url image, int& w, int& h) {
 #ifdef QTTEXMACS
   if (qt_native_image_size (image, w, h)) return;
 #endif
-  // Scale to 300 dpi
+  // the pixels of a bitmap without Qt (#969): image_size gives points,
+  // pixels x 72 / dpi on macOS and a point per pixel with MuPDF
+#if defined(MACOSX_EXTENSIONS) && \
+  (!defined(QTTEXMACS) || \
+   !defined(AC_QT_MAJOR_VERSION) || AC_QT_MAJOR_VERSION < 6)
+  if (mac_native_image_size (image, w, h)) return;
+#endif
+#ifdef MUPDF_RENDERER
+  if (mupdf_native_image_size (image, w, h)) return;
+#endif
+  // Scale to 300 dpi (the formats without a pixel grid: EPS, PDF...)
   image_size (image, w, h);
   double scale= 30000.0 / (2834 * 2.54);
   w= (int) round (scale * w);
@@ -755,5 +833,15 @@ void
 apply_effect (tree eff, array<url> src, url dest, int w, int h) {
 #ifdef QTTEXMACS
   qt_apply_effect (eff, src, dest, w, h);
+#else
+  // the effects (blurs, shadows, degradations...) are computed on pictures
+  // by Graphics/Effects, which needs no GUI: load the sources, apply, save.
+  // Without this the whole feature silently did nothing outside Qt.
+  array<picture> a;
+  for (int i= 0; i < N(src); i++)
+    a << load_picture (src[i], w, h, "", PIXEL);
+  effect e= build_effect (eff);
+  if (is_nil (e)) return;
+  save_picture (dest, e->apply (a, PIXEL));
 #endif
 }

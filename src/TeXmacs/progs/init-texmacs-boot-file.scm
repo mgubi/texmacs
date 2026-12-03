@@ -12,9 +12,6 @@
 
 (define load (lambda (f . ignore-env) (tm-load-file f)))
 
-(unless (top-level-bound? 'notify-preferences-booted)
-  (define-top-level-value 'notify-preferences-booted (lambda () (noop))))
-
 ;; 1. Import all 177 resident application modules (matches *startup-boot-modules* minus boot-chez.so)
 ;; into the interaction environment and mark them loaded in *texmacs-modules-loaded*.
 ;; The 177 startup modules are already loaded directly into the static generation via
@@ -41,6 +38,7 @@
   (kernel logic logic-rules) (kernel logic logic-query)
   (kernel logic logic-data)
   (kernel texmacs tm-define) (kernel texmacs tm-preferences)
+  (kernel texmacs tm-program-languages)
   (kernel texmacs tm-modes) (kernel texmacs tm-dialogue)
   (kernel texmacs tm-plugins) (kernel texmacs tm-secure)
   (kernel texmacs tm-convert) (kernel texmacs tm-language)

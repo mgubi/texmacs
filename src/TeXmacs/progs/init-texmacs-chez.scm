@@ -79,8 +79,6 @@
 
 ;; --- Bootstrap kernel modules directly from compiled .so binaries ------------
 
-(unless (top-level-bound? 'notify-preferences-booted)
-  (define-top-level-value 'notify-preferences-booted (lambda () (noop))))
 
 
 ;; Note: In this ahead-of-time compiled architecture, module inheritance and
@@ -100,6 +98,7 @@
              (kernel logic logic-rules) (kernel logic logic-query)
              (kernel logic logic-data))
 (use-modules (kernel texmacs tm-define)
+             (kernel texmacs tm-program-languages)
              (kernel texmacs tm-preferences) (kernel texmacs tm-modes)
              (kernel texmacs tm-plugins) (kernel texmacs tm-secure)
              (kernel texmacs tm-convert) (kernel texmacs tm-dialogue)

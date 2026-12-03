@@ -45,7 +45,8 @@
 ;; tree of the buffer (multi-line comments, preprocessor lines).
 
 (texmacs-module (check parse-test)
-  (:use (check check-lib)))
+  (:use (check check-lib)
+        (prog fortran-edit)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Test grammars
@@ -147,7 +148,10 @@
   ;; inherited rules are not copied on the Scheme side
   (check-false (get-packrat-definition "parse-test-derived" "Main"))
   (check= (get-packrat-definition "parse-test-derived" "Letter") '((- "a" "e")))
-  ;; the definitions of std-math
+  ;; the definitions of std-math, a language defined lazily: it is loaded
+  ;; when a formula is typeset, which may not have happened yet (with Chez,
+  ;; a start-up in a home already used typesets none)
+  (lazy-language-force std-math)
   (check= (get-packrat-definition "std-math" "Main") #f)
   (check= (get-packrat-definition "std-math-grammar" "Identifier")
           '((+ (or (- "a" "z") (- "A" "Z")))))
@@ -627,7 +631,7 @@
                        (loop (cdr ls) (cdr p) (cons (car p) acc)))))))
       (for (b (buffer-list))
         (when (nin? b before) (buffer-close b)))
-      (when (buffer-exists? old) (switch-to-buffer old))
+      (check-restore-buffer old)
       r)))
 
 (define-macro (check-lines lan . l)
@@ -750,24 +754,114 @@
        ("mutable" ,env-keyword) ("s:" ,black) ("String" ,env-type)
        (":=" ,black) ("\"a\"" ,env-string) (";" ,black) ("}" ,black)))))
 
-;; fortran_language.cpp, colored by classes as prog_language_rep
+;; fortran_language.cpp, colored by classes as prog_language_rep, in the
+;; colors of the preferences syntax:fortran:* of (prog fortran-edit). That
+;; module is loaded with the keyboard of the programs, (prog prog-kbd), by
+;; lazy-keyboard 250 ms after the start or when the cursor first enters a
+;; program; until then the classes have the colors of
+;; initialize_color_decodings (language.cpp), which a session never shows
+;; for long. The suite loads it itself: the colors were those of
+;; language.cpp when parse ran first and those of fortran-edit after a suite
+;; which had opened a program (links, test-link-large-file) (#966).
+(define f-declare "#4040c0")
+(define f-function "#0000c0")
+(define f-number "#4040c0")
+(define f-keyword "#800080")
+(define f-operator "#800000")
+(define f-type "#800000")
+(define f-string "#800000")
+(define f-comment "#707070")
+
 (define (test-fortran)
+  (module-provide '(prog fortran-edit))
   (check-lines "fortran"
     ("program p ! c"
-     `(("program" ,c-declare) ("p" ,black) ("!" ,c-comment) ("c" ,c-comment)))
+     `(("program" ,f-declare) ("p" ,black) ("!" ,f-comment) ("c" ,f-comment)))
     ("  integer :: i = 10"
-     `(("integer" "#00c000") ("::" ,c-special) ("i" ,black) ("=" ,c-operator)
-       ("10" ,c-number)))
+     `(("integer" ,f-type) ("::" ,f-operator) ("i" ,black) ("=" ,f-operator)
+       ("10" ,f-number)))
     ("  if (i .eq. 1) then"
-     `(("if" ,c-keyword) ("(" ,c-openclose) ("i" ,black) (".eq." ,black)
-       ("1" ,c-number) (")" ,c-openclose) ("then" ,c-keyword)))
+     `(("if" ,f-keyword) ("(" ,f-operator) ("i" ,black) (".eq." ,black)
+       ("1" ,f-number) (")" ,f-operator) ("then" ,f-keyword)))
     ("    print *, 'hi', 1.5e3"
-     `(("print" ,c-constant) ("*" ,c-operator) ("," ,black) ("'hi'" ,c-string)
-       ("," ,black) ("1.5e3" ,c-number)))
+     `(("print" ,f-function) ("*" ,f-operator) ("," ,black) ("'hi'" ,f-string)
+       ("," ,black) ("1.5e3" ,f-number)))
     ("  end if"
-     `(("end" ,c-declare) ("if" ,c-keyword)))
+     `(("end" ,f-declare) ("if" ,f-keyword)))
     ("end program"
-     `(("end" ,c-declare) ("program" ,c-declare)))))
+     `(("end" ,f-declare) ("program" ,f-declare))))
+  (test-fortran-classes))
+
+;; The session colors give several classes the same color (#4040c0 for
+;; declarations and numbers; dark red for operators, brackets, types and
+;; strings). To tell each class apart, every syntax:fortran:* preference
+;; gets a color of its own, in memory only (cpp-set-preference, never saved),
+;; then the preferences are restored and read again, also on an error.
+(define fortran-classes
+  '("none" "comment" "error" "preprocessor" "preprocessor_directive"
+    "constant" "constant_identifier" "constant_function" "constant_type"
+    "constant_category" "constant_module" "constant_number"
+    "constant_string" "constant_char" "variable" "variable_identifier"
+    "variable_function" "variable_type" "variable_category"
+    "variable_module" "variable_ioarg" "declare" "declare_identifier"
+    "declare_function" "declare_type" "declare_category" "declare_module"
+    "operator" "operator_openclose" "operator_field" "operator_special"
+    "operator_decoration" "keyword" "keyword_conditional" "keyword_control"))
+
+(define (fortran-class-color cl)
+  ;; a distinct color for each class, none of them black
+  (let* ((i (list-find-index fortran-classes (lambda (x) (== x cl))))
+         (h (number->string (+ 16 (* 6 i)) 16)))
+    (string-append "#" h "40" h)))
+
+(define (with-fortran-class-colors thunk)
+  (let* ((prefs (map (lambda (cl) (string-append "syntax:fortran:" cl))
+                     fortran-classes))
+         (saved (map (lambda (p)
+                       (and (cpp-has-preference? p) (cpp-get-preference p "")))
+                     prefs)))
+    (dynamic-wind
+      (lambda ()
+        (for-each (lambda (p cl) (cpp-set-preference p (fortran-class-color cl)))
+                  prefs fortran-classes)
+        (syntax-read-preferences "fortran"))
+      thunk
+      (lambda ()
+        (for-each (lambda (p old)
+                    (if old (cpp-set-preference p old) (cpp-reset-preference p)))
+                  prefs saved)
+        (syntax-read-preferences "fortran")))))
+
+(define (test-fortran-classes)
+  (with-fortran-class-colors
+    (lambda ()
+      (let ((declare (fortran-class-color "declare_function"))
+            (cfun (fortran-class-color "constant_function"))
+            (vtype (fortran-class-color "variable_type"))
+            (number (fortran-class-color "constant_number"))
+            (str (fortran-class-color "constant_string"))
+            (comment (fortran-class-color "comment"))
+            (kcond (fortran-class-color "keyword_conditional"))
+            (op (fortran-class-color "operator"))
+            (special (fortran-class-color "operator_special"))
+            (openclose (fortran-class-color "operator_openclose")))
+        (check-lines "fortran"
+          ("program p ! c"
+           `(("program" ,declare) ("p" ,black) ("!" ,comment)
+             ("c" ,comment)))
+          ("  integer :: i = 10"
+           `(("integer" ,vtype) ("::" ,special) ("i" ,black) ("=" ,op)
+             ("10" ,number)))
+          ("  if (i .eq. 1) then"
+           `(("if" ,kcond) ("(" ,openclose) ("i" ,black) (".eq." ,black)
+             ("1" ,number) (")" ,openclose) ("then" ,kcond)))
+          ("    print *, 'hi', 1.5e3"
+           `(("print" ,cfun) ("*" ,op) ("," ,black) ("'hi'" ,str)
+             ("," ,black) ("1.5e3" ,number)))
+          ("  end if"
+           `(("end" ,declare) ("if" ,kcond)))
+          ("end program"
+           `(("end" ,declare) ("program" ,declare))))))))
 
 ;; r_language.cpp: keywords, constants, numbers and strings in the colors
 ;; of the environment, operators in red, assignments in dark green, index
@@ -982,9 +1076,29 @@
     ("int x = 1; // c"
      `(("int" ,black) ("x" ,black) ("=" ,black) ("1;" ,black) ("//" ,black)
        ("c" ,black))))
+  (check-lines "latex"
+    ("x = 1 % c"
+     `(("x" ,black) ("=" ,black) ("1" ,black) ("%" ,black) ("c" ,black))))
+  ;; (shell has a format and shell-lang.scm since #734, without tables: the
+  ;; tokenizer would take $# for a comment; tree-sitter colors it)
   (check-lines "shell"
     ("echo $HOME # c"
-     `(("echo" ,black) ("$HOME" ,black) ("#" ,black) ("c" ,black)))))
+     `(("echo" ,black) ("$HOME" ,black) ("#" ,black) ("c" ,black)))
+    ("echo $# args"
+     `(("echo" ,black) ("$#" ,black) ("args" ,black))))
+  ;; without tree-sitter, // and /* */ of paths are no comments (they are
+  ;; those of default-lang.scm, which shell-lang.scm removes)
+  ;; (tree-sitter is off in these groups, see below)
+  (let* ((lines '("curl https://example.com/x -o f" "ls /tmp/*.txt" "echo after"
+                    "rm */foo" "echo end"))
+           (r (highlight "shell" lines)))
+      (check-true (and (list? r) (== (length r) (length lines))))
+      (when (and (list? r) (== (length r) (length lines)))
+        (for-each (lambda (line runs)
+                    (check-equal (string-append "shell: " line)
+                                 (lambda () (list-remove-duplicates (map cadr runs)))
+                                 (list black)))
+                  lines r))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The tables of the languages
@@ -1000,9 +1114,10 @@
 (define (test-tables)
   ;; every table module loads, and its features are lists headed by the key
   (for (m '((python-lang) (java-lang) (scala-lang) (julia-lang) (json-lang)
-            (csv-lang) (cpp-lang) (dot-lang) (javascript-lang) (octave-lang)))
+            (csv-lang) (c-lang) (cpp-lang) (dot-lang) (javascript-lang)
+            (octave-lang)))
     (check= (begin (module-provide m) (module-available? m)) #t))
-  (for (lan '("python" "java" "scala" "julia" "json" "csv" "cpp" "dot"
+  (for (lan '("python" "java" "scala" "julia" "json" "csv" "c" "cpp" "dot"
               "javascript" "octave"))
     (for (key '("keyword" "operator" "number" "string" "comment"))
       (check= (car (feature lan key)) (string->symbol key))))
@@ -1141,6 +1256,9 @@
   (run-group "incorrect formulas" test-math-incorrect)
   (run-group "precedence" test-math-precedence)
   (run-group "symbols" test-symbols)
+  ;; the highlighters of TeXmacs, not those of tree-sitter (treesit suite)
+  (when (defined? 'tree-sitter-set-highlighting)
+    (tree-sitter-set-highlighting #f))
   (run-group "highlight cpp" test-cpp)
   (run-group "highlight scheme" test-scheme)
   (run-group "highlight mathemagix" test-mathemagix)
@@ -1157,5 +1275,7 @@
   (run-group "no highlighting" test-no-highlighting)
   (run-group "language tables" test-tables)
   (run-group "classes" test-classes)
+  (when (defined? 'tree-sitter-set-highlighting)
+    (tree-sitter-set-highlighting #t))
   (when (url-exists? parse-dir) (system-rmdir-recursive parse-dir))
   (check-end))

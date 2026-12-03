@@ -57,13 +57,13 @@
   (downequal (!group (mbox (rotatebox (!option "origin=c") "-90"
                                       (!math "=")))))
   (longupequal (!group (mbox (rotatebox (!option "origin=c") "90"
-                                        (!math (longequal))))))
+                                        (!math (!recurse (longequal)))))))
   (longdownequal (!group (mbox (rotatebox (!option "origin=c") "-90"
-                                          (!math (longequal))))))
+                                          (!math (!recurse (longequal)))))))
   (longupminus (!group (mbox (rotatebox (!option "origin=c") "90"
-                                        (!math (longminus))))))
+                                        (!math (!recurse (longminus)))))))
   (longdownminus (!group (mbox (rotatebox (!option "origin=c") "-90"
-                                          (!math (longminus))))))
+                                          (!math (!recurse (longminus)))))))
   (longuparrow (!group (mbox (rotatebox (!option "origin=c") "90"
                                         (!math (longrightarrow))))))
   (longdownarrow (!group (mbox (rotatebox (!option "origin=c") "-90"
@@ -94,10 +94,12 @@
                                         (!math (hookrightarrow))))))
   (hookdownarrow (!group (mbox (rotatebox (!option "origin=c") "-90"
                                           (!math (hookrightarrow))))))
-  (longhookuparrow (!group (mbox (rotatebox (!option "origin=c") "90"
-                                            (!math (longhookrightarrow))))))
-  (longhookdownarrow (!group (mbox (rotatebox (!option "origin=c") "-90"
-                                              (!math (longhookrightarrow))))))
+  (longhookuparrow
+   (!group (mbox (rotatebox (!option "origin=c") "90"
+                            (!math (!recurse (longhookrightarrow)))))))
+  (longhookdownarrow
+   (!group (mbox (rotatebox (!option "origin=c") "-90"
+                            (!math (!recurse (longhookrightarrow)))))))
   (Backepsilon (!group (mbox (rotatebox (!option "origin=c") "180"
                                         "E"))))
   (Backsigma (!group (mbox (reflectbox (!math "\\Sigma")))))
@@ -259,8 +261,10 @@
   (leqangle (mathrel (!append (angle) " \\llap "
                               (!group (raisebox "-1ex" (!math "-"))))))
   (geqangle (mathrel (!group (mbox (reflectbox (!math (!recurse (leqangle))))))))
-  (legeangle (mathrel (substack (!append (leangle) "\\\\" (!recurse (anglege))))))
-  (geleangle (mathrel (substack (!append (geangle) "\\\\" (!recurse (anglele))))))
+  (legeangle (mathrel (substack (!append (!recurse (leangle)) "\\\\"
+                                          (!recurse (anglege))))))
+  (geleangle (mathrel (substack (!append (!recurse (geangle)) "\\\\"
+                                          (!recurse (anglele))))))
   (udots "{\\mathinner{\\mskip1mu\\raise1pt\\vbox{\\kern7pt\\hbox{.}}\\mskip2mu\\raise4pt\\hbox{.}\\mskip2mu\\raise7pt\\hbox{.}\\mskip1mu}}")
   (subsetsim (underset (sim) (subset)))
   (supsetsim (underset (sim) (supset)))
@@ -372,6 +376,7 @@
   (tmmathmd (ensuremath 1))
   (tmop (ensuremath (operatorname 1)))
   (tmstrong (textbf 1))
+  (tmstrike (!append "{\\leavevmode\\setbox0\\hbox{" 1 "}\\rlap{\\rule[.5ex]{\\wd0}{.4pt}}\\box0}"))
   (tmem (!group "\\em " 1 "\\/"))
   (tmtt (texttt 1))
   (tmdate (today))
@@ -508,10 +513,10 @@
   (tmaction (!group (!append (color "blue") 1)))
   (ontop (genfrac "" "" "0pt" "" 1 2))
   (subindex (index (!append 1 "!" 2)))
-  (renderfootnote (footnotetext (!append (tmrsup 1) " " 2)))
-  (renderfootnotestar (footnotetext (!append (tmrsup 1) " " 3)))
+  (renderfootnote (footnotetext (!append (!recurse (tmrsup 1)) " " 2)))
+  (renderfootnotestar (footnotetext (!append (!recurse (tmrsup 1)) " " 3)))
   (tmlinenumber (!append (custombinding 1)
-                         (tmlinenote (footnotesize 1) 2 "0cm")))
+                         (!recurse (tmlinenote (footnotesize 1) 2 "0cm"))))
 
   ;; Ternary macros
   (tmsession (!group (!append (tt) 3)))
@@ -530,7 +535,7 @@
                       (mbox "") (!group (!append (color "blue!50!black") 2))
                       (item (!option "")) (mbox "") 3)))
   (tmlinenote
-   (!append (tmdummy)
+   (!append (!recurse (tmdummy))
             (marginpar (adjustbox
                         (!append "right=0cm, lap=" 2
                                  "-\\textwidth-\\marginparsep, raise=" 3)
@@ -600,15 +605,15 @@
             ---
             (endgroup)))
   ("tmcompact"
-   ((!begin "tmparsep" "0em") ---))
+   (!recurse ((!begin "tmparsep" "0em") ---)))
   ("tmcompressed"
-   ((!begin "tmparsep" "0.25em") ---))
+   (!recurse ((!begin "tmparsep" "0.25em") ---)))
   ("tmamplified"
-   ((!begin "tmparsep" "0.75em") ---))
+   (!recurse ((!begin "tmparsep" "0.75em") ---)))
   ("tmjumpin"
-   ((!begin "tmparmod" "1.5em" "0pt" "-1.5em") ---))
+   (!recurse ((!begin "tmparmod" "1.5em" "0pt" "-1.5em") ---)))
   ("tmindent"
-   ((!begin "tmparmod" "1.5em" "0pt" "0pt") ---))
+   (!recurse ((!begin "tmparmod" "1.5em" "0pt" "0pt") ---)))
   ("tmlisting"
    ((!begin "linenumbers") (!append (resetlinenumber) ---)))
   ("elsequation" ((!begin "eqnarray") (!append --- "&&")))
@@ -672,8 +677,54 @@
     "  \\tikz[baseline=(X.base)]\n"
     "  \\node[draw=black,semithick,rectangle,inner sep=2pt,rounded corners=2pt]\n"
     "  (X) {#1};}\n"))
+  ;; highlighted text, which breaks across lines: ulem draws the color
+  ;; under the text (\protected keeps it whole in the table of contents;
+  ;; in the PDF bookmarks of hyperref, only the text is kept)
+  (tmmarked
+   (!append
+    (!ignore (sout) (textcolor))
+    "\\protected\\long\\def\\tmmarked#1#2{\\bgroup\\markoverwith{%\n"
+    "  \\textcolor{#1}{\\rule[-0.5ex]{2pt}{2.5ex}}}\\ULon{#2}}\n"
+    "\\ifdefined\\pdfstringdefDisableCommands\n"
+    "  \\pdfstringdefDisableCommands{\\def\\tmmarked#1#2{#2}}\\fi\n"))
   (nonconverted
    (!append "\\newcommand{\\nonconverted}[1]{\\mbox{}}\n"))
+  ;; the emoji (\emoji{grinning-face}): the package emoji, in color, needs
+  ;; LuaLaTeX; with another engine the name of the emoji is written as a
+  ;; shortcode (:grinning-face:, literally), so that the document still
+  ;; compiles; in the PDF bookmarks too (\tmemojibm keeps the hyphens of
+  ;; flag-congo---kinshasa from becoming a dash)
+  (emoji
+   (!append "\\usepackage{iftex}\n"
+            "\\ifLuaTeX\n"
+            "  \\usepackage{emoji}\n"
+            "\\else\n"
+            "  \\DeclareRobustCommand{\\emoji}[1]{\\texttt{:\\detokenize{#1}:}}\n"
+            "  \\def\\tmemojibm#1{\\tmemojibmx#1-\\tmemojibmend}\n"
+            "  \\def\\tmemojibmx#1-#2\\tmemojibmend{#1%\n"
+            "    \\if\\relax\\detokenize{#2}\\relax\\else-{}\\tmemojibmx#2\\tmemojibmend\\fi}\n"
+            "  \\AtBeginDocument{\\ifdefined\\pdfstringdefDisableCommands\n"
+            "    \\pdfstringdefDisableCommands{\\def\\emoji#1{:\\tmemojibm{#1}:}}\\fi}\n"
+            "\\fi\n"))
+  ;; an emoji which the package has not: its characters with LuaLaTeX and
+  ;; XeLaTeX when the font has them, else its code points (pdfLaTeX stops
+  ;; on the characters); in the PDF bookmarks, the characters or the code
+  ;; points as well
+  (tmemojichar
+   (!append "\\usepackage{iftex}\n"
+            "\\newif\\iftmunicodetex\n"
+            "\\ifLuaTeX\\tmunicodetextrue\\else"
+            "\\ifXeTeX\\tmunicodetextrue\\fi\\fi\n"
+            "\\iftmunicodetex\n"
+            "  \\DeclareRobustCommand{\\tmemojichar}[3]{%\n"
+            "    \\iffontchar\\font#3\\relax #1\\else\\texttt{[#2]}\\fi}\n"
+            "  \\AtBeginDocument{\\ifdefined\\pdfstringdefDisableCommands\n"
+            "    \\pdfstringdefDisableCommands{\\def\\tmemojichar#1#2#3{#1}}\\fi}\n"
+            "\\else\n"
+            "  \\DeclareRobustCommand{\\tmemojichar}[3]{\\texttt{[#2]}}\n"
+            "  \\AtBeginDocument{\\ifdefined\\pdfstringdefDisableCommands\n"
+            "    \\pdfstringdefDisableCommands{\\def\\tmemojichar#1#2#3{[#2]}}\\fi}\n"
+            "\\fi\n"))
   (tmkeywords
    (!append (newcommand (tmkeywords)
                         (!append (textbf (!translate "Keywords:")) " "))

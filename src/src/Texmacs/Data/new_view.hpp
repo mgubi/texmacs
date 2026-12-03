@@ -19,6 +19,9 @@ array<url> get_all_views ();
 array<url> buffer_to_views (url name);
 editor get_current_editor ();
 editor view_to_editor (url u);
+tree font_debug_info (bool at_mouse);
+tree font_debug_info_of (url name, bool at_mouse);
+tree font_debug_report ();
 bool has_current_view ();
 void set_current_view (url u);
 url  get_current_view ();
@@ -46,6 +49,7 @@ tm_view concrete_view (url name);
 url     abstract_view (tm_view vw);
 void    attach_view (url win_u, url u);
 void    detach_view (url u);
+void    update_window_names (url name);
 url     get_recent_view (url name, bool s, bool o, bool a, bool p);
 
 #endif // defined NEW_VIEW_H

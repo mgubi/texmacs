@@ -55,6 +55,7 @@ public:
   void    interrupt ();
   void    stop ();
   void    feed (int channel);
+  void    set_blocking_write (bool b) { PipeLink.blocking= b; }
 };
 
 qt_pipe_link_rep::qt_pipe_link_rep (string cmd) : PipeLink (cmd) {
@@ -74,6 +75,7 @@ qt_pipe_link_rep::~qt_pipe_link_rep () {
 
 string
 qt_pipe_link_rep::start () {
+  reap_ending_pipe_links (false);
   if (alive) return "busy";
   if (DEBUG_AUTO)
     debug_shell << "Launching '" << PipeLink.cmd << "'\n";
@@ -120,7 +122,13 @@ qt_pipe_link_rep::read (int channel) {
     PipeLink.feedBuf (QProcess::StandardError);
     string& other= (channel == LINK_OUT? PipeLink.getErrbuf ():
                                          PipeLink.getOutbuf ());
-    if (other == "") alive= false;
+    if (other == "") {
+      alive= false;
+      // what is left of its process group (programs which its script
+      // started in the background) is asked to terminate, as a stop does:
+      // connection_stop does nothing for a link which is dead (#769)
+      PipeLink.killProcess (0);
+    }
   }
   if (channel == LINK_OUT) {
     string r= PipeLink.getOutbuf ();
@@ -179,9 +187,13 @@ qt_pipe_link_rep::interrupt () {
     qt_error << "Interrupt not successful, pid: " << pid << " return code: " << errno << "\n";
   }
 #else
-  uint64_t pid = PipeLink.processId ();
+  // (the group, also when its program has just ended, see killProcess)
+  uint64_t pid = PipeLink.group > 0 ? PipeLink.group : PipeLink.processId ();
   if (pid == 0) return;
-  int ret =  ::kill (pid, SIGINT);
+  // the program has a process group of its own (QTMPipeLink::launchCmd):
+  // the interrupt goes to all of it, as with the pipes without Qt
+  int ret =  ::killpg ((pid_t) pid, SIGINT);
+  if (ret == -1) ret= ::kill (pid, SIGINT);
   if (ret == -1) {
     qt_error << "Interrupt not successful, pid: " << pid << " return code: " << errno << "\n";
   }
@@ -191,6 +203,7 @@ qt_pipe_link_rep::interrupt () {
 
 void
 qt_pipe_link_rep::stop () {
+  reap_ending_pipe_links (false);
   PipeLink.killProcess (0);
   alive= false;
 }
@@ -215,15 +228,18 @@ close_all_pipes () {
     qt_pipe_link_rep* con= (qt_pipe_link_rep*) it->next();
     if (con->alive) con->stop ();
   }
+  reap_ending_pipe_links (true);
   close_all_cmdlines ();
   close_all_requests ();
 }
 
 void
 process_all_pipes () {
+  reap_ending_pipe_links (false);
   iterator<pointer> it= iterate (pipe_link_set);
   while (it->busy()) {
     qt_pipe_link_rep* con= (qt_pipe_link_rep*) it->next();
+    con->PipeLink.forgetEndedGroup ();
     if (con->alive) con->apply_command ();
   }
   process_all_cmdlines ();

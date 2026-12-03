@@ -73,10 +73,12 @@ as_qt_picture (picture pic) {
   return ret;
 }
 
+#ifndef MUPDF_RENDERER
 picture
 as_native_picture (picture pict) {
   return as_qt_picture (pict);
 }
+#endif
 
 QImage*
 xpm_image (url file_name) {
@@ -85,10 +87,12 @@ xpm_image (url file_name) {
   return &(rep->pict);
 }
 
+#ifndef MUPDF_RENDERER
 picture
 native_picture (int w, int h, int ox, int oy) {
   return qt_picture (QImage (w, h, QImage::Format_ARGB32), ox, oy);
 }
+#endif
 
 void
 qt_renderer_rep::draw_picture (picture p, SI x, SI y, int alpha) {
@@ -158,10 +162,12 @@ qt_image_renderer_rep::get_data_handle () {
   return (void*) this;
 }
 
+#ifndef MUPDF_RENDERER
 renderer
 picture_renderer (picture p, double zoomf) {
   return (renderer) tm_new<qt_image_renderer_rep> (p, zoomf);
 }
+#endif
 
 /******************************************************************************
 * Reverse video mode for icons
@@ -311,14 +317,24 @@ get_image_for_real (url u, int w, int h, tree eff, SI pixel) {
 }
 
 static hashmap<tree,QImage*> qt_pic_cache;
+static hashmap<tree,int> qt_pic_stamp (0);
 
 QImage*
 get_image (url u, int w, int h, tree eff, SI pixel) {
   // TODO: we may wish to flush the cache from time to time...
   tree key= tuple (as_tree (u), as_tree (w), as_tree (h));
   if (eff != "") key << eff << as_tree (pixel);
-  if (!qt_pic_cache->contains (key))
+  // an image whose file changed since it was loaded is loaded again
+  int stamp= last_modified (u, false);
+  if (qt_pic_cache->contains (key) && qt_pic_stamp [key] < stamp) {
+    QImage* old= qt_pic_cache [key];
+    if (old != NULL) delete old;
+    qt_pic_cache->reset (key);
+  }
+  if (!qt_pic_cache->contains (key)) {
     qt_pic_cache (key)= get_image_for_real (u, w, h, eff, pixel);
+    qt_pic_stamp (key)= stamp;
+  }
   return qt_pic_cache[key];
 }
 
@@ -332,14 +348,17 @@ qt_clean_picture_cache () {
     qt_pic_cache (key)= (QImage*) NULL;
   }
   qt_pic_cache= hashmap<tree,QImage*> ();
+  qt_pic_stamp= hashmap<tree,int> (0);
 }
 
+#ifndef MUPDF_RENDERER
 picture
 load_picture (url u, int w, int h, tree eff, int pixel) {
   QImage* im= get_image (u, w, h, eff, pixel);
   if (im == NULL) return error_picture (w, h);
   return qt_picture (*im, 0, 0);
 }
+#endif
 
 picture
 new_qt_load_xpm (url file_name) {
@@ -421,6 +440,7 @@ qt_apply_effect (tree eff, array<url> src, url dest, int w, int h) {
   pict->pict.save (utf8_to_qstring (materialize (dest, "")));
 }
 
+#ifndef MUPDF_RENDERER
 void
 save_picture (url dest, picture p) {
   picture q= as_qt_picture (p);
@@ -428,3 +448,4 @@ save_picture (url dest, picture p) {
   if (exists (dest)) remove (dest);
   pict->pict.save (utf8_to_qstring (materialize (dest, "")));
 }
+#endif

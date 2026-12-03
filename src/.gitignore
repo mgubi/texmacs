@@ -1,3 +1,8 @@
+
+# written by configure and by the build
+packages/android/AndroidManifest.xml
+packages/android/res/values/
+
 # binary files
 *.so
 *.[oa]
@@ -63,11 +68,19 @@ src/makefile
 packages/macos/TeXmacs.xcodeproj/project.xcworkspace
 packages/macos/TeXmacs.xcodeproj/xcuserdata
 config.status
+packages/msix/AppxManifest.xml
+packages/msix/AppxManifestStore.xml
+/build-wasm/
+# the makefile of the browser build is a source, not a generated file
+!/misc/wasm/Makefile
 
 # moc output of the autotools build
 src/Plugins/Qt*/moc_*.cpp
 
-# compiled Chez Scheme modules and boot image (./TeXmacs/bin/texmacs.bin -recompile-modules)
+# written by misc/wasm/build-info.py at each build of the browser version
+TeXmacs/doc/about/welcome/texmacs-vue-build.en.tm
+# compiled Chez Scheme modules and boot image (./TeXmacs/bin/texmacs.bin
+# -recompile-modules); the Scheme library of guile_cpp (make GUILE_CPP_DATA)
 TeXmacs/boot/
 # the home of TeXmacs while make compiles the Chez modules
 .chez-compile-home/

@@ -41,10 +41,14 @@ extern const QX11Info *qt_x11Info (const QPaintDevice *pd);
 
 qt_simple_widget_rep::qt_simple_widget_rep ()
   : qt_widget_rep (simple_widget),  sequencer (0) {
+  static long long last_serial= 0; // 64 bits: never wraps round to 0
+  serial= ++last_serial;
+  live_widgets (serial)= (pointer) this;
   backingPixmap= headless_mode ? NULL : new QPixmap ();
 }
 
 qt_simple_widget_rep::~qt_simple_widget_rep () {
+  live_widgets->reset (serial);
   all_widgets->remove ((pointer) this);
   if (backingPixmap != NULL) delete backingPixmap;
 }
@@ -215,7 +219,7 @@ qt_simple_widget_rep::send (slot s, blackbox val) {
       check_type<coord2>(val, s);
       coord2 p = open_box<coord2> (val);
       if (canvas()) canvas()->resize (to_qsize(p));
-      else cout << "qt_simple_widget_rep::send: cannot resize canvas, canvas() is null" << LF;
+      else if (!headless_mode) cout << "qt_simple_widget_rep::send: cannot resize canvas, canvas() is null" << LF;
     }
       break;
       
@@ -223,12 +227,18 @@ qt_simple_widget_rep::send (slot s, blackbox val) {
     {
       check_type<coord2>(val, s);
       coord2  p = open_box<coord2> (val);
+      // the canvas may be gone while the editor is still attached to its
+      // window: an embedded editor whose side tool was closed before it
+      // was typeset (#825)
+      if (!canvas() || !scrollarea()) {
+        cout << "qt_simple_widget_rep::send: cannot set scroll position, canvas() or scrollarea() is null" << LF;
+        break;
+      }
       QPoint qp = to_qpoint (p);
       QSize  sz = canvas()->surface()->size();
       qp -= QPoint (sz.width() / 2, sz.height() / 2);
         // NOTE: adjust because child is centered
-      if (scrollarea()) scrollarea()->setOrigin (qp);
-      else cout << "qt_simple_widget_rep::send: cannot set scroll position, scrollarea() is null" << LF;
+      scrollarea()->setOrigin (qp);
     }
       break;
       
@@ -271,7 +281,7 @@ qt_simple_widget_rep::send (slot s, blackbox val) {
       check_type<coord2>(val, s);
       coord2 p = open_box<coord2> (val);
       if (canvas()) canvas()->setCursorPos(to_qpoint(p));
-      else cout << "qt_simple_widget_rep::send: cannot set cursor position, canvas() is null" << LF;
+      else if (!headless_mode) cout << "qt_simple_widget_rep::send: cannot set cursor position, canvas() is null" << LF;
     }
       break;
       
@@ -335,7 +345,7 @@ qt_simple_widget_rep::query (slot s, int type_id) {
     {
       check_type_id<coord2> (type_id, s);
       if (!canvas()) {
-        cout << "qt_simple_widget_rep::query: cannot get size, canvas() is null" << LF;
+        if (!headless_mode) cout << "qt_simple_widget_rep::query: cannot get size, canvas() is null" << LF;
         return close_box<coord2>(coord2(0,0));
       }
       return close_box<coord2> (from_qsize (canvas()->size()));
@@ -345,7 +355,7 @@ qt_simple_widget_rep::query (slot s, int type_id) {
     {
       check_type_id<coord2> (type_id, s);
       if (!canvas()) {
-        cout << "qt_simple_widget_rep::query: cannot get scroll position, canvas() is null" << LF;
+        if (!headless_mode) cout << "qt_simple_widget_rep::query: cannot get scroll position, canvas() is null" << LF;
         return close_box<coord2>(coord2(0,0));
       }
       return close_box<coord2> (from_qpoint (canvas()->origin()));
@@ -355,7 +365,7 @@ qt_simple_widget_rep::query (slot s, int type_id) {
     {
       check_type_id<coord4> (type_id, s);
       if (!canvas()) {
-        cout << "qt_simple_widget_rep::query: cannot get extents, canvas() is null" << LF;
+        if (!headless_mode) cout << "qt_simple_widget_rep::query: cannot get extents, canvas() is null" << LF;
         return close_box<coord4>(coord4(0,0,0,0));
       }
       return close_box<coord4> (from_qrect (canvas()->extents()));
@@ -464,7 +474,7 @@ qt_simple_widget_rep::as_qaction () {
 void
 qt_simple_widget_rep::invalidate_rect (int x1, int y1, int x2, int y2) {
   if (!canvas()) {
-    cout << "qt_simple_widget_rep::invalidate_rect: cannot invalidate rect, canvas() is null" << LF;
+    if (!headless_mode) cout << "qt_simple_widget_rep::invalidate_rect: cannot invalidate rect, canvas() is null" << LF;
     return;
   }
   // Because of accumulated rounding error on screen with a dpr > 1, 
@@ -495,7 +505,7 @@ qt_simple_widget_rep::invalidate_rect (int x1, int y1, int x2, int y2) {
 void
 qt_simple_widget_rep::invalidate_all () {
   if (!canvas()) {
-    cout << "qt_simple_widget_rep::invalidate_all: cannot invalidate all, canvas() is null" << LF;
+    if (!headless_mode) cout << "qt_simple_widget_rep::invalidate_all: cannot invalidate all, canvas() is null" << LF;
     return;
   }
   QSize sz = canvas()->surface()->size();
@@ -562,7 +572,7 @@ qt_simple_widget_rep::get_renderer() {
 void
 qt_simple_widget_rep::repaint_invalid_regions () {
   if (!canvas()) {
-    cout << "qt_simple_widget_rep::repaint_invalid_regions: cannot repaint invalid regions, canvas() is null" << LF;
+    if (!headless_mode) cout << "qt_simple_widget_rep::repaint_invalid_regions: cannot repaint invalid regions, canvas() is null" << LF;
     return;
   }
 #if QT_VERSION >= 0x060000
@@ -675,6 +685,12 @@ qt_simple_widget_rep::repaint_invalid_regions () {
   // repaint invalid rectangles
   {
     rectangles new_regions;
+    // only the part in the backing store is repainted: the rest is
+    // invalidated again when it is scrolled into view, and repainting the
+    // whole changed part of a long document would load all its pictures
+    QSize bsz= backingPixmap->size();
+    invalid_regions= invalid_regions &
+                     rectangles (rectangle (0, 0, bsz.width(), bsz.height()));
     if (!is_nil (invalid_regions)) {
       rectangle lub= least_upper_bound (invalid_regions);
       if (area (lub) < 1.2 * area (invalid_regions))
@@ -692,10 +708,12 @@ qt_simple_widget_rep::repaint_invalid_regions () {
       while (!is_nil (rects)) {
         rectangle r = copy (rects->item);
         rectangle r0 = rects->item;
-	QRect qr = QRect (r->x1 / pixel_ratio,
-			  r->y1 / pixel_ratio,
-                          (r->x2 - r->x1) / pixel_ratio,
-                          (r->y2 - r->y1) / pixel_ratio);
+        // rounded outwards, else the last row or column of a region that
+        // ends at the edge of the backing store is not repainted (dpr > 1)
+	QRect qr = QRectF (r->x1 / pixel_ratio,
+			   r->y1 / pixel_ratio,
+                           (r->x2 - r->x1) / pixel_ratio,
+                           (r->y2 - r->y1) / pixel_ratio).toAlignedRect ();
         //cout << "repainting " << r0 << "\n";
         ren->set_origin (ox, oy);
         ren->encode (r->x1, r->y1);
@@ -724,6 +742,12 @@ qt_simple_widget_rep::repaint_invalid_regions () {
 }
 
 hashset<pointer> qt_simple_widget_rep::all_widgets;
+hashmap<long long,pointer> qt_simple_widget_rep::live_widgets (NULL);
+
+qt_simple_widget_rep*
+qt_simple_widget_rep::by_serial (long long serial) {
+  return (qt_simple_widget_rep*) live_widgets [serial];
+}
 
 void
 qt_simple_widget_rep::repaint_all () {

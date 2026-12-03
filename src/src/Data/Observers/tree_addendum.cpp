@@ -71,11 +71,14 @@ tree_addendum_rep::get_tree (tree& t) {
 bool
 tree_addendum_rep::set_tree (tree t) {
   if (ptr != t.rep) {
+    // (the list holds the only reference to an addendum: tree_addendum_new
+    // is always called with keep false, and nobody else keeps it)
+    observer self (this);
     tree ref (ptr);
-    remove_observer (ref->obs, observer (this));
+    remove_observer (ref->obs, self);
     if (keep) {
       ptr= t.rep;
-      insert_observer (t->obs, observer (this));
+      insert_observer (t->obs, self);
     }
     // FIXME: if !keep, then is it safe to not reinsert the observer?
   }
@@ -145,9 +148,10 @@ tree_addendum_rep::notify_insert_node (tree& ref, int pos) {
   //cout << "Notify insert node " << ref << ", " << pos << "\n";
   // NOTE: should we remove the 'false'? see also tree_pointer.cpp
   if (keep && false) {
-    remove_observer (ref[pos]->obs, observer (this));
+    observer self (this);
+    remove_observer (ref[pos]->obs, self);
     ptr= ref.rep;
-    insert_observer (ref->obs, observer (this));
+    insert_observer (ref->obs, self);
   }
   //cout << "position -> " << obtain_position (observer (this)) << "\n";
 }
@@ -211,4 +215,42 @@ tree_addendum_delete (tree t, int type) {
   observer o= t->obs;
   bool deleted= tree_addendum_delete (o, type);
   if (deleted) tree_addendum_delete (t, type);
+}
+
+/******************************************************************************
+* Addenda which go with the copies made for the history
+******************************************************************************/
+
+void
+tree_addenda_copy (tree from, tree to) {
+  // the addenda of the node from which the copy to of from keeps: the
+  // numbers of the automatic labels and the note (see copy_for_undo)
+  if (is_nil (from->obs)) return;
+  blackbox bb;
+  if (from->obs->get_contents (ADDENDUM_AUTO_ID, bb))
+    (void) tree_addendum_new (to, ADDENDUM_AUTO_ID, bb, false);
+  if (from->obs->get_contents (ADDENDUM_NOTE, bb))
+    (void) tree_addendum_new (to, ADDENDUM_NOTE, bb, false);
+}
+
+/******************************************************************************
+* Notes: a string attached to a node of a tree, for programs. A note goes
+* with the node and is lost when the node leaves the document (assigned,
+* removed, split or joined); a plain copy has none, but the copies which the
+* history keeps have the notes of the nodes they copy, so that a node which
+* an undo or a redo puts back has its note again. A note is not saved.
+******************************************************************************/
+
+string
+tree_note (tree t) {
+  blackbox bb;
+  if (is_nil (t->obs) || !t->obs->get_contents (ADDENDUM_NOTE, bb)) return "";
+  return open_box<string> (bb);
+}
+
+void
+tree_set_note (tree t, string s) {
+  tree_addendum_delete (t, ADDENDUM_NOTE);
+  if (N(s) != 0)
+    (void) tree_addendum_new (t, ADDENDUM_NOTE, close_box<string> (s), false);
 }

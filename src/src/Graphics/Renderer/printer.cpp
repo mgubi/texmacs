@@ -26,6 +26,9 @@
 #ifdef PDF_RENDERER
 #include "Pdf/pdf_hummus_renderer.hpp"
 #endif
+#ifdef MUPDF_RENDERER
+#include "MuPDF/mupdf_pdf_renderer.hpp"
+#endif
 
 string PS_CLIP_PUSH ("gsave");
 string PS_CLIP_POP ("grestore");
@@ -487,7 +490,8 @@ printer_rep::generate_tex_fonts () {
     string name = tex_fonts [fn_name], ttf;
     int    pos  = search_forwards (".", fn_name);
     string root = (pos==-1? fn_name: fn_name (0, pos));
-#ifndef OS_WIN32 // we need pfbtopfa
+    // (a Type 1 font is embedded on every system: pfb_to_pfa above does
+    // what the program pfbtopfa did, and OS_WIN32 was never defined, #441)
     if ((pos!=-1) && ends (fn_name, "tt")) {
       int pos2= search_backwards (":", fn_name);
       root= fn_name (0, pos2);
@@ -495,7 +499,6 @@ printer_rep::generate_tex_fonts () {
       if (suffix (u) == "pfb")
         ttf = pfb_to_pfa (u);
     }
-#endif
 
     if (ttf != "") {
       string ttf_name= find_ps_font_name (root, ttf);
@@ -927,13 +930,17 @@ printer_rep::draw_picture (picture p, SI x, SI y, int alpha) {
 
 void
 printer_rep::draw_scalable (scalable im, SI x, SI y, int alpha) {
-  if (im->get_type () != scalable_image)
+  // an image with an effect is drawn as the picture of the effect
+  if (im->get_type () != scalable_image || im->get_effect () != tree (""))
     renderer_rep::draw_scalable (im, x, y, alpha);
   else {
     url u= im->get_name ();
     rectangle r= im->get_logical_extents ();
     SI w= r->x2, h= r->y2;
-    string ps_image= ps_load (u);
+    // an image which is not PostScript is converted once for the document
+    string key= as_string (u);
+    if (!ps_images->contains (key)) ps_images (key)= ps_load (u);
+    string ps_image= ps_images [key];
     string imtext= is_ramdisc (u)? "inline image": as_string (u);
     int x1, y1, x2, y2;
     if (suffix(u)=="eps") ps_bounding_box (u, x1, y1, x2, y2); //get cached value
@@ -988,7 +995,16 @@ printer_rep::href (string label, SI x1, SI y1, SI x2, SI y2) {
 
 void
 printer_rep::toc_entry (string kind, string title, SI x, SI y) {
-  decode (x, y);
+  // The outline is written after the last page (generate_toc), where the
+  // coordinates are those of PDF, points from the bottom left corner of the
+  // page, and not those of dvips inside a page, pixels from a margin of an
+  // inch, y downwards (print (SI, SI)): written in the second, an entry
+  // pointed far below its page -- y 2542 on a page 842 high. The place is
+  // a little above the heading, as the PDF renderers put it.
+  y += 20*pixel;
+  decode (x, y);     // pixels from the top left corner of the page
+  double f = 72.0 / dpi;
+  double ph= 72.0 * paper_h / 2.54;
   string ls= "1";
   if (kind == "toc-strong-1") ls= "1";
   if (kind == "toc-strong-2") ls= "2";
@@ -998,8 +1014,12 @@ printer_rep::toc_entry (string kind, string title, SI x, SI y) {
   if (kind == "toc-4") ls= "6";
   if (kind == "toc-5") ls= "7";
   string ps= as_string (cur_page);
-  string xs= as_string (x-dpi);
-  string ys= as_string (y-dpi);
+  // A landscape page is drawn by dvips a quarter turned on portrait paper
+  // (@landscape, tex.pro), and the PDF says /Rotate 90 to turn it back:
+  // the place is in the coordinates of the paper, where the distance from
+  // the top of the page as it is read runs along the first axis
+  string xs= as_string (landscape? y * f: x * f);
+  string ys= as_string (landscape? x * f: ph - y * f);
   toc << tuple (title, ls, ps, xs, ys);
 }
 
@@ -1080,10 +1100,17 @@ printer_rep::generate_metadata () {
 
 bool use_pdf ();
 bool use_ps ();
+bool use_mupdf_pdf ();
 
 renderer
 printer (url ps_file_name, int dpi, int nr_pages,
 	 string page_type, bool landscape, double paper_w, double paper_h) {
+#ifdef MUPDF_RENDERER
+  // the PDF writer on MuPDF (see docs/pdf-output-with-mupdf.md)
+  if (use_mupdf_pdf () && (suffix (ps_file_name) == "pdf" || !use_ps ()))
+    return mupdf_pdf_renderer (ps_file_name, dpi, nr_pages,
+                               page_type, landscape, paper_w, paper_h);
+#endif
 #ifdef PDF_RENDERER
   if (use_pdf () && (suffix (ps_file_name) == "pdf" || !use_ps ()))
     return pdf_hummus_renderer (ps_file_name, dpi, nr_pages,

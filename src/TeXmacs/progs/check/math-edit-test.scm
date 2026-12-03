@@ -86,7 +86,7 @@
       (when (and (pair? r) (== (car r) 'error))
         (check-report #f "the group" (object->string r)))
       (buffer-close u)
-      (when (buffer-exists? old) (switch-to-buffer old)))))
+      (check-restore-buffer old))))
 
 (define-macro (in-buffer doc . body)
   `(with-math-body ,doc (lambda () ,@body)))
@@ -105,7 +105,7 @@
                (for-each (lambda (k) (edit (key-press k))) keys)
                (tree->stree (bt 0)))))
     (buffer-close u)
-    (when (buffer-exists? old) (switch-to-buffer old))
+    (check-restore-buffer old)
     r))
 
 (define (correct x)
@@ -149,21 +149,28 @@
     (check= (get-env "mode") "text")
     (check-false (in-math?))
     (check-true (in-text?)))
+  ;; the equations are made from the definitions of the style: a block
+  ;; (document) inside, an eqnarray* with its table (make_compound reads the
+  ;; macro with get-env, which used to see a stale environment from before
+  ;; the preamble, and made inline tags, #924)
   (in-buffer '(document "")
     (edit (make-equation*))
-    (check= (body) '(document (equation* "")))
+    (check= (body) '(document (equation* (document ""))))
     (check= (get-env "mode") "math")
     (edit (insert "x=1") (kbd-return))
     ;; enter leaves the equation for a new paragraph
-    (check= (body) '(document (equation* "x=1") ""))
+    (check= (body) '(document (equation* (document "x=1")) ""))
     (check= (cursor) '(1 0)))
   (in-buffer '(document "")
     (edit (make-equation))
-    (check= (body) '(document (equation "")))
+    (check= (body) '(document (equation (document ""))))
     (check= (get-env "mode") "math"))
   (in-buffer '(document "")
     (edit (make-eqnarray*))
-    (check= (body) '(document (eqnarray* "")))
+    (check= (body)
+            '(document (eqnarray* (document (tformat (table (row (cell "")
+                                                         (cell "")
+                                                         (cell ""))))))))
     (check= (get-env "mode") "math"))
   (in-buffer '(document (math "x"))
     (edit (go-to (at 0 0 1)) (key-press "return"))
@@ -634,6 +641,31 @@
                         (stree->tree '(around* "<langle>" "a" "<rangle>"))
                         #t #f))
           '(concat (left "langle") "a" (right "rangle"))))
+
+;; Brackets nested n deep take n steps of the upgrade; the steps were
+;; recursive calls of 1 KB of the stack each, so that about 8000 levels
+;; overflowed the stack of the program (#551, a crash report of
+;; symbol_types in upgrade_brackets). They are a loop now.
+(define (nested-parens n)
+  (stree->tree (string-append (apply string-append (make-list n "("))
+                              "x"
+                              (apply string-append (make-list n ")")))))
+
+(define (around-depth t)
+  ;; the number of nested (around "(" ... ")") and the innermost content
+  (let loop ((t t) (d 0))
+    (if (and (tree-is? t 'around) (== (tree->stree (tree-ref t 0)) "(")
+             (== (tree->stree (tree-ref t 2)) ")"))
+        (loop (tree-ref t 1) (+ d 1))
+        (list d (tree->stree t)))))
+
+(define (test-deep-brackets)
+  (check= (tree->stree (tree-upgrade-brackets (nested-parens 3) "math"))
+          '(around "(" (around "(" (around "(" "x" ")") ")") ")"))
+  (check= (around-depth (tree-upgrade-brackets (nested-parens 300) "math"))
+          '(300 "x"))
+  (check= (around-depth (tree-upgrade-brackets (nested-parens 1000) "math"))
+          '(1000 "x")))
 
 ;; Backspace and delete over brackets: removing one bracket of a pair
 ;; leaves a missing bracket, removing the other one too removes the pair
@@ -1197,7 +1229,8 @@
   (for-each run-group
             (list test-enter-math test-formula-variants test-fractions
                   test-scripts test-roots test-big-operators test-brackets
-                  test-bracket-shapes test-bracket-deletion test-primes
+                  test-bracket-shapes test-deep-brackets
+                  test-bracket-deletion test-primes
                   test-wide test-other-structures test-matrices test-remove
                   test-navigation test-keyboard test-spaces test-correct
                   test-grammar test-undo))

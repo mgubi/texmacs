@@ -98,6 +98,11 @@ simplify (observer& obs) {
   }
 }
 
+void
+simplify_observers (tree& ref) {
+  simplify (ref->obs);
+}
+
 static void
 detach (tree& ref, tree closest, bool right) {
   if (!is_nil (ref->obs)) {
@@ -286,6 +291,9 @@ raw_insert_node (tree& ref, int pos, tree t) {
   r[pos]= ref;
   for (i=pos; i<n; i++) r[i+1]= t[i];
   ref= r;
+  // (the numbers of the automatic labels of t go to the node which is made
+  // from it: an undo puts back a removed node with them, see invert)
+  tree_addenda_copy (t, ref);
   if (!is_nil (ref[pos]->obs)) {
     ref[pos]->obs->notify_insert_node (ref, pos);
     simplify (ref[pos]->obs);

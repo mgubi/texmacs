@@ -29,7 +29,11 @@
 #include "qt_utilities.hpp"
 #include "qt_renderer.hpp"
 #include "qt_gui.hpp"
-#include "qt_picture.hpp"
+#ifdef MUPDF_RENDERER
+  #include "MuPDF/mupdf_picture.hpp"
+  #include "MuPDF/mupdf_renderer.hpp"
+#endif
+#include "qt_picture.hpp" // xpm_image, invert_colors, saturate (all renderers)
 
 #include "qt_dialogues.hpp"
 #include "qt_simple_widget.hpp"
@@ -942,6 +946,15 @@ qt_tm_widget_rep::install_main_menu () {
 }
 
 
+static void
+delete_tools_later (QWidget* old, qt_widget former) {
+  // the former tools widget lives as long as its Qt widgets, which may
+  // still use it (QTMImpressIconEngine keeps a plain pointer): it is no
+  // longer kept in the menu cache of the window (#776)
+  QObject::connect (old, &QObject::destroyed, [former] () { (void) former; });
+  old->deleteLater ();
+}
+
 void
 qt_tm_widget_rep::write (slot s, blackbox index, widget w) {
   if (DEBUG_QT_WIDGETS)
@@ -960,6 +973,15 @@ qt_tm_widget_rep::write (slot s, blackbox index, widget w) {
       if (q) q->hide();
       QLayout* l = centralwidget()->layout();
       if (l && q) l->removeWidget(q);
+      // The QTMWidget of a view which is replaced is still a child of the
+      // central widget and keeps the widget of the view (the editor, with
+      // its typeset boxes) alive through QTMWidget::tmwid: it is never
+      // shown again (as_qwidget makes a new one) and must be deleted, else
+      // closing a buffer frees nothing (#713)
+      if (q && main_widget->type == simple_widget) {
+        q->setParent (nullptr);
+        q->deleteLater ();
+      }
 
       q = concrete(w)->as_qwidget(mainwindow());   // force creation of the new QWidget
       if (l && q) l->addWidget(q);
@@ -1074,13 +1096,14 @@ qt_tm_widget_rep::write (slot s, blackbox index, widget w) {
       check_type_void (index, s);
     {
 #if QT_VERSION >= 0x050000
+      qt_widget former= side_tools_widget;
       side_tools_widget = concrete (w);
       QWidget* new_qwidget = side_tools_widget->as_qwidget(mainwindow());
       if (sideTools) {
           QScrollArea *scrollArea = dynamic_cast<QScrollArea*>(sideTools->widget());
           if (scrollArea) {
               QWidget* old_qwidget = scrollArea->widget();
-              if (old_qwidget) old_qwidget->deleteLater();
+              if (old_qwidget) delete_tools_later (old_qwidget, former);
               scrollArea->setWidget (new_qwidget);
           }
       }
@@ -1102,11 +1125,12 @@ qt_tm_widget_rep::write (slot s, blackbox index, widget w) {
     case SLOT_LEFT_TOOLS:
       check_type_void (index, s);
     {
+      qt_widget former= left_tools_widget;
       left_tools_widget = concrete (w);
       QWidget* new_qwidget = left_tools_widget->as_qwidget(mainwindow());
       if (leftTools) {
         QWidget* old_qwidget = leftTools->widget();
-        if (old_qwidget) old_qwidget->deleteLater();
+        if (old_qwidget) delete_tools_later (old_qwidget, former);
         leftTools->setWidget (new_qwidget);
       }
       update_visibility();
@@ -1126,11 +1150,12 @@ qt_tm_widget_rep::write (slot s, blackbox index, widget w) {
     case SLOT_BOTTOM_TOOLS:
       check_type_void (index, s);
     {
+      qt_widget former= bottom_tools_widget;
       bottom_tools_widget = concrete (w);
       QWidget* new_qwidget = bottom_tools_widget->as_qwidget(mainwindow());
       if (bottomTools) {
           QWidget* old_qwidget = bottomTools->widget();
-          if (old_qwidget) old_qwidget->deleteLater();
+          if (old_qwidget) delete_tools_later (old_qwidget, former);
           bottomTools->setWidget (new_qwidget);
       }
       update_visibility();
@@ -1150,11 +1175,12 @@ qt_tm_widget_rep::write (slot s, blackbox index, widget w) {
     case SLOT_EXTRA_TOOLS:
       check_type_void (index, s);
     {
+      qt_widget former= extra_tools_widget;
       extra_tools_widget = concrete (w);
       QWidget* new_qwidget = extra_tools_widget->as_qwidget(mainwindow());
       if (extraTools) {
           QWidget* old_qwidget = extraTools->widget();
-          if (old_qwidget) old_qwidget->deleteLater();
+          if (old_qwidget) delete_tools_later (old_qwidget, former);
           extraTools->setWidget (new_qwidget);
       }
       update_visibility();

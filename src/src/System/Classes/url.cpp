@@ -340,6 +340,31 @@ url_system (string dir, string name) {
 }
 
 url
+url_system_literal (string name) {
+  // The path of a file given by the system (the Finder, the Dock, the
+  // command line, the dialogs of files): it names one file, which may have
+  // any name. Unlike url_system, a '*' is not a wildcard (a*b.tm), a ':'
+  // does not separate a list of paths (a:b.tm is shown as a/b.tm by the
+  // Finder), and '~' and '$x' are not expanded (#905). On Windows, whose
+  // file names have none of these characters, it is url_system.
+#ifdef WINPATHS
+  return url_system (name);
+#else
+  if (name == "") return url_system (name);
+  url u= url_here ();
+  int i= 0, n= N(name);
+  while (i < n) {
+    int start= i;
+    while (i < n && name[i] != '/') i++;
+    if (i > start) u= u * as_url (tree (name (start, i)));
+    i++;
+  }
+  if (name[0] == '/') return url_root ("default") * u;
+  return u;
+#endif
+}
+
+url
 url_standard (string name) {
   return url_general (name, URL_STANDARD);
 }
@@ -562,7 +587,7 @@ as_string (url u, int type) {
       if (is_concat (u[2])) {           
         root = as_string (u[2][1], type);
         // root might be unit letter or hostname. It depends on the length
-        remain = as_string (u[2][2], type);
+        remain = as_string (u[2][2], stype);
       }
       else {
         root = s2;
@@ -674,6 +699,7 @@ basename (url u) {
 url
 glue (url u, string s) {
   if (is_atomic (u)) return as_url (tree (u->t->label * s));
+  if (is_wildcard (u, 1)) return url_wildcard (u->t[1]->label * s);
   if (is_concat (u)) return u[1] * glue (u[2], s);
   if (is_or (u)) return glue (u[1], s) | glue (u[2], s);
   if (is_none (u)) return u;
@@ -687,6 +713,8 @@ url
 unglue (url u, int nr) {
   if (is_atomic (u))
     return as_url (tree (u->t->label (0, max (N(u->t->label) - nr, 0))));
+  if (is_wildcard (u, 1))
+    return url_wildcard (u->t[1]->label (0, max (N(u->t[1]->label) - nr, 0)));
   if (is_concat (u)) return u[1] * unglue (u[2], nr);
   if (is_or (u)) return unglue (u[1], nr) | unglue (u[2], nr);
   if (is_none (u)) return u;
@@ -772,6 +800,13 @@ descends (url u, url base) {
 
 bool
 is_secure (url u) {
+  // the temporary files and the caches of the home directory are not
+  // trusted, although $TEXMACS_SECURE_PATH holds the whole home directory:
+  // they hold files which TeXmacs did not write itself (downloads,
+  // documents extracted from PDF files...)
+  url untrusted= url ("$TEXMACS_HOME_PATH/system/tmp") |
+                 url ("$TEXMACS_HOME_PATH/system/cache");
+  if (descends (u, expand (untrusted))) return false;
   return descends (u, expand (url_path ("$TEXMACS_SECURE_PATH")));
 }
 
@@ -870,6 +905,16 @@ reroot (url u, string protocol) {
   return u;
 }
 
+url
+url_entry (string name) {
+  // The url of an entry of a directory. A name with a star is a plain name
+  // here, not the wildcard which url (string) makes of it: a file a*b.scm
+  // would match the pattern a*.scm, and complete again and again with
+  // itself as pattern, until the stack overflows (#790).
+  if (occurs ("*", name)) return as_url (tree (name));
+  return url (name);
+}
+
 static url
 complete (url base, url sub, url u, string filter, bool flag) {
 #ifdef OS_ANDROID
@@ -954,10 +999,11 @@ complete (url base, url u, string filter, bool flag) {
       if (starts (dir[i], "http://") ||
           starts (dir[i], "https://") ||
           starts (dir[i], "ftp://"))
-        if (is_directory (base * dir[i])) continue;
-      ret= ret | (dir[i] * complete (base * dir[i], u, filter, flag));
+        if (is_directory (base * url_entry (dir[i]))) continue;
+      ret= ret | (url_entry (dir[i]) *
+                  complete (base * url_entry (dir[i]), u, filter, flag));
       if (match_wildcard (dir[i], u[2][1]->t->label))
-        ret= ret | complete (base, dir[i], filter, flag);
+        ret= ret | complete (base, url_entry (dir[i]), filter, flag);
     }
     return ret;
   }
@@ -990,11 +1036,12 @@ complete (url base, url u, string filter, bool flag) {
       if (starts (dir[i], "http://") ||
           starts (dir[i], "https://") ||
           starts (dir[i], "ftp://"))
-        if (is_directory (base * dir[i])) continue;
+        if (is_directory (base * url_entry (dir[i]))) continue;
       if (is_wildcard (u, 0))
-        ret= ret | (dir[i] * complete (base * dir[i], u, filter, flag));
+        ret= ret | (url_entry (dir[i]) *
+                    complete (base * url_entry (dir[i]), u, filter, flag));
       else if (match_wildcard (dir[i], u[1]->t->label))
-        ret= ret | complete (base, dir[i], filter, flag);
+        ret= ret | complete (base, url_entry (dir[i]), filter, flag);
     }
     return ret;
   }
@@ -1119,8 +1166,8 @@ subdirectories (url u) {
     bool error_flag;
     array<string> dir= read_directory (u, error_flag);
     for (int i=0; i<N(dir); i++)
-      if (!starts (dir[i], ".") && is_directory (u * dir[i]))
-        ret= ret | subdirectories (u * dir[i]);
+      if (!starts (dir[i], ".") && is_directory (u * url_entry (dir[i])))
+        ret= ret | subdirectories (u * url_entry (dir[i]));
     return ret;
   }
   else return url_none ();

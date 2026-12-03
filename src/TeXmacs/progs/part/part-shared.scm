@@ -88,7 +88,8 @@
   ;;(display* "Invalidate " (mirror-id t) ", " (mirror-unique-id t)
   ;;", " (tm->stree t) "\n")
   (when (and (tree->path t) (mirror-body? t) (mirror-unique-id t))
-    (when (== (ahash-size mirror-black-list))
+    ;; the first invalidation since the last synchronization schedules one
+    (when (== (ahash-size mirror-black-list) 0)
       (delayed
         (:idle 1)
         (mirror-separate)
@@ -150,8 +151,12 @@
 
 (define mirror-idle? #t)
 (define mirror-pending (make-ahash-table))
+(define mirror-announced (make-ahash-table)) ;; unique id -> #t, until done
 
 (define (mirror-treat-pending)
+  ;; (a change whose end was not seen does not hide the next ones, as in
+  ;; live-treat-pending)
+  (set! mirror-announced (make-ahash-table))
   (with-author mirror-author
     (with-global mirror-idle? #f
       (for (key-im (ahash-table->list mirror-pending))
@@ -183,16 +188,27 @@
 
 (tm-define (mirror-notify event t mod)
   (:secure #t)
+  ;; A change of a mirror is announced to each observer of its body, all
+  ;; before the change is made, and then done to each: when the buffer has
+  ;; several views, each editor has its observer (#833, as #796 for live
+  ;; documents), and only the first announcement is kept, until the change
+  ;; is done.
+  (when (and (== event 'done) (mirror-body? t))
+    (and-with uid (mirror-unique-id t)
+      (ahash-remove! mirror-announced uid)))
   (when (and mirror-idle?
              ;;(not (busy-versioning?))
              (== event 'announce)
              (!= (modification-type mod) 'set-cursor)
-             (mirror-body? t))
+             (mirror-body? t)
+             (not (ahash-ref mirror-announced (mirror-unique-id t))))
+    (and-with uid (mirror-unique-id t)
+      (ahash-set! mirror-announced uid #t))
     ;;(display* event ", " (tree->path t) ", "
     ;;(modification->scheme mod) "\n")
     (and-with p (tree-up t)
       (when (tree-func? p 'shared)
-        (buffer-initialize-shared (mirror-id p))
+        (buffer-initialize-shared (mirror-id p) t)
         (buffer-notify-shared (mirror-id p) mod)))
     (with l (mirror-list t)
       (mirror-list-notify l mod))))
@@ -201,9 +217,28 @@
 ;; Sharing entire buffers
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; A buffer of an included file which is also shown in a part view
+;; (part-tmfs.scm) is kept in sync with the copy of the part view: its
+;; changes are applied to the copy, those of the copy to it. The copy is
+;; made from the buffer when the part view is loaded; if the two differ
+;; when the copy is changed for the first time and the buffer has unsaved
+;; changes, the buffer is not synchronized ("diverged", until it is closed
+;; or the part view is saved): copying one over the other would lose
+;; changes. Saving the part view then refuses to write that file while the
+;; buffer has unsaved changes.
+
+;; The tables are keyed by the identifiers of the buffers, the url->unix of
+;; their names (attach_notifier, new_buffer.cpp), which are also those of
+;; the copies (make-shared, part-tmfs.scm). An identifier is turned back
+;; into the name of its buffer with unix->url: given as a string where a
+;; url is expected, it would be read as a path of the system, and on
+;; Windows "/C/dir/a.tm" is then the relative "C/dir/a.tm", the name of no
+;; buffer.
+
 (define buffer-shared-list (make-ahash-table))
 (define buffer-pending (make-ahash-table))
 (define buffer-black-list (make-ahash-table))
+(define buffer-diverged (make-ahash-table))
 
 (tm-define (buffer-initialize id t buf)
   (ahash-set! buffer-shared-list id #t))
@@ -220,29 +255,40 @@
                (l (list-filter (id->trees (car ids)) other?)))
           (mirror-list-notify l mod))))))
 
-(tm-define (buffer-initialize-shared id)
-  (with buf id
+(tm-define (buffer-initialize-shared id . opt-copy)
+  ;; @opt-copy: the copy of the part view, before its first change
+  (with buf (unix->url id)
     ;;(when (not (buffer-exists? buf))
     ;;  (delayed
     ;;    (:idle 1)
     ;;    (load-buffer buf :background)))
     (if (not (ahash-ref buffer-shared-list id))
         (when (buffer-exists? buf)
-          (buffer-attach-notifier buf)
-          (ahash-set! buffer-shared-list id #t)
-          (ahash-set! buffer-black-list id #t))
+          (if (and (nnull? opt-copy)
+                   (or (buffer-modified? buf)
+                       (ahash-ref buffer-diverged id))
+                   (!= (tm->stree (buffer-get-body buf))
+                       (tm->stree (car opt-copy))))
+              (ahash-set! buffer-diverged id #t)
+              (begin
+                (buffer-attach-notifier buf)
+                (ahash-remove! buffer-diverged id)
+                (ahash-set! buffer-shared-list id #t)
+                (ahash-set! buffer-black-list id #t))))
         (when (not (buffer-exists? buf))
-          (ahash-remove! buffer-shared-list id)))))
+          (ahash-remove! buffer-shared-list id)))
+    (when (not (buffer-exists? buf))
+      (ahash-remove! buffer-diverged id))))
 
-(define (buffer-restore buf)
+(define (buffer-restore id)
   (with-author mirror-author
     (with-global mirror-idle? #f
-      (let* ((t (buffer-get-body buf))
+      (let* ((t (buffer-get-body (unix->url id)))
              (other? (lambda (u) (!= (tree->path t) (tree->path u))))
-             (l (list-filter (id->trees buf) other?)))
+             (l (list-filter (id->trees id) other?)))
         (when (nnull? l)
           (tree-set! t (tree-copy (car l))))
-        (ahash-remove! buffer-black-list buf)))))
+        (ahash-remove! buffer-black-list id)))))
 
 (define (buffer-treat-pending)
   (with-author mirror-author
@@ -250,7 +296,7 @@
       (for (key-im (ahash-table->list buffer-pending))
         (let* ((id (car key-im))
                (ok? (not (ahash-ref buffer-black-list id)))
-               (t (buffer-get-body id)))
+               (t (buffer-get-body (unix->url id))))
           (for (mod (reverse (cdr key-im)))
             (when ok?
               (if (modification-applicable? t mod)
@@ -262,6 +308,23 @@
           (when (and t (not ok?))
             (buffer-restore id))))
       (set! buffer-pending (make-ahash-table)))))
+
+;; Saving a part view: the pending changes are applied first, and the
+;; body of a buffer which was not synchronized is replaced by the copy.
+
+(tm-define (buffer-shared-flush)
+  (when (> (ahash-size buffer-pending) 0)
+    (buffer-treat-pending)))
+
+(tm-define (buffer-shared-set-body buf body)
+  (with-author mirror-author
+    (with-global mirror-idle? #f
+      ;; (tree-set, not the macro tree-set!, which needs a variable)
+      (tree-set (buffer-get-body buf) (tm->tree body))))
+  (with id (url->unix buf)
+    (ahash-remove! buffer-diverged id)
+    (ahash-remove! buffer-pending id)
+    (ahash-remove! buffer-black-list id)))
 
 (tm-define (buffer-notify-shared id mod)
   (when (ahash-ref buffer-shared-list id)

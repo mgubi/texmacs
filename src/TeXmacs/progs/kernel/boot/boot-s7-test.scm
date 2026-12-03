@@ -350,6 +350,22 @@
               (set! boot-test-expansions (+ boot-test-expansions 1))
               `(+ ,@args)))))
 
+;; 0008: with the collector off, a full heap grows by an eighth (#719)
+(define (boot-test-forced-growth)
+  ;; the heap sizes before and after building more pairs than there are free
+  ;; cells with the collector off (the cells are freed again afterwards); each
+  ;; step of the loop takes two cells, a pair and an integer
+  (let* ((old (*s7* 'heap-size))
+         (n (quotient (+ (*s7* 'free-heap-size) 400000) 2)))
+    (gc #f)
+    (let loop ((i 0) (l '()))
+      (if (< i n)
+          (loop (+ i 1) (cons #t l))
+          (set! l #f)))
+    (gc #t)
+    (gc)
+    (list old (*s7* 'heap-size))))
+
 ;; 0004: (string-ref a 0) on a parameter (a trap in WebAssembly only)
 (define (boot-test-first-char a b) (string-ref a 0))
 (define (boot-test-first-char-of x) (boot-test-first-char x (+ 1 2)))
@@ -438,6 +454,13 @@
    (test "unshadow-global! needs a binding in the rootlet"
          (unshadow-global! (inlet 'boot-test-unbound-name 1) 'boot-test-unbound-name)
          #f)
+   ;; 0008
+   (test "the heap grows by less than 2 when the collector is off and it is full"
+         (with r (boot-test-forced-growth)
+           (and (> (cadr r) (car r)) (< (cadr r) (* 2 (car r)))))
+         #t)
+   (test "the heap size stays a multiple of 32"
+         (modulo (*s7* 'heap-size) 32) 0)
    ;; 0004
    (test "string-ref of 0 on a parameter"
          (list (boot-test-first-char-of "abc") (boot-test-first-char-of "xyz"))
@@ -446,6 +469,47 @@
          (catch #t (lambda () (eval '(define* ((f a) b) b) (inlet)) 'defined)
            (lambda args 'error))
          'error)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Printing: no abbreviation of long lists and vectors (#840)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (write-read-back x)
+  (let ((s (call-with-output-string (lambda (port) (write x port)))))
+    (with-input-from-string s read)))
+
+(define (regtest-boot-printing)
+  (regression-test-group
+   "boot-s7, printing" "printing"
+   :none :none
+   (test "write to a port gives a long list in full"
+         (write-read-back (iota 3000)) (iota 3000))
+   (test "write gives a long vector in full"
+         (write-read-back (make-vector 100 7)) (make-vector 100 7))
+   (test "write gives nested long lists in full"
+         (write-read-back (list (iota 50) (list (iota 60))))
+         (list (iota 50) (list (iota 60))))
+   (test "object->string gives a long list in full"
+         (string->object (object->string (iota 500))) (iota 500))
+   (test "display gives a long list in full"
+         (with-input-from-string
+             (call-with-output-string (lambda (port) (display (iota 100) port)))
+           read)
+         (iota 100))
+   ;; (s7 adds to print-length when it quotes a form in a syntax error: a
+   ;; print-length near the largest fixnum overflowed and quoted "(let")
+   (test "a syntax error quotes the whole form"
+         (with r (catch #t
+                   (lambda () (eval '(let ((x 1 2) (y 3) (z 4)) x)) "no error")
+                   (lambda args (object->string args)))
+           (and (string? r)
+                (string-contains? r "(let ((x 1 2) (y 3) (z 4)) x)")
+                #t))
+         #t)
+   (test "the stree of a document of 64 paragraphs is written in full"
+         (with t (stree->tree `(document ,@(map number->string (iota 64))))
+           (length (cdr (write-read-back (tree->stree t)))))
+         64)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Test suite
@@ -457,6 +521,7 @@
               (regtest-boot-macros)
               (regtest-boot-modules)
               (regtest-boot-lookup)
-              (regtest-boot-patches))))
+              (regtest-boot-patches)
+              (regtest-boot-printing))))
     (display* "Total: " (object->string n) " tests.\n")
     (display "Test suite of boot-s7: ok\n")))

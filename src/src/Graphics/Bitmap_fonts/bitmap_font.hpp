@@ -36,9 +36,9 @@ typedef metric_struct metric[1];
 struct glyph_rep: concrete_struct {
   unsigned int index;        // physical index of glyph in font
   short depth;               // number of bits per pixel >= depth
-  short width, height;       // width and height in pixels
-  short xoff, yoff;          // offset of origin
-  short lwidth;              // logical width of character
+  int   width, height;       // width and height in pixels (not short: the
+  int   xoff, yoff;          // glyphs of the wide braces of the virtual
+  int   lwidth;              // fonts at a large zoom are wider, #659)
   short status;              // status for extensible characters
   short artistic;            // result of applying an artistic effect
   N8*   raster;              // character definition
@@ -63,12 +63,17 @@ CONCRETE_NULL_CODE(glyph);
 
 inline int
 glyph_rep::get_1 (int i, int j) {
+  // (nothing outside: an empty glyph is one too large for its raster)
+  if (((unsigned) i) >= ((unsigned) width) ||
+      ((unsigned) j) >= ((unsigned) height)) return 0;
   int bit= j*width+i;
   return (raster[bit>>3] >> (bit&7)) & 1;
 }
 
 inline void
 glyph_rep::set_1 (int i, int j, int with) {
+  if (((unsigned) i) >= ((unsigned) width) ||
+      ((unsigned) j) >= ((unsigned) height)) return;
   int bit= j*width+i;
   if (with==0) raster[bit>>3] &= ~(1 << (bit&7));
   else raster[bit>>3] |= (1 << (bit&7));
@@ -158,9 +163,19 @@ struct font_metric_rep: rep<font_metric> {
 
 struct font_glyphs_rep: rep<font_glyphs> {
   bool bad_font_glyphs; // when font glyphs could not be loaded
+  // what the codes of the glyphs stand for, said by the fonts which draw
+  // them (for the text of a PDF): a list of encodings joined by "+" (the
+  // .enc files of TeXmacs, cork, ot1, ot1-tt, adobe, unicode), the first
+  // giving a code its character; "" when unknown; and the TeX metric of
+  // the glyphs (cmex10.tfm), whose larger variants are those of a symbol
+  string encoding;
+  string metric;
   font_glyphs_rep (string name);
   virtual ~font_glyphs_rep ();
   virtual glyph& get (int char_code) = 0;
+  void add_encoding (string enc);
+  virtual string get_encoding ();   // (a transformation: its font's)
+  virtual string get_metric ();
 };
 
 font_metric std_font_metric (string s, metric* fnm, int bc, int ec);

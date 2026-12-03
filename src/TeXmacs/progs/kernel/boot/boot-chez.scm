@@ -44,7 +44,7 @@
 ;; binary data.  The TeXmacs Scheme code is written for that (lengths and
 ;; offsets in bytes, Cork in documents, UTF-8 through explicit conversions).
 ;; Files, sources and the console are read and written byte for byte;
-;; strings cross the glue the same way (utf8-bytes->string below).
+;; strings cross the glue as they are (string_to_tmscm, chez_tm.cpp).
 (define tm-byte-transcoder
   (make-transcoder (latin-1-codec) (eol-style none) (error-handling-mode replace)))
 (current-transcoder tm-byte-transcoder)
@@ -67,7 +67,7 @@
                       (loop (fx+ i 1))))))
       s
       (guard (e (else s))
-        (bytevector->string (string->utf8-bytes s)
+        (bytevector->string (string->cork-bytes s)
                             (make-transcoder (utf-8-codec) (eol-style none)
                                              (error-handling-mode raise))))))
 
@@ -80,8 +80,6 @@
 (unless (top-level-bound? 'primitive-load)
   (define-top-level-value 'primitive-load
     (top-level-value 'load (scheme-environment))))
-(unless (top-level-bound? 'load)
-  (define-top-level-value 'load primitive-load))
 
 ;; --- Guile eval/defined?/filter semantics ----------------------------------
 ;; Guile's eval accepts 1 argument (current module); R6RS eval requires 2.
@@ -231,7 +229,7 @@
 ;; printed as with Guile and s7: <tree ...>, <url a/b>...
 (record-writer tm-blackbox-rtd
   (lambda (b port wr)
-    (display (utf8-bytes->string (c-blackbox->string (tm-blackbox-ptr b))) port)))
+    (display (c-blackbox->string (tm-blackbox-ptr b)) port)))
 
 (record-type-hash-procedure tm-blackbox-rtd
   (lambda (b hash)
@@ -495,12 +493,24 @@
                def-form)
            #'def-form)))))
 
+;; A public name is also global, as with Guile: a module which uses it without
+;; importing it (one compiled before the module which defines it, whose
+;; import the compiler then leaves out, or a module which does not :use it)
+;; finds it there. Not over a global of the same name (a tm-define).
+(define (tm-public-global! name value)
+  (unless (top-level-bound? name)
+    (define-top-level-value name value)))
+
 (define-syntax define-public
   (syntax-rules ()
     ((_ (name . args) body ...)
-     (with-export-if-active name (define (name . args) body ...)))
+     (begin
+       (with-export-if-active name (define (name . args) body ...))
+       (define-values () (begin (tm-public-global! 'name name) (values)))))
     ((_ name val)
-     (with-export-if-active name (define name val)))))
+     (begin
+       (with-export-if-active name (define name val))
+       (define-values () (begin (tm-public-global! 'name name) (values)))))))
 
 
 (meta define (recolor-syntax x helpers module-scope call-scope)
@@ -689,8 +699,13 @@
   (module-provide m)
   m)
 
-;; Guile's gc
-(define (gc) (collect))
+;; Guile's gc: all the generations, then the C++ objects of the blackboxes
+;; which became unreachable are deleted (a plain (collect) may leave the
+;; older generations, and the guardian is reaped by the collect-request
+;; handler only; the widgets let go of #776 stayed)
+(define (gc)
+  (collect (collect-maximum-generation))
+  (reap-blackboxes!))
 
 ;; Guile's debug and reader options, which do not apply
 (define (debug-options . args) '())
@@ -716,6 +731,8 @@
 (define (current-module)
   (if (pair? tm-module-stack) (car tm-module-stack) '(texmacs-user)))
 (define (module-public-interface m) m)
+;; Guile's module-name: a module is its name here
+(define (module-name m) m)
 (define (module-defined? m sym)
   ;; a module (its name): what it exports, or a global definition
   (or (top-level-bound? sym)
@@ -730,15 +747,27 @@
   (and (module-loaded? m) #t))
 
 ;; Guile's module-ref, for the exports of a module (a module is its name)
+;; The private definitions which the tests reach in their module, but which
+;; cannot be global because another module defines the same name
+;; (chez-registered-names, compiler-scan.scm): their values, by module
+(define tm-module-privates (make-hashtable equal-hash equal?))
+(define (tm-module-private! m sym v)
+  (hashtable-set! tm-module-privates (cons m sym) v)
+  v)
+
 (define (module-ref m sym . default)
   (module-provide m)
   (guard (e (#t (if (pair? default)
                     (car default)
                     (raise e))))
-    (if (top-level-bound? sym (interaction-environment))
-        (top-level-value sym (interaction-environment))
-        (eval `(let () (import ,(module-spec->symbol m)) ,sym)
-              (interaction-environment)))))
+    (cond
+     ((hashtable-contains? tm-module-privates (cons m sym))
+      (hashtable-ref tm-module-privates (cons m sym) #f))
+     ((top-level-bound? sym (interaction-environment))
+      (top-level-value sym (interaction-environment)))
+     (else
+      (eval `(let () (import ,(module-spec->symbol m)) ,sym)
+            (interaction-environment))))))
 
 
 (define-syntax use-modules
@@ -812,14 +841,7 @@
 
 (define texmacs-user-kernel tm-user-env)
 
-(define developer-mode?
-  (if (top-level-bound? 'developer-mode?)
-      developer-mode?
-      (and (top-level-bound? 'cpp-get-preference)
-           (equal? (cpp-get-preference "developer tool" "off") "on"))))
-
-(unless (top-level-bound? 'notify-preferences-booted)
-  (define-top-level-value 'notify-preferences-booted (lambda () (noop))))
+(define developer-mode? #f)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;; Engine bootstrap
@@ -828,11 +850,11 @@
 ;;; src/Scheme/Chez/chez_tm.cpp, which initialize_scheme() evaluated form by
 ;;; form before any progs file was read.  chez_tm.cpp now carries no Scheme
 ;;; source at all: it registers the foreign entry points declared here and
-;;; loads this file.
+;;; loads this file (or boots texmacs.boot, which contains it).
 ;;;
-;;; Consequence: this file is evaluated BEFORE initialize_glue(), i.e. before a
-;;; single C++ glue procedure exists.  Nothing below may call glue at load
-;;; time.  The names the kernel caches by symbol are marked [C++].
+;;; The routines of the glue are defined at the end of this file: nothing
+;;; before may call one at load time.  The names the kernel caches by symbol
+;;; are marked [C++].
 ;;;
 ;;; The kernel also needs a `load' that predates tm-load-file (which is defined
 ;;; here), so it loads this file with Chez's primitive `load'.
@@ -861,21 +883,12 @@
 (import (rnrs io ports))
 
 ;;; ---------------------------------------------------------------------------
-;;; Cork Encoding & FFI Transcoding
-;;; Raw 8-bit Cork bytes (0x00-0xFF) are tunneled through Chez Scheme strings
-;;; (code points U+0000-U+00FF, no EOL translation of 0x0D) to preserve Guile
-;;; 1.8 compatibility (`string-length`, `substring`, `string=?`).
-;;; Implemented as direct fixnum loops rather than R6RS `bytevector->string` /
-;;; `string->bytevector`, which allocate a fresh transcoded port per string.
-;;; Detailed rationale, traps, and bytevector roadmap: see docs/chez/README.md §5.9b.
+;;; Byte strings and bytevectors
+;;; A Scheme string holds bytes (code points U+0000-U+00FF), which cross the
+;;; glue unchanged.  This loop converts one to a bytevector, for the paths
+;;; given to the system (tm-os-path); R6RS string->bytevector would allocate
+;;; a transcoded port per string.
 ;;; ---------------------------------------------------------------------------
-
-(define (cork-bytes->string bv)
-  (let* ((n (bytevector-length bv))
-         (s (make-string n)))
-    (do ((i 0 (fx+ i 1)))
-        ((fx= i n) s)
-      (string-set! s i (integer->char (bytevector-u8-ref bv i))))))
 
 ;; A byte string to its bytes.  A character above 255 (only integer->char
 ;; makes one) is written in UTF-8, so that nothing is lost.
@@ -897,109 +910,15 @@
                             (put-bytevector
                               p (string->utf8 (string (string-ref s j)))))))))))))))
 
-;; Every string crosses the glue byte for byte (see tm-byte-transcoder):
-;; the names say utf8 because the text is UTF-8 by convention, but Cork and
-;; binary data pass the same way, unchanged
-(define (utf8-bytes->string bv) (cork-bytes->string bv))
-(define (string->utf8-bytes s)  (string->cork-bytes s))
-
-(define-syntax recur-transcoder
-  (syntax-rules ()
-    ((_ leaf? transform)
-     (lambda (x)
-       (define (transcode-vec v)
-         (let ((n (vector-length v)))
-           (let vprobe ((i 0))
-             (if (fx= i n)
-                 v
-                 (let* ((el (vector-ref v i))
-                        (el2 (loop el)))
-                   (if (eq? el2 el)
-                       (vprobe (fx+ i 1))
-                       (let ((v2 (make-vector n)))
-                         (do ((j 0 (fx+ j 1))) ((fx= j i))
-                           (vector-set! v2 j (vector-ref v j)))
-                         (vector-set! v2 i el2)
-                         (do ((j (fx+ i 1) (fx+ j 1))) ((fx= j n) v2)
-                           (vector-set! v2 j (loop (vector-ref v j)))))))))))
-       (define (loop x)
-         (cond
-           ((leaf? x) (transform x))
-           ((pair? x)
-            (let ((a (loop (car x)))
-                  (d (loop (cdr x))))
-              (if (and (eq? a (car x)) (eq? d (cdr x)))
-                  x
-                  (cons a d))))
-           ((vector? x) (transcode-vec x))
-           (else x)))
-       (loop x)))))
-
-(define (recur-transcode-bytevector transform)
-  (recur-transcoder bytevector? transform))
-
-(define (recur-transcode-string transform)
-  (recur-transcoder string? transform))
-
-(define recur-utf8->string (recur-transcoder bytevector? utf8-bytes->string))
-(define recur-string->utf8 (recur-transcoder string?     string->utf8-bytes))
-
-;; NOTE on Cork transcoders:
-;; The Scheme string handled by `recur-string->cork` and `recur-cork->string` does
-;; not store a semantic Unicode string, but raw 8-bit Cork encoding packed inside
-;; a 32-bit Unicode string (code points U+0000-U+00FF).
-(define recur-cork->string (recur-transcoder bytevector? cork-bytes->string))
-(define recur-string->cork (recur-transcoder string?     string->cork-bytes))
-
-;;; ---------------------------------------------------------------------------
-;;; Native file loading
-;;;
-;;; `string-load' is not registered by initialize_glue() for Chez (see the
-;;; TEXMACS_ENGINE_CHEZ guard in src/Scheme/Glue/glue_basic.cpp).  The C++
-;;; glue can only hand back a raw bytevector, which forced the bridge above to
-;;; guess whether the payload was text or binary.  Reading the file here lets
-;;; us decide properly: valid UTF-8 becomes a native Scheme string, anything
-;;; else is returned as an R6RS bytevector -- exactly what string-save, the
-;;; artwork/tmfs handlers and embedded-edit.scm need for PNG/JPEG/font data.
-;;;
-;;; Chez's native transcoder uses the REPLACE error-handling mode, so
-;;; `call-with-input-file' + `get-string-all' silently substitutes U+FFFD for
-;;; invalid bytes and never raises an i/o-decoding-error.  An explicit RAISE
-;;; transcoder is required to be able to detect a binary file at all.
-;;; ---------------------------------------------------------------------------
-
-(define tm-text-transcoder
-  (make-transcoder (utf-8-codec) (native-eol-style) 'raise))
-
-;; Return an OS path only for a URL that resolves to an existing file.
-;; url-exists? must be checked first: materialize() raises a C++ FAILED error
-;; (a full crash report) for an unresolvable URL, and C++ exceptions cannot be
-;; caught from Scheme.  The old C++ string_load() just returned "" in that case.
-(define (tm-load-path u)
-  ;; a string is a url, as for the glue ("$TEXMACS_PATH/progs/...")
-  (and (url-exists? u) (tm-os-path (url-materialize u "r"))))
-
-(define (tm-loadable? path)
-  (and (string? path) (> (string-length path) 0) (file-exists? path)))
-
-;; Read raw bytes for the binary fallback (PNG, JPEG, fonts).
-(define (tm-load-bytes path)
-  (guard (e (else #vu8()))
-    (if (tm-loadable? path)
-        (call-with-port (open-file-input-port path)
-          (lambda (p)
-            ;; the end of file for an empty file
-            (let ((bv (get-bytevector-all p)))
-              (if (eof-object? bv) #vu8() bv))))
-        #vu8())))
-
-
-;; The contents of a file as a byte string, as C++ string_load() and Guile
-(define (string-load u)
-  (let ((path (tm-load-path u)))
-    (if (not path)
-        ""
-        (cork-bytes->string (tm-load-bytes path)))))
+;; Keywords evaluate to themselves in Guile and s7. The module compiler binds
+;; those of a module (tm-bind-keywords), and the list above the common ones;
+;; the forms read at run time (scripts, -x, the evaluations of C++) bind
+;; theirs before they are evaluated, as (load-buffer f :confirm-large).
+(define (tm-bind-form-keywords x)
+  (let walk ((x x))
+    (cond ((pair? x) (walk (car x)) (walk (cdr x)))
+          ((and (keyword? x) (not (top-level-bound? x tm-user-env)))
+           (define-top-level-value x x tm-user-env)))))
 
 ;; [C++] (tm-eval-string s): read one form and evaluate it in tm-user-env.
 ;; eval_scheme() routes every C++-side evaluation through this.
@@ -1016,7 +935,10 @@
     (newline)
     (cons (tm-condition-key e) (tm-condition-args e)))))
     (let ((x (read (open-input-string s))))
-      (if (eof-object? x) x (recur-string->utf8 (eval x tm-user-env))))))
+      (if (eof-object? x) x
+          (begin
+            (tm-bind-form-keywords x)
+            (eval x tm-user-env))))))
 
 ;; [C++] (tm-load-file f): the engine's file loader.  Calls the primitive
 ;; `load' bound at definition time, not the Guile-compatible `load' that
@@ -1032,7 +954,10 @@
              (cons #t (list (tm-error-message e))))))
     (if (tm-guile-source? f)
         ;; a source of TeXmacs, a plug-in or the user, read as on Guile
-        (for-each tm-eval-toplevel (tm-read-guile-file (tm-os-path f)))
+        (for-each (lambda (x)
+                    (tm-bind-form-keywords x)
+                    (tm-eval-toplevel x))
+                  (tm-read-guile-file (tm-os-path f)))
         (primitive-load f))))
 
 ;; The forms of a Scheme source of TeXmacs, read as Guile reads it (the plain
@@ -1071,8 +996,8 @@
 ;; The sources written for Guile: not the compiled modules, the compiler of
 ;; src/Scheme/Chez, nor the files of TeXmacs/progs written for Chez
 (define tm-chez-sources
-  '("boot-chez.scm" "chez-compat.scm" "chez-reader.scm" "glue-chez.scm"
-    "raw-ffi-table.scm" "init-texmacs-chez.scm" "init-chez-compile.scm"
+  '("boot-chez.scm" "chez-compat.scm" "chez-reader.scm"
+    "init-texmacs-chez.scm" "init-chez-compile.scm"
     "init-texmacs-boot-file.scm"))
 
 (define (tm-guile-source? f)
@@ -1110,8 +1035,7 @@
         (display "no continuation in condition\n"))))
 
 ;; [C++] Fixed-arity entry points for call_scheme.
-;; Resolves symbols to top-level procedures, contains exceptions, and
-;; transcodes C++ bytevectors <-> Scheme strings at the Scheme boundary.
+;; Resolves symbols to top-level procedures and contains exceptions.
 (define (tm-handle-call-error e fun args)
   (tm-count-caught-error)
   (display (list 'TM-CALL-ERROR (tm-error-message e) 'FUN: fun 'ARGS: args))
@@ -1123,65 +1047,44 @@
   (cons (tm-condition-key e) (tm-condition-args e)))
 
 (define (tm-call-0 fun)
-  (recur-string->utf8
-    (guard (e (else (tm-handle-call-error e fun '())))
-      (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
-        (proc)))))
+  (guard (e (else (tm-handle-call-error e fun '())))
+    (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
+      (proc))))
 
 (define (tm-call-1 fun a1)
-  (recur-string->utf8
-    (guard (e (else (tm-handle-call-error e fun (list a1))))
-      (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
-        (proc (recur-utf8->string a1))))))
+  (guard (e (else (tm-handle-call-error e fun (list a1))))
+    (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
+      (proc a1))))
 
 (define (tm-call-2 fun a1 a2)
-  (recur-string->utf8
-    (guard (e (else (tm-handle-call-error e fun (list a1 a2))))
-      (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
-        (proc (recur-utf8->string a1)
-              (recur-utf8->string a2))))))
+  (guard (e (else (tm-handle-call-error e fun (list a1 a2))))
+    (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
+      (proc a1 a2))))
 
 (define (tm-call-3 fun a1 a2 a3)
-  (recur-string->utf8
-    (guard (e (else (tm-handle-call-error e fun (list a1 a2 a3))))
-      (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
-        (proc (recur-utf8->string a1)
-              (recur-utf8->string a2)
-              (recur-utf8->string a3))))))
+  (guard (e (else (tm-handle-call-error e fun (list a1 a2 a3))))
+    (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
+      (proc a1 a2 a3))))
 
 (define (tm-call-4 fun a1 a2 a3 a4)
-  (recur-string->utf8
-    (guard (e (else (tm-handle-call-error e fun (list a1 a2 a3 a4))))
-      (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
-        (proc (recur-utf8->string a1)
-              (recur-utf8->string a2)
-              (recur-utf8->string a3)
-              (recur-utf8->string a4))))))
+  (guard (e (else (tm-handle-call-error e fun (list a1 a2 a3 a4))))
+    (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
+      (proc a1 a2 a3 a4))))
 
 (define (tm-call-n fun args)
-  (recur-string->utf8
-    (guard (e (else (tm-handle-call-error e fun args)))
-      (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
-        (apply proc (map recur-utf8->string args))))))
-
-(define (tm-apply fun args)
-  (tm-call-n fun args))
+  (guard (e (else (tm-handle-call-error e fun args)))
+    (let ((proc (if (symbol? fun) (top-level-value fun (interaction-environment)) fun)))
+      (apply proc args))))
 
 
 ;;; ---------------------------------------------------------------------------
 ;;; The C++ glue layer
 ;;;
-;;; initialize_glue() used to install these ~1,170 procedures at run time,
-;;; after this file had already been evaluated, which is why nothing here
-;;; could call glue.  initialize_glue_chez() (src/Scheme/Chez/glue_chez.cpp)
-;;; now registers every entry point in Chez's foreign symbol table from
-;;; custom_init(), i.e. during Sbuild_heap() and before any boot file runs, so
-;;; the bindings below exist for the whole life of the image -- including
-;;; during the evaluation of a secondary boot file.  See
-;;; docs/chez/GLUE_CHEZ_PLAN.md.
-;;;
-;;; The transcoded wrappers need recur-string->utf8 / recur-utf8->string,
-;;; which are defined above; the file must therefore stay after them.
+;;; The routines of the C++ glue (~1,400) are defined below, from the table of
+;;; src/Scheme/Chez/glue_chez.cpp, which initialize_glue_chez() registers
+;;; from custom_init(), i.e. during Sbuild_heap() and before any boot file
+;;; runs: they exist for the whole life of the image, also during the
+;;; evaluation of a secondary boot file.  See docs/chez/04-cpp-binding.md.
 ;;;
 ;;; ---------------------------------------------------------------------------
 ;;; Guile's errors: a key and arguments
@@ -1262,8 +1165,62 @@
            (tm-glue-raise r)
            r)))))
 
-;;; Generated by src/Scheme/Chez/build-glue-chez.scm -- do not edit.
-(include "glue-chez.scm")
+;; The procedure of a routine of the glue: the C++ shim at address, called
+;; by the foreign procedure of its number of arguments.  Chez cannot make a
+;; procedure of a C function from C, as Guile and s7 do; one foreign-procedure
+;; for each number of arguments serves all the routines, where one for each
+;; routine made 5 MB of compiled code (#944).  The procedure takes exactly the
+;; arguments of the routine, so that its arity is right (glue-test.scm); its
+;; name is given by procedure-name (tm-glue-procedures).
+(define-syntax tm-glue-lambda
+  (syntax-rules ()
+    ((_ name address (a ...) (t ...))
+     (let ((f (foreign-procedure address (t ...) scheme-object)))
+       (lambda (a ...) (tm-glue-check (f a ...)))))))
+
+(define (tm-glue-procedure name arity address)
+  (case arity
+    ((0) (tm-glue-lambda name address () ()))
+    ((1) (tm-glue-lambda name address (a1) (scheme-object)))
+    ((2) (tm-glue-lambda name address (a1 a2) (scheme-object scheme-object)))
+    ((3) (tm-glue-lambda name address (a1 a2 a3)
+           (scheme-object scheme-object scheme-object)))
+    ((4) (tm-glue-lambda name address (a1 a2 a3 a4)
+           (scheme-object scheme-object scheme-object scheme-object)))
+    ((5) (tm-glue-lambda name address (a1 a2 a3 a4 a5)
+           (scheme-object scheme-object scheme-object scheme-object
+            scheme-object)))
+    ((6) (tm-glue-lambda name address (a1 a2 a3 a4 a5 a6)
+           (scheme-object scheme-object scheme-object scheme-object
+            scheme-object scheme-object)))
+    ((7) (tm-glue-lambda name address (a1 a2 a3 a4 a5 a6 a7)
+           (scheme-object scheme-object scheme-object scheme-object
+            scheme-object scheme-object scheme-object)))
+    ((8) (tm-glue-lambda name address (a1 a2 a3 a4 a5 a6 a7 a8)
+           (scheme-object scheme-object scheme-object scheme-object
+            scheme-object scheme-object scheme-object scheme-object)))
+    ((9) (tm-glue-lambda name address (a1 a2 a3 a4 a5 a6 a7 a8 a9)
+           (scheme-object scheme-object scheme-object scheme-object
+            scheme-object scheme-object scheme-object scheme-object
+            scheme-object)))
+    ((10) (tm-glue-lambda name address (a1 a2 a3 a4 a5 a6 a7 a8 a9 a10)
+            (scheme-object scheme-object scheme-object scheme-object
+             scheme-object scheme-object scheme-object scheme-object
+             scheme-object scheme-object)))
+    (else (error 'tm-glue-procedure "too many arguments" name arity))))
+
+;; (name arity . address) for each routine (tm_glue_table, glue_chez.cpp);
+;; the routines of an optional feature are there only when it is built
+(define tm-glue-table
+  ((foreign-procedure "tm_glue_table" () scheme-object)))
+
+(for-each (lambda (e)
+            (define-top-level-value (car e)
+              (tm-glue-procedure (car e) (cadr e) (cddr e))))
+          tm-glue-table)
+
+;;; The names of the glue routines (closure?, procedure-name)
+(define tm-glue-names (map car tm-glue-table))
 
 ;; Guile's closure?: a procedure written in Scheme, as opposed to a routine of
 ;; the glue (which Chez binds through Scheme procedures too)

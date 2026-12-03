@@ -14,6 +14,8 @@
 #include "rectangles.hpp"
 #include "image_files.hpp"
 #include "frame.hpp"
+#include "file.hpp"
+#include "sys_utils.hpp"
 
 int    std_shrinkf  = 5;
 
@@ -62,7 +64,7 @@ renderer_rep::renderer_rep (bool screen_flag, double pixel_ratio2):
   zoomf (pixel_ratio2 * std_shrinkf), shrinkf (1),
   pixel (PIXEL), retina_pixel (pixel_ratio2 * PIXEL),
   brushpx (-1), thicken (0),
-  master (NULL), cur_page (0) {}
+  master (NULL), cur_page (0), tagger (NULL) {}
 
 renderer_rep::~renderer_rep () {}
 
@@ -84,6 +86,13 @@ renderer_rep::get_data_handle () {
 /******************************************************************************
 * Device specific
 ******************************************************************************/
+
+bool
+renderer_rep::compiled_extensions () {
+  // Does this renderer want the stretched symbols of virtual fonts as whole
+  // glyphs, not as many slices of glyphs under clips?
+  return false;
+}
 
 bool
 renderer_rep::is_printer () {
@@ -119,10 +128,40 @@ renderer_rep::href (string label, SI x1, SI y1, SI x2, SI y2) {
 }
 
 void
+renderer_rep::embed_video (url u, int ms, bool repeat,
+                           SI x1, SI y1, SI x2, SI y2) {
+  // the animated image u is displayed in the rectangle, ms milliseconds per
+  // frame; renderers which can play videos (PDF) add it to their output,
+  // the others ignore it
+  (void) u; (void) ms; (void) repeat;
+  (void) x1; (void) y1; (void) x2; (void) y2;
+}
+
+void
 renderer_rep::toc_entry (string kind, string title, SI x, SI y) {
   (void) kind; (void) title;
   (void) x; (void) y;
   return;
+}
+
+void
+renderer_rep::begin_actual_text (string s) {
+  (void) s;
+}
+
+void
+renderer_rep::end_actual_text () {
+}
+
+void
+renderer_rep::draw_invisible (int c, font_glyphs fn, SI x, SI y,
+                              double hscale) {
+  (void) c; (void) fn; (void) x; (void) y; (void) hscale;
+}
+
+bool
+renderer_rep::supports_tagging () {
+  return false;
 }
 
 void
@@ -355,6 +394,26 @@ renderer_rep::draw_triangle (SI x1, SI y1, SI x2, SI y2, SI x3, SI y3) {
 }
 
 void
+renderer_rep::rounded_rectangle (SI x1, SI y1, SI x2, SI y2,
+                                 SI r_tl, SI r_tr, SI r_br, SI r_bl,
+                                 bool filled) {
+  // Fallback implementation: draw a plain rectangle without rounded corners
+  (void) r_tl; (void) r_tr; (void) r_br; (void) r_bl;
+  if (filled)
+    fill (x1, y1, x2, y2);
+  else {
+    // Draw the outline using lines
+    array<SI> x (5), y (5);
+    x[0]= x1; y[0]= y1;
+    x[1]= x2; y[1]= y1;
+    x[2]= x2; y[2]= y2;
+    x[3]= x1; y[3]= y2;
+    x[4]= x1; y[4]= y1;
+    lines (x, y);
+  }
+}
+
+void
 renderer_rep::draw_spacial (spacial obj) {
   obj->draw (this);
 }
@@ -390,6 +449,15 @@ renderer_rep::clear_pattern (SI mx1, SI my1, SI mx2, SI my2,
     get_clipping (cx1, cy1, cx2, cy2);
     extra_clipping (x1, y1, x2, y2);
 
+    // the base color, if one was chosen, is painted first, opaque: the
+    // transparent parts of the image show it, on a screen as in a print
+    color base;
+    if (get_pattern_base (pattern, base)) {
+      set_background (brush (base));
+      clear (x1, y1, x2, y2);
+      set_background (b);
+    }
+
     url u= b->get_pattern_url ();
     int imw_pt, imh_pt;
     image_size (u, imw_pt, imh_pt);
@@ -423,7 +491,7 @@ renderer_rep::clear_pattern (SI mx1, SI my1, SI mx2, SI my2,
     SI sx= -mx1;
     SI sy= -my2;
     tree eff= "";
-    if (N(pattern) == 4 && is_compound (pattern[3])) eff= pattern[3];
+    if (N(pattern) >= 4 && is_compound (pattern[3])) eff= pattern[3];
     scalable im= load_scalable_image (u, w+dw, h+dh, eff, pixel);
     for (int i= ((x1+sx)/w) - 1; i <= ((x2+sx)/w) + 1; i++)
       for (int j= ((y1+sy)/h) - 1; j <= ((y2+sy)/h) + 1; j++) {
@@ -546,8 +614,7 @@ delete_renderer (renderer ren) {
   tm_delete (ren);
 }
 
-#ifndef QTTEXMACS
-#ifndef X11TEXMACS
+#if !(defined(QTTEXMACS) || defined(X11TEXMACS) || defined(SDLTEXMACS) || defined(VUETEXMACS) || defined(AQUATEXMACS))
 
 picture
 native_picture (int w, int h, int ox, int oy) {
@@ -583,4 +650,42 @@ save_picture (url dest, picture p) {
 }
 
 #endif
-#endif
+
+/******************************************************************************
+* Videos for the PDF writers (pdf_hummus_renderer, mupdf_pdf_renderer)
+******************************************************************************/
+
+url
+video_for_pdf (url u, int ms, array<url>& temps) {
+  // An MP4 video with the frames of the animated image u as TeXmacs shows
+  // them: coalesced by ImageMagick (see decompose_gif), on a white
+  // background, each during ms milliseconds.  PDF viewers do not play
+  // animated gifs, and gif delays are multiples of 10 ms.
+  if (ms <= 0 || !has_image_magick () || !exists_in_path ("ffmpeg"))
+    return url_none ();
+  url dir= url_temp ("");
+  mkdir (dir);
+  string frames= sys_concretize (dir * "f_%05d.png");
+  url out= url_temp (".mp4");
+  if (system (imagemagick_cmd () * " " * sys_concretize (u) *
+              " -coalesce -background white -alpha remove -alpha off"
+              " +adjoin " * frames) == 0) {
+    string rate= "1000/" * as_string (ms);
+    string cmd= "ffmpeg -nostdin -loglevel error -y -framerate " * rate *
+      " -i " * frames * " -r " * rate *
+      " -vf 'scale=trunc(iw/2)*2:trunc(ih/2)*2' -pix_fmt yuv420p"
+      " -map_metadata -1 -fflags +bitexact -flags:v +bitexact"
+      " -movflags +faststart ";
+    // a failed run may leave a partial file: drop it, so that the mpeg4
+    // fallback (ffmpeg built without libx264) or no video is used
+    if (system (cmd * "-c:v libx264 -crf 18 " * sys_concretize (out)) != 0)
+      remove (out);
+    if (!exists (out) &&
+        system (cmd * "-c:v mpeg4 -q:v 2 " * sys_concretize (out)) != 0)
+      remove (out);
+  }
+  rmdir_recursive (dir);
+  if (!exists (out)) return url_none ();
+  temps << out;
+  return out;
+}

@@ -9,6 +9,7 @@
  * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
  ******************************************************************************/
 
+#include "gui_test.hpp"
 #include <locale.h>
 
 #include "convert.hpp"
@@ -207,6 +208,10 @@ needing_update (false)
     retina_icons= get_user_preference ("retina-icons") == "on"? 2: 1;
   if (has_user_preference ("retina-scale"))
     retina_scale= as_double (get_user_preference ("retina-scale"));
+  // the style sheet of the theme was applied when the application was
+  // created (QTMApplication::load), when retina_scale was not yet known:
+  // apply it again, with its sizes scaled accordingly
+  if (!headless_mode && tm_style_sheet != "") init_style_sheet (qApp);
 #endif
 }
 
@@ -249,9 +254,31 @@ qt_gui_rep::~qt_gui_rep()  {
  * interclient communication
  ******************************************************************************/
 
+static QClipboard*
+system_clipboard () {
+  // the clipboard of the system, or NULL without one: the headless mode
+  // runs a QCoreApplication, and QGuiApplication::clipboard () then gives
+  // a clipboard without a platform, which crashes when it is used (#708);
+  // the selections are only kept in selection_t and selection_s then
+  if (headless_mode ||
+      qobject_cast<QGuiApplication*> (QCoreApplication::instance ()) == NULL)
+    return NULL;
+  return QGuiApplication::clipboard ();
+}
+
 bool
 qt_gui_rep::get_selection (string key, tree& t, string& s, string format) {
-  QClipboard *cb = QApplication::clipboard ();
+  QClipboard *cb = system_clipboard ();
+  if (cb == NULL) {
+    // as below: "extern" is the selection "primary" (ai-paste)
+    if (key == "extern") key= "primary";
+    s = "";
+    t = "none";
+    if (!selection_t->contains (key)) return false;
+    t = copy (selection_t [key]);
+    s = copy (selection_s [key]);
+    return true;
+  }
   QClipboard::Mode mode = QClipboard::Clipboard;
   bool direct_selection= (key == "extern");
   if (direct_selection) key= "primary";
@@ -377,7 +404,8 @@ qt_gui_rep::set_selection (string key, tree t,
   selection_t (key)= copy (t);
   selection_s (key)= copy (s);
   
-  QClipboard *cb = QApplication::clipboard ();
+  QClipboard *cb = system_clipboard ();
+  if (cb == NULL) return true;
   QClipboard::Mode mode = QClipboard::Clipboard;
   if (key == "primary");
   else if (key == "mouse" && cb->supportsSelection())
@@ -438,7 +466,8 @@ qt_gui_rep::clear_selection (string key) {
   selection_t->reset (key);
   selection_s->reset (key);
   
-  QClipboard *cb = QApplication::clipboard();
+  QClipboard *cb = system_clipboard ();
+  if (cb == NULL) return;
   QClipboard::Mode mode = QClipboard::Clipboard;
   if (key == "primary");
   else if (key == "mouse" && cb->supportsSelection())
@@ -612,6 +641,7 @@ qt_gui_rep::event_loop () {
     app = QApplication::instance ();
   update();
     //need_update();
+  gui_test_start (); // TEXMACS_TEST_SCRIPT=<file>: a scripted test
   app->exec();
 }
 
@@ -643,12 +673,50 @@ gui_start_loop () {
   the_gui->event_loop ();
 }
 
+bool qt_exit_begun= false;
+  // set by qt_forget_deferred_deletes: the process ends, deferred deletes
+  // are no longer delivered (QTMApplication::notify)
+
+void
+qt_forget_deferred_deletes () {
+  // (called when TeXmacs quits, before _exit: the widgets given to
+  // deleteLater and not yet deleted are forgotten, not deleted. On Windows
+  // _exit runs the shutdown of the DLLs, where Qt delivers the pending
+  // deferred deletes, and ~QWidget crashes (gdb on the Windows CI:
+  // ~QTMWidget under ntdll!LdrShutdownProcess). A script given by -x runs
+  // before the event loop gets to delete them. Harmless to call twice. Also
+  // the exit handler of QTMScrollView. The deferred deletes posted after
+  // this, as by the static destructors registered before this handler, which
+  // the exit of C runs after it (the window of a dialog still open, #776),
+  // are dropped by
+  // QTMApplication::notify)
+  qt_exit_begun= true;
+  if (QCoreApplication::instance () != NULL)
+    QCoreApplication::removePostedEvents (NULL, QEvent::DeferredDelete);
+}
+
+void
+qt_delete_deferred () {
+  // the widgets given to deleteLater, as the QTMWidget of a view which a
+  // window no longer shows (#713), which keeps the editor of the view alive
+  // with its boxes and its history, are deleted when the event loop gets
+  // the control back. A script given by -x runs before the event loop
+  // starts: when it opens and closes many buffers (the test suites), they
+  // are deleted only here, else its memory only grows (#967). Not to be
+  // called from an event handler of one of those widgets
+  if (qt_exit_begun || QCoreApplication::instance () == NULL) return;
+  QCoreApplication::sendPostedEvents (NULL, QEvent::DeferredDelete);
+}
+
 void
 gui_close () {
     // cleanly close the gui
   ASSERT (the_gui != NULL, "gui not yet open");
-  tm_delete (the_gui);
+  // widgets let go while the gui is deleted must not queue commands in
+  // it (#776)
+  qt_gui_rep* gui= the_gui;
   the_gui = NULL;
+  tm_delete (gui);
   
 #ifdef MACOSX_EXTENSIONS
   mac_end_remote();
@@ -718,6 +786,23 @@ qt_support_functionality (string s) {
 static int keyboard_events = 0;
 static int keyboard_special= 0;
 
+// The widget of a queued event, if it was not deleted since (the events name
+// it by its serial number: they do not keep it alive, see qt_simple_widget.hpp).
+// A widget whose count of references is 0 is being deleted (in the destructor
+// of a derived class, before ~qt_simple_widget_rep forgets its number): it
+// is not taken again
+static widget
+queued_widget (long long serial) {
+  qt_simple_widget_rep* w= qt_simple_widget_rep::by_serial (serial);
+  if (w == NULL || w->ref_count <= 0) return widget ();
+  return widget (w);
+}
+
+static long long
+serial_of (qt_simple_widget_rep* w) {
+  return w == NULL? 0: w->serial; // 0: no widget
+}
+
 void
 qt_gui_rep::process_queued_events (int max) {
   int count = 0;
@@ -735,10 +820,11 @@ qt_gui_rep::process_queued_events (int max) {
         break;
       case qp_type::QP_KEYPRESS :
       {
-        typedef triple<widget, string, time_t > T;
+        typedef triple<long long, string, time_t > T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1)) {
-          concrete_simple_widget (x.x1)->handle_keypress (x.x2, x.x3);
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w)) {
+          concrete_simple_widget (w)->handle_keypress (x.x2, x.x3);
           keyboard_events++;
           if (N(x.x2) > 1) keyboard_special++;
         }
@@ -746,29 +832,37 @@ qt_gui_rep::process_queued_events (int max) {
         break;
       case qp_type::QP_KEYBOARD_FOCUS :
       {
-        typedef triple<widget, bool, time_t > T;
+        typedef triple<long long, bool, time_t > T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1))
-          concrete_simple_widget (x.x1)->handle_keyboard_focus (x.x2, x.x3);
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w))
+          concrete_simple_widget (w)->handle_keyboard_focus (x.x2, x.x3);
       }
         break;
       case qp_type::QP_MOUSE :
       {
         typedef sextuple<string, SI, SI, int, time_t, array<double> > T1;
-        typedef pair<widget, T1> T;
+        typedef pair<long long, T1> T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1))
-          concrete_simple_widget (x.x1)->handle_mouse (x.x2.x1, x.x2.x2,
-                                                       x.x2.x3, x.x2.x4,
-                                                       x.x2.x5, x.x2.x6);
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w))
+          concrete_simple_widget (w)->handle_mouse (x.x2.x1, x.x2.x2,
+                                                    x.x2.x3, x.x2.x4,
+                                                    x.x2.x5, x.x2.x6);
+        else if (x.x2.x1 == "drop") {
+          // the document dropped on a deleted widget (see QTMWidget::dropEvent)
+          extern hashmap<int, tree> payloads;
+          payloads->reset (x.x2.x4);
+        }
       }
         break;
       case qp_type::QP_RESIZE :
       {
-        typedef triple<widget, SI, SI > T;
+        typedef triple<long long, SI, SI > T;
         T x = open_box <T> (ev.x2);
-        if (!is_nil (x.x1))
-          concrete_simple_widget (x.x1)->handle_notify_resize (x.x2, x.x3) ;
+        widget w= queued_widget (x.x1);
+        if (!is_nil (w))
+          concrete_simple_widget (w)->handle_notify_resize (x.x2, x.x3) ;
       }
         break;
       case qp_type::QP_COMMAND :
@@ -808,32 +902,34 @@ qt_gui_rep::process_queued_events (int max) {
 
 void
 qt_gui_rep::process_keypress (qt_simple_widget_rep *wid, string key, time_t t) {
-  typedef triple<widget, string, time_t > T;
+  typedef triple<long long, string, time_t > T;
   add_event (queued_event (qp_type::QP_KEYPRESS,
-                           close_box<T> (T (wid, key, t))));
+                           close_box<T> (T (serial_of (wid), key, t))));
 }
 
 void
 qt_gui_rep::process_keyboard_focus (qt_simple_widget_rep *wid, bool has_focus,
                                     time_t t ) {
-  typedef triple<widget, bool, time_t > T;
+  typedef triple<long long, bool, time_t > T;
   add_event (queued_event (qp_type::QP_KEYBOARD_FOCUS,
-                           close_box<T> (T (wid, has_focus, t))));
+                           close_box<T> (T (serial_of (wid), has_focus, t))));
 }
 
 void
 qt_gui_rep::process_mouse (qt_simple_widget_rep *wid, string kind, SI x, SI y,
                            int mods, time_t t, array<double> data) {
   typedef sextuple<string, SI, SI, int, time_t, array<double> > T1;
-  typedef pair<widget, T1> T;
+  typedef pair<long long, T1> T;
   add_event (queued_event (qp_type::QP_MOUSE,
-                           close_box<T> (T (wid, T1 (kind, x, y, mods, t, data)))));
+                           close_box<T> (T (serial_of (wid),
+                                            T1 (kind, x, y, mods, t, data)))));
 }
 
 void
 qt_gui_rep::process_resize (qt_simple_widget_rep *wid, SI x, SI y ) {
-  typedef triple<widget, SI, SI > T;
-  add_event (queued_event (qp_type::QP_RESIZE, close_box<T> (T (wid, x, y))));
+  typedef triple<long long, SI, SI > T;
+  add_event (queued_event (qp_type::QP_RESIZE,
+                           close_box<T> (T (serial_of (wid), x, y))));
 }
 
 void
@@ -1141,12 +1237,13 @@ clear_selection (string key) {
 
 bool
 qt_gui_rep::put_graphics_on_clipboard (url file) {
+  QClipboard *clipboard = system_clipboard ();
+  if (clipboard == NULL) return false;
   string extension = suffix (file) ;
   
     // for bitmaps this works :
   if ((extension == "bmp") || (extension == "png") ||
       (extension == "jpg") || (extension == "jpeg")) {
-    QClipboard *clipboard = QApplication::clipboard();
     c_string tmp (concretize (file));
     clipboard->setImage (QImage (QString (tmp)));
   }
@@ -1169,7 +1266,6 @@ qt_gui_rep::put_graphics_on_clipboard (url file) {
     QMimeData *mymimeData = new QMimeData;
     mymimeData->setData (mime, rawdata);
     
-    QClipboard *clipboard = QApplication::clipboard();
     clipboard->setMimeData (mymimeData);// default mode = QClipboard::Clipboard
   }
   return true;
@@ -1181,10 +1277,20 @@ qt_gui_rep::put_graphics_on_clipboard (url file) {
 
 int char_clip = 0;
 
+bool is_headless ();
+
 void
 beep () {
-    // Issue a beep
-  QApplication::beep();
+    // Issue a beep (not in a headless process: there is no application)
+  if (!is_headless ()) QApplication::beep();
+}
+
+void
+image_gc (string name) {
+    // Garbage collect images of a given name; the Qt port keeps no image
+    // cache of its own (qt_pic_cache lives as long as the session), so
+    // there is nothing to collect
+  (void) name;
 }
 
 bool
@@ -1277,6 +1383,19 @@ command_queue::exec_pending () {
     }
   } else
     wait = false;
+}
+
+bool
+command_queue::has_due (time_t now) {
+  for (int i= 0; i < N(start_times); i++)
+    if (now - start_times[i] >= 0) return true;
+  return false;
+}
+
+bool
+qt_gui_rep::test_busy () {
+  return !waiting_events.is_empty () || needing_update ||
+         delayed_commands.has_due (texmacs_time ());
 }
 
 void

@@ -17,6 +17,7 @@
 #include "dictionary.hpp"
 #include "sys_utils.hpp"
 #include "convert.hpp"
+#include <time.h>
 
 /******************************************************************************
 * debugging
@@ -72,6 +73,7 @@ debug_set (string s, bool on) {
   else if (s == "convert") debug_set (DEBUG_FLAG_CONVERT, on);
   else if (s == "remote") debug_set (DEBUG_FLAG_REMOTE, on);
   else if (s == "live") debug_set (DEBUG_FLAG_LIVE, on);
+  else if (s == "fonts") debug_set (DEBUG_FLAG_FONTS, on);
 }
 
 static bool
@@ -99,6 +101,7 @@ debug_get (string s) {
   else if (s == "convert") return debug_get (DEBUG_FLAG_CONVERT);
   else if (s == "remote") return debug_get (DEBUG_FLAG_REMOTE);
   else if (s == "live") return debug_get (DEBUG_FLAG_LIVE);
+  else if (s == "fonts") return debug_get (DEBUG_FLAG_FONTS);
   else return false;
 }
 
@@ -199,14 +202,106 @@ string the_exception;
 string the_report;
 string get_crash_report (const char* msg);
 
+static string
+crash_report_key (string msg, string report, int& frames) {
+  // the message and the frames of the backtrace of a report of
+  // get_crash_report (the functions and the offsets in them), without the
+  // date, the system information and the status of the editor: the same
+  // error at the same place. An empty stack has no frame. frames is the
+  // number of frames found: 0 where the backtrace has another form or is
+  // not supported (Windows, the browser), and then the key is the message
+  // alone, which does not tell the places apart (#853).
+  // A frame without a name (a static function on Linux, "()") or which the
+  // stack trace could not parse is kept whole: its address or offset in the
+  // module tells it apart, and is the same for the whole session.
+  // NOTE: a copy: the strings of TeXmacs share their representation, and
+  // << appends in place; with key= msg, the frames went into the message
+  // too, and so into the_exception when it is the same string (the error
+  // of a menu in the Cocoa port): each frame became a line of its own in
+  // the console (#792)
+  string key= copy (msg);
+  frames= 0;
+  int i= search_forwards ("Backtrace of C++ stack:", report);
+  if (i < 0) return key;
+  int n= N(report);
+  i= search_forwards ("\n", i, report);
+  while (i >= 0 && i < n && frames < 24) {
+    int j= search_forwards ("\n", i + 1, report);
+    if (j < 0) j= n;
+    string line= report (i + 1, j);
+    int a= search_forwards (" : ", line);
+    if (a >= 0) {
+      // the function and the offset in it: two throws in one function
+      // are two places (the offset is the same for the whole session)
+      string name= line (a + 3, N(line));
+      if (N(name) == 0 || name == "()" || starts (name, "() ")) name= line;
+      key << "\n" << name;
+      frames++;
+    }
+    else if (occurs ("<empty, possibly corrupt>", line)) break;
+    else if (N(line) > 2 && starts (line, "  ")) {
+      key << "\n" << line;
+      frames++;
+    }
+    i= j;
+  }
+  return key;
+}
+
+string
+crash_report_key (string msg, string report) {
+  int frames;
+  return crash_report_key (msg, report, frames);
+}
+
+// An error which comes again (at each update of the screen, for instance)
+// within throw_repeat_window seconds of its last time (at the resolution
+// of time ()) prints its report on the terminal the first time only, and
+// then one line at the 10th, 100th... time (#660); the_report keeps the
+// full report each time, for the console. Only an error whose backtrace
+// gives its place (crash_report_key): without it, two errors with the same
+// message at different places would look the same, and every report is
+// printed. At most throw_repeat_keys errors are remembered.
+static const time_t throw_repeat_window= 10; // seconds
+static const int    throw_repeat_keys  = 200;
+
+static int
+throw_count (string key) {
+  // the number of the times the error came in a row (1 the first time)
+  static hashmap<string,int>    seen (0);
+  static hashmap<string,time_t> last (0);
+  if (!seen->contains (key) && N(seen) >= throw_repeat_keys) {
+    seen= hashmap<string,int> (0);
+    last= hashmap<string,time_t> (0);
+  }
+  time_t now= time (NULL);
+  int nr= seen[key] + 1;
+  if (nr > 1 && now - last[key] >= throw_repeat_window) nr= 1;
+  seen (key)= nr;
+  last (key)= now;
+  return nr;
+}
+
 void
 tm_throw (const char* msg) {
   the_exception= msg;
   the_report   = get_crash_report (msg);
-  cout << "Throwing " << msg << LF;
-  cout << "-------------------------------------------------\n";
-  cout << the_report << LF;
-  cout << "-------------------------------------------------\n";
+  int frames;
+  string key= crash_report_key (string (msg), the_report, frames);
+  int nr= (frames == 0? 1: throw_count (key));
+  if (nr == 1) {
+    cout << "Throwing " << msg << LF;
+    cout << "-------------------------------------------------\n";
+    cout << the_report << LF;
+    cout << "-------------------------------------------------\n";
+  }
+  else {
+    int p= 10;
+    while (p < nr && p < 1000000000) p *= 10;
+    if (nr == p)
+      cout << "Throwing " << msg << " again (" << nr
+           << " times, see the report above)" << LF;
+  }
   throw string (msg);
 }
 
@@ -262,7 +357,13 @@ operator << (tm_ostream& out, display_control ctrl) {
 
 bool
 gui_is_x () {
-#ifdef QTTEXMACS
+  // "x" here means the historical X11 look and feel, which drives a few
+  // choices in the Scheme layer (the confirmation before overwriting a
+  // file, for one). Vue is not it: it has native dialogs of its own, and
+  // neither is Cocoa, whose save panel asks before overwriting a file.
+  // Qtwk is: it uses Qt as a platform layer, but the widgets of Widkit.
+#if (defined (QTTEXMACS) && !defined (QTWKTEXMACS)) || \
+    defined (VUETEXMACS) || defined (AQUATEXMACS)
   return false;
 #else
   return true;
@@ -270,8 +371,20 @@ gui_is_x () {
 }
 
 bool
+gui_is_vue () {
+#ifdef VUETEXMACS
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool
 gui_is_qt () {
-#ifdef QTTEXMACS
+  // NOTE: the native interface of macOS implements the widgets of Qt;
+  // Qtwk does not (it draws the widgets of Widkit), although it defines
+  // QTTEXMACS for its platform layer
+#if (defined (QTTEXMACS) && !defined (QTWKTEXMACS)) || defined (AQUATEXMACS)
   return true;
 #else
   return false;
@@ -336,8 +449,31 @@ use_macos_fonts () {
 #endif
 }
 
+// The keyboard shortcuts written with the symbols of a Mac (the command
+// sign...) rather than as M-x: where the fonts of the Mac are (above), and in
+// the browser of a Mac (the Vue port draws the symbols from a font of
+// TeXmacs, see layout_keys in vue_gui.cpp)
+bool
+use_macos_keys () {
+#ifdef __EMSCRIPTEN__
+  string s= get_preference ("look and feel");
+  if (s == "default") s= default_look_and_feel ();
+  return s == "macos";
+#else
+  return use_macos_fonts ();
+#endif
+}
+
 static const char*
 default_look_and_feel_impl () {
+#ifdef __EMSCRIPTEN__
+  // in the browser, that of the platform of the browser (web-pre.js), so
+  // that the shortcuts of TeXmacs and of the browser agree (Cmd+V on a Mac)
+  string web= get_env ("TEXMACS_WEB_PLATFORM");
+  if (web == "macos") return "macos";
+  if (web == "windows") return "windows";
+  return "gnome";
+#endif
   if (os_mingw () || os_win32 ()) return "windows";
   if (os_macos ()) return "macos";
   string session= get_env ("DESKTOP_SESSION");
@@ -375,4 +511,9 @@ support_functionality (string functionality) {
 #ifndef QTTEXMACS
 void
 gui_set_next_window_as_popup () {}
+#endif
+
+#if !defined (QTTEXMACS) && !defined (VUETEXMACS) && !defined (AQUATEXMACS)
+void
+gui_set_next_window_without_focus () {}
 #endif

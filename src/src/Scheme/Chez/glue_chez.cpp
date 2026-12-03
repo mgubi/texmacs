@@ -14,40 +14,39 @@
 *   src/Scheme/Glue/build-glue-basic.scm
 *   src/Scheme/Glue/build-glue-editor.scm
 *   src/Scheme/Glue/build-glue-server.scm
+*   src/Scheme/Glue/build-glue-treesit.scm (USE_TREE_SITTER)
+*   src/Scheme/Glue/build-glue-lsp.scm (USE_LSP)
 * Do not edit it by hand; re-run the generator instead.
 *
 * WHAT IT REPLACES
 * ----------------
-* initialize_glue() (src/Scheme/Scheme/glue.cpp) installs every C++ routine
-* into Scheme at run time: one tmscm_install_procedure() per routine, each of
-* which is a Scall3 into (tm-install-procedure! name id arity), which interns
-* a symbol and allocates a closure.  Two consequences matter here:
+* For Guile and s7, initialize_glue() (src/Scheme/Scheme/glue.cpp) installs
+* every C++ routine into Scheme at run time, one tmscm_install_procedure()
+* per routine.  For Chez that would need a live Scheme heap, so it could not
+* run before Sbuild_heap() returns, and a boot file evaluated during heap
+* construction -- texmacs.boot -- would see no glue; tmscm_install_procedure
+* does nothing for Chez (chez_tm.hpp).
 *
-*   - it costs ~1187 round trips into the interpreter during
-*     every start-up, plus the resulting nursery churn;
-*   - it needs a live Scheme heap, so it cannot run before Sbuild_heap()
-*     returns.  Any boot file evaluated during heap construction -- a
-*     secondary boot file such as texmacs.boot -- therefore sees no glue.
-*
-* This file replaces that with pure C registration.  Sforeign_symbol() records
-* an entry in Chez's foreign symbol table, which is a plain C array: no heap,
-* no interning, no Scheme call.  initialize_glue_chez() can therefore run from
-* custom_init() inside Sbuild_heap(), before a single boot file is evaluated,
-* and TeXmacs/progs/kernel/boot/glue-chez.scm -- included by boot-chez.scm --
-* binds the same names with (foreign-procedure ...), which the Chez compiler
-* emits as a direct call to the C function instead of a table lookup.
+* This file replaces that with a table: the Scheme name, the number of
+* arguments and the shim of each routine.  initialize_glue_chez() registers
+* one foreign symbol, tm_glue_table, from custom_init() inside Sbuild_heap(),
+* before a single boot file is evaluated; Sforeign_symbol() only writes to a
+* C table.  boot-chez.scm calls it while it is loaded, and defines every
+* routine with the foreign procedure of its number of arguments, called at
+* the address of the shim (tm-glue-procedure): one compiled foreign call per
+* number of arguments, not one per routine (#944).
 *
 * WHY THE tmgc_ SHIMS
 * -------------------
 * The generated tmg_* routines are ordinary C++ and may throw (tm_throw,
 * FAILED, and the kernel's string exceptions).  Letting a C++ exception unwind
 * through Chez's foreign-call frame would abort the process, so each entry
-* point is wrapped in a tmgc_ shim that contains the throw and returns the
-* (cons #t (cons msg '())) error pair the kernel already handles -- exactly
-* what tm_fast_call_N did on the legacy path.  The shim also records the
-* routine name for the diagnostics in chez_tm.hpp.
+* point is wrapped in a tmgc_ shim that contains the throw and returns
+* (tm-glue-error message), which tm-glue-check (boot-chez.scm) raises.  The
+* shim also records the routine name (current_glue_proc) for the messages of
+* chez_tm.hpp.
 *
-* 1187 routines: 444 bound raw, 743 with UTF-8 transcoding.
+* 1412 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -176,6 +175,12 @@ tmg_error_std (const std::string& e) {
  * plus the core predicates that initialize_glue() installs from
  * src/Scheme/Scheme/glue.cpp.
  * ------------------------------------------------------------------------- */
+extern tmscm tmg_typeset_check_mismatches ();
+extern tmscm tmg_typeset_pass_count ();
+extern tmscm tmg_typeset_redone_count ();
+extern tmscm tmg_typeset_code_rows_made ();
+extern tmscm tmg_typeset_code_records_made ();
+extern tmscm tmg_typeset_code_rich_made ();
 extern tmscm tmg_texmacs_version_release (tmscm);
 extern tmscm tmg_version_beforeP (tmscm, tmscm);
 extern tmscm tmg_updater_supportedP ();
@@ -193,12 +198,31 @@ extern tmscm tmg_os_androidP ();
 extern tmscm tmg_has_printing_cmdP ();
 extern tmscm tmg_x_guiP ();
 extern tmscm tmg_qt_guiP ();
+extern tmscm tmg_vue_guiP ();
 extern tmscm tmg_gui_set_next_window_as_popup ();
+extern tmscm tmg_gui_set_next_window_without_focus ();
+extern tmscm tmg_gui_test_snapshot (tmscm);
+extern tmscm tmg_gui_test_buttons ();
+extern tmscm tmg_gui_test_click (tmscm);
+extern tmscm tmg_gui_test_menu (tmscm);
+extern tmscm tmg_gui_test_menu_entries (tmscm);
+extern tmscm tmg_gui_test_type (tmscm);
+extern tmscm tmg_gui_test_click_later (tmscm, tmscm, tmscm);
+extern tmscm tmg_gui_test_port ();
+extern tmscm tmg_gui_test_raw (tmscm);
+extern tmscm tmg_gui_test_busyP ();
+extern tmscm tmg_gui_test_texts ();
+extern tmscm tmg_gui_test_windows ();
+extern tmscm tmg_gui_test_set_pump (tmscm);
+extern tmscm tmg_gui_test_eval_later (tmscm);
+extern tmscm tmg_gui_test_file_dialog ();
+extern tmscm tmg_gui_test_file_dialog_do (tmscm);
 extern tmscm tmg_support_functionalityP (tmscm);
 extern tmscm tmg_gui_version ();
 extern tmscm tmg_default_look_and_feel ();
 extern tmscm tmg_default_chinese_font ();
 extern tmscm tmg_default_japanese_font ();
+extern tmscm tmg_windows_cjk_font_candidates (tmscm);
 extern tmscm tmg_default_korean_font ();
 extern tmscm tmg_get_retina_factor ();
 extern tmscm tmg_get_retina_zoom ();
@@ -213,7 +237,15 @@ extern tmscm tmg_tm_errput (tmscm);
 extern tmscm tmg_win32_display (tmscm);
 extern tmscm tmg_cpp_error ();
 extern tmscm tmg_supports_native_pdfP ();
+extern tmscm tmg_mupdf_writes_pdfP ();
+extern tmscm tmg_pdf_tag_printedP ();
+extern tmscm tmg_pdf_tag_printed_places ();
+extern tmscm tmg_pdf_tag_printed_images ();
+extern tmscm tmg_pdf_tag_printed_files ();
+extern tmscm tmg_pdf_tag_printed_sources ();
+extern tmscm tmg_pdf_tag_printed_reset ();
 extern tmscm tmg_supports_ghostscriptP ();
+extern tmscm tmg_gs_executable ();
 extern tmscm tmg_rescue_modeP ();
 extern tmscm tmg_scheme_dialect ();
 extern tmscm tmg_get_texmacs_path ();
@@ -223,10 +255,20 @@ extern tmscm tmg_get_user_name ();
 extern tmscm tmg_plugin_list ();
 extern tmscm tmg_set_fast_environments (tmscm);
 extern tmscm tmg_font_exists_in_ttP (tmscm);
+extern tmscm tmg_tex_font_foundP (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_eval_system (tmscm);
 extern tmscm tmg_var_eval_system (tmscm);
 extern tmscm tmg_evaluate_system (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_async_eval_system (tmscm, tmscm);
+extern tmscm tmg_async_evaluate_system (tmscm, tmscm, tmscm);
+extern tmscm tmg_async_evaluate_cancel (tmscm);
+extern tmscm tmg_async_eval_system_full (tmscm, tmscm);
+extern tmscm tmg_async_eval_pending ();
+extern tmscm tmg_pdf_2svg_native (tmscm, tmscm);
+extern tmscm tmg_zip_archiveP (tmscm);
+extern tmscm tmg_zip_unpack (tmscm);
+extern tmscm tmg_zip_pack (tmscm, tmscm);
+extern tmscm tmg_http_get (tmscm, tmscm);
 extern tmscm tmg_http_post (tmscm, tmscm, tmscm);
 extern tmscm tmg_http_post_query (tmscm, tmscm, tmscm);
 extern tmscm tmg_async_http_post (tmscm, tmscm, tmscm, tmscm);
@@ -240,6 +282,7 @@ extern tmscm tmg_pretty_time (tmscm);
 extern tmscm tmg_cpu_idle_time ();
 extern tmscm tmg_pretty_date (tmscm, tmscm);
 extern tmscm tmg_texmacs_memory ();
+extern tmscm tmg_delete_deferred_widgets ();
 extern tmscm tmg_bench_print (tmscm);
 extern tmscm tmg_bench_print_all ();
 extern tmscm tmg_system_wait (tmscm, tmscm);
@@ -277,6 +320,7 @@ extern tmscm tmg_tree_translate_from_to (tmscm, tmscm, tmscm);
 extern tmscm tmg_force_load_translations (tmscm, tmscm);
 extern tmscm tmg_color (tmscm);
 extern tmscm tmg_get_hex_color (tmscm);
+extern tmscm tmg_paper_color (tmscm);
 extern tmscm tmg_named_color_2xcolormap (tmscm);
 extern tmscm tmg_rgba_2named_color (tmscm);
 extern tmscm tmg_named_color_2rgba (tmscm);
@@ -288,6 +332,7 @@ extern tmscm tmg_debug_get (tmscm);
 extern tmscm tmg_debug_message (tmscm, tmscm);
 extern tmscm tmg_get_debug_messages (tmscm, tmscm);
 extern tmscm tmg_clear_debug_messages ();
+extern tmscm tmg_texmacs_skipped_nestings ();
 extern tmscm tmg_cout_buffer ();
 extern tmscm tmg_cout_unbuffer ();
 extern tmscm tmg_mark_new ();
@@ -295,12 +340,55 @@ extern tmscm tmg_glyph_register (tmscm, tmscm);
 extern tmscm tmg_glyph_recognize (tmscm);
 extern tmscm tmg_set_new_fonts (tmscm);
 extern tmscm tmg_new_fontsP ();
+extern tmscm tmg_set_hand_tuned_math_fonts (tmscm);
+extern tmscm tmg_math_font_profile_set (tmscm, tmscm);
+extern tmscm tmg_math_font_profile (tmscm);
+extern tmscm tmg_math_font_profile_families ();
+extern tmscm tmg_math_font_profile_attr (tmscm, tmscm);
+extern tmscm tmg_math_family_for_text (tmscm);
+extern tmscm tmg_text_family_for_math (tmscm);
+extern tmscm tmg_hand_tuned_math_fontsP ();
 extern tmscm tmg_tmtm_eqnumber_2nonumber (tmscm);
 extern tmscm tmg_busy_versioningP ();
 extern tmscm tmg_players_set_elapsed (tmscm, tmscm);
 extern tmscm tmg_players_set_speed (tmscm, tmscm);
 extern tmscm tmg_apply_effect (tmscm, tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_headlessP ();
+extern tmscm tmg_local_listen ();
+extern tmscm tmg_local_unlisten ();
+extern tmscm tmg_local_accept ();
+extern tmscm tmg_local_connect (tmscm);
+extern tmscm tmg_local_send (tmscm, tmscm);
+extern tmscm tmg_local_receive (tmscm);
+extern tmscm tmg_local_aliveP (tmscm);
+extern tmscm tmg_local_set_limit (tmscm, tmscm);
+extern tmscm tmg_local_send_raw (tmscm, tmscm);
+extern tmscm tmg_local_close (tmscm);
+extern tmscm tmg_shared_process_id ();
+extern tmscm tmg_shared_real_path (tmscm);
+extern tmscm tmg_shared_user_dir ();
+extern tmscm tmg_shared_list_dir (tmscm);
+extern tmscm tmg_shared_set_private (tmscm);
+extern tmscm tmg_shared_create_file (tmscm, tmscm);
+extern tmscm tmg_shared_create_document (tmscm, tmscm);
+extern tmscm tmg_shared_lexistsP (tmscm);
+extern tmscm tmg_shared_replace_file (tmscm, tmscm);
+extern tmscm tmg_shared_random_token ();
+extern tmscm tmg_shared_lock_acquire (tmscm);
+extern tmscm tmg_shared_lock_heldP (tmscm);
+extern tmscm tmg_shared_lock_release (tmscm);
+extern tmscm tmg_shared_lock_validP (tmscm, tmscm);
+extern tmscm tmg_shared_lock_renew (tmscm, tmscm);
+extern tmscm tmg_shared_touch (tmscm);
+extern tmscm tmg_mcp_stdio_activeP ();
+extern tmscm tmg_mcp_stdin_read ();
+extern tmscm tmg_mcp_stdin_eofP ();
+extern tmscm tmg_mcp_stdout_write (tmscm);
+extern tmscm tmg_mcp_json_validP (tmscm);
+extern tmscm tmg_exec_budget_start (tmscm);
+extern tmscm tmg_exec_budget_end ();
+extern tmscm tmg_shared_pid_aliveP (tmscm);
+extern tmscm tmg_shared_port_probe (tmscm);
 extern tmscm tmg_tt_existsP (tmscm);
 extern tmscm tmg_tt_dump (tmscm);
 extern tmscm tmg_tt_font_name (tmscm);
@@ -319,6 +407,8 @@ extern tmscm tmg_font_database_families ();
 extern tmscm tmg_font_database_delta_families ();
 extern tmscm tmg_font_database_styles (tmscm);
 extern tmscm tmg_font_database_search (tmscm, tmscm);
+extern tmscm tmg_font_available_features (tmscm);
+extern tmscm tmg_font_logical_search (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_font_database_characteristics (tmscm, tmscm);
 extern tmscm tmg_font_database_substitutions (tmscm);
 extern tmscm tmg_font_family_2master (tmscm);
@@ -403,6 +493,8 @@ extern tmscm tmg_tree_is_bufferP (tmscm);
 extern tmscm tmg_tree_search_sections (tmscm);
 extern tmscm tmg_tree_search_tree (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_search_tree_at (tmscm, tmscm, tmscm, tmscm, tmscm);
+extern tmscm tmg_tree_search_from (tmscm, tmscm, tmscm, tmscm, tmscm, tmscm, tmscm);
+extern tmscm tmg_tree_search_replace_match (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_spell (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_spell_dot (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_spell_at (tmscm, tmscm, tmscm, tmscm, tmscm);
@@ -540,8 +632,11 @@ extern tmscm tmg_tree_2ids (tmscm);
 extern tmscm tmg_id_2trees (tmscm);
 extern tmscm tmg_vertex_2links (tmscm);
 extern tmscm tmg_tree_2tree_pointer (tmscm);
+extern tmscm tmg_tree_observe (tmscm, tmscm);
 extern tmscm tmg_tree_pointer_detach (tmscm);
 extern tmscm tmg_tree_pointer_2tree (tmscm);
+extern tmscm tmg_tree_note (tmscm);
+extern tmscm tmg_tree_set_note (tmscm, tmscm);
 extern tmscm tmg_current_link_types ();
 extern tmscm tmg_get_locus_rendering (tmscm);
 extern tmscm tmg_set_locus_rendering (tmscm, tmscm);
@@ -584,6 +679,12 @@ extern tmscm tmg_sourcecode_2cork (tmscm);
 extern tmscm tmg_cork_2sourcecode (tmscm);
 extern tmscm tmg_utf8_2cork (tmscm);
 extern tmscm tmg_cork_2utf8 (tmscm);
+extern tmscm tmg_emoji_name (tmscm);
+extern tmscm tmg_emoji_names (tmscm);
+extern tmscm tmg_emoji_latex_name (tmscm);
+extern tmscm tmg_emoji_from_latex (tmscm);
+extern tmscm tmg_emoji_to_code_points (tmscm);
+extern tmscm tmg_cork_text_2utf8 (tmscm);
 extern tmscm tmg_utf8_2t2a (tmscm);
 extern tmscm tmg_t2a_2utf8 (tmscm);
 extern tmscm tmg_utf8_2html (tmscm);
@@ -613,6 +714,7 @@ extern tmscm tmg_tmstring_2list (tmscm);
 extern tmscm tmg_list_2tmstring (tmscm);
 extern tmscm tmg_string_next (tmscm, tmscm);
 extern tmscm tmg_string_previous (tmscm, tmscm);
+extern tmscm tmg_string_grapheme_start (tmscm, tmscm);
 extern tmscm tmg_tmstring_split (tmscm);
 extern tmscm tmg_tmstring_translit (tmscm);
 extern tmscm tmg_tmstring_locase_first (tmscm);
@@ -649,6 +751,9 @@ extern tmscm tmg_stm_snippet_2texmacs (tmscm);
 extern tmscm tmg_cpp_texmacs_2verbatim (tmscm, tmscm, tmscm);
 extern tmscm tmg_cpp_verbatim_snippet_2texmacs (tmscm, tmscm, tmscm);
 extern tmscm tmg_cpp_verbatim_2texmacs (tmscm, tmscm, tmscm);
+extern tmscm tmg_cpp_source_2texmacs (tmscm);
+extern tmscm tmg_cpp_source_snippet_2texmacs (tmscm);
+extern tmscm tmg_source_2cork (tmscm);
 extern tmscm tmg_parse_latex (tmscm);
 extern tmscm tmg_parse_latex_document (tmscm);
 extern tmscm tmg_latex_2texmacs (tmscm);
@@ -684,6 +789,15 @@ extern tmscm tmg_compressed_contains_textP (tmscm);
 extern tmscm tmg_compressed_2html (tmscm, tmscm);
 extern tmscm tmg_compress_html (tmscm, tmscm);
 extern tmscm tmg_decompress_html (tmscm, tmscm);
+extern tmscm tmg_compress_table_select (tmscm);
+extern tmscm tmg_compress_table_new (tmscm);
+extern tmscm tmg_compress_table_open (tmscm);
+extern tmscm tmg_compress_table_free (tmscm);
+extern tmscm tmg_compress_table_size (tmscm);
+extern tmscm tmg_compress_table_keys ();
+extern tmscm tmg_cpp_ai_chat_key (tmscm, tmscm);
+extern tmscm tmg_cpp_ai_engine (tmscm);
+extern tmscm tmg_cpp_ai_chat_close (tmscm, tmscm);
 extern tmscm tmg_cpp_ai_command (tmscm, tmscm, tmscm);
 extern tmscm tmg_cpp_ai_eval_command (tmscm);
 extern tmscm tmg_cpp_ai_async_eval_command (tmscm, tmscm);
@@ -692,11 +806,14 @@ extern tmscm tmg_cpp_ai_get_body (tmscm);
 extern tmscm tmg_cpp_ai_latex_command (tmscm, tmscm, tmscm);
 extern tmscm tmg_cpp_ai_latex_request (tmscm, tmscm, tmscm);
 extern tmscm tmg_cpp_ai_latex_output (tmscm, tmscm, tmscm);
+extern tmscm tmg_cpp_ai_set_prices (tmscm);
 extern tmscm tmg_cpp_ai_chat (tmscm, tmscm, tmscm);
 extern tmscm tmg_cpp_ai_correct (tmscm, tmscm, tmscm);
 extern tmscm tmg_cpp_ai_translate (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_json_2tree (tmscm);
 extern tmscm tmg_tree_2json (tmscm);
+extern tmscm tmg_json_2typed_tree (tmscm);
+extern tmscm tmg_typed_tree_2json (tmscm);
 extern tmscm tmg_lantool_correct (tmscm, tmscm);
 extern tmscm tmg_url_2url (tmscm);
 extern tmscm tmg_root_2url (tmscm);
@@ -704,6 +821,7 @@ extern tmscm tmg_string_2url (tmscm);
 extern tmscm tmg_url_2string (tmscm);
 extern tmscm tmg_url_2stree (tmscm);
 extern tmscm tmg_system_2url (tmscm);
+extern tmscm tmg_system_literal_2url (tmscm);
 extern tmscm tmg_url_2system (tmscm);
 extern tmscm tmg_unix_2url (tmscm);
 extern tmscm tmg_url_2unix (tmscm);
@@ -759,6 +877,7 @@ extern tmscm tmg_url_linkP (tmscm);
 extern tmscm tmg_url_newerP (tmscm, tmscm);
 extern tmscm tmg_url_size (tmscm);
 extern tmscm tmg_url_last_modified (tmscm);
+extern tmscm tmg_url_declare_out_of_date (tmscm);
 extern tmscm tmg_url_temp ();
 extern tmscm tmg_url_temp_dir ();
 extern tmscm tmg_url_scratch (tmscm, tmscm, tmscm);
@@ -767,6 +886,7 @@ extern tmscm tmg_url_backup (tmscm);
 extern tmscm tmg_url_backupP (tmscm);
 extern tmscm tmg_url_cache_invalidate (tmscm);
 extern tmscm tmg_string_save (tmscm, tmscm);
+extern tmscm tmg_string_load (tmscm);
 extern tmscm tmg_string_append_to_file (tmscm, tmscm);
 extern tmscm tmg_system_move (tmscm, tmscm);
 extern tmscm tmg_system_copy (tmscm, tmscm);
@@ -782,6 +902,7 @@ extern tmscm tmg_system_url_2string (tmscm);
 extern tmscm tmg_url_grep (tmscm, tmscm);
 extern tmscm tmg_url_search_upwards (tmscm, tmscm, tmscm);
 extern tmscm tmg_picture_cache_reset ();
+extern tmscm tmg_remote_files_refresh ();
 extern tmscm tmg_set_file_focus (tmscm);
 extern tmscm tmg_get_file_focus ();
 extern tmscm tmg_persistent_set (tmscm, tmscm, tmscm);
@@ -821,6 +942,7 @@ extern tmscm tmg_server_client_address (tmscm);
 extern tmscm tmg_server_log_write_int (tmscm, tmscm);
 extern tmscm tmg_supports_gnutlsP ();
 extern tmscm tmg_gnutls_random_number (tmscm);
+extern tmscm tmg_secure_random_number (tmscm);
 extern tmscm tmg_tls_client_start (tmscm, tmscm, tmscm);
 extern tmscm tmg_gnutls_generate_salt ();
 extern tmscm tmg_hash_password_pbkdf2 (tmscm, tmscm);
@@ -836,6 +958,20 @@ extern tmscm tmg_connection_cmd (tmscm, tmscm, tmscm);
 extern tmscm tmg_connection_eval (tmscm, tmscm, tmscm);
 extern tmscm tmg_connection_interrupt (tmscm, tmscm);
 extern tmscm tmg_connection_stop (tmscm, tmscm);
+extern tmscm tmg_code_set_line_layers (tmscm, tmscm, tmscm);
+extern tmscm tmg_code_clear_line_layers (tmscm);
+extern tmscm tmg_code_line_layers (tmscm);
+extern tmscm tmg_code_snapshot_new (tmscm);
+extern tmscm tmg_code_snapshot_delete (tmscm);
+extern tmscm tmg_code_snapshot_change (tmscm, tmscm);
+extern tmscm tmg_code_snapshot_changedP (tmscm, tmscm);
+extern tmscm tmg_code_snapshot_text (tmscm);
+extern tmscm tmg_code_line_fold_state (tmscm);
+extern tmscm tmg_code_set_line_fold_state (tmscm, tmscm);
+extern tmscm tmg_code_column (tmscm, tmscm, tmscm);
+extern tmscm tmg_code_utf16_column (tmscm, tmscm);
+extern tmscm tmg_code_utf16_offset (tmscm, tmscm);
+extern tmscm tmg_code_indent_end (tmscm);
 extern tmscm tmg_widget_printer (tmscm, tmscm);
 extern tmscm tmg_widget_color_picker (tmscm, tmscm, tmscm);
 extern tmscm tmg_widget_extend (tmscm, tmscm);
@@ -903,6 +1039,12 @@ extern tmscm tmg_buffer_set (tmscm, tmscm);
 extern tmscm tmg_buffer_get (tmscm);
 extern tmscm tmg_buffer_set_body (tmscm, tmscm);
 extern tmscm tmg_buffer_get_body (tmscm);
+extern tmscm tmg_buffer_get_style (tmscm);
+extern tmscm tmg_buffer_set_style (tmscm, tmscm);
+extern tmscm tmg_buffer_get_meta (tmscm);
+extern tmscm tmg_buffer_meta_hash (tmscm);
+extern tmscm tmg_buffer_set_init (tmscm, tmscm, tmscm);
+extern tmscm tmg_buffer_reset_init (tmscm, tmscm);
 extern tmscm tmg_buffer_set_master (tmscm, tmscm);
 extern tmscm tmg_buffer_get_master (tmscm);
 extern tmscm tmg_buffer_set_title (tmscm, tmscm);
@@ -913,10 +1055,13 @@ extern tmscm tmg_buffer_modifiedP (tmscm);
 extern tmscm tmg_buffer_modified_since_autosaveP (tmscm);
 extern tmscm tmg_buffer_pretend_modified (tmscm);
 extern tmscm tmg_buffer_pretend_saved (tmscm);
+extern tmscm tmg_buffer_set_read_only (tmscm, tmscm);
+extern tmscm tmg_buffer_read_onlyP (tmscm);
 extern tmscm tmg_buffer_pretend_autosaved (tmscm);
 extern tmscm tmg_buffer_attach_notifier (tmscm);
 extern tmscm tmg_buffer_has_nameP (tmscm);
 extern tmscm tmg_buffer_auxP (tmscm);
+extern tmscm tmg_buffer_forget_history (tmscm);
 extern tmscm tmg_buffer_embeddedP (tmscm);
 extern tmscm tmg_buffer_import (tmscm, tmscm, tmscm);
 extern tmscm tmg_buffer_load (tmscm);
@@ -948,6 +1093,7 @@ extern tmscm tmg_windows_number ();
 extern tmscm tmg_current_window ();
 extern tmscm tmg_buffer_2windows (tmscm);
 extern tmscm tmg_window_to_buffer (tmscm);
+extern tmscm tmg_window_2file (tmscm);
 extern tmscm tmg_window_set_buffer (tmscm, tmscm);
 extern tmscm tmg_window_focus (tmscm);
 extern tmscm tmg_switch_to_window (tmscm);
@@ -971,11 +1117,19 @@ extern tmscm tmg_alt_window_create_tooltip (tmscm, tmscm, tmscm);
 extern tmscm tmg_alt_window_delete (tmscm);
 extern tmscm tmg_alt_window_show (tmscm);
 extern tmscm tmg_alt_window_hide (tmscm);
+extern tmscm tmg_alt_window_set_on_top (tmscm, tmscm);
+extern tmscm tmg_font_debug_info (tmscm);
+extern tmscm tmg_font_debug_info_of (tmscm, tmscm);
+extern tmscm tmg_font_debug_report ();
 extern tmscm tmg_alt_window_get_size (tmscm);
 extern tmscm tmg_alt_window_set_size (tmscm, tmscm, tmscm);
 extern tmscm tmg_alt_window_get_position (tmscm);
 extern tmscm tmg_alt_window_set_position (tmscm, tmscm, tmscm);
 extern tmscm tmg_alt_window_search (tmscm);
+extern tmscm tmg_embedded_opening ();
+extern tmscm tmg_embedded_opening_set (tmscm);
+extern tmscm tmg_embedded_tool_opening (tmscm);
+extern tmscm tmg_embedded_opening_abort (tmscm);
 extern tmscm tmg_supports_bibtexP ();
 extern tmscm tmg_bibtex_run (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_bib_add_period (tmscm);
@@ -987,10 +1141,12 @@ extern tmscm tmg_bib_default_preserve_case (tmscm);
 extern tmscm tmg_bib_default_upcase_first (tmscm);
 extern tmscm tmg_bib_purify (tmscm);
 extern tmscm tmg_bib_text_length (tmscm);
+extern tmscm tmg_bib_field_pages (tmscm);
 extern tmscm tmg_bib_prefix (tmscm, tmscm);
 extern tmscm tmg_bib_emptyP (tmscm, tmscm);
 extern tmscm tmg_bib_field (tmscm, tmscm);
 extern tmscm tmg_bib_abbreviate (tmscm, tmscm, tmscm);
+extern tmscm tmg_html_math_defs ();
 extern tmscm tmg_extract_attachments (tmscm);
 extern tmscm tmg_pdf_make_attachments (tmscm, tmscm, tmscm);
 extern tmscm tmg_pdf_get_linked_file_paths (tmscm, tmscm);
@@ -1037,6 +1193,7 @@ extern tmscm tmg_activate_hybrid (tmscm);
 extern tmscm tmg_activate_symbol ();
 extern tmscm tmg_make_return_before ();
 extern tmscm tmg_make_return_after ();
+extern tmscm tmg_can_insert_atP (tmscm, tmscm);
 extern tmscm tmg_temp_proof_fix ();
 extern tmscm tmg_get_full_env ();
 extern tmscm tmg_get_all_inits ();
@@ -1058,6 +1215,7 @@ extern tmscm tmg_get_page_count ();
 extern tmscm tmg_get_page_width (tmscm);
 extern tmscm tmg_get_pages_width (tmscm);
 extern tmscm tmg_get_page_height (tmscm);
+extern tmscm tmg_get_page_overflow ();
 extern tmscm tmg_get_total_width (tmscm);
 extern tmscm tmg_get_total_height (tmscm);
 extern tmscm tmg_get_reference (tmscm);
@@ -1147,6 +1305,7 @@ extern tmscm tmg_key_press_spell (tmscm);
 extern tmscm tmg_key_press_complete (tmscm);
 extern tmscm tmg_mouse_any (tmscm, tmscm, tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_get_mouse_position ();
+extern tmscm tmg_xy_2path (tmscm, tmscm);
 extern tmscm tmg_set_mouse_pointer (tmscm, tmscm);
 extern tmscm tmg_set_predef_mouse_pointer (tmscm);
 extern tmscm tmg_go_to_path (tmscm);
@@ -1213,6 +1372,9 @@ extern tmscm tmg_set_alt_selection (tmscm, tmscm);
 extern tmscm tmg_get_alt_selection (tmscm);
 extern tmscm tmg_cancel_alt_selection (tmscm);
 extern tmscm tmg_cancel_alt_selections ();
+extern tmscm tmg_set_user_cursor (tmscm, tmscm, tmscm, tmscm);
+extern tmscm tmg_cancel_user_cursor (tmscm);
+extern tmscm tmg_cancel_user_cursors ();
 extern tmscm tmg_clear_undo_history ();
 extern tmscm tmg_commit_changes ();
 extern tmscm tmg_start_slave (tmscm);
@@ -1271,8 +1433,11 @@ extern tmscm tmg_tex_buffer ();
 extern tmscm tmg_clear_local_info ();
 extern tmscm tmg_refresh_window ();
 extern tmscm tmg_update_forced ();
+extern tmscm tmg_apply_changes ();
 extern tmscm tmg_update_path (tmscm);
 extern tmscm tmg_update_current_buffer ();
+extern tmscm tmg_update_current_buffer_keep ();
+extern tmscm tmg_renumber_auto_labels ();
 extern tmscm tmg_update_players (tmscm, tmscm);
 extern tmscm tmg_generate_all_aux ();
 extern tmscm tmg_generate_aux (tmscm);
@@ -1286,6 +1451,10 @@ extern tmscm tmg_print_pages_to_file (tmscm, tmscm, tmscm);
 extern tmscm tmg_print ();
 extern tmscm tmg_print_pages (tmscm, tmscm);
 extern tmscm tmg_print_snippet (tmscm, tmscm, tmscm);
+extern tmscm tmg_print_snippet_in (tmscm, tmscm, tmscm);
+extern tmscm tmg_html_math_snippet (tmscm, tmscm, tmscm);
+extern tmscm tmg_html_snippet_id (tmscm, tmscm);
+extern tmscm tmg_html_snippet_last ();
 extern tmscm tmg_graphics_file_to_clipboard (tmscm);
 extern tmscm tmg_export_postscript (tmscm);
 extern tmscm tmg_export_pages_postscript (tmscm, tmscm, tmscm);
@@ -1296,6 +1465,8 @@ extern tmscm tmg_texmacs_expand (tmscm);
 extern tmscm tmg_verbatim_expand (tmscm);
 extern tmscm tmg_latex_expand (tmscm);
 extern tmscm tmg_html_expand (tmscm);
+extern tmscm tmg_markdown_expand (tmscm);
+extern tmscm tmg_office_expand (tmscm);
 extern tmscm tmg_animate_checkout (tmscm);
 extern tmscm tmg_animate_commit (tmscm);
 extern tmscm tmg_idle_time ();
@@ -1309,6 +1480,7 @@ extern tmscm tmg_show_env ();
 extern tmscm tmg_show_path ();
 extern tmscm tmg_show_cursor ();
 extern tmscm tmg_show_selection ();
+extern tmscm tmg_selection_rectangles ();
 extern tmscm tmg_show_meminfo ();
 extern tmscm tmg_edit_special ();
 extern tmscm tmg_edit_test ();
@@ -1351,11 +1523,165 @@ extern tmscm tmg_get_default_zoom_factor ();
 extern tmscm tmg_inclusions_gc ();
 extern tmscm tmg_update_all_path (tmscm);
 extern tmscm tmg_update_all_buffers ();
+extern tmscm tmg_update_picture_buffers ();
 extern tmscm tmg_set_message (tmscm, tmscm);
 extern tmscm tmg_set_message_temp (tmscm, tmscm, tmscm);
 extern tmscm tmg_recall_message ();
 extern tmscm tmg_yesP (tmscm);
 extern tmscm tmg_quit_TeXmacs ();
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_language_new (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_language_load (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_parse_sexp (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_query_new (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_query_capture_names (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_query_captures (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_sexp (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_node_at (tmscm, tmscm, tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_node_range (tmscm, tmscm, tmscm, tmscm, tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_errors (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_last_nodes (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_captures (tmscm, tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_statistics (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_full_parses ();
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_forget (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_indent (tmscm, tmscm, tmscm, tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_errors_with (tmscm, tmscm, tmscm, tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_node_move (tmscm, tmscm, tmscm, tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_syntax_region_node_info (tmscm, tmscm, tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_set_highlighter (tmscm, tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_set_injections (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_set_injection_name (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_reset_highlights ();
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_fold_state (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_set_fold_state (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_pending_updates ();
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_line_colors (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_line_tokens (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_set_highlighting (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_wrap_language (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_program_language (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_set_scanner (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_unpack (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_lexer_lookahead ();
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_lexer_advance (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_lexer_mark_end ();
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_lexer_set_result (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_lexer_column ();
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_lexer_eofP ();
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_lexer_advance_while (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_lexer_advance_until (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_lexer_skip_spaces (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_tables_start (tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_tables_finish (tmscm, tmscm);
+#endif
+#ifdef USE_TREE_SITTER
+extern tmscm tmg_tree_sitter_tables_export (tmscm, tmscm);
+#endif
+#ifdef USE_LSP
+extern tmscm tmg_lsp_start (tmscm, tmscm);
+#endif
+#ifdef USE_LSP
+extern tmscm tmg_lsp_send (tmscm, tmscm);
+#endif
+#ifdef USE_LSP
+extern tmscm tmg_lsp_listen (tmscm, tmscm);
+#endif
+#ifdef USE_LSP
+extern tmscm tmg_lsp_aliveP (tmscm);
+#endif
+#ifdef USE_LSP
+extern tmscm tmg_lsp_stop (tmscm);
+#endif
+#ifdef USE_LSP
+extern tmscm tmg_lsp_document_text (tmscm);
+#endif
 extern tmscm treeP (tmscm);
 extern tmscm contentP (tmscm);
 extern tmscm observerP (tmscm);
@@ -1367,6 +1693,12 @@ extern tmscm blackboxP (tmscm);
 /* ---------------------------------------------------------------------------
  * Shims
  * ------------------------------------------------------------------------- */
+TMG_GUARDED_0 ("typeset-check-mismatches", tmg_typeset_check_mismatches)
+TMG_GUARDED_0 ("typeset-pass-count", tmg_typeset_pass_count)
+TMG_GUARDED_0 ("typeset-redone-count", tmg_typeset_redone_count)
+TMG_GUARDED_0 ("typeset-code-rows-made", tmg_typeset_code_rows_made)
+TMG_GUARDED_0 ("typeset-code-records-made", tmg_typeset_code_records_made)
+TMG_GUARDED_0 ("typeset-code-rich-made", tmg_typeset_code_rich_made)
 TMG_GUARDED_1 ("texmacs-version-release", tmg_texmacs_version_release)
 TMG_GUARDED_2 ("version-before?", tmg_version_beforeP)
 TMG_GUARDED_0 ("updater-supported?", tmg_updater_supportedP)
@@ -1384,12 +1716,31 @@ TMG_GUARDED_0 ("os-android?", tmg_os_androidP)
 TMG_GUARDED_0 ("has-printing-cmd?", tmg_has_printing_cmdP)
 TMG_GUARDED_0 ("x-gui?", tmg_x_guiP)
 TMG_GUARDED_0 ("qt-gui?", tmg_qt_guiP)
+TMG_GUARDED_0 ("vue-gui?", tmg_vue_guiP)
 TMG_GUARDED_0 ("gui-set-next-window-as-popup", tmg_gui_set_next_window_as_popup)
+TMG_GUARDED_0 ("gui-set-next-window-without-focus", tmg_gui_set_next_window_without_focus)
+TMG_GUARDED_1 ("gui-test-snapshot", tmg_gui_test_snapshot)
+TMG_GUARDED_0 ("gui-test-buttons", tmg_gui_test_buttons)
+TMG_GUARDED_1 ("gui-test-click", tmg_gui_test_click)
+TMG_GUARDED_1 ("gui-test-menu", tmg_gui_test_menu)
+TMG_GUARDED_1 ("gui-test-menu-entries", tmg_gui_test_menu_entries)
+TMG_GUARDED_1 ("gui-test-type", tmg_gui_test_type)
+TMG_GUARDED_3 ("gui-test-click-later", tmg_gui_test_click_later)
+TMG_GUARDED_0 ("gui-test-port", tmg_gui_test_port)
+TMG_GUARDED_1 ("gui-test-raw", tmg_gui_test_raw)
+TMG_GUARDED_0 ("gui-test-busy?", tmg_gui_test_busyP)
+TMG_GUARDED_0 ("gui-test-texts", tmg_gui_test_texts)
+TMG_GUARDED_0 ("gui-test-windows", tmg_gui_test_windows)
+TMG_GUARDED_1 ("gui-test-set-pump", tmg_gui_test_set_pump)
+TMG_GUARDED_1 ("gui-test-eval-later", tmg_gui_test_eval_later)
+TMG_GUARDED_0 ("gui-test-file-dialog", tmg_gui_test_file_dialog)
+TMG_GUARDED_1 ("gui-test-file-dialog-do", tmg_gui_test_file_dialog_do)
 TMG_GUARDED_1 ("support-functionality?", tmg_support_functionalityP)
 TMG_GUARDED_0 ("gui-version", tmg_gui_version)
 TMG_GUARDED_0 ("default-look-and-feel", tmg_default_look_and_feel)
 TMG_GUARDED_0 ("default-chinese-font", tmg_default_chinese_font)
 TMG_GUARDED_0 ("default-japanese-font", tmg_default_japanese_font)
+TMG_GUARDED_1 ("windows-cjk-font-candidates", tmg_windows_cjk_font_candidates)
 TMG_GUARDED_0 ("default-korean-font", tmg_default_korean_font)
 TMG_GUARDED_0 ("get-retina-factor", tmg_get_retina_factor)
 TMG_GUARDED_0 ("get-retina-zoom", tmg_get_retina_zoom)
@@ -1404,7 +1755,15 @@ TMG_GUARDED_1 ("tm-errput", tmg_tm_errput)
 TMG_GUARDED_1 ("win32-display", tmg_win32_display)
 TMG_GUARDED_0 ("cpp-error", tmg_cpp_error)
 TMG_GUARDED_0 ("supports-native-pdf?", tmg_supports_native_pdfP)
+TMG_GUARDED_0 ("mupdf-writes-pdf?", tmg_mupdf_writes_pdfP)
+TMG_GUARDED_0 ("pdf-tag-printed?", tmg_pdf_tag_printedP)
+TMG_GUARDED_0 ("pdf-tag-printed-places", tmg_pdf_tag_printed_places)
+TMG_GUARDED_0 ("pdf-tag-printed-images", tmg_pdf_tag_printed_images)
+TMG_GUARDED_0 ("pdf-tag-printed-files", tmg_pdf_tag_printed_files)
+TMG_GUARDED_0 ("pdf-tag-printed-sources", tmg_pdf_tag_printed_sources)
+TMG_GUARDED_0 ("pdf-tag-printed-reset", tmg_pdf_tag_printed_reset)
 TMG_GUARDED_0 ("supports-ghostscript?", tmg_supports_ghostscriptP)
+TMG_GUARDED_0 ("gs-executable", tmg_gs_executable)
 TMG_GUARDED_0 ("rescue-mode?", tmg_rescue_modeP)
 TMG_GUARDED_0 ("scheme-dialect", tmg_scheme_dialect)
 TMG_GUARDED_0 ("get-texmacs-path", tmg_get_texmacs_path)
@@ -1414,10 +1773,20 @@ TMG_GUARDED_0 ("get-user-name", tmg_get_user_name)
 TMG_GUARDED_0 ("plugin-list", tmg_plugin_list)
 TMG_GUARDED_1 ("set-fast-environments", tmg_set_fast_environments)
 TMG_GUARDED_1 ("font-exists-in-tt?", tmg_font_exists_in_ttP)
+TMG_GUARDED_4 ("tex-font-found?", tmg_tex_font_foundP)
 TMG_GUARDED_1 ("eval-system", tmg_eval_system)
 TMG_GUARDED_1 ("var-eval-system", tmg_var_eval_system)
 TMG_GUARDED_4 ("evaluate-system", tmg_evaluate_system)
 TMG_GUARDED_2 ("async-eval-system", tmg_async_eval_system)
+TMG_GUARDED_3 ("async-evaluate-system", tmg_async_evaluate_system)
+TMG_GUARDED_1 ("async-evaluate-cancel", tmg_async_evaluate_cancel)
+TMG_GUARDED_2 ("async-eval-system-full", tmg_async_eval_system_full)
+TMG_GUARDED_0 ("async-eval-pending", tmg_async_eval_pending)
+TMG_GUARDED_2 ("pdf->svg-native", tmg_pdf_2svg_native)
+TMG_GUARDED_1 ("zip-archive?", tmg_zip_archiveP)
+TMG_GUARDED_1 ("zip-unpack", tmg_zip_unpack)
+TMG_GUARDED_2 ("zip-pack", tmg_zip_pack)
+TMG_GUARDED_2 ("http-get", tmg_http_get)
 TMG_GUARDED_3 ("http-post", tmg_http_post)
 TMG_GUARDED_3 ("http-post-query", tmg_http_post_query)
 TMG_GUARDED_4 ("async-http-post", tmg_async_http_post)
@@ -1431,6 +1800,7 @@ TMG_GUARDED_1 ("pretty-time", tmg_pretty_time)
 TMG_GUARDED_0 ("cpu-idle-time", tmg_cpu_idle_time)
 TMG_GUARDED_2 ("pretty-date", tmg_pretty_date)
 TMG_GUARDED_0 ("texmacs-memory", tmg_texmacs_memory)
+TMG_GUARDED_0 ("delete-deferred-widgets", tmg_delete_deferred_widgets)
 TMG_GUARDED_1 ("bench-print", tmg_bench_print)
 TMG_GUARDED_0 ("bench-print-all", tmg_bench_print_all)
 TMG_GUARDED_2 ("system-wait", tmg_system_wait)
@@ -1468,6 +1838,7 @@ TMG_GUARDED_3 ("tree-translate-from-to", tmg_tree_translate_from_to)
 TMG_GUARDED_2 ("force-load-translations", tmg_force_load_translations)
 TMG_GUARDED_1 ("color", tmg_color)
 TMG_GUARDED_1 ("get-hex-color", tmg_get_hex_color)
+TMG_GUARDED_1 ("paper-color", tmg_paper_color)
 TMG_GUARDED_1 ("named-color->xcolormap", tmg_named_color_2xcolormap)
 TMG_GUARDED_1 ("rgba->named-color", tmg_rgba_2named_color)
 TMG_GUARDED_1 ("named-color->rgba", tmg_named_color_2rgba)
@@ -1479,6 +1850,7 @@ TMG_GUARDED_1 ("debug-get", tmg_debug_get)
 TMG_GUARDED_2 ("debug-message", tmg_debug_message)
 TMG_GUARDED_2 ("get-debug-messages", tmg_get_debug_messages)
 TMG_GUARDED_0 ("clear-debug-messages", tmg_clear_debug_messages)
+TMG_GUARDED_0 ("texmacs-skipped-nestings", tmg_texmacs_skipped_nestings)
 TMG_GUARDED_0 ("cout-buffer", tmg_cout_buffer)
 TMG_GUARDED_0 ("cout-unbuffer", tmg_cout_unbuffer)
 TMG_GUARDED_0 ("mark-new", tmg_mark_new)
@@ -1486,12 +1858,55 @@ TMG_GUARDED_2 ("glyph-register", tmg_glyph_register)
 TMG_GUARDED_1 ("glyph-recognize", tmg_glyph_recognize)
 TMG_GUARDED_1 ("set-new-fonts", tmg_set_new_fonts)
 TMG_GUARDED_0 ("new-fonts?", tmg_new_fontsP)
+TMG_GUARDED_1 ("set-hand-tuned-math-fonts", tmg_set_hand_tuned_math_fonts)
+TMG_GUARDED_2 ("math-font-profile-set", tmg_math_font_profile_set)
+TMG_GUARDED_1 ("math-font-profile", tmg_math_font_profile)
+TMG_GUARDED_0 ("math-font-profile-families", tmg_math_font_profile_families)
+TMG_GUARDED_2 ("math-font-profile-attr", tmg_math_font_profile_attr)
+TMG_GUARDED_1 ("math-family-for-text", tmg_math_family_for_text)
+TMG_GUARDED_1 ("text-family-for-math", tmg_text_family_for_math)
+TMG_GUARDED_0 ("hand-tuned-math-fonts?", tmg_hand_tuned_math_fontsP)
 TMG_GUARDED_1 ("tmtm-eqnumber->nonumber", tmg_tmtm_eqnumber_2nonumber)
 TMG_GUARDED_0 ("busy-versioning?", tmg_busy_versioningP)
 TMG_GUARDED_2 ("players-set-elapsed", tmg_players_set_elapsed)
 TMG_GUARDED_2 ("players-set-speed", tmg_players_set_speed)
 TMG_GUARDED_5 ("apply-effect", tmg_apply_effect)
 TMG_GUARDED_0 ("headless?", tmg_headlessP)
+TMG_GUARDED_0 ("local-listen", tmg_local_listen)
+TMG_GUARDED_0 ("local-unlisten", tmg_local_unlisten)
+TMG_GUARDED_0 ("local-accept", tmg_local_accept)
+TMG_GUARDED_1 ("local-connect", tmg_local_connect)
+TMG_GUARDED_2 ("local-send", tmg_local_send)
+TMG_GUARDED_1 ("local-receive", tmg_local_receive)
+TMG_GUARDED_1 ("local-alive?", tmg_local_aliveP)
+TMG_GUARDED_2 ("local-set-limit", tmg_local_set_limit)
+TMG_GUARDED_2 ("local-send-raw", tmg_local_send_raw)
+TMG_GUARDED_1 ("local-close", tmg_local_close)
+TMG_GUARDED_0 ("shared-process-id", tmg_shared_process_id)
+TMG_GUARDED_1 ("shared-real-path", tmg_shared_real_path)
+TMG_GUARDED_0 ("shared-user-dir", tmg_shared_user_dir)
+TMG_GUARDED_1 ("shared-list-dir", tmg_shared_list_dir)
+TMG_GUARDED_1 ("shared-set-private", tmg_shared_set_private)
+TMG_GUARDED_2 ("shared-create-file", tmg_shared_create_file)
+TMG_GUARDED_2 ("shared-create-document", tmg_shared_create_document)
+TMG_GUARDED_1 ("shared-lexists?", tmg_shared_lexistsP)
+TMG_GUARDED_2 ("shared-replace-file", tmg_shared_replace_file)
+TMG_GUARDED_0 ("shared-random-token", tmg_shared_random_token)
+TMG_GUARDED_1 ("shared-lock-acquire", tmg_shared_lock_acquire)
+TMG_GUARDED_1 ("shared-lock-held?", tmg_shared_lock_heldP)
+TMG_GUARDED_1 ("shared-lock-release", tmg_shared_lock_release)
+TMG_GUARDED_2 ("shared-lock-valid?", tmg_shared_lock_validP)
+TMG_GUARDED_2 ("shared-lock-renew", tmg_shared_lock_renew)
+TMG_GUARDED_1 ("shared-touch", tmg_shared_touch)
+TMG_GUARDED_0 ("mcp-stdio-active?", tmg_mcp_stdio_activeP)
+TMG_GUARDED_0 ("mcp-stdin-read", tmg_mcp_stdin_read)
+TMG_GUARDED_0 ("mcp-stdin-eof?", tmg_mcp_stdin_eofP)
+TMG_GUARDED_1 ("mcp-stdout-write", tmg_mcp_stdout_write)
+TMG_GUARDED_1 ("mcp-json-valid?", tmg_mcp_json_validP)
+TMG_GUARDED_1 ("exec-budget-start", tmg_exec_budget_start)
+TMG_GUARDED_0 ("exec-budget-end", tmg_exec_budget_end)
+TMG_GUARDED_1 ("shared-pid-alive?", tmg_shared_pid_aliveP)
+TMG_GUARDED_1 ("shared-port-probe", tmg_shared_port_probe)
 TMG_GUARDED_1 ("tt-exists?", tmg_tt_existsP)
 TMG_GUARDED_1 ("tt-dump", tmg_tt_dump)
 TMG_GUARDED_1 ("tt-font-name", tmg_tt_font_name)
@@ -1510,6 +1925,8 @@ TMG_GUARDED_0 ("font-database-families", tmg_font_database_families)
 TMG_GUARDED_0 ("font-database-delta-families", tmg_font_database_delta_families)
 TMG_GUARDED_1 ("font-database-styles", tmg_font_database_styles)
 TMG_GUARDED_2 ("font-database-search", tmg_font_database_search)
+TMG_GUARDED_1 ("font-available-features", tmg_font_available_features)
+TMG_GUARDED_4 ("font-logical-search", tmg_font_logical_search)
 TMG_GUARDED_2 ("font-database-characteristics", tmg_font_database_characteristics)
 TMG_GUARDED_1 ("font-database-substitutions", tmg_font_database_substitutions)
 TMG_GUARDED_1 ("font-family->master", tmg_font_family_2master)
@@ -1594,6 +2011,8 @@ TMG_GUARDED_1 ("tree-is-buffer?", tmg_tree_is_bufferP)
 TMG_GUARDED_1 ("tree-search-sections", tmg_tree_search_sections)
 TMG_GUARDED_4 ("tree-search-tree", tmg_tree_search_tree)
 TMG_GUARDED_5 ("tree-search-tree-at", tmg_tree_search_tree_at)
+TMG_GUARDED_7 ("tree-search-from", tmg_tree_search_from)
+TMG_GUARDED_4 ("tree-search-replace-match", tmg_tree_search_replace_match)
 TMG_GUARDED_4 ("tree-spell", tmg_tree_spell)
 TMG_GUARDED_4 ("tree-spell*", tmg_tree_spell_dot)
 TMG_GUARDED_5 ("tree-spell-at", tmg_tree_spell_at)
@@ -1731,8 +2150,11 @@ TMG_GUARDED_1 ("tree->ids", tmg_tree_2ids)
 TMG_GUARDED_1 ("id->trees", tmg_id_2trees)
 TMG_GUARDED_1 ("vertex->links", tmg_vertex_2links)
 TMG_GUARDED_1 ("tree->tree-pointer", tmg_tree_2tree_pointer)
+TMG_GUARDED_2 ("tree-observe", tmg_tree_observe)
 TMG_GUARDED_1 ("tree-pointer-detach", tmg_tree_pointer_detach)
 TMG_GUARDED_1 ("tree-pointer->tree", tmg_tree_pointer_2tree)
+TMG_GUARDED_1 ("tree-note", tmg_tree_note)
+TMG_GUARDED_2 ("tree-set-note", tmg_tree_set_note)
 TMG_GUARDED_0 ("current-link-types", tmg_current_link_types)
 TMG_GUARDED_1 ("get-locus-rendering", tmg_get_locus_rendering)
 TMG_GUARDED_2 ("set-locus-rendering", tmg_set_locus_rendering)
@@ -1775,6 +2197,12 @@ TMG_GUARDED_1 ("sourcecode->cork", tmg_sourcecode_2cork)
 TMG_GUARDED_1 ("cork->sourcecode", tmg_cork_2sourcecode)
 TMG_GUARDED_1 ("utf8->cork", tmg_utf8_2cork)
 TMG_GUARDED_1 ("cork->utf8", tmg_cork_2utf8)
+TMG_GUARDED_1 ("emoji-name", tmg_emoji_name)
+TMG_GUARDED_1 ("emoji-names", tmg_emoji_names)
+TMG_GUARDED_1 ("emoji-latex-name", tmg_emoji_latex_name)
+TMG_GUARDED_1 ("emoji-from-latex", tmg_emoji_from_latex)
+TMG_GUARDED_1 ("emoji-to-code-points", tmg_emoji_to_code_points)
+TMG_GUARDED_1 ("cork-text->utf8", tmg_cork_text_2utf8)
 TMG_GUARDED_1 ("utf8->t2a", tmg_utf8_2t2a)
 TMG_GUARDED_1 ("t2a->utf8", tmg_t2a_2utf8)
 TMG_GUARDED_1 ("utf8->html", tmg_utf8_2html)
@@ -1804,6 +2232,7 @@ TMG_GUARDED_1 ("tmstring->list", tmg_tmstring_2list)
 TMG_GUARDED_1 ("list->tmstring", tmg_list_2tmstring)
 TMG_GUARDED_2 ("string-next", tmg_string_next)
 TMG_GUARDED_2 ("string-previous", tmg_string_previous)
+TMG_GUARDED_2 ("string-grapheme-start", tmg_string_grapheme_start)
 TMG_GUARDED_1 ("tmstring-split", tmg_tmstring_split)
 TMG_GUARDED_1 ("tmstring-translit", tmg_tmstring_translit)
 TMG_GUARDED_1 ("tmstring-locase-first", tmg_tmstring_locase_first)
@@ -1840,6 +2269,9 @@ TMG_GUARDED_1 ("stm-snippet->texmacs", tmg_stm_snippet_2texmacs)
 TMG_GUARDED_3 ("cpp-texmacs->verbatim", tmg_cpp_texmacs_2verbatim)
 TMG_GUARDED_3 ("cpp-verbatim-snippet->texmacs", tmg_cpp_verbatim_snippet_2texmacs)
 TMG_GUARDED_3 ("cpp-verbatim->texmacs", tmg_cpp_verbatim_2texmacs)
+TMG_GUARDED_1 ("cpp-source->texmacs", tmg_cpp_source_2texmacs)
+TMG_GUARDED_1 ("cpp-source-snippet->texmacs", tmg_cpp_source_snippet_2texmacs)
+TMG_GUARDED_1 ("source->cork", tmg_source_2cork)
 TMG_GUARDED_1 ("parse-latex", tmg_parse_latex)
 TMG_GUARDED_1 ("parse-latex-document", tmg_parse_latex_document)
 TMG_GUARDED_1 ("latex->texmacs", tmg_latex_2texmacs)
@@ -1875,6 +2307,15 @@ TMG_GUARDED_1 ("compressed-contains-text?", tmg_compressed_contains_textP)
 TMG_GUARDED_2 ("compressed->html", tmg_compressed_2html)
 TMG_GUARDED_2 ("compress-html", tmg_compress_html)
 TMG_GUARDED_2 ("decompress-html", tmg_decompress_html)
+TMG_GUARDED_1 ("compress-table-select", tmg_compress_table_select)
+TMG_GUARDED_1 ("compress-table-new", tmg_compress_table_new)
+TMG_GUARDED_1 ("compress-table-open", tmg_compress_table_open)
+TMG_GUARDED_1 ("compress-table-free", tmg_compress_table_free)
+TMG_GUARDED_1 ("compress-table-size", tmg_compress_table_size)
+TMG_GUARDED_0 ("compress-table-keys", tmg_compress_table_keys)
+TMG_GUARDED_2 ("cpp-ai-chat-key", tmg_cpp_ai_chat_key)
+TMG_GUARDED_1 ("cpp-ai-engine", tmg_cpp_ai_engine)
+TMG_GUARDED_2 ("cpp-ai-chat-close", tmg_cpp_ai_chat_close)
 TMG_GUARDED_3 ("cpp-ai-command", tmg_cpp_ai_command)
 TMG_GUARDED_1 ("cpp-ai-eval-command", tmg_cpp_ai_eval_command)
 TMG_GUARDED_2 ("cpp-ai-async-eval-command", tmg_cpp_ai_async_eval_command)
@@ -1883,11 +2324,14 @@ TMG_GUARDED_1 ("cpp-ai-get-body", tmg_cpp_ai_get_body)
 TMG_GUARDED_3 ("cpp-ai-latex-command", tmg_cpp_ai_latex_command)
 TMG_GUARDED_3 ("cpp-ai-latex-request", tmg_cpp_ai_latex_request)
 TMG_GUARDED_3 ("cpp-ai-latex-output", tmg_cpp_ai_latex_output)
+TMG_GUARDED_1 ("cpp-ai-set-prices", tmg_cpp_ai_set_prices)
 TMG_GUARDED_3 ("cpp-ai-chat", tmg_cpp_ai_chat)
 TMG_GUARDED_3 ("cpp-ai-correct", tmg_cpp_ai_correct)
 TMG_GUARDED_4 ("cpp-ai-translate", tmg_cpp_ai_translate)
 TMG_GUARDED_1 ("json->tree", tmg_json_2tree)
 TMG_GUARDED_1 ("tree->json", tmg_tree_2json)
+TMG_GUARDED_1 ("json->typed-tree", tmg_json_2typed_tree)
+TMG_GUARDED_1 ("typed-tree->json", tmg_typed_tree_2json)
 TMG_GUARDED_2 ("lantool-correct", tmg_lantool_correct)
 TMG_GUARDED_1 ("url->url", tmg_url_2url)
 TMG_GUARDED_1 ("root->url", tmg_root_2url)
@@ -1895,6 +2339,7 @@ TMG_GUARDED_1 ("string->url", tmg_string_2url)
 TMG_GUARDED_1 ("url->string", tmg_url_2string)
 TMG_GUARDED_1 ("url->stree", tmg_url_2stree)
 TMG_GUARDED_1 ("system->url", tmg_system_2url)
+TMG_GUARDED_1 ("system-literal->url", tmg_system_literal_2url)
 TMG_GUARDED_1 ("url->system", tmg_url_2system)
 TMG_GUARDED_1 ("unix->url", tmg_unix_2url)
 TMG_GUARDED_1 ("url->unix", tmg_url_2unix)
@@ -1950,6 +2395,7 @@ TMG_GUARDED_1 ("url-link?", tmg_url_linkP)
 TMG_GUARDED_2 ("url-newer?", tmg_url_newerP)
 TMG_GUARDED_1 ("url-size", tmg_url_size)
 TMG_GUARDED_1 ("url-last-modified", tmg_url_last_modified)
+TMG_GUARDED_1 ("url-declare-out-of-date", tmg_url_declare_out_of_date)
 TMG_GUARDED_0 ("url-temp", tmg_url_temp)
 TMG_GUARDED_0 ("url-temp-dir", tmg_url_temp_dir)
 TMG_GUARDED_3 ("url-scratch", tmg_url_scratch)
@@ -1958,6 +2404,7 @@ TMG_GUARDED_1 ("url-backup", tmg_url_backup)
 TMG_GUARDED_1 ("url-backup?", tmg_url_backupP)
 TMG_GUARDED_1 ("url-cache-invalidate", tmg_url_cache_invalidate)
 TMG_GUARDED_2 ("string-save", tmg_string_save)
+TMG_GUARDED_1 ("string-load", tmg_string_load)
 TMG_GUARDED_2 ("string-append-to-file", tmg_string_append_to_file)
 TMG_GUARDED_2 ("system-move", tmg_system_move)
 TMG_GUARDED_2 ("system-copy", tmg_system_copy)
@@ -1973,6 +2420,7 @@ TMG_GUARDED_1 ("system-url->string", tmg_system_url_2string)
 TMG_GUARDED_2 ("url-grep", tmg_url_grep)
 TMG_GUARDED_3 ("url-search-upwards", tmg_url_search_upwards)
 TMG_GUARDED_0 ("picture-cache-reset", tmg_picture_cache_reset)
+TMG_GUARDED_0 ("remote-files-refresh", tmg_remote_files_refresh)
 TMG_GUARDED_1 ("set-file-focus", tmg_set_file_focus)
 TMG_GUARDED_0 ("get-file-focus", tmg_get_file_focus)
 TMG_GUARDED_3 ("persistent-set", tmg_persistent_set)
@@ -2012,6 +2460,7 @@ TMG_GUARDED_1 ("server-client-address", tmg_server_client_address)
 TMG_GUARDED_2 ("server-log-write-int", tmg_server_log_write_int)
 TMG_GUARDED_0 ("supports-gnutls?", tmg_supports_gnutlsP)
 TMG_GUARDED_1 ("gnutls-random-number", tmg_gnutls_random_number)
+TMG_GUARDED_1 ("secure-random-number", tmg_secure_random_number)
 TMG_GUARDED_3 ("tls-client-start", tmg_tls_client_start)
 TMG_GUARDED_0 ("gnutls-generate-salt", tmg_gnutls_generate_salt)
 TMG_GUARDED_2 ("hash-password-pbkdf2", tmg_hash_password_pbkdf2)
@@ -2027,6 +2476,20 @@ TMG_GUARDED_3 ("connection-cmd", tmg_connection_cmd)
 TMG_GUARDED_3 ("connection-eval", tmg_connection_eval)
 TMG_GUARDED_2 ("connection-interrupt", tmg_connection_interrupt)
 TMG_GUARDED_2 ("connection-stop", tmg_connection_stop)
+TMG_GUARDED_3 ("code-set-line-layers", tmg_code_set_line_layers)
+TMG_GUARDED_1 ("code-clear-line-layers", tmg_code_clear_line_layers)
+TMG_GUARDED_1 ("code-line-layers", tmg_code_line_layers)
+TMG_GUARDED_1 ("code-snapshot-new", tmg_code_snapshot_new)
+TMG_GUARDED_1 ("code-snapshot-delete", tmg_code_snapshot_delete)
+TMG_GUARDED_2 ("code-snapshot-change", tmg_code_snapshot_change)
+TMG_GUARDED_2 ("code-snapshot-changed?", tmg_code_snapshot_changedP)
+TMG_GUARDED_1 ("code-snapshot-text", tmg_code_snapshot_text)
+TMG_GUARDED_1 ("code-line-fold-state", tmg_code_line_fold_state)
+TMG_GUARDED_2 ("code-set-line-fold-state", tmg_code_set_line_fold_state)
+TMG_GUARDED_3 ("code-column", tmg_code_column)
+TMG_GUARDED_2 ("code-utf16-column", tmg_code_utf16_column)
+TMG_GUARDED_2 ("code-utf16-offset", tmg_code_utf16_offset)
+TMG_GUARDED_1 ("code-indent-end", tmg_code_indent_end)
 TMG_GUARDED_2 ("widget-printer", tmg_widget_printer)
 TMG_GUARDED_3 ("widget-color-picker", tmg_widget_color_picker)
 TMG_GUARDED_2 ("widget-extend", tmg_widget_extend)
@@ -2094,6 +2557,12 @@ TMG_GUARDED_2 ("buffer-set", tmg_buffer_set)
 TMG_GUARDED_1 ("buffer-get", tmg_buffer_get)
 TMG_GUARDED_2 ("buffer-set-body", tmg_buffer_set_body)
 TMG_GUARDED_1 ("buffer-get-body", tmg_buffer_get_body)
+TMG_GUARDED_1 ("buffer-get-style", tmg_buffer_get_style)
+TMG_GUARDED_2 ("buffer-set-style", tmg_buffer_set_style)
+TMG_GUARDED_1 ("buffer-get-meta", tmg_buffer_get_meta)
+TMG_GUARDED_1 ("buffer-meta-hash", tmg_buffer_meta_hash)
+TMG_GUARDED_3 ("buffer-set-init", tmg_buffer_set_init)
+TMG_GUARDED_2 ("buffer-reset-init", tmg_buffer_reset_init)
 TMG_GUARDED_2 ("buffer-set-master", tmg_buffer_set_master)
 TMG_GUARDED_1 ("buffer-get-master", tmg_buffer_get_master)
 TMG_GUARDED_2 ("buffer-set-title", tmg_buffer_set_title)
@@ -2104,10 +2573,13 @@ TMG_GUARDED_1 ("buffer-modified?", tmg_buffer_modifiedP)
 TMG_GUARDED_1 ("buffer-modified-since-autosave?", tmg_buffer_modified_since_autosaveP)
 TMG_GUARDED_1 ("buffer-pretend-modified", tmg_buffer_pretend_modified)
 TMG_GUARDED_1 ("buffer-pretend-saved", tmg_buffer_pretend_saved)
+TMG_GUARDED_2 ("buffer-set-read-only", tmg_buffer_set_read_only)
+TMG_GUARDED_1 ("buffer-read-only?", tmg_buffer_read_onlyP)
 TMG_GUARDED_1 ("buffer-pretend-autosaved", tmg_buffer_pretend_autosaved)
 TMG_GUARDED_1 ("buffer-attach-notifier", tmg_buffer_attach_notifier)
 TMG_GUARDED_1 ("buffer-has-name?", tmg_buffer_has_nameP)
 TMG_GUARDED_1 ("buffer-aux?", tmg_buffer_auxP)
+TMG_GUARDED_1 ("buffer-forget-history", tmg_buffer_forget_history)
 TMG_GUARDED_1 ("buffer-embedded?", tmg_buffer_embeddedP)
 TMG_GUARDED_3 ("buffer-import", tmg_buffer_import)
 TMG_GUARDED_1 ("buffer-load", tmg_buffer_load)
@@ -2139,6 +2611,7 @@ TMG_GUARDED_0 ("windows-number", tmg_windows_number)
 TMG_GUARDED_0 ("current-window", tmg_current_window)
 TMG_GUARDED_1 ("buffer->windows", tmg_buffer_2windows)
 TMG_GUARDED_1 ("window-to-buffer", tmg_window_to_buffer)
+TMG_GUARDED_1 ("window->file", tmg_window_2file)
 TMG_GUARDED_2 ("window-set-buffer", tmg_window_set_buffer)
 TMG_GUARDED_1 ("window-focus", tmg_window_focus)
 TMG_GUARDED_1 ("switch-to-window", tmg_switch_to_window)
@@ -2162,11 +2635,19 @@ TMG_GUARDED_3 ("alt-window-create-tooltip", tmg_alt_window_create_tooltip)
 TMG_GUARDED_1 ("alt-window-delete", tmg_alt_window_delete)
 TMG_GUARDED_1 ("alt-window-show", tmg_alt_window_show)
 TMG_GUARDED_1 ("alt-window-hide", tmg_alt_window_hide)
+TMG_GUARDED_2 ("alt-window-set-on-top", tmg_alt_window_set_on_top)
+TMG_GUARDED_1 ("font-debug-info", tmg_font_debug_info)
+TMG_GUARDED_2 ("font-debug-info-of", tmg_font_debug_info_of)
+TMG_GUARDED_0 ("font-debug-report", tmg_font_debug_report)
 TMG_GUARDED_1 ("alt-window-get-size", tmg_alt_window_get_size)
 TMG_GUARDED_3 ("alt-window-set-size", tmg_alt_window_set_size)
 TMG_GUARDED_1 ("alt-window-get-position", tmg_alt_window_get_position)
 TMG_GUARDED_3 ("alt-window-set-position", tmg_alt_window_set_position)
 TMG_GUARDED_1 ("alt-window-search", tmg_alt_window_search)
+TMG_GUARDED_0 ("embedded-opening", tmg_embedded_opening)
+TMG_GUARDED_1 ("embedded-opening-set", tmg_embedded_opening_set)
+TMG_GUARDED_1 ("embedded-tool-opening", tmg_embedded_tool_opening)
+TMG_GUARDED_1 ("embedded-opening-abort", tmg_embedded_opening_abort)
 TMG_GUARDED_0 ("supports-bibtex?", tmg_supports_bibtexP)
 TMG_GUARDED_4 ("bibtex-run", tmg_bibtex_run)
 TMG_GUARDED_1 ("bib-add-period", tmg_bib_add_period)
@@ -2178,10 +2659,12 @@ TMG_GUARDED_1 ("bib-default-preserve-case", tmg_bib_default_preserve_case)
 TMG_GUARDED_1 ("bib-default-upcase-first", tmg_bib_default_upcase_first)
 TMG_GUARDED_1 ("bib-purify", tmg_bib_purify)
 TMG_GUARDED_1 ("bib-text-length", tmg_bib_text_length)
+TMG_GUARDED_1 ("bib-field-pages", tmg_bib_field_pages)
 TMG_GUARDED_2 ("bib-prefix", tmg_bib_prefix)
 TMG_GUARDED_2 ("bib-empty?", tmg_bib_emptyP)
 TMG_GUARDED_2 ("bib-field", tmg_bib_field)
 TMG_GUARDED_3 ("bib-abbreviate", tmg_bib_abbreviate)
+TMG_GUARDED_0 ("html-math-defs", tmg_html_math_defs)
 TMG_GUARDED_1 ("extract-attachments", tmg_extract_attachments)
 TMG_GUARDED_3 ("pdf-make-attachments", tmg_pdf_make_attachments)
 TMG_GUARDED_2 ("pdf-get-linked-file-paths", tmg_pdf_get_linked_file_paths)
@@ -2228,6 +2711,7 @@ TMG_GUARDED_1 ("activate-hybrid", tmg_activate_hybrid)
 TMG_GUARDED_0 ("activate-symbol", tmg_activate_symbol)
 TMG_GUARDED_0 ("make-return-before", tmg_make_return_before)
 TMG_GUARDED_0 ("make-return-after", tmg_make_return_after)
+TMG_GUARDED_2 ("can-insert-at?", tmg_can_insert_atP)
 TMG_GUARDED_0 ("temp-proof-fix", tmg_temp_proof_fix)
 TMG_GUARDED_0 ("get-full-env", tmg_get_full_env)
 TMG_GUARDED_0 ("get-all-inits", tmg_get_all_inits)
@@ -2249,6 +2733,7 @@ TMG_GUARDED_0 ("get-page-count", tmg_get_page_count)
 TMG_GUARDED_1 ("get-page-width", tmg_get_page_width)
 TMG_GUARDED_1 ("get-pages-width", tmg_get_pages_width)
 TMG_GUARDED_1 ("get-page-height", tmg_get_page_height)
+TMG_GUARDED_0 ("get-page-overflow", tmg_get_page_overflow)
 TMG_GUARDED_1 ("get-total-width", tmg_get_total_width)
 TMG_GUARDED_1 ("get-total-height", tmg_get_total_height)
 TMG_GUARDED_1 ("get-reference", tmg_get_reference)
@@ -2338,6 +2823,7 @@ TMG_GUARDED_1 ("key-press-spell", tmg_key_press_spell)
 TMG_GUARDED_1 ("key-press-complete", tmg_key_press_complete)
 TMG_GUARDED_6 ("mouse-any", tmg_mouse_any)
 TMG_GUARDED_0 ("get-mouse-position", tmg_get_mouse_position)
+TMG_GUARDED_2 ("xy->path", tmg_xy_2path)
 TMG_GUARDED_2 ("set-mouse-pointer", tmg_set_mouse_pointer)
 TMG_GUARDED_1 ("set-predef-mouse-pointer", tmg_set_predef_mouse_pointer)
 TMG_GUARDED_1 ("go-to-path", tmg_go_to_path)
@@ -2404,6 +2890,9 @@ TMG_GUARDED_2 ("set-alt-selection", tmg_set_alt_selection)
 TMG_GUARDED_1 ("get-alt-selection", tmg_get_alt_selection)
 TMG_GUARDED_1 ("cancel-alt-selection", tmg_cancel_alt_selection)
 TMG_GUARDED_0 ("cancel-alt-selections", tmg_cancel_alt_selections)
+TMG_GUARDED_4 ("set-user-cursor", tmg_set_user_cursor)
+TMG_GUARDED_1 ("cancel-user-cursor", tmg_cancel_user_cursor)
+TMG_GUARDED_0 ("cancel-user-cursors", tmg_cancel_user_cursors)
 TMG_GUARDED_0 ("clear-undo-history", tmg_clear_undo_history)
 TMG_GUARDED_0 ("commit-changes", tmg_commit_changes)
 TMG_GUARDED_1 ("start-slave", tmg_start_slave)
@@ -2462,8 +2951,11 @@ TMG_GUARDED_0 ("tex-buffer", tmg_tex_buffer)
 TMG_GUARDED_0 ("clear-local-info", tmg_clear_local_info)
 TMG_GUARDED_0 ("refresh-window", tmg_refresh_window)
 TMG_GUARDED_0 ("update-forced", tmg_update_forced)
+TMG_GUARDED_0 ("apply-changes", tmg_apply_changes)
 TMG_GUARDED_1 ("update-path", tmg_update_path)
 TMG_GUARDED_0 ("update-current-buffer", tmg_update_current_buffer)
+TMG_GUARDED_0 ("update-current-buffer-keep", tmg_update_current_buffer_keep)
+TMG_GUARDED_0 ("renumber-auto-labels", tmg_renumber_auto_labels)
 TMG_GUARDED_2 ("update-players", tmg_update_players)
 TMG_GUARDED_0 ("generate-all-aux", tmg_generate_all_aux)
 TMG_GUARDED_1 ("generate-aux", tmg_generate_aux)
@@ -2477,6 +2969,10 @@ TMG_GUARDED_3 ("print-pages-to-file", tmg_print_pages_to_file)
 TMG_GUARDED_0 ("print", tmg_print)
 TMG_GUARDED_2 ("print-pages", tmg_print_pages)
 TMG_GUARDED_3 ("print-snippet", tmg_print_snippet)
+TMG_GUARDED_3 ("print-snippet-in", tmg_print_snippet_in)
+TMG_GUARDED_3 ("html-math-snippet", tmg_html_math_snippet)
+TMG_GUARDED_2 ("html-snippet-id", tmg_html_snippet_id)
+TMG_GUARDED_0 ("html-snippet-last", tmg_html_snippet_last)
 TMG_GUARDED_1 ("graphics-file-to-clipboard", tmg_graphics_file_to_clipboard)
 TMG_GUARDED_1 ("export-postscript", tmg_export_postscript)
 TMG_GUARDED_3 ("export-pages-postscript", tmg_export_pages_postscript)
@@ -2487,6 +2983,8 @@ TMG_GUARDED_1 ("texmacs-expand", tmg_texmacs_expand)
 TMG_GUARDED_1 ("verbatim-expand", tmg_verbatim_expand)
 TMG_GUARDED_1 ("latex-expand", tmg_latex_expand)
 TMG_GUARDED_1 ("html-expand", tmg_html_expand)
+TMG_GUARDED_1 ("markdown-expand", tmg_markdown_expand)
+TMG_GUARDED_1 ("office-expand", tmg_office_expand)
 TMG_GUARDED_1 ("animate-checkout", tmg_animate_checkout)
 TMG_GUARDED_1 ("animate-commit", tmg_animate_commit)
 TMG_GUARDED_0 ("idle-time", tmg_idle_time)
@@ -2500,6 +2998,7 @@ TMG_GUARDED_0 ("show-env", tmg_show_env)
 TMG_GUARDED_0 ("show-path", tmg_show_path)
 TMG_GUARDED_0 ("show-cursor", tmg_show_cursor)
 TMG_GUARDED_0 ("show-selection", tmg_show_selection)
+TMG_GUARDED_0 ("selection-rectangles", tmg_selection_rectangles)
 TMG_GUARDED_0 ("show-meminfo", tmg_show_meminfo)
 TMG_GUARDED_0 ("edit-special", tmg_edit_special)
 TMG_GUARDED_0 ("edit-test", tmg_edit_test)
@@ -2542,11 +3041,165 @@ TMG_GUARDED_0 ("get-default-zoom-factor", tmg_get_default_zoom_factor)
 TMG_GUARDED_0 ("inclusions-gc", tmg_inclusions_gc)
 TMG_GUARDED_1 ("update-all-path", tmg_update_all_path)
 TMG_GUARDED_0 ("update-all-buffers", tmg_update_all_buffers)
+TMG_GUARDED_0 ("update-picture-buffers", tmg_update_picture_buffers)
 TMG_GUARDED_2 ("set-message", tmg_set_message)
 TMG_GUARDED_3 ("set-message-temp", tmg_set_message_temp)
 TMG_GUARDED_0 ("recall-message", tmg_recall_message)
 TMG_GUARDED_1 ("yes?", tmg_yesP)
 TMG_GUARDED_0 ("quit-TeXmacs", tmg_quit_TeXmacs)
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-language-new", tmg_tree_sitter_language_new)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-language-load", tmg_tree_sitter_language_load)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-parse-sexp", tmg_tree_sitter_parse_sexp)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-query-new", tmg_tree_sitter_query_new)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-query-capture-names", tmg_tree_sitter_query_capture_names)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-query-captures", tmg_tree_sitter_query_captures)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("syntax-region-sexp", tmg_syntax_region_sexp)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_4 ("syntax-region-node-at", tmg_syntax_region_node_at)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_6 ("syntax-region-node-range", tmg_syntax_region_node_range)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("syntax-region-errors", tmg_syntax_region_errors)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("syntax-region-last-nodes", tmg_syntax_region_last_nodes)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_3 ("syntax-region-captures", tmg_syntax_region_captures)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("syntax-region-statistics", tmg_syntax_region_statistics)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_0 ("syntax-region-full-parses", tmg_syntax_region_full_parses)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("syntax-region-forget", tmg_syntax_region_forget)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_5 ("syntax-region-indent", tmg_syntax_region_indent)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_5 ("syntax-region-errors-with", tmg_syntax_region_errors_with)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_5 ("syntax-region-node-move", tmg_syntax_region_node_move)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_4 ("syntax-region-node-info", tmg_syntax_region_node_info)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_3 ("tree-sitter-set-highlighter", tmg_tree_sitter_set_highlighter)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-set-injections", tmg_tree_sitter_set_injections)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-set-injection-name", tmg_tree_sitter_set_injection_name)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_0 ("tree-sitter-reset-highlights", tmg_tree_sitter_reset_highlights)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-fold-state", tmg_tree_sitter_fold_state)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-set-fold-state", tmg_tree_sitter_set_fold_state)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_0 ("tree-sitter-pending-updates", tmg_tree_sitter_pending_updates)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-line-colors", tmg_tree_sitter_line_colors)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-line-tokens", tmg_tree_sitter_line_tokens)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-set-highlighting", tmg_tree_sitter_set_highlighting)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-wrap-language", tmg_tree_sitter_wrap_language)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-program-language", tmg_tree_sitter_program_language)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-set-scanner", tmg_tree_sitter_set_scanner)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-unpack", tmg_tree_sitter_unpack)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_0 ("tree-sitter-lexer-lookahead", tmg_tree_sitter_lexer_lookahead)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-lexer-advance", tmg_tree_sitter_lexer_advance)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_0 ("tree-sitter-lexer-mark-end", tmg_tree_sitter_lexer_mark_end)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-lexer-set-result", tmg_tree_sitter_lexer_set_result)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_0 ("tree-sitter-lexer-column", tmg_tree_sitter_lexer_column)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_0 ("tree-sitter-lexer-eof?", tmg_tree_sitter_lexer_eofP)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-lexer-advance-while", tmg_tree_sitter_lexer_advance_while)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-lexer-advance-until", tmg_tree_sitter_lexer_advance_until)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-lexer-skip-spaces", tmg_tree_sitter_lexer_skip_spaces)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_1 ("tree-sitter-tables-start", tmg_tree_sitter_tables_start)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-tables-finish", tmg_tree_sitter_tables_finish)
+#endif
+#ifdef USE_TREE_SITTER
+TMG_GUARDED_2 ("tree-sitter-tables-export", tmg_tree_sitter_tables_export)
+#endif
+#ifdef USE_LSP
+TMG_GUARDED_2 ("lsp-start", tmg_lsp_start)
+#endif
+#ifdef USE_LSP
+TMG_GUARDED_2 ("lsp-send", tmg_lsp_send)
+#endif
+#ifdef USE_LSP
+TMG_GUARDED_2 ("lsp-listen", tmg_lsp_listen)
+#endif
+#ifdef USE_LSP
+TMG_GUARDED_1 ("lsp-alive?", tmg_lsp_aliveP)
+#endif
+#ifdef USE_LSP
+TMG_GUARDED_1 ("lsp-stop", tmg_lsp_stop)
+#endif
+#ifdef USE_LSP
+TMG_GUARDED_1 ("lsp-document-text", tmg_lsp_document_text)
+#endif
 TMG_GUARDED_1 ("tree?", treeP)
 TMG_GUARDED_1 ("tm?", contentP)
 TMG_GUARDED_1 ("observer?", observerP)
@@ -2556,1229 +3209,1568 @@ TMG_GUARDED_1 ("patch?", patchP)
 TMG_GUARDED_1 ("blackbox?", blackboxP)
 
 /* ---------------------------------------------------------------------------
- * Foreign symbol table
+ * The table of the routines
  *
- * The name is what glue-chez.scm passes to foreign-procedure; the pointer is
- * the shim, not the raw tmg_* entry point.
+ * The Scheme name, the number of arguments, and the shim, not the raw tmg_*
+ * entry point.  The routines of an optional feature are in the table only
+ * when it is built, so that (defined? 'name) tells whether the build has
+ * them.
  * ------------------------------------------------------------------------- */
 
 struct tmg_entry {
   const char* name;
+  int         arity;
   void*       fn;
 };
 
 static const tmg_entry tmg_entries[]= {
-  { "tmg_texmacs_version_release", (void*) tmgc_tmg_texmacs_version_release },
-  { "tmg_version_beforeP", (void*) tmgc_tmg_version_beforeP },
-  { "tmg_updater_supportedP", (void*) tmgc_tmg_updater_supportedP },
-  { "tmg_updater_runningP", (void*) tmgc_tmg_updater_runningP },
-  { "tmg_updater_check_background", (void*) tmgc_tmg_updater_check_background },
-  { "tmg_updater_check_foreground", (void*) tmgc_tmg_updater_check_foreground },
-  { "tmg_updater_last_check", (void*) tmgc_tmg_updater_last_check },
-  { "tmg_updater_set_interval", (void*) tmgc_tmg_updater_set_interval },
-  { "tmg_get_original_path", (void*) tmgc_tmg_get_original_path },
-  { "tmg_os_win32P", (void*) tmgc_tmg_os_win32P },
-  { "tmg_os_mingwP", (void*) tmgc_tmg_os_mingwP },
-  { "tmg_os_mingw64P", (void*) tmgc_tmg_os_mingw64P },
-  { "tmg_os_macosP", (void*) tmgc_tmg_os_macosP },
-  { "tmg_os_androidP", (void*) tmgc_tmg_os_androidP },
-  { "tmg_has_printing_cmdP", (void*) tmgc_tmg_has_printing_cmdP },
-  { "tmg_x_guiP", (void*) tmgc_tmg_x_guiP },
-  { "tmg_qt_guiP", (void*) tmgc_tmg_qt_guiP },
-  { "tmg_gui_set_next_window_as_popup", (void*) tmgc_tmg_gui_set_next_window_as_popup },
-  { "tmg_support_functionalityP", (void*) tmgc_tmg_support_functionalityP },
-  { "tmg_gui_version", (void*) tmgc_tmg_gui_version },
-  { "tmg_default_look_and_feel", (void*) tmgc_tmg_default_look_and_feel },
-  { "tmg_default_chinese_font", (void*) tmgc_tmg_default_chinese_font },
-  { "tmg_default_japanese_font", (void*) tmgc_tmg_default_japanese_font },
-  { "tmg_default_korean_font", (void*) tmgc_tmg_default_korean_font },
-  { "tmg_get_retina_factor", (void*) tmgc_tmg_get_retina_factor },
-  { "tmg_get_retina_zoom", (void*) tmgc_tmg_get_retina_zoom },
-  { "tmg_get_retina_icons", (void*) tmgc_tmg_get_retina_icons },
-  { "tmg_get_retina_scale", (void*) tmgc_tmg_get_retina_scale },
-  { "tmg_set_retina_factor", (void*) tmgc_tmg_set_retina_factor },
-  { "tmg_set_retina_zoom", (void*) tmgc_tmg_set_retina_zoom },
-  { "tmg_set_retina_icons", (void*) tmgc_tmg_set_retina_icons },
-  { "tmg_set_retina_scale", (void*) tmgc_tmg_set_retina_scale },
-  { "tmg_tm_output", (void*) tmgc_tmg_tm_output },
-  { "tmg_tm_errput", (void*) tmgc_tmg_tm_errput },
-  { "tmg_win32_display", (void*) tmgc_tmg_win32_display },
-  { "tmg_cpp_error", (void*) tmgc_tmg_cpp_error },
-  { "tmg_supports_native_pdfP", (void*) tmgc_tmg_supports_native_pdfP },
-  { "tmg_supports_ghostscriptP", (void*) tmgc_tmg_supports_ghostscriptP },
-  { "tmg_rescue_modeP", (void*) tmgc_tmg_rescue_modeP },
-  { "tmg_scheme_dialect", (void*) tmgc_tmg_scheme_dialect },
-  { "tmg_get_texmacs_path", (void*) tmgc_tmg_get_texmacs_path },
-  { "tmg_get_texmacs_home_path", (void*) tmgc_tmg_get_texmacs_home_path },
-  { "tmg_get_user_login", (void*) tmgc_tmg_get_user_login },
-  { "tmg_get_user_name", (void*) tmgc_tmg_get_user_name },
-  { "tmg_plugin_list", (void*) tmgc_tmg_plugin_list },
-  { "tmg_set_fast_environments", (void*) tmgc_tmg_set_fast_environments },
-  { "tmg_font_exists_in_ttP", (void*) tmgc_tmg_font_exists_in_ttP },
-  { "tmg_eval_system", (void*) tmgc_tmg_eval_system },
-  { "tmg_var_eval_system", (void*) tmgc_tmg_var_eval_system },
-  { "tmg_evaluate_system", (void*) tmgc_tmg_evaluate_system },
-  { "tmg_async_eval_system", (void*) tmgc_tmg_async_eval_system },
-  { "tmg_http_post", (void*) tmgc_tmg_http_post },
-  { "tmg_http_post_query", (void*) tmgc_tmg_http_post_query },
-  { "tmg_async_http_post", (void*) tmgc_tmg_async_http_post },
-  { "tmg_async_http_post_query", (void*) tmgc_tmg_async_http_post_query },
-  { "tmg_get_locale_language", (void*) tmgc_tmg_get_locale_language },
-  { "tmg_get_locale_charset", (void*) tmgc_tmg_get_locale_charset },
-  { "tmg_locale_to_language", (void*) tmgc_tmg_locale_to_language },
-  { "tmg_language_to_locale", (void*) tmgc_tmg_language_to_locale },
-  { "tmg_texmacs_time", (void*) tmgc_tmg_texmacs_time },
-  { "tmg_pretty_time", (void*) tmgc_tmg_pretty_time },
-  { "tmg_cpu_idle_time", (void*) tmgc_tmg_cpu_idle_time },
-  { "tmg_pretty_date", (void*) tmgc_tmg_pretty_date },
-  { "tmg_texmacs_memory", (void*) tmgc_tmg_texmacs_memory },
-  { "tmg_bench_print", (void*) tmgc_tmg_bench_print },
-  { "tmg_bench_print_all", (void*) tmgc_tmg_bench_print_all },
-  { "tmg_system_wait", (void*) tmgc_tmg_system_wait },
-  { "tmg_get_show_kbd", (void*) tmgc_tmg_get_show_kbd },
-  { "tmg_set_show_kbd", (void*) tmgc_tmg_set_show_kbd },
-  { "tmg_set_latex_command", (void*) tmgc_tmg_set_latex_command },
-  { "tmg_set_bibtex_command", (void*) tmgc_tmg_set_bibtex_command },
-  { "tmg_number_latex_errors", (void*) tmgc_tmg_number_latex_errors },
-  { "tmg_number_latex_pages", (void*) tmgc_tmg_number_latex_pages },
-  { "tmg_math_symbol_group", (void*) tmgc_tmg_math_symbol_group },
-  { "tmg_math_group_members", (void*) tmgc_tmg_math_group_members },
-  { "tmg_math_symbol_type", (void*) tmgc_tmg_math_symbol_type },
-  { "tmg_object_2command", (void*) tmgc_tmg_object_2command },
-  { "tmg_command_eval", (void*) tmgc_tmg_command_eval },
-  { "tmg_command_apply", (void*) tmgc_tmg_command_apply },
-  { "tmg_exec_delayed", (void*) tmgc_tmg_exec_delayed },
-  { "tmg_exec_delayed_pause", (void*) tmgc_tmg_exec_delayed_pause },
-  { "tmg_protected_call", (void*) tmgc_tmg_protected_call },
-  { "tmg_notify_preferences_booted", (void*) tmgc_tmg_notify_preferences_booted },
-  { "tmg_cpp_has_preferenceP", (void*) tmgc_tmg_cpp_has_preferenceP },
-  { "tmg_cpp_get_preference", (void*) tmgc_tmg_cpp_get_preference },
-  { "tmg_cpp_set_preference", (void*) tmgc_tmg_cpp_set_preference },
-  { "tmg_cpp_reset_preference", (void*) tmgc_tmg_cpp_reset_preference },
-  { "tmg_save_preferences", (void*) tmgc_tmg_save_preferences },
-  { "tmg_get_default_printing_command", (void*) tmgc_tmg_get_default_printing_command },
-  { "tmg_set_input_language", (void*) tmgc_tmg_set_input_language },
-  { "tmg_get_input_language", (void*) tmgc_tmg_get_input_language },
-  { "tmg_set_output_language", (void*) tmgc_tmg_set_output_language },
-  { "tmg_get_output_language", (void*) tmgc_tmg_get_output_language },
-  { "tmg_translate", (void*) tmgc_tmg_translate },
-  { "tmg_string_translate", (void*) tmgc_tmg_string_translate },
-  { "tmg_translate_from_to", (void*) tmgc_tmg_translate_from_to },
-  { "tmg_tree_translate", (void*) tmgc_tmg_tree_translate },
-  { "tmg_tree_translate_from_to", (void*) tmgc_tmg_tree_translate_from_to },
-  { "tmg_force_load_translations", (void*) tmgc_tmg_force_load_translations },
-  { "tmg_color", (void*) tmgc_tmg_color },
-  { "tmg_get_hex_color", (void*) tmgc_tmg_get_hex_color },
-  { "tmg_named_color_2xcolormap", (void*) tmgc_tmg_named_color_2xcolormap },
-  { "tmg_rgba_2named_color", (void*) tmgc_tmg_rgba_2named_color },
-  { "tmg_named_color_2rgba", (void*) tmgc_tmg_named_color_2rgba },
-  { "tmg_new_author", (void*) tmgc_tmg_new_author },
-  { "tmg_set_author", (void*) tmgc_tmg_set_author },
-  { "tmg_get_author", (void*) tmgc_tmg_get_author },
-  { "tmg_debug_set", (void*) tmgc_tmg_debug_set },
-  { "tmg_debug_get", (void*) tmgc_tmg_debug_get },
-  { "tmg_debug_message", (void*) tmgc_tmg_debug_message },
-  { "tmg_get_debug_messages", (void*) tmgc_tmg_get_debug_messages },
-  { "tmg_clear_debug_messages", (void*) tmgc_tmg_clear_debug_messages },
-  { "tmg_cout_buffer", (void*) tmgc_tmg_cout_buffer },
-  { "tmg_cout_unbuffer", (void*) tmgc_tmg_cout_unbuffer },
-  { "tmg_mark_new", (void*) tmgc_tmg_mark_new },
-  { "tmg_glyph_register", (void*) tmgc_tmg_glyph_register },
-  { "tmg_glyph_recognize", (void*) tmgc_tmg_glyph_recognize },
-  { "tmg_set_new_fonts", (void*) tmgc_tmg_set_new_fonts },
-  { "tmg_new_fontsP", (void*) tmgc_tmg_new_fontsP },
-  { "tmg_tmtm_eqnumber_2nonumber", (void*) tmgc_tmg_tmtm_eqnumber_2nonumber },
-  { "tmg_busy_versioningP", (void*) tmgc_tmg_busy_versioningP },
-  { "tmg_players_set_elapsed", (void*) tmgc_tmg_players_set_elapsed },
-  { "tmg_players_set_speed", (void*) tmgc_tmg_players_set_speed },
-  { "tmg_apply_effect", (void*) tmgc_tmg_apply_effect },
-  { "tmg_headlessP", (void*) tmgc_tmg_headlessP },
-  { "tmg_tt_existsP", (void*) tmgc_tmg_tt_existsP },
-  { "tmg_tt_dump", (void*) tmgc_tmg_tt_dump },
-  { "tmg_tt_font_name", (void*) tmgc_tmg_tt_font_name },
-  { "tmg_tt_analyze", (void*) tmgc_tmg_tt_analyze },
-  { "tmg_font_database_build", (void*) tmgc_tmg_font_database_build },
-  { "tmg_font_database_build_local", (void*) tmgc_tmg_font_database_build_local },
-  { "tmg_font_database_extend_local", (void*) tmgc_tmg_font_database_extend_local },
-  { "tmg_font_database_build_global", (void*) tmgc_tmg_font_database_build_global },
-  { "tmg_font_database_build_characteristics", (void*) tmgc_tmg_font_database_build_characteristics },
-  { "tmg_font_database_insert_global", (void*) tmgc_tmg_font_database_insert_global },
-  { "tmg_font_database_save_local_delta", (void*) tmgc_tmg_font_database_save_local_delta },
-  { "tmg_font_database_load", (void*) tmgc_tmg_font_database_load },
-  { "tmg_font_database_save", (void*) tmgc_tmg_font_database_save },
-  { "tmg_font_database_filter", (void*) tmgc_tmg_font_database_filter },
-  { "tmg_font_database_families", (void*) tmgc_tmg_font_database_families },
-  { "tmg_font_database_delta_families", (void*) tmgc_tmg_font_database_delta_families },
-  { "tmg_font_database_styles", (void*) tmgc_tmg_font_database_styles },
-  { "tmg_font_database_search", (void*) tmgc_tmg_font_database_search },
-  { "tmg_font_database_characteristics", (void*) tmgc_tmg_font_database_characteristics },
-  { "tmg_font_database_substitutions", (void*) tmgc_tmg_font_database_substitutions },
-  { "tmg_font_family_2master", (void*) tmgc_tmg_font_family_2master },
-  { "tmg_font_master_2families", (void*) tmgc_tmg_font_master_2families },
-  { "tmg_font_master_features", (void*) tmgc_tmg_font_master_features },
-  { "tmg_font_family_features", (void*) tmgc_tmg_font_family_features },
-  { "tmg_font_family_strict_features", (void*) tmgc_tmg_font_family_strict_features },
-  { "tmg_font_style_features", (void*) tmgc_tmg_font_style_features },
-  { "tmg_font_guessed_features", (void*) tmgc_tmg_font_guessed_features },
-  { "tmg_font_guessed_distance", (void*) tmgc_tmg_font_guessed_distance },
-  { "tmg_font_master_guessed_distance", (void*) tmgc_tmg_font_master_guessed_distance },
-  { "tmg_font_family_guessed_features", (void*) tmgc_tmg_font_family_guessed_features },
-  { "tmg_characteristic_distance", (void*) tmgc_tmg_characteristic_distance },
-  { "tmg_trace_distance", (void*) tmgc_tmg_trace_distance },
-  { "tmg_logical_font_public", (void*) tmgc_tmg_logical_font_public },
-  { "tmg_logical_font_exact", (void*) tmgc_tmg_logical_font_exact },
-  { "tmg_logical_font_private", (void*) tmgc_tmg_logical_font_private },
-  { "tmg_logical_font_family", (void*) tmgc_tmg_logical_font_family },
-  { "tmg_logical_font_variant", (void*) tmgc_tmg_logical_font_variant },
-  { "tmg_logical_font_series", (void*) tmgc_tmg_logical_font_series },
-  { "tmg_logical_font_shape", (void*) tmgc_tmg_logical_font_shape },
-  { "tmg_logical_font_search", (void*) tmgc_tmg_logical_font_search },
-  { "tmg_logical_font_search_exact", (void*) tmgc_tmg_logical_font_search_exact },
-  { "tmg_search_font_families", (void*) tmgc_tmg_search_font_families },
-  { "tmg_search_font_styles", (void*) tmgc_tmg_search_font_styles },
-  { "tmg_logical_font_patch", (void*) tmgc_tmg_logical_font_patch },
-  { "tmg_logical_font_substitute", (void*) tmgc_tmg_logical_font_substitute },
-  { "tmg_font_family_main", (void*) tmgc_tmg_font_family_main },
-  { "tmg_image_2psdoc", (void*) tmgc_tmg_image_2psdoc },
-  { "tmg_anim_control_times", (void*) tmgc_tmg_anim_control_times },
-  { "tmg_tree_2stree", (void*) tmgc_tmg_tree_2stree },
-  { "tmg_stree_2tree", (void*) tmgc_tmg_stree_2tree },
-  { "tmg_tree_2string", (void*) tmgc_tmg_tree_2string },
-  { "tmg_string_2tree", (void*) tmgc_tmg_string_2tree },
-  { "tmg_tm_2tree", (void*) tmgc_tmg_tm_2tree },
-  { "tmg_tree_atomicP", (void*) tmgc_tmg_tree_atomicP },
-  { "tmg_tree_compoundP", (void*) tmgc_tmg_tree_compoundP },
-  { "tmg_tree_label", (void*) tmgc_tmg_tree_label },
-  { "tmg_tree_children", (void*) tmgc_tmg_tree_children },
-  { "tmg_tree_arity", (void*) tmgc_tmg_tree_arity },
-  { "tmg_tree_child_ref", (void*) tmgc_tmg_tree_child_ref },
-  { "tmg_tree_child_setS", (void*) tmgc_tmg_tree_child_setS },
-  { "tmg_tree_child_insert", (void*) tmgc_tmg_tree_child_insert },
-  { "tmg_tree_ip", (void*) tmgc_tmg_tree_ip },
-  { "tmg_tree_activeP", (void*) tmgc_tmg_tree_activeP },
-  { "tmg_tree_eqP", (void*) tmgc_tmg_tree_eqP },
-  { "tmg_subtree", (void*) tmgc_tmg_subtree },
-  { "tmg_tree_range", (void*) tmgc_tmg_tree_range },
-  { "tmg_tree_copy", (void*) tmgc_tmg_tree_copy },
-  { "tmg_tree_append", (void*) tmgc_tmg_tree_append },
-  { "tmg_tree_right_index", (void*) tmgc_tmg_tree_right_index },
-  { "tmg_tree_label_extensionP", (void*) tmgc_tmg_tree_label_extensionP },
-  { "tmg_tree_label_macroP", (void*) tmgc_tmg_tree_label_macroP },
-  { "tmg_tree_label_parameterP", (void*) tmgc_tmg_tree_label_parameterP },
-  { "tmg_tree_label_type", (void*) tmgc_tmg_tree_label_type },
-  { "tmg_tree_multi_paragraphP", (void*) tmgc_tmg_tree_multi_paragraphP },
-  { "tmg_tree_simplify", (void*) tmgc_tmg_tree_simplify },
-  { "tmg_tree_minimal_arity", (void*) tmgc_tmg_tree_minimal_arity },
-  { "tmg_tree_maximal_arity", (void*) tmgc_tmg_tree_maximal_arity },
-  { "tmg_tree_possible_arityP", (void*) tmgc_tmg_tree_possible_arityP },
-  { "tmg_tree_insert_point", (void*) tmgc_tmg_tree_insert_point },
-  { "tmg_tree_is_dynamicP", (void*) tmgc_tmg_tree_is_dynamicP },
-  { "tmg_tree_accessible_childP", (void*) tmgc_tmg_tree_accessible_childP },
-  { "tmg_tree_accessible_children", (void*) tmgc_tmg_tree_accessible_children },
-  { "tmg_tree_all_accessibleP", (void*) tmgc_tmg_tree_all_accessibleP },
-  { "tmg_tree_none_accessibleP", (void*) tmgc_tmg_tree_none_accessibleP },
-  { "tmg_tree_name", (void*) tmgc_tmg_tree_name },
-  { "tmg_tree_long_name", (void*) tmgc_tmg_tree_long_name },
-  { "tmg_tree_child_name", (void*) tmgc_tmg_tree_child_name },
-  { "tmg_tree_child_long_name", (void*) tmgc_tmg_tree_child_long_name },
-  { "tmg_tree_child_type", (void*) tmgc_tmg_tree_child_type },
-  { "tmg_tree_child_env_dot", (void*) tmgc_tmg_tree_child_env_dot },
-  { "tmg_tree_child_env", (void*) tmgc_tmg_tree_child_env },
-  { "tmg_tree_descendant_env_dot", (void*) tmgc_tmg_tree_descendant_env_dot },
-  { "tmg_tree_descendant_env", (void*) tmgc_tmg_tree_descendant_env },
-  { "tmg_tree_load_inclusion", (void*) tmgc_tmg_tree_load_inclusion },
-  { "tmg_tree_as_string", (void*) tmgc_tmg_tree_as_string },
-  { "tmg_tree_extents", (void*) tmgc_tmg_tree_extents },
-  { "tmg_tree_emptyP", (void*) tmgc_tmg_tree_emptyP },
-  { "tmg_tree_multi_lineP", (void*) tmgc_tmg_tree_multi_lineP },
-  { "tmg_tree_is_bufferP", (void*) tmgc_tmg_tree_is_bufferP },
-  { "tmg_tree_search_sections", (void*) tmgc_tmg_tree_search_sections },
-  { "tmg_tree_search_tree", (void*) tmgc_tmg_tree_search_tree },
-  { "tmg_tree_search_tree_at", (void*) tmgc_tmg_tree_search_tree_at },
-  { "tmg_tree_spell", (void*) tmgc_tmg_tree_spell },
-  { "tmg_tree_spell_dot", (void*) tmgc_tmg_tree_spell_dot },
-  { "tmg_tree_spell_at", (void*) tmgc_tmg_tree_spell_at },
-  { "tmg_tree_spell_selection", (void*) tmgc_tmg_tree_spell_selection },
-  { "tmg_previous_search_hit", (void*) tmgc_tmg_previous_search_hit },
-  { "tmg_next_search_hit", (void*) tmgc_tmg_next_search_hit },
-  { "tmg_navigate_search_hit", (void*) tmgc_tmg_navigate_search_hit },
-  { "tmg_tag_minimal_arity", (void*) tmgc_tmg_tag_minimal_arity },
-  { "tmg_tag_maximal_arity", (void*) tmgc_tmg_tag_maximal_arity },
-  { "tmg_tag_possible_arityP", (void*) tmgc_tmg_tag_possible_arityP },
-  { "tmg_set_access_mode", (void*) tmgc_tmg_set_access_mode },
-  { "tmg_get_access_mode", (void*) tmgc_tmg_get_access_mode },
-  { "tmg_tree_assign", (void*) tmgc_tmg_tree_assign },
-  { "tmg_tree_var_insert", (void*) tmgc_tmg_tree_var_insert },
-  { "tmg_tree_remove", (void*) tmgc_tmg_tree_remove },
-  { "tmg_tree_split", (void*) tmgc_tmg_tree_split },
-  { "tmg_tree_join", (void*) tmgc_tmg_tree_join },
-  { "tmg_tree_assign_node", (void*) tmgc_tmg_tree_assign_node },
-  { "tmg_tree_insert_node", (void*) tmgc_tmg_tree_insert_node },
-  { "tmg_tree_remove_node", (void*) tmgc_tmg_tree_remove_node },
-  { "tmg_tree_hash", (void*) tmgc_tmg_tree_hash },
-  { "tmg_tree_cache_clear", (void*) tmgc_tmg_tree_cache_clear },
-  { "tmg_tree_cache_clear_all", (void*) tmgc_tmg_tree_cache_clear_all },
-  { "tmg_tree_cache_containsP", (void*) tmgc_tmg_tree_cache_containsP },
-  { "tmg_tree_cache_put", (void*) tmgc_tmg_tree_cache_put },
-  { "tmg_tree_cache_get", (void*) tmgc_tmg_tree_cache_get },
-  { "tmg_tree_cache_get_any", (void*) tmgc_tmg_tree_cache_get_any },
-  { "tmg_tree_cache_update", (void*) tmgc_tmg_tree_cache_update },
-  { "tmg_tree_cache_update_tmdoc", (void*) tmgc_tmg_tree_cache_update_tmdoc },
-  { "tmg_tree_cache_janitor", (void*) tmgc_tmg_tree_cache_janitor },
-  { "tmg_tree_cache_janitor_all", (void*) tmgc_tmg_tree_cache_janitor_all },
-  { "tmg_tree_cache_set_max_size", (void*) tmgc_tmg_tree_cache_set_max_size },
-  { "tmg_tree_cache_size", (void*) tmgc_tmg_tree_cache_size },
-  { "tmg_tree_hash_set_limit", (void*) tmgc_tmg_tree_hash_set_limit },
-  { "tmg_cpp_tree_correct_node", (void*) tmgc_tmg_cpp_tree_correct_node },
-  { "tmg_cpp_tree_correct_downwards", (void*) tmgc_tmg_cpp_tree_correct_downwards },
-  { "tmg_cpp_tree_correct_upwards", (void*) tmgc_tmg_cpp_tree_correct_upwards },
-  { "tmg_concat_tokenize_math", (void*) tmgc_tmg_concat_tokenize_math },
-  { "tmg_concat_decompose", (void*) tmgc_tmg_concat_decompose },
-  { "tmg_concat_recompose", (void*) tmgc_tmg_concat_recompose },
-  { "tmg_with_likeP", (void*) tmgc_tmg_with_likeP },
-  { "tmg_with_same_typeP", (void*) tmgc_tmg_with_same_typeP },
-  { "tmg_with_similar_typeP", (void*) tmgc_tmg_with_similar_typeP },
-  { "tmg_with_correct", (void*) tmgc_tmg_with_correct },
-  { "tmg_with_correct_superfluous", (void*) tmgc_tmg_with_correct_superfluous },
-  { "tmg_invisible_correct_superfluous", (void*) tmgc_tmg_invisible_correct_superfluous },
-  { "tmg_invisible_correct_missing", (void*) tmgc_tmg_invisible_correct_missing },
-  { "tmg_automatic_correct", (void*) tmgc_tmg_automatic_correct },
-  { "tmg_manual_correct", (void*) tmgc_tmg_manual_correct },
-  { "tmg_tree_upgrade_brackets", (void*) tmgc_tmg_tree_upgrade_brackets },
-  { "tmg_tree_upgrade_big", (void*) tmgc_tmg_tree_upgrade_big },
-  { "tmg_tree_downgrade_brackets", (void*) tmgc_tmg_tree_downgrade_brackets },
-  { "tmg_tree_downgrade_big", (void*) tmgc_tmg_tree_downgrade_big },
-  { "tmg_math_status_print", (void*) tmgc_tmg_math_status_print },
-  { "tmg_math_status_reset", (void*) tmgc_tmg_math_status_reset },
-  { "tmg_math_stats_compile", (void*) tmgc_tmg_math_stats_compile },
-  { "tmg_math_stats_occurrences", (void*) tmgc_tmg_math_stats_occurrences },
-  { "tmg_math_stats_number_in_role", (void*) tmgc_tmg_math_stats_number_in_role },
-  { "tmg_path_strip", (void*) tmgc_tmg_path_strip },
-  { "tmg_path_infP", (void*) tmgc_tmg_path_infP },
-  { "tmg_path_inf_eqP", (void*) tmgc_tmg_path_inf_eqP },
-  { "tmg_path_lessP", (void*) tmgc_tmg_path_lessP },
-  { "tmg_path_less_eqP", (void*) tmgc_tmg_path_less_eqP },
-  { "tmg_path_start", (void*) tmgc_tmg_path_start },
-  { "tmg_path_end", (void*) tmgc_tmg_path_end },
-  { "tmg_path_next", (void*) tmgc_tmg_path_next },
-  { "tmg_path_previous", (void*) tmgc_tmg_path_previous },
-  { "tmg_path_next_word", (void*) tmgc_tmg_path_next_word },
-  { "tmg_path_previous_word", (void*) tmgc_tmg_path_previous_word },
-  { "tmg_path_next_node", (void*) tmgc_tmg_path_next_node },
-  { "tmg_path_previous_node", (void*) tmgc_tmg_path_previous_node },
-  { "tmg_path_next_tag", (void*) tmgc_tmg_path_next_tag },
-  { "tmg_path_previous_tag", (void*) tmgc_tmg_path_previous_tag },
-  { "tmg_path_next_tag_same_argument", (void*) tmgc_tmg_path_next_tag_same_argument },
-  { "tmg_path_previous_tag_same_argument", (void*) tmgc_tmg_path_previous_tag_same_argument },
-  { "tmg_path_next_argument", (void*) tmgc_tmg_path_next_argument },
-  { "tmg_path_previous_argument", (void*) tmgc_tmg_path_previous_argument },
-  { "tmg_path_previous_section", (void*) tmgc_tmg_path_previous_section },
-  { "tmg_make_modification", (void*) tmgc_tmg_make_modification },
-  { "tmg_modification_assign", (void*) tmgc_tmg_modification_assign },
-  { "tmg_modification_insert", (void*) tmgc_tmg_modification_insert },
-  { "tmg_modification_remove", (void*) tmgc_tmg_modification_remove },
-  { "tmg_modification_split", (void*) tmgc_tmg_modification_split },
-  { "tmg_modification_join", (void*) tmgc_tmg_modification_join },
-  { "tmg_modification_assign_node", (void*) tmgc_tmg_modification_assign_node },
-  { "tmg_modification_insert_node", (void*) tmgc_tmg_modification_insert_node },
-  { "tmg_modification_remove_node", (void*) tmgc_tmg_modification_remove_node },
-  { "tmg_modification_set_cursor", (void*) tmgc_tmg_modification_set_cursor },
-  { "tmg_modification_kind", (void*) tmgc_tmg_modification_kind },
-  { "tmg_modification_path", (void*) tmgc_tmg_modification_path },
-  { "tmg_modification_tree", (void*) tmgc_tmg_modification_tree },
-  { "tmg_modification_root", (void*) tmgc_tmg_modification_root },
-  { "tmg_modification_index", (void*) tmgc_tmg_modification_index },
-  { "tmg_modification_argument", (void*) tmgc_tmg_modification_argument },
-  { "tmg_modification_label", (void*) tmgc_tmg_modification_label },
-  { "tmg_modification_copy", (void*) tmgc_tmg_modification_copy },
-  { "tmg_modification_applicableP", (void*) tmgc_tmg_modification_applicableP },
-  { "tmg_modification_apply", (void*) tmgc_tmg_modification_apply },
-  { "tmg_modification_inplace_apply", (void*) tmgc_tmg_modification_inplace_apply },
-  { "tmg_modification_invert", (void*) tmgc_tmg_modification_invert },
-  { "tmg_modification_commuteP", (void*) tmgc_tmg_modification_commuteP },
-  { "tmg_modification_can_pullP", (void*) tmgc_tmg_modification_can_pullP },
-  { "tmg_modification_pull", (void*) tmgc_tmg_modification_pull },
-  { "tmg_modification_co_pull", (void*) tmgc_tmg_modification_co_pull },
-  { "tmg_patch_pair", (void*) tmgc_tmg_patch_pair },
-  { "tmg_patch_compound", (void*) tmgc_tmg_patch_compound },
-  { "tmg_patch_branch", (void*) tmgc_tmg_patch_branch },
-  { "tmg_patch_birth", (void*) tmgc_tmg_patch_birth },
-  { "tmg_patch_author", (void*) tmgc_tmg_patch_author },
-  { "tmg_patch_pairP", (void*) tmgc_tmg_patch_pairP },
-  { "tmg_patch_compoundP", (void*) tmgc_tmg_patch_compoundP },
-  { "tmg_patch_branchP", (void*) tmgc_tmg_patch_branchP },
-  { "tmg_patch_birthP", (void*) tmgc_tmg_patch_birthP },
-  { "tmg_patch_authorP", (void*) tmgc_tmg_patch_authorP },
-  { "tmg_patch_arity", (void*) tmgc_tmg_patch_arity },
-  { "tmg_patch_ref", (void*) tmgc_tmg_patch_ref },
-  { "tmg_patch_direct", (void*) tmgc_tmg_patch_direct },
-  { "tmg_patch_inverse", (void*) tmgc_tmg_patch_inverse },
-  { "tmg_patch_get_birth", (void*) tmgc_tmg_patch_get_birth },
-  { "tmg_patch_get_author", (void*) tmgc_tmg_patch_get_author },
-  { "tmg_patch_copy", (void*) tmgc_tmg_patch_copy },
-  { "tmg_patch_applicableP", (void*) tmgc_tmg_patch_applicableP },
-  { "tmg_patch_apply", (void*) tmgc_tmg_patch_apply },
-  { "tmg_patch_inplace_apply", (void*) tmgc_tmg_patch_inplace_apply },
-  { "tmg_patch_compactify", (void*) tmgc_tmg_patch_compactify },
-  { "tmg_patch_cursor_hint", (void*) tmgc_tmg_patch_cursor_hint },
-  { "tmg_patch_invert", (void*) tmgc_tmg_patch_invert },
-  { "tmg_patch_commuteP", (void*) tmgc_tmg_patch_commuteP },
-  { "tmg_patch_can_pullP", (void*) tmgc_tmg_patch_can_pullP },
-  { "tmg_patch_pull", (void*) tmgc_tmg_patch_pull },
-  { "tmg_patch_co_pull", (void*) tmgc_tmg_patch_co_pull },
-  { "tmg_patch_remove_set_cursor", (void*) tmgc_tmg_patch_remove_set_cursor },
-  { "tmg_patch_modifiesP", (void*) tmgc_tmg_patch_modifiesP },
-  { "tmg_tree_2ids", (void*) tmgc_tmg_tree_2ids },
-  { "tmg_id_2trees", (void*) tmgc_tmg_id_2trees },
-  { "tmg_vertex_2links", (void*) tmgc_tmg_vertex_2links },
-  { "tmg_tree_2tree_pointer", (void*) tmgc_tmg_tree_2tree_pointer },
-  { "tmg_tree_pointer_detach", (void*) tmgc_tmg_tree_pointer_detach },
-  { "tmg_tree_pointer_2tree", (void*) tmgc_tmg_tree_pointer_2tree },
-  { "tmg_current_link_types", (void*) tmgc_tmg_current_link_types },
-  { "tmg_get_locus_rendering", (void*) tmgc_tmg_get_locus_rendering },
-  { "tmg_set_locus_rendering", (void*) tmgc_tmg_set_locus_rendering },
-  { "tmg_declare_visited", (void*) tmgc_tmg_declare_visited },
-  { "tmg_has_been_visitedP", (void*) tmgc_tmg_has_been_visitedP },
-  { "tmg_graphics_set", (void*) tmgc_tmg_graphics_set },
-  { "tmg_graphics_hasP", (void*) tmgc_tmg_graphics_hasP },
-  { "tmg_graphics_ref", (void*) tmgc_tmg_graphics_ref },
-  { "tmg_graphics_needs_updateP", (void*) tmgc_tmg_graphics_needs_updateP },
-  { "tmg_graphics_notify_update", (void*) tmgc_tmg_graphics_notify_update },
-  { "tmg_cpp_string_numberP", (void*) tmgc_tmg_cpp_string_numberP },
-  { "tmg_string_occursP", (void*) tmgc_tmg_string_occursP },
-  { "tmg_string_count_occurrences", (void*) tmgc_tmg_string_count_occurrences },
-  { "tmg_string_overlapping", (void*) tmgc_tmg_string_overlapping },
-  { "tmg_string_replace", (void*) tmgc_tmg_string_replace },
-  { "tmg_string_find_non_alpha", (void*) tmgc_tmg_string_find_non_alpha },
-  { "tmg_string_alphaP", (void*) tmgc_tmg_string_alphaP },
-  { "tmg_string_locase_alphaP", (void*) tmgc_tmg_string_locase_alphaP },
-  { "tmg_upcase_first", (void*) tmgc_tmg_upcase_first },
-  { "tmg_locase_first", (void*) tmgc_tmg_locase_first },
-  { "tmg_upcase_all", (void*) tmgc_tmg_upcase_all },
-  { "tmg_locase_all", (void*) tmgc_tmg_locase_all },
-  { "tmg_string_union", (void*) tmgc_tmg_string_union },
-  { "tmg_string_minus", (void*) tmgc_tmg_string_minus },
-  { "tmg_escape_generic", (void*) tmgc_tmg_escape_generic },
-  { "tmg_escape_verbatim", (void*) tmgc_tmg_escape_verbatim },
-  { "tmg_escape_shell", (void*) tmgc_tmg_escape_shell },
-  { "tmg_escape_to_ascii", (void*) tmgc_tmg_escape_to_ascii },
-  { "tmg_unescape_guile", (void*) tmgc_tmg_unescape_guile },
-  { "tmg_string_quote", (void*) tmgc_tmg_string_quote },
-  { "tmg_string_unquote", (void*) tmgc_tmg_string_unquote },
-  { "tmg_string_trim_spaces_left", (void*) tmgc_tmg_string_trim_spaces_left },
-  { "tmg_string_trim_spaces_right", (void*) tmgc_tmg_string_trim_spaces_right },
-  { "tmg_string_trim_spaces", (void*) tmgc_tmg_string_trim_spaces },
-  { "tmg_downgrade_math_letters", (void*) tmgc_tmg_downgrade_math_letters },
-  { "tmg_string_convert", (void*) tmgc_tmg_string_convert },
-  { "tmg_encode_base64", (void*) tmgc_tmg_encode_base64 },
-  { "tmg_decode_base64", (void*) tmgc_tmg_decode_base64 },
-  { "tmg_sourcecode_2cork", (void*) tmgc_tmg_sourcecode_2cork },
-  { "tmg_cork_2sourcecode", (void*) tmgc_tmg_cork_2sourcecode },
-  { "tmg_utf8_2cork", (void*) tmgc_tmg_utf8_2cork },
-  { "tmg_cork_2utf8", (void*) tmgc_tmg_cork_2utf8 },
-  { "tmg_utf8_2t2a", (void*) tmgc_tmg_utf8_2t2a },
-  { "tmg_t2a_2utf8", (void*) tmgc_tmg_t2a_2utf8 },
-  { "tmg_utf8_2html", (void*) tmgc_tmg_utf8_2html },
-  { "tmg_html_2utf8", (void*) tmgc_tmg_html_2utf8 },
-  { "tmg_guess_wencoding", (void*) tmgc_tmg_guess_wencoding },
-  { "tmg_tm_2xml_name", (void*) tmgc_tmg_tm_2xml_name },
-  { "tmg_old_tm_2xml_cdata", (void*) tmgc_tmg_old_tm_2xml_cdata },
-  { "tmg_tm_2xml_cdata", (void*) tmgc_tmg_tm_2xml_cdata },
-  { "tmg_xml_name_2tm", (void*) tmgc_tmg_xml_name_2tm },
-  { "tmg_old_xml_cdata_2tm", (void*) tmgc_tmg_old_xml_cdata_2tm },
-  { "tmg_xml_unspace", (void*) tmgc_tmg_xml_unspace },
-  { "tmg_integer_2hexadecimal", (void*) tmgc_tmg_integer_2hexadecimal },
-  { "tmg_integer_2padded_hexadecimal", (void*) tmgc_tmg_integer_2padded_hexadecimal },
-  { "tmg_hexadecimal_2integer", (void*) tmgc_tmg_hexadecimal_2integer },
-  { "tmg_cpp_string_tokenize", (void*) tmgc_tmg_cpp_string_tokenize },
-  { "tmg_cpp_string_recompose", (void*) tmgc_tmg_cpp_string_recompose },
-  { "tmg_string_differences", (void*) tmgc_tmg_string_differences },
-  { "tmg_string_distance", (void*) tmgc_tmg_string_distance },
-  { "tmg_find_left_bracket", (void*) tmgc_tmg_find_left_bracket },
-  { "tmg_find_right_bracket", (void*) tmgc_tmg_find_right_bracket },
-  { "tmg_string_2tmstring", (void*) tmgc_tmg_string_2tmstring },
-  { "tmg_tmstring_2string", (void*) tmgc_tmg_tmstring_2string },
-  { "tmg_tmstring_length", (void*) tmgc_tmg_tmstring_length },
-  { "tmg_tmstring_ref", (void*) tmgc_tmg_tmstring_ref },
-  { "tmg_tmstring_reverse_ref", (void*) tmgc_tmg_tmstring_reverse_ref },
-  { "tmg_tmstring_2list", (void*) tmgc_tmg_tmstring_2list },
-  { "tmg_list_2tmstring", (void*) tmgc_tmg_list_2tmstring },
-  { "tmg_string_next", (void*) tmgc_tmg_string_next },
-  { "tmg_string_previous", (void*) tmgc_tmg_string_previous },
-  { "tmg_tmstring_split", (void*) tmgc_tmg_tmstring_split },
-  { "tmg_tmstring_translit", (void*) tmgc_tmg_tmstring_translit },
-  { "tmg_tmstring_locase_first", (void*) tmgc_tmg_tmstring_locase_first },
-  { "tmg_tmstring_upcase_first", (void*) tmgc_tmg_tmstring_upcase_first },
-  { "tmg_tmstring_locase_all", (void*) tmgc_tmg_tmstring_locase_all },
-  { "tmg_tmstring_upcase_all", (void*) tmgc_tmg_tmstring_upcase_all },
-  { "tmg_tmstring_unaccent_all", (void*) tmgc_tmg_tmstring_unaccent_all },
-  { "tmg_tmstring_letterP", (void*) tmgc_tmg_tmstring_letterP },
-  { "tmg_tmstring_beforeP", (void*) tmgc_tmg_tmstring_beforeP },
-  { "tmg_multi_spell_start", (void*) tmgc_tmg_multi_spell_start },
-  { "tmg_multi_spell_done", (void*) tmgc_tmg_multi_spell_done },
-  { "tmg_single_spell_start", (void*) tmgc_tmg_single_spell_start },
-  { "tmg_single_spell_done", (void*) tmgc_tmg_single_spell_done },
-  { "tmg_spell_check", (void*) tmgc_tmg_spell_check },
-  { "tmg_spell_checkP", (void*) tmgc_tmg_spell_checkP },
-  { "tmg_spell_accept", (void*) tmgc_tmg_spell_accept },
-  { "tmg_spell_var_accept", (void*) tmgc_tmg_spell_var_accept },
-  { "tmg_spell_insert", (void*) tmgc_tmg_spell_insert },
-  { "tmg_spell_notify_insert", (void*) tmgc_tmg_spell_notify_insert },
-  { "tmg_packrat_define", (void*) tmgc_tmg_packrat_define },
-  { "tmg_packrat_property", (void*) tmgc_tmg_packrat_property },
-  { "tmg_packrat_inherit", (void*) tmgc_tmg_packrat_inherit },
-  { "tmg_packrat_parse", (void*) tmgc_tmg_packrat_parse },
-  { "tmg_packrat_correctP", (void*) tmgc_tmg_packrat_correctP },
-  { "tmg_packrat_context", (void*) tmgc_tmg_packrat_context },
-  { "tmg_syntax_read_preferences", (void*) tmgc_tmg_syntax_read_preferences },
-  { "tmg_parse_texmacs", (void*) tmgc_tmg_parse_texmacs },
-  { "tmg_serialize_texmacs", (void*) tmgc_tmg_serialize_texmacs },
-  { "tmg_parse_texmacs_snippet", (void*) tmgc_tmg_parse_texmacs_snippet },
-  { "tmg_serialize_texmacs_snippet", (void*) tmgc_tmg_serialize_texmacs_snippet },
-  { "tmg_texmacs_2stm", (void*) tmgc_tmg_texmacs_2stm },
-  { "tmg_stm_2texmacs", (void*) tmgc_tmg_stm_2texmacs },
-  { "tmg_stm_snippet_2texmacs", (void*) tmgc_tmg_stm_snippet_2texmacs },
-  { "tmg_cpp_texmacs_2verbatim", (void*) tmgc_tmg_cpp_texmacs_2verbatim },
-  { "tmg_cpp_verbatim_snippet_2texmacs", (void*) tmgc_tmg_cpp_verbatim_snippet_2texmacs },
-  { "tmg_cpp_verbatim_2texmacs", (void*) tmgc_tmg_cpp_verbatim_2texmacs },
-  { "tmg_parse_latex", (void*) tmgc_tmg_parse_latex },
-  { "tmg_parse_latex_document", (void*) tmgc_tmg_parse_latex_document },
-  { "tmg_latex_2texmacs", (void*) tmgc_tmg_latex_2texmacs },
-  { "tmg_cpp_latex_document_2texmacs", (void*) tmgc_tmg_cpp_latex_document_2texmacs },
-  { "tmg_latex_class_document_2texmacs", (void*) tmgc_tmg_latex_class_document_2texmacs },
-  { "tmg_tracked_latex_2texmacs", (void*) tmgc_tmg_tracked_latex_2texmacs },
-  { "tmg_conservative_texmacs_2latex", (void*) tmgc_tmg_conservative_texmacs_2latex },
-  { "tmg_tracked_texmacs_2latex", (void*) tmgc_tmg_tracked_texmacs_2latex },
-  { "tmg_conservative_latex_2texmacs", (void*) tmgc_tmg_conservative_latex_2texmacs },
-  { "tmg_get_line_number", (void*) tmgc_tmg_get_line_number },
-  { "tmg_get_column_number", (void*) tmgc_tmg_get_column_number },
-  { "tmg_try_latex_export", (void*) tmgc_tmg_try_latex_export },
-  { "tmg_parse_xml", (void*) tmgc_tmg_parse_xml },
-  { "tmg_parse_html", (void*) tmgc_tmg_parse_html },
-  { "tmg_parse_bib", (void*) tmgc_tmg_parse_bib },
-  { "tmg_conservative_bib_import", (void*) tmgc_tmg_conservative_bib_import },
-  { "tmg_conservative_bib_export", (void*) tmgc_tmg_conservative_bib_export },
-  { "tmg_clean_html", (void*) tmgc_tmg_clean_html },
-  { "tmg_upgrade_tmml", (void*) tmgc_tmg_upgrade_tmml },
-  { "tmg_upgrade_mathml", (void*) tmgc_tmg_upgrade_mathml },
-  { "tmg_retrieve_mathjax", (void*) tmgc_tmg_retrieve_mathjax },
-  { "tmg_vernac_2texmacs", (void*) tmgc_tmg_vernac_2texmacs },
-  { "tmg_vernac_document_2texmacs", (void*) tmgc_tmg_vernac_document_2texmacs },
-  { "tmg_compute_keys_string", (void*) tmgc_tmg_compute_keys_string },
-  { "tmg_compute_keys_tree", (void*) tmgc_tmg_compute_keys_tree },
-  { "tmg_compute_keys_url", (void*) tmgc_tmg_compute_keys_url },
-  { "tmg_compute_index_string", (void*) tmgc_tmg_compute_index_string },
-  { "tmg_compute_index_tree", (void*) tmgc_tmg_compute_index_tree },
-  { "tmg_compute_index_url", (void*) tmgc_tmg_compute_index_url },
-  { "tmg_compress_tree", (void*) tmgc_tmg_compress_tree },
-  { "tmg_decompress_tree", (void*) tmgc_tmg_decompress_tree },
-  { "tmg_compressed_contains_textP", (void*) tmgc_tmg_compressed_contains_textP },
-  { "tmg_compressed_2html", (void*) tmgc_tmg_compressed_2html },
-  { "tmg_compress_html", (void*) tmgc_tmg_compress_html },
-  { "tmg_decompress_html", (void*) tmgc_tmg_decompress_html },
-  { "tmg_cpp_ai_command", (void*) tmgc_tmg_cpp_ai_command },
-  { "tmg_cpp_ai_eval_command", (void*) tmgc_tmg_cpp_ai_eval_command },
-  { "tmg_cpp_ai_async_eval_command", (void*) tmgc_tmg_cpp_ai_async_eval_command },
-  { "tmg_cpp_ai_output", (void*) tmgc_tmg_cpp_ai_output },
-  { "tmg_cpp_ai_get_body", (void*) tmgc_tmg_cpp_ai_get_body },
-  { "tmg_cpp_ai_latex_command", (void*) tmgc_tmg_cpp_ai_latex_command },
-  { "tmg_cpp_ai_latex_request", (void*) tmgc_tmg_cpp_ai_latex_request },
-  { "tmg_cpp_ai_latex_output", (void*) tmgc_tmg_cpp_ai_latex_output },
-  { "tmg_cpp_ai_chat", (void*) tmgc_tmg_cpp_ai_chat },
-  { "tmg_cpp_ai_correct", (void*) tmgc_tmg_cpp_ai_correct },
-  { "tmg_cpp_ai_translate", (void*) tmgc_tmg_cpp_ai_translate },
-  { "tmg_json_2tree", (void*) tmgc_tmg_json_2tree },
-  { "tmg_tree_2json", (void*) tmgc_tmg_tree_2json },
-  { "tmg_lantool_correct", (void*) tmgc_tmg_lantool_correct },
-  { "tmg_url_2url", (void*) tmgc_tmg_url_2url },
-  { "tmg_root_2url", (void*) tmgc_tmg_root_2url },
-  { "tmg_string_2url", (void*) tmgc_tmg_string_2url },
-  { "tmg_url_2string", (void*) tmgc_tmg_url_2string },
-  { "tmg_url_2stree", (void*) tmgc_tmg_url_2stree },
-  { "tmg_system_2url", (void*) tmgc_tmg_system_2url },
-  { "tmg_url_2system", (void*) tmgc_tmg_url_2system },
-  { "tmg_unix_2url", (void*) tmgc_tmg_unix_2url },
-  { "tmg_url_2unix", (void*) tmgc_tmg_url_2unix },
-  { "tmg_url_unix", (void*) tmgc_tmg_url_unix },
-  { "tmg_url_none", (void*) tmgc_tmg_url_none },
-  { "tmg_url_any", (void*) tmgc_tmg_url_any },
-  { "tmg_url_wildcard", (void*) tmgc_tmg_url_wildcard },
-  { "tmg_url_pwd", (void*) tmgc_tmg_url_pwd },
-  { "tmg_url_parent", (void*) tmgc_tmg_url_parent },
-  { "tmg_url_ancestor", (void*) tmgc_tmg_url_ancestor },
-  { "tmg_url_append", (void*) tmgc_tmg_url_append },
-  { "tmg_url_or", (void*) tmgc_tmg_url_or },
-  { "tmg_url_noneP", (void*) tmgc_tmg_url_noneP },
-  { "tmg_url_rootedP", (void*) tmgc_tmg_url_rootedP },
-  { "tmg_url_rooted_protocolP", (void*) tmgc_tmg_url_rooted_protocolP },
-  { "tmg_url_rooted_webP", (void*) tmgc_tmg_url_rooted_webP },
-  { "tmg_url_rooted_tmfsP", (void*) tmgc_tmg_url_rooted_tmfsP },
-  { "tmg_url_rooted_tmfs_protocolP", (void*) tmgc_tmg_url_rooted_tmfs_protocolP },
-  { "tmg_url_root", (void*) tmgc_tmg_url_root },
-  { "tmg_url_unroot", (void*) tmgc_tmg_url_unroot },
-  { "tmg_url_atomicP", (void*) tmgc_tmg_url_atomicP },
-  { "tmg_url_concatP", (void*) tmgc_tmg_url_concatP },
-  { "tmg_url_orP", (void*) tmgc_tmg_url_orP },
-  { "tmg_url_ref", (void*) tmgc_tmg_url_ref },
-  { "tmg_url_head", (void*) tmgc_tmg_url_head },
-  { "tmg_url_tail", (void*) tmgc_tmg_url_tail },
-  { "tmg_url_format", (void*) tmgc_tmg_url_format },
-  { "tmg_url_suffix", (void*) tmgc_tmg_url_suffix },
-  { "tmg_url_basename", (void*) tmgc_tmg_url_basename },
-  { "tmg_url_glue", (void*) tmgc_tmg_url_glue },
-  { "tmg_url_unglue", (void*) tmgc_tmg_url_unglue },
-  { "tmg_url_relative", (void*) tmgc_tmg_url_relative },
-  { "tmg_url_expand", (void*) tmgc_tmg_url_expand },
-  { "tmg_url_factor", (void*) tmgc_tmg_url_factor },
-  { "tmg_url_delta", (void*) tmgc_tmg_url_delta },
-  { "tmg_url_secureP", (void*) tmgc_tmg_url_secureP },
-  { "tmg_url_descendsP", (void*) tmgc_tmg_url_descendsP },
-  { "tmg_url_complete", (void*) tmgc_tmg_url_complete },
-  { "tmg_url_resolve", (void*) tmgc_tmg_url_resolve },
-  { "tmg_url_resolve_in_path", (void*) tmgc_tmg_url_resolve_in_path },
-  { "tmg_url_resolve_pattern", (void*) tmgc_tmg_url_resolve_pattern },
-  { "tmg_url_existsP", (void*) tmgc_tmg_url_existsP },
-  { "tmg_url_exists_in_pathP", (void*) tmgc_tmg_url_exists_in_pathP },
-  { "tmg_url_exists_in_texP", (void*) tmgc_tmg_url_exists_in_texP },
-  { "tmg_url_concretize_dot", (void*) tmgc_tmg_url_concretize_dot },
-  { "tmg_url_concretize", (void*) tmgc_tmg_url_concretize },
-  { "tmg_url_sys_concretize", (void*) tmgc_tmg_url_sys_concretize },
-  { "tmg_url_materialize", (void*) tmgc_tmg_url_materialize },
-  { "tmg_url_testP", (void*) tmgc_tmg_url_testP },
-  { "tmg_url_regularP", (void*) tmgc_tmg_url_regularP },
-  { "tmg_url_directoryP", (void*) tmgc_tmg_url_directoryP },
-  { "tmg_url_linkP", (void*) tmgc_tmg_url_linkP },
-  { "tmg_url_newerP", (void*) tmgc_tmg_url_newerP },
-  { "tmg_url_size", (void*) tmgc_tmg_url_size },
-  { "tmg_url_last_modified", (void*) tmgc_tmg_url_last_modified },
-  { "tmg_url_temp", (void*) tmgc_tmg_url_temp },
-  { "tmg_url_temp_dir", (void*) tmgc_tmg_url_temp_dir },
-  { "tmg_url_scratch", (void*) tmgc_tmg_url_scratch },
-  { "tmg_url_scratchP", (void*) tmgc_tmg_url_scratchP },
-  { "tmg_url_backup", (void*) tmgc_tmg_url_backup },
-  { "tmg_url_backupP", (void*) tmgc_tmg_url_backupP },
-  { "tmg_url_cache_invalidate", (void*) tmgc_tmg_url_cache_invalidate },
-  { "tmg_string_save", (void*) tmgc_tmg_string_save },
-  { "tmg_string_append_to_file", (void*) tmgc_tmg_string_append_to_file },
-  { "tmg_system_move", (void*) tmgc_tmg_system_move },
-  { "tmg_system_copy", (void*) tmgc_tmg_system_copy },
-  { "tmg_system_remove", (void*) tmgc_tmg_system_remove },
-  { "tmg_system_mkdir", (void*) tmgc_tmg_system_mkdir },
-  { "tmg_system_rmdir", (void*) tmgc_tmg_system_rmdir },
-  { "tmg_system_rmdir_recursive", (void*) tmgc_tmg_system_rmdir_recursive },
-  { "tmg_system_setenv", (void*) tmgc_tmg_system_setenv },
-  { "tmg_system_search_score", (void*) tmgc_tmg_system_search_score },
-  { "tmg_system_1", (void*) tmgc_tmg_system_1 },
-  { "tmg_system_2", (void*) tmgc_tmg_system_2 },
-  { "tmg_system_url_2string", (void*) tmgc_tmg_system_url_2string },
-  { "tmg_url_grep", (void*) tmgc_tmg_url_grep },
-  { "tmg_url_search_upwards", (void*) tmgc_tmg_url_search_upwards },
-  { "tmg_picture_cache_reset", (void*) tmgc_tmg_picture_cache_reset },
-  { "tmg_set_file_focus", (void*) tmgc_tmg_set_file_focus },
-  { "tmg_get_file_focus", (void*) tmgc_tmg_get_file_focus },
-  { "tmg_persistent_set", (void*) tmgc_tmg_persistent_set },
-  { "tmg_persistent_remove", (void*) tmgc_tmg_persistent_remove },
-  { "tmg_persistent_hasP", (void*) tmgc_tmg_persistent_hasP },
-  { "tmg_persistent_get", (void*) tmgc_tmg_persistent_get },
-  { "tmg_persistent_file_name", (void*) tmgc_tmg_persistent_file_name },
-  { "tmg_tmdb_keep_history", (void*) tmgc_tmg_tmdb_keep_history },
-  { "tmg_tmdb_set_field", (void*) tmgc_tmg_tmdb_set_field },
-  { "tmg_tmdb_get_field", (void*) tmgc_tmg_tmdb_get_field },
-  { "tmg_tmdb_remove_field", (void*) tmgc_tmg_tmdb_remove_field },
-  { "tmg_tmdb_get_attributes", (void*) tmgc_tmg_tmdb_get_attributes },
-  { "tmg_tmdb_set_entry", (void*) tmgc_tmg_tmdb_set_entry },
-  { "tmg_tmdb_get_entry", (void*) tmgc_tmg_tmdb_get_entry },
-  { "tmg_tmdb_remove_entry", (void*) tmgc_tmg_tmdb_remove_entry },
-  { "tmg_tmdb_query", (void*) tmgc_tmg_tmdb_query },
-  { "tmg_tmdb_inspect_history", (void*) tmgc_tmg_tmdb_inspect_history },
-  { "tmg_tmdb_get_completions", (void*) tmgc_tmg_tmdb_get_completions },
-  { "tmg_tmdb_get_name_completions", (void*) tmgc_tmg_tmdb_get_name_completions },
-  { "tmg_supports_sqlP", (void*) tmgc_tmg_supports_sqlP },
-  { "tmg_sql_exec", (void*) tmgc_tmg_sql_exec },
-  { "tmg_sql_quote", (void*) tmgc_tmg_sql_quote },
-  { "tmg_server_define_error_codes", (void*) tmgc_tmg_server_define_error_codes },
-  { "tmg_server_start", (void*) tmgc_tmg_server_start },
-  { "tmg_server_stop", (void*) tmgc_tmg_server_stop },
-  { "tmg_server_read", (void*) tmgc_tmg_server_read },
-  { "tmg_server_write", (void*) tmgc_tmg_server_write },
-  { "tmg_server_startedP", (void*) tmgc_tmg_server_startedP },
-  { "tmg_server_port_in_use", (void*) tmgc_tmg_server_port_in_use },
-  { "tmg_legacy_client_start", (void*) tmgc_tmg_legacy_client_start },
-  { "tmg_client_stop", (void*) tmgc_tmg_client_stop },
-  { "tmg_client_read", (void*) tmgc_tmg_client_read },
-  { "tmg_client_write", (void*) tmgc_tmg_client_write },
-  { "tmg_client_protocol_version", (void*) tmgc_tmg_client_protocol_version },
-  { "tmg_enter_secure_mode", (void*) tmgc_tmg_enter_secure_mode },
-  { "tmg_server_client_address", (void*) tmgc_tmg_server_client_address },
-  { "tmg_server_log_write_int", (void*) tmgc_tmg_server_log_write_int },
-  { "tmg_supports_gnutlsP", (void*) tmgc_tmg_supports_gnutlsP },
-  { "tmg_gnutls_random_number", (void*) tmgc_tmg_gnutls_random_number },
-  { "tmg_tls_client_start", (void*) tmgc_tmg_tls_client_start },
-  { "tmg_gnutls_generate_salt", (void*) tmgc_tmg_gnutls_generate_salt },
-  { "tmg_hash_password_pbkdf2", (void*) tmgc_tmg_hash_password_pbkdf2 },
-  { "tmg_generate_self_signed_certificate", (void*) tmgc_tmg_generate_self_signed_certificate },
-  { "tmg_trust_certificate", (void*) tmgc_tmg_trust_certificate },
-  { "tmg_disable_certificate_time_checks", (void*) tmgc_tmg_disable_certificate_time_checks },
-  { "tmg_quit_TeXmacs_code", (void*) tmgc_tmg_quit_TeXmacs_code },
-  { "tmg_connection_start", (void*) tmgc_tmg_connection_start },
-  { "tmg_connection_status", (void*) tmgc_tmg_connection_status },
-  { "tmg_connection_write_string", (void*) tmgc_tmg_connection_write_string },
-  { "tmg_connection_write", (void*) tmgc_tmg_connection_write },
-  { "tmg_connection_cmd", (void*) tmgc_tmg_connection_cmd },
-  { "tmg_connection_eval", (void*) tmgc_tmg_connection_eval },
-  { "tmg_connection_interrupt", (void*) tmgc_tmg_connection_interrupt },
-  { "tmg_connection_stop", (void*) tmgc_tmg_connection_stop },
-  { "tmg_widget_printer", (void*) tmgc_tmg_widget_printer },
-  { "tmg_widget_color_picker", (void*) tmgc_tmg_widget_color_picker },
-  { "tmg_widget_extend", (void*) tmgc_tmg_widget_extend },
-  { "tmg_widget_hmenu", (void*) tmgc_tmg_widget_hmenu },
-  { "tmg_widget_vmenu", (void*) tmgc_tmg_widget_vmenu },
-  { "tmg_widget_tmenu", (void*) tmgc_tmg_widget_tmenu },
-  { "tmg_widget_minibar_menu", (void*) tmgc_tmg_widget_minibar_menu },
-  { "tmg_widget_separator", (void*) tmgc_tmg_widget_separator },
-  { "tmg_widget_menu_group", (void*) tmgc_tmg_widget_menu_group },
-  { "tmg_widget_pulldown_button", (void*) tmgc_tmg_widget_pulldown_button },
-  { "tmg_widget_pullright_button", (void*) tmgc_tmg_widget_pullright_button },
-  { "tmg_widget_menu_button", (void*) tmgc_tmg_widget_menu_button },
-  { "tmg_widget_toggle", (void*) tmgc_tmg_widget_toggle },
-  { "tmg_widget_setting_toggle", (void*) tmgc_tmg_widget_setting_toggle },
-  { "tmg_widget_setting_group", (void*) tmgc_tmg_widget_setting_group },
-  { "tmg_widget_balloon", (void*) tmgc_tmg_widget_balloon },
-  { "tmg_widget_empty", (void*) tmgc_tmg_widget_empty },
-  { "tmg_widget_text", (void*) tmgc_tmg_widget_text },
-  { "tmg_widget_input", (void*) tmgc_tmg_widget_input },
-  { "tmg_widget_enum", (void*) tmgc_tmg_widget_enum },
-  { "tmg_widget_setting_enum", (void*) tmgc_tmg_widget_setting_enum },
-  { "tmg_widget_choice", (void*) tmgc_tmg_widget_choice },
-  { "tmg_widget_choices", (void*) tmgc_tmg_widget_choices },
-  { "tmg_widget_filtered_choice", (void*) tmgc_tmg_widget_filtered_choice },
-  { "tmg_widget_tree_view", (void*) tmgc_tmg_widget_tree_view },
-  { "tmg_widget_xpm", (void*) tmgc_tmg_widget_xpm },
-  { "tmg_widget_box", (void*) tmgc_tmg_widget_box },
-  { "tmg_widget_glue", (void*) tmgc_tmg_widget_glue },
-  { "tmg_widget_color", (void*) tmgc_tmg_widget_color },
-  { "tmg_widget_hlist", (void*) tmgc_tmg_widget_hlist },
-  { "tmg_widget_vlist", (void*) tmgc_tmg_widget_vlist },
-  { "tmg_widget_division", (void*) tmgc_tmg_widget_division },
-  { "tmg_widget_aligned", (void*) tmgc_tmg_widget_aligned },
-  { "tmg_widget_tabs", (void*) tmgc_tmg_widget_tabs },
-  { "tmg_widget_icon_tabs", (void*) tmgc_tmg_widget_icon_tabs },
-  { "tmg_widget_responsive_tabs", (void*) tmgc_tmg_widget_responsive_tabs },
-  { "tmg_widget_responsive_icon_tabs", (void*) tmgc_tmg_widget_responsive_icon_tabs },
-  { "tmg_widget_scrollable", (void*) tmgc_tmg_widget_scrollable },
-  { "tmg_widget_resize", (void*) tmgc_tmg_widget_resize },
-  { "tmg_widget_hsplit", (void*) tmgc_tmg_widget_hsplit },
-  { "tmg_widget_vsplit", (void*) tmgc_tmg_widget_vsplit },
-  { "tmg_widget_texmacs_output", (void*) tmgc_tmg_widget_texmacs_output },
-  { "tmg_widget_texmacs_input", (void*) tmgc_tmg_widget_texmacs_input },
-  { "tmg_widget_ink", (void*) tmgc_tmg_widget_ink },
-  { "tmg_widget_refresh", (void*) tmgc_tmg_widget_refresh },
-  { "tmg_widget_refreshable", (void*) tmgc_tmg_widget_refreshable },
-  { "tmg_object_2promise_widget", (void*) tmgc_tmg_object_2promise_widget },
-  { "tmg_tree_bounding_rectangle", (void*) tmgc_tmg_tree_bounding_rectangle },
-  { "tmg_widget_size", (void*) tmgc_tmg_widget_size },
-  { "tmg_texmacs_widget_size", (void*) tmgc_tmg_texmacs_widget_size },
-  { "tmg_show_balloon", (void*) tmgc_tmg_show_balloon },
-  { "tmg_get_style_menu", (void*) tmgc_tmg_get_style_menu },
-  { "tmg_hidden_packageP", (void*) tmgc_tmg_hidden_packageP },
-  { "tmg_get_add_package_menu", (void*) tmgc_tmg_get_add_package_menu },
-  { "tmg_get_remove_package_menu", (void*) tmgc_tmg_get_remove_package_menu },
-  { "tmg_get_toggle_package_menu", (void*) tmgc_tmg_get_toggle_package_menu },
-  { "tmg_refresh_now", (void*) tmgc_tmg_refresh_now },
-  { "tmg_get_screen_size", (void*) tmgc_tmg_get_screen_size },
-  { "tmg_buffer_list", (void*) tmgc_tmg_buffer_list },
-  { "tmg_current_buffer_url", (void*) tmgc_tmg_current_buffer_url },
-  { "tmg_path_to_buffer", (void*) tmgc_tmg_path_to_buffer },
-  { "tmg_buffer_new", (void*) tmgc_tmg_buffer_new },
-  { "tmg_buffer_rename", (void*) tmgc_tmg_buffer_rename },
-  { "tmg_buffer_set", (void*) tmgc_tmg_buffer_set },
-  { "tmg_buffer_get", (void*) tmgc_tmg_buffer_get },
-  { "tmg_buffer_set_body", (void*) tmgc_tmg_buffer_set_body },
-  { "tmg_buffer_get_body", (void*) tmgc_tmg_buffer_get_body },
-  { "tmg_buffer_set_master", (void*) tmgc_tmg_buffer_set_master },
-  { "tmg_buffer_get_master", (void*) tmgc_tmg_buffer_get_master },
-  { "tmg_buffer_set_title", (void*) tmgc_tmg_buffer_set_title },
-  { "tmg_buffer_get_title", (void*) tmgc_tmg_buffer_get_title },
-  { "tmg_buffer_last_save", (void*) tmgc_tmg_buffer_last_save },
-  { "tmg_buffer_last_visited", (void*) tmgc_tmg_buffer_last_visited },
-  { "tmg_buffer_modifiedP", (void*) tmgc_tmg_buffer_modifiedP },
-  { "tmg_buffer_modified_since_autosaveP", (void*) tmgc_tmg_buffer_modified_since_autosaveP },
-  { "tmg_buffer_pretend_modified", (void*) tmgc_tmg_buffer_pretend_modified },
-  { "tmg_buffer_pretend_saved", (void*) tmgc_tmg_buffer_pretend_saved },
-  { "tmg_buffer_pretend_autosaved", (void*) tmgc_tmg_buffer_pretend_autosaved },
-  { "tmg_buffer_attach_notifier", (void*) tmgc_tmg_buffer_attach_notifier },
-  { "tmg_buffer_has_nameP", (void*) tmgc_tmg_buffer_has_nameP },
-  { "tmg_buffer_auxP", (void*) tmgc_tmg_buffer_auxP },
-  { "tmg_buffer_embeddedP", (void*) tmgc_tmg_buffer_embeddedP },
-  { "tmg_buffer_import", (void*) tmgc_tmg_buffer_import },
-  { "tmg_buffer_load", (void*) tmgc_tmg_buffer_load },
-  { "tmg_buffer_export", (void*) tmgc_tmg_buffer_export },
-  { "tmg_buffer_save", (void*) tmgc_tmg_buffer_save },
-  { "tmg_tree_import_loaded", (void*) tmgc_tmg_tree_import_loaded },
-  { "tmg_tree_import_loaded_from_object", (void*) tmgc_tmg_tree_import_loaded_from_object },
-  { "tmg_tree_import", (void*) tmgc_tmg_tree_import },
-  { "tmg_tree_inclusion", (void*) tmgc_tmg_tree_inclusion },
-  { "tmg_tree_export", (void*) tmgc_tmg_tree_export },
-  { "tmg_tree_load_style", (void*) tmgc_tmg_tree_load_style },
-  { "tmg_buffer_focus", (void*) tmgc_tmg_buffer_focus },
-  { "tmg_buffer_focus_dot", (void*) tmgc_tmg_buffer_focus_dot },
-  { "tmg_view_list", (void*) tmgc_tmg_view_list },
-  { "tmg_buffer_2views", (void*) tmgc_tmg_buffer_2views },
-  { "tmg_current_view_url", (void*) tmgc_tmg_current_view_url },
-  { "tmg_window_2view", (void*) tmgc_tmg_window_2view },
-  { "tmg_view_2buffer", (void*) tmgc_tmg_view_2buffer },
-  { "tmg_view_2window_url", (void*) tmgc_tmg_view_2window_url },
-  { "tmg_view_new", (void*) tmgc_tmg_view_new },
-  { "tmg_view_passive", (void*) tmgc_tmg_view_passive },
-  { "tmg_view_recent", (void*) tmgc_tmg_view_recent },
-  { "tmg_view_delete", (void*) tmgc_tmg_view_delete },
-  { "tmg_window_set_view", (void*) tmgc_tmg_window_set_view },
-  { "tmg_switch_to_buffer", (void*) tmgc_tmg_switch_to_buffer },
-  { "tmg_set_drd", (void*) tmgc_tmg_set_drd },
-  { "tmg_window_list", (void*) tmgc_tmg_window_list },
-  { "tmg_windows_number", (void*) tmgc_tmg_windows_number },
-  { "tmg_current_window", (void*) tmgc_tmg_current_window },
-  { "tmg_buffer_2windows", (void*) tmgc_tmg_buffer_2windows },
-  { "tmg_window_to_buffer", (void*) tmgc_tmg_window_to_buffer },
-  { "tmg_window_set_buffer", (void*) tmgc_tmg_window_set_buffer },
-  { "tmg_window_focus", (void*) tmgc_tmg_window_focus },
-  { "tmg_switch_to_window", (void*) tmgc_tmg_switch_to_window },
-  { "tmg_new_buffer", (void*) tmgc_tmg_new_buffer },
-  { "tmg_open_buffer_in_window", (void*) tmgc_tmg_open_buffer_in_window },
-  { "tmg_open_window", (void*) tmgc_tmg_open_window },
-  { "tmg_open_window_geometry", (void*) tmgc_tmg_open_window_geometry },
-  { "tmg_clone_window", (void*) tmgc_tmg_clone_window },
-  { "tmg_cpp_buffer_close", (void*) tmgc_tmg_cpp_buffer_close },
-  { "tmg_kill_window", (void*) tmgc_tmg_kill_window },
-  { "tmg_kill_current_window_and_buffer", (void*) tmgc_tmg_kill_current_window_and_buffer },
-  { "tmg_project_attach", (void*) tmgc_tmg_project_attach },
-  { "tmg_project_detach", (void*) tmgc_tmg_project_detach },
-  { "tmg_project_attachedP", (void*) tmgc_tmg_project_attachedP },
-  { "tmg_project_get", (void*) tmgc_tmg_project_get },
-  { "tmg_alt_window_handle", (void*) tmgc_tmg_alt_window_handle },
-  { "tmg_alt_window_create_quit", (void*) tmgc_tmg_alt_window_create_quit },
-  { "tmg_alt_window_create_plain", (void*) tmgc_tmg_alt_window_create_plain },
-  { "tmg_alt_window_create_popup", (void*) tmgc_tmg_alt_window_create_popup },
-  { "tmg_alt_window_create_tooltip", (void*) tmgc_tmg_alt_window_create_tooltip },
-  { "tmg_alt_window_delete", (void*) tmgc_tmg_alt_window_delete },
-  { "tmg_alt_window_show", (void*) tmgc_tmg_alt_window_show },
-  { "tmg_alt_window_hide", (void*) tmgc_tmg_alt_window_hide },
-  { "tmg_alt_window_get_size", (void*) tmgc_tmg_alt_window_get_size },
-  { "tmg_alt_window_set_size", (void*) tmgc_tmg_alt_window_set_size },
-  { "tmg_alt_window_get_position", (void*) tmgc_tmg_alt_window_get_position },
-  { "tmg_alt_window_set_position", (void*) tmgc_tmg_alt_window_set_position },
-  { "tmg_alt_window_search", (void*) tmgc_tmg_alt_window_search },
-  { "tmg_supports_bibtexP", (void*) tmgc_tmg_supports_bibtexP },
-  { "tmg_bibtex_run", (void*) tmgc_tmg_bibtex_run },
-  { "tmg_bib_add_period", (void*) tmgc_tmg_bib_add_period },
-  { "tmg_bib_locase_first", (void*) tmgc_tmg_bib_locase_first },
-  { "tmg_bib_upcase_first", (void*) tmgc_tmg_bib_upcase_first },
-  { "tmg_bib_locase", (void*) tmgc_tmg_bib_locase },
-  { "tmg_bib_upcase", (void*) tmgc_tmg_bib_upcase },
-  { "tmg_bib_default_preserve_case", (void*) tmgc_tmg_bib_default_preserve_case },
-  { "tmg_bib_default_upcase_first", (void*) tmgc_tmg_bib_default_upcase_first },
-  { "tmg_bib_purify", (void*) tmgc_tmg_bib_purify },
-  { "tmg_bib_text_length", (void*) tmgc_tmg_bib_text_length },
-  { "tmg_bib_prefix", (void*) tmgc_tmg_bib_prefix },
-  { "tmg_bib_emptyP", (void*) tmgc_tmg_bib_emptyP },
-  { "tmg_bib_field", (void*) tmgc_tmg_bib_field },
-  { "tmg_bib_abbreviate", (void*) tmgc_tmg_bib_abbreviate },
-  { "tmg_extract_attachments", (void*) tmgc_tmg_extract_attachments },
-  { "tmg_pdf_make_attachments", (void*) tmgc_tmg_pdf_make_attachments },
-  { "tmg_pdf_get_linked_file_paths", (void*) tmgc_tmg_pdf_get_linked_file_paths },
-  { "tmg_pdf_replace_linked_path", (void*) tmgc_tmg_pdf_replace_linked_path },
-  { "tmg_pdf_get_attached_main_tm", (void*) tmgc_tmg_pdf_get_attached_main_tm },
-  { "tmg_array_url_append", (void*) tmgc_tmg_array_url_append },
-  { "tmg_root_tree", (void*) tmgc_tmg_root_tree },
-  { "tmg_buffer_path", (void*) tmgc_tmg_buffer_path },
-  { "tmg_buffer_tree", (void*) tmgc_tmg_buffer_tree },
-  { "tmg_paragraph_tree", (void*) tmgc_tmg_paragraph_tree },
-  { "tmg_cursor_path", (void*) tmgc_tmg_cursor_path },
-  { "tmg_cursor_path_dot", (void*) tmgc_tmg_cursor_path_dot },
-  { "tmg_selection_tree", (void*) tmgc_tmg_selection_tree },
-  { "tmg_path_existsP", (void*) tmgc_tmg_path_existsP },
-  { "tmg_cpp_path_2tree", (void*) tmgc_tmg_cpp_path_2tree },
-  { "tmg_path_correct_old", (void*) tmgc_tmg_path_correct_old },
-  { "tmg_path_insert_with", (void*) tmgc_tmg_path_insert_with },
-  { "tmg_path_remove_with", (void*) tmgc_tmg_path_remove_with },
-  { "tmg_position_new_path", (void*) tmgc_tmg_position_new_path },
-  { "tmg_position_delete", (void*) tmgc_tmg_position_delete },
-  { "tmg_position_set", (void*) tmgc_tmg_position_set },
-  { "tmg_position_get", (void*) tmgc_tmg_position_get },
-  { "tmg_insideP", (void*) tmgc_tmg_insideP },
-  { "tmg_cpp_insert", (void*) tmgc_tmg_cpp_insert },
-  { "tmg_cpp_insert_go_to", (void*) tmgc_tmg_cpp_insert_go_to },
-  { "tmg_insert_raw_go_to", (void*) tmgc_tmg_insert_raw_go_to },
-  { "tmg_insert_raw_return", (void*) tmgc_tmg_insert_raw_return },
-  { "tmg_remove_text", (void*) tmgc_tmg_remove_text },
-  { "tmg_remove_structure", (void*) tmgc_tmg_remove_structure },
-  { "tmg_remove_structure_upwards", (void*) tmgc_tmg_remove_structure_upwards },
-  { "tmg_cpp_make", (void*) tmgc_tmg_cpp_make },
-  { "tmg_cpp_make_arity", (void*) tmgc_tmg_cpp_make_arity },
-  { "tmg_activate", (void*) tmgc_tmg_activate },
-  { "tmg_insert_argument", (void*) tmgc_tmg_insert_argument },
-  { "tmg_remove_argument", (void*) tmgc_tmg_remove_argument },
-  { "tmg_insert_argument_at", (void*) tmgc_tmg_insert_argument_at },
-  { "tmg_remove_argument_at", (void*) tmgc_tmg_remove_argument_at },
-  { "tmg_cpp_make_with", (void*) tmgc_tmg_cpp_make_with },
-  { "tmg_make_mod_active", (void*) tmgc_tmg_make_mod_active },
-  { "tmg_make_style_with", (void*) tmgc_tmg_make_style_with },
-  { "tmg_cpp_make_hybrid", (void*) tmgc_tmg_cpp_make_hybrid },
-  { "tmg_activate_latex", (void*) tmgc_tmg_activate_latex },
-  { "tmg_activate_hybrid", (void*) tmgc_tmg_activate_hybrid },
-  { "tmg_activate_symbol", (void*) tmgc_tmg_activate_symbol },
-  { "tmg_make_return_before", (void*) tmgc_tmg_make_return_before },
-  { "tmg_make_return_after", (void*) tmgc_tmg_make_return_after },
-  { "tmg_temp_proof_fix", (void*) tmgc_tmg_temp_proof_fix },
-  { "tmg_get_full_env", (void*) tmgc_tmg_get_full_env },
-  { "tmg_get_all_inits", (void*) tmgc_tmg_get_all_inits },
-  { "tmg_init_default_one", (void*) tmgc_tmg_init_default_one },
-  { "tmg_init_env", (void*) tmgc_tmg_init_env },
-  { "tmg_init_env_tree", (void*) tmgc_tmg_init_env_tree },
-  { "tmg_init_style", (void*) tmgc_tmg_init_style },
-  { "tmg_get_style_tree", (void*) tmgc_tmg_get_style_tree },
-  { "tmg_set_style_tree", (void*) tmgc_tmg_set_style_tree },
-  { "tmg_get_env", (void*) tmgc_tmg_get_env },
-  { "tmg_get_env_tree", (void*) tmgc_tmg_get_env_tree },
-  { "tmg_get_env_tree_at", (void*) tmgc_tmg_get_env_tree_at },
-  { "tmg_get_init", (void*) tmgc_tmg_get_init },
-  { "tmg_get_init_tree", (void*) tmgc_tmg_get_init_tree },
-  { "tmg_context_hasP", (void*) tmgc_tmg_context_hasP },
-  { "tmg_style_hasP", (void*) tmgc_tmg_style_hasP },
-  { "tmg_init_hasP", (void*) tmgc_tmg_init_hasP },
-  { "tmg_get_page_count", (void*) tmgc_tmg_get_page_count },
-  { "tmg_get_page_width", (void*) tmgc_tmg_get_page_width },
-  { "tmg_get_pages_width", (void*) tmgc_tmg_get_pages_width },
-  { "tmg_get_page_height", (void*) tmgc_tmg_get_page_height },
-  { "tmg_get_total_width", (void*) tmgc_tmg_get_total_width },
-  { "tmg_get_total_height", (void*) tmgc_tmg_get_total_height },
-  { "tmg_get_reference", (void*) tmgc_tmg_get_reference },
-  { "tmg_set_reference", (void*) tmgc_tmg_set_reference },
-  { "tmg_reset_reference", (void*) tmgc_tmg_reset_reference },
-  { "tmg_find_references", (void*) tmgc_tmg_find_references },
-  { "tmg_list_references", (void*) tmgc_tmg_list_references },
-  { "tmg_list_references_dot", (void*) tmgc_tmg_list_references_dot },
-  { "tmg_get_auxiliary", (void*) tmgc_tmg_get_auxiliary },
-  { "tmg_set_auxiliary", (void*) tmgc_tmg_set_auxiliary },
-  { "tmg_reset_auxiliary", (void*) tmgc_tmg_reset_auxiliary },
-  { "tmg_list_auxiliaries", (void*) tmgc_tmg_list_auxiliaries },
-  { "tmg_list_auxiliaries_dot", (void*) tmgc_tmg_list_auxiliaries_dot },
-  { "tmg_get_attachment", (void*) tmgc_tmg_get_attachment },
-  { "tmg_set_attachment", (void*) tmgc_tmg_set_attachment },
-  { "tmg_reset_attachment", (void*) tmgc_tmg_reset_attachment },
-  { "tmg_list_attachments", (void*) tmgc_tmg_list_attachments },
-  { "tmg_list_attachments_dot", (void*) tmgc_tmg_list_attachments_dot },
-  { "tmg_make_htab", (void*) tmgc_tmg_make_htab },
-  { "tmg_make_space", (void*) tmgc_tmg_make_space },
-  { "tmg_make_var_space", (void*) tmgc_tmg_make_var_space },
-  { "tmg_make_hspace", (void*) tmgc_tmg_make_hspace },
-  { "tmg_make_var_hspace", (void*) tmgc_tmg_make_var_hspace },
-  { "tmg_make_vspace_before", (void*) tmgc_tmg_make_vspace_before },
-  { "tmg_make_var_vspace_before", (void*) tmgc_tmg_make_var_vspace_before },
-  { "tmg_make_vspace_after", (void*) tmgc_tmg_make_vspace_after },
-  { "tmg_make_var_vspace_after", (void*) tmgc_tmg_make_var_vspace_after },
-  { "tmg_make_image", (void*) tmgc_tmg_make_image },
-  { "tmg_length_decode", (void*) tmgc_tmg_length_decode },
-  { "tmg_length_add", (void*) tmgc_tmg_length_add },
-  { "tmg_length_sub", (void*) tmgc_tmg_length_sub },
-  { "tmg_length_max", (void*) tmgc_tmg_length_max },
-  { "tmg_length_min", (void*) tmgc_tmg_length_min },
-  { "tmg_length_mult", (void*) tmgc_tmg_length_mult },
-  { "tmg_lengthP", (void*) tmgc_tmg_lengthP },
-  { "tmg_length_divide", (void*) tmgc_tmg_length_divide },
-  { "tmg_cpp_make_rigid", (void*) tmgc_tmg_cpp_make_rigid },
-  { "tmg_cpp_make_lprime", (void*) tmgc_tmg_cpp_make_lprime },
-  { "tmg_cpp_make_rprime", (void*) tmgc_tmg_cpp_make_rprime },
-  { "tmg_cpp_make_below", (void*) tmgc_tmg_cpp_make_below },
-  { "tmg_cpp_make_above", (void*) tmgc_tmg_cpp_make_above },
-  { "tmg_cpp_make_script", (void*) tmgc_tmg_cpp_make_script },
-  { "tmg_cpp_make_fraction", (void*) tmgc_tmg_cpp_make_fraction },
-  { "tmg_cpp_make_sqrt", (void*) tmgc_tmg_cpp_make_sqrt },
-  { "tmg_cpp_make_wide", (void*) tmgc_tmg_cpp_make_wide },
-  { "tmg_cpp_make_wide_under", (void*) tmgc_tmg_cpp_make_wide_under },
-  { "tmg_cpp_make_var_sqrt", (void*) tmgc_tmg_cpp_make_var_sqrt },
-  { "tmg_cpp_make_neg", (void*) tmgc_tmg_cpp_make_neg },
-  { "tmg_cpp_make_tree", (void*) tmgc_tmg_cpp_make_tree },
-  { "tmg_make_subtable", (void*) tmgc_tmg_make_subtable },
-  { "tmg_table_deactivate", (void*) tmgc_tmg_table_deactivate },
-  { "tmg_table_extract_format", (void*) tmgc_tmg_table_extract_format },
-  { "tmg_table_insert_row", (void*) tmgc_tmg_table_insert_row },
-  { "tmg_table_insert_column", (void*) tmgc_tmg_table_insert_column },
-  { "tmg_table_remove_row", (void*) tmgc_tmg_table_remove_row },
-  { "tmg_table_remove_column", (void*) tmgc_tmg_table_remove_column },
-  { "tmg_table_nr_rows", (void*) tmgc_tmg_table_nr_rows },
-  { "tmg_table_nr_columns", (void*) tmgc_tmg_table_nr_columns },
-  { "tmg_table_get_extents", (void*) tmgc_tmg_table_get_extents },
-  { "tmg_table_set_extents", (void*) tmgc_tmg_table_set_extents },
-  { "tmg_table_which_row", (void*) tmgc_tmg_table_which_row },
-  { "tmg_table_which_column", (void*) tmgc_tmg_table_which_column },
-  { "tmg_table_which_cells", (void*) tmgc_tmg_table_which_cells },
-  { "tmg_table_cell_path", (void*) tmgc_tmg_table_cell_path },
-  { "tmg_table_go_to", (void*) tmgc_tmg_table_go_to },
-  { "tmg_table_set_format", (void*) tmgc_tmg_table_set_format },
-  { "tmg_table_get_format_all", (void*) tmgc_tmg_table_get_format_all },
-  { "tmg_table_get_format", (void*) tmgc_tmg_table_get_format },
-  { "tmg_table_del_format", (void*) tmgc_tmg_table_del_format },
-  { "tmg_table_row_decoration", (void*) tmgc_tmg_table_row_decoration },
-  { "tmg_table_column_decoration", (void*) tmgc_tmg_table_column_decoration },
-  { "tmg_table_format_center", (void*) tmgc_tmg_table_format_center },
-  { "tmg_table_correct_block_content", (void*) tmgc_tmg_table_correct_block_content },
-  { "tmg_set_cell_mode", (void*) tmgc_tmg_set_cell_mode },
-  { "tmg_get_cell_mode", (void*) tmgc_tmg_get_cell_mode },
-  { "tmg_cell_set_format", (void*) tmgc_tmg_cell_set_format },
-  { "tmg_cell_get_format", (void*) tmgc_tmg_cell_get_format },
-  { "tmg_cell_del_format", (void*) tmgc_tmg_cell_del_format },
-  { "tmg_table_test", (void*) tmgc_tmg_table_test },
-  { "tmg_key_press", (void*) tmgc_tmg_key_press },
-  { "tmg_raw_emulate_keyboard", (void*) tmgc_tmg_raw_emulate_keyboard },
-  { "tmg_complete_tryP", (void*) tmgc_tmg_complete_tryP },
-  { "tmg_get_input_mode", (void*) tmgc_tmg_get_input_mode },
-  { "tmg_key_press_search", (void*) tmgc_tmg_key_press_search },
-  { "tmg_key_press_replace", (void*) tmgc_tmg_key_press_replace },
-  { "tmg_key_press_spell", (void*) tmgc_tmg_key_press_spell },
-  { "tmg_key_press_complete", (void*) tmgc_tmg_key_press_complete },
-  { "tmg_mouse_any", (void*) tmgc_tmg_mouse_any },
-  { "tmg_get_mouse_position", (void*) tmgc_tmg_get_mouse_position },
-  { "tmg_set_mouse_pointer", (void*) tmgc_tmg_set_mouse_pointer },
-  { "tmg_set_predef_mouse_pointer", (void*) tmgc_tmg_set_predef_mouse_pointer },
-  { "tmg_go_to_path", (void*) tmgc_tmg_go_to_path },
-  { "tmg_go_left", (void*) tmgc_tmg_go_left },
-  { "tmg_go_right", (void*) tmgc_tmg_go_right },
-  { "tmg_go_up", (void*) tmgc_tmg_go_up },
-  { "tmg_go_down", (void*) tmgc_tmg_go_down },
-  { "tmg_go_start", (void*) tmgc_tmg_go_start },
-  { "tmg_go_end", (void*) tmgc_tmg_go_end },
-  { "tmg_go_start_of", (void*) tmgc_tmg_go_start_of },
-  { "tmg_go_end_of", (void*) tmgc_tmg_go_end_of },
-  { "tmg_go_start_with", (void*) tmgc_tmg_go_start_with },
-  { "tmg_go_end_with", (void*) tmgc_tmg_go_end_with },
-  { "tmg_go_start_line", (void*) tmgc_tmg_go_start_line },
-  { "tmg_go_end_line", (void*) tmgc_tmg_go_end_line },
-  { "tmg_go_page_up", (void*) tmgc_tmg_go_page_up },
-  { "tmg_go_page_down", (void*) tmgc_tmg_go_page_down },
-  { "tmg_go_start_paragraph", (void*) tmgc_tmg_go_start_paragraph },
-  { "tmg_go_end_paragraph", (void*) tmgc_tmg_go_end_paragraph },
-  { "tmg_label_2path", (void*) tmgc_tmg_label_2path },
-  { "tmg_go_to_label", (void*) tmgc_tmg_go_to_label },
-  { "tmg_cursor_accessibleP", (void*) tmgc_tmg_cursor_accessibleP },
-  { "tmg_cursor_show_if_hidden", (void*) tmgc_tmg_cursor_show_if_hidden },
-  { "tmg_select_all", (void*) tmgc_tmg_select_all },
-  { "tmg_select_line", (void*) tmgc_tmg_select_line },
-  { "tmg_select_from_cursor", (void*) tmgc_tmg_select_from_cursor },
-  { "tmg_select_from_cursor_if_active", (void*) tmgc_tmg_select_from_cursor_if_active },
-  { "tmg_select_from_keyboard", (void*) tmgc_tmg_select_from_keyboard },
-  { "tmg_select_from_shift_keyboard", (void*) tmgc_tmg_select_from_shift_keyboard },
-  { "tmg_select_enlarge", (void*) tmgc_tmg_select_enlarge },
-  { "tmg_select_enlarge_environmental", (void*) tmgc_tmg_select_enlarge_environmental },
-  { "tmg_selection_active_anyP", (void*) tmgc_tmg_selection_active_anyP },
-  { "tmg_selection_active_normalP", (void*) tmgc_tmg_selection_active_normalP },
-  { "tmg_selection_active_tableP", (void*) tmgc_tmg_selection_active_tableP },
-  { "tmg_selection_active_smallP", (void*) tmgc_tmg_selection_active_smallP },
-  { "tmg_selection_active_enlargingP", (void*) tmgc_tmg_selection_active_enlargingP },
-  { "tmg_selection_set_start", (void*) tmgc_tmg_selection_set_start },
-  { "tmg_selection_set_end", (void*) tmgc_tmg_selection_set_end },
-  { "tmg_selection_get_start", (void*) tmgc_tmg_selection_get_start },
-  { "tmg_selection_get_end", (void*) tmgc_tmg_selection_get_end },
-  { "tmg_selection_get_start_dot", (void*) tmgc_tmg_selection_get_start_dot },
-  { "tmg_selection_get_end_dot", (void*) tmgc_tmg_selection_get_end_dot },
-  { "tmg_selection_path", (void*) tmgc_tmg_selection_path },
-  { "tmg_selection_set", (void*) tmgc_tmg_selection_set },
-  { "tmg_selection_set_range_set", (void*) tmgc_tmg_selection_set_range_set },
-  { "tmg_clipboard_set", (void*) tmgc_tmg_clipboard_set },
-  { "tmg_clipboard_get", (void*) tmgc_tmg_clipboard_get },
-  { "tmg_cpp_clipboard_copy", (void*) tmgc_tmg_cpp_clipboard_copy },
-  { "tmg_cpp_clipboard_cut", (void*) tmgc_tmg_cpp_clipboard_cut },
-  { "tmg_clipboard_cut_at", (void*) tmgc_tmg_clipboard_cut_at },
-  { "tmg_clipboard_cut_between", (void*) tmgc_tmg_clipboard_cut_between },
-  { "tmg_cpp_clipboard_paste", (void*) tmgc_tmg_cpp_clipboard_paste },
-  { "tmg_selection_move", (void*) tmgc_tmg_selection_move },
-  { "tmg_clipboard_clear", (void*) tmgc_tmg_clipboard_clear },
-  { "tmg_selection_cancel", (void*) tmgc_tmg_selection_cancel },
-  { "tmg_clipboard_set_import", (void*) tmgc_tmg_clipboard_set_import },
-  { "tmg_clipboard_set_export", (void*) tmgc_tmg_clipboard_set_export },
-  { "tmg_clipboard_get_import", (void*) tmgc_tmg_clipboard_get_import },
-  { "tmg_clipboard_get_export", (void*) tmgc_tmg_clipboard_get_export },
-  { "tmg_set_manual_focus_path", (void*) tmgc_tmg_set_manual_focus_path },
-  { "tmg_get_manual_focus_path", (void*) tmgc_tmg_get_manual_focus_path },
-  { "tmg_get_focus_path", (void*) tmgc_tmg_get_focus_path },
-  { "tmg_set_alt_selection", (void*) tmgc_tmg_set_alt_selection },
-  { "tmg_get_alt_selection", (void*) tmgc_tmg_get_alt_selection },
-  { "tmg_cancel_alt_selection", (void*) tmgc_tmg_cancel_alt_selection },
-  { "tmg_cancel_alt_selections", (void*) tmgc_tmg_cancel_alt_selections },
-  { "tmg_clear_undo_history", (void*) tmgc_tmg_clear_undo_history },
-  { "tmg_commit_changes", (void*) tmgc_tmg_commit_changes },
-  { "tmg_start_slave", (void*) tmgc_tmg_start_slave },
-  { "tmg_mark_start", (void*) tmgc_tmg_mark_start },
-  { "tmg_mark_end", (void*) tmgc_tmg_mark_end },
-  { "tmg_mark_cancel", (void*) tmgc_tmg_mark_cancel },
-  { "tmg_remove_undo_mark", (void*) tmgc_tmg_remove_undo_mark },
-  { "tmg_add_undo_mark", (void*) tmgc_tmg_add_undo_mark },
-  { "tmg_unredoable_undo", (void*) tmgc_tmg_unredoable_undo },
-  { "tmg_undo_possibilities", (void*) tmgc_tmg_undo_possibilities },
-  { "tmg_undo", (void*) tmgc_tmg_undo },
-  { "tmg_redo_possibilities", (void*) tmgc_tmg_redo_possibilities },
-  { "tmg_redo", (void*) tmgc_tmg_redo },
-  { "tmg_show_history", (void*) tmgc_tmg_show_history },
-  { "tmg_archive_state", (void*) tmgc_tmg_archive_state },
-  { "tmg_start_editing", (void*) tmgc_tmg_start_editing },
-  { "tmg_end_editing", (void*) tmgc_tmg_end_editing },
-  { "tmg_cancel_editing", (void*) tmgc_tmg_cancel_editing },
-  { "tmg_in_graphicsP", (void*) tmgc_tmg_in_graphicsP },
-  { "tmg_get_graphical_x", (void*) tmgc_tmg_get_graphical_x },
-  { "tmg_get_graphical_y", (void*) tmgc_tmg_get_graphical_y },
-  { "tmg_get_graphical_pixel", (void*) tmgc_tmg_get_graphical_pixel },
-  { "tmg_get_graphical_object", (void*) tmgc_tmg_get_graphical_object },
-  { "tmg_set_graphical_object", (void*) tmgc_tmg_set_graphical_object },
-  { "tmg_invalidate_graphical_object", (void*) tmgc_tmg_invalidate_graphical_object },
-  { "tmg_graphical_select", (void*) tmgc_tmg_graphical_select },
-  { "tmg_graphical_select_area", (void*) tmgc_tmg_graphical_select_area },
-  { "tmg_in_normal_modeP", (void*) tmgc_tmg_in_normal_modeP },
-  { "tmg_in_search_modeP", (void*) tmgc_tmg_in_search_modeP },
-  { "tmg_in_replace_modeP", (void*) tmgc_tmg_in_replace_modeP },
-  { "tmg_in_spell_modeP", (void*) tmgc_tmg_in_spell_modeP },
-  { "tmg_search_start", (void*) tmgc_tmg_search_start },
-  { "tmg_search_button_next", (void*) tmgc_tmg_search_button_next },
-  { "tmg_replace_start", (void*) tmgc_tmg_replace_start },
-  { "tmg_spell_start", (void*) tmgc_tmg_spell_start },
-  { "tmg_spell_replace", (void*) tmgc_tmg_spell_replace },
-  { "tmg_session_complete_command", (void*) tmgc_tmg_session_complete_command },
-  { "tmg_custom_complete", (void*) tmgc_tmg_custom_complete },
-  { "tmg_keyboard_focus_on", (void*) tmgc_tmg_keyboard_focus_on },
-  { "tmg_broadcast_message", (void*) tmgc_tmg_broadcast_message },
-  { "tmg_view_set_property", (void*) tmgc_tmg_view_set_property },
-  { "tmg_view_get_property", (void*) tmgc_tmg_view_get_property },
-  { "tmg_get_window_width", (void*) tmgc_tmg_get_window_width },
-  { "tmg_get_window_height", (void*) tmgc_tmg_get_window_height },
-  { "tmg_get_window_x", (void*) tmgc_tmg_get_window_x },
-  { "tmg_get_window_y", (void*) tmgc_tmg_get_window_y },
-  { "tmg_get_canvas_x", (void*) tmgc_tmg_get_canvas_x },
-  { "tmg_get_canvas_y", (void*) tmgc_tmg_get_canvas_y },
-  { "tmg_get_scroll_x", (void*) tmgc_tmg_get_scroll_x },
-  { "tmg_get_scroll_y", (void*) tmgc_tmg_get_scroll_y },
-  { "tmg_set_scroll", (void*) tmgc_tmg_set_scroll },
-  { "tmg_get_cursor_x", (void*) tmgc_tmg_get_cursor_x },
-  { "tmg_get_cursor_y", (void*) tmgc_tmg_get_cursor_y },
-  { "tmg_clear_buffer", (void*) tmgc_tmg_clear_buffer },
-  { "tmg_tex_buffer", (void*) tmgc_tmg_tex_buffer },
-  { "tmg_clear_local_info", (void*) tmgc_tmg_clear_local_info },
-  { "tmg_refresh_window", (void*) tmgc_tmg_refresh_window },
-  { "tmg_update_forced", (void*) tmgc_tmg_update_forced },
-  { "tmg_update_path", (void*) tmgc_tmg_update_path },
-  { "tmg_update_current_buffer", (void*) tmgc_tmg_update_current_buffer },
-  { "tmg_update_players", (void*) tmgc_tmg_update_players },
-  { "tmg_generate_all_aux", (void*) tmgc_tmg_generate_all_aux },
-  { "tmg_generate_aux", (void*) tmgc_tmg_generate_aux },
-  { "tmg_notify_page_change", (void*) tmgc_tmg_notify_page_change },
-  { "tmg_notify_change", (void*) tmgc_tmg_notify_change },
-  { "tmg_notified_changeP", (void*) tmgc_tmg_notified_changeP },
-  { "tmg_get_metadata", (void*) tmgc_tmg_get_metadata },
-  { "tmg_cpp_nr_pages", (void*) tmgc_tmg_cpp_nr_pages },
-  { "tmg_print_to_file", (void*) tmgc_tmg_print_to_file },
-  { "tmg_print_pages_to_file", (void*) tmgc_tmg_print_pages_to_file },
-  { "tmg_print", (void*) tmgc_tmg_print },
-  { "tmg_print_pages", (void*) tmgc_tmg_print_pages },
-  { "tmg_print_snippet", (void*) tmgc_tmg_print_snippet },
-  { "tmg_graphics_file_to_clipboard", (void*) tmgc_tmg_graphics_file_to_clipboard },
-  { "tmg_export_postscript", (void*) tmgc_tmg_export_postscript },
-  { "tmg_export_pages_postscript", (void*) tmgc_tmg_export_pages_postscript },
-  { "tmg_footer_eval", (void*) tmgc_tmg_footer_eval },
-  { "tmg_texmacs_exec", (void*) tmgc_tmg_texmacs_exec },
-  { "tmg_texmacs_exec_dot", (void*) tmgc_tmg_texmacs_exec_dot },
-  { "tmg_texmacs_expand", (void*) tmgc_tmg_texmacs_expand },
-  { "tmg_verbatim_expand", (void*) tmgc_tmg_verbatim_expand },
-  { "tmg_latex_expand", (void*) tmgc_tmg_latex_expand },
-  { "tmg_html_expand", (void*) tmgc_tmg_html_expand },
-  { "tmg_animate_checkout", (void*) tmgc_tmg_animate_checkout },
-  { "tmg_animate_commit", (void*) tmgc_tmg_animate_commit },
-  { "tmg_idle_time", (void*) tmgc_tmg_idle_time },
-  { "tmg_change_time", (void*) tmgc_tmg_change_time },
-  { "tmg_menu_before_action", (void*) tmgc_tmg_menu_before_action },
-  { "tmg_menu_after_action", (void*) tmgc_tmg_menu_after_action },
-  { "tmg_update_menus", (void*) tmgc_tmg_update_menus },
-  { "tmg_show_tree", (void*) tmgc_tmg_show_tree },
-  { "tmg_show_box", (void*) tmgc_tmg_show_box },
-  { "tmg_show_env", (void*) tmgc_tmg_show_env },
-  { "tmg_show_path", (void*) tmgc_tmg_show_path },
-  { "tmg_show_cursor", (void*) tmgc_tmg_show_cursor },
-  { "tmg_show_selection", (void*) tmgc_tmg_show_selection },
-  { "tmg_show_meminfo", (void*) tmgc_tmg_show_meminfo },
-  { "tmg_edit_special", (void*) tmgc_tmg_edit_special },
-  { "tmg_edit_test", (void*) tmgc_tmg_edit_test },
-  { "tmg_insert_kbd_wildcard", (void*) tmgc_tmg_insert_kbd_wildcard },
-  { "tmg_set_variant_keys", (void*) tmgc_tmg_set_variant_keys },
-  { "tmg_kbd_pre_rewrite", (void*) tmgc_tmg_kbd_pre_rewrite },
-  { "tmg_kbd_post_rewrite", (void*) tmgc_tmg_kbd_post_rewrite },
-  { "tmg_kbd_system_rewrite", (void*) tmgc_tmg_kbd_system_rewrite },
-  { "tmg_set_font_rules", (void*) tmgc_tmg_set_font_rules },
-  { "tmg_window_get_serial", (void*) tmgc_tmg_window_get_serial },
-  { "tmg_window_set_property", (void*) tmgc_tmg_window_set_property },
-  { "tmg_window_get_property", (void*) tmgc_tmg_window_get_property },
-  { "tmg_show_header", (void*) tmgc_tmg_show_header },
-  { "tmg_show_icon_bar", (void*) tmgc_tmg_show_icon_bar },
-  { "tmg_show_side_tools", (void*) tmgc_tmg_show_side_tools },
-  { "tmg_show_bottom_tools", (void*) tmgc_tmg_show_bottom_tools },
-  { "tmg_show_footer", (void*) tmgc_tmg_show_footer },
-  { "tmg_visible_headerP", (void*) tmgc_tmg_visible_headerP },
-  { "tmg_visible_icon_barP", (void*) tmgc_tmg_visible_icon_barP },
-  { "tmg_visible_side_toolsP", (void*) tmgc_tmg_visible_side_toolsP },
-  { "tmg_visible_bottom_toolsP", (void*) tmgc_tmg_visible_bottom_toolsP },
-  { "tmg_visible_footerP", (void*) tmgc_tmg_visible_footerP },
-  { "tmg_full_screen_mode", (void*) tmgc_tmg_full_screen_mode },
-  { "tmg_full_screenP", (void*) tmgc_tmg_full_screenP },
-  { "tmg_full_screen_editP", (void*) tmgc_tmg_full_screen_editP },
-  { "tmg_set_window_zoom_factor", (void*) tmgc_tmg_set_window_zoom_factor },
-  { "tmg_get_window_zoom_factor", (void*) tmgc_tmg_get_window_zoom_factor },
-  { "tmg_shell", (void*) tmgc_tmg_shell },
-  { "tmg_dialogue_end", (void*) tmgc_tmg_dialogue_end },
-  { "tmg_cpp_choose_file", (void*) tmgc_tmg_cpp_choose_file },
-  { "tmg_tm_interactive", (void*) tmgc_tmg_tm_interactive },
-  { "tmg_cpp_style_clear_cache", (void*) tmgc_tmg_cpp_style_clear_cache },
-  { "tmg_set_script_status", (void*) tmgc_tmg_set_script_status },
-  { "tmg_set_printing_command", (void*) tmgc_tmg_set_printing_command },
-  { "tmg_set_printer_paper_type", (void*) tmgc_tmg_set_printer_paper_type },
-  { "tmg_get_printer_paper_type", (void*) tmgc_tmg_get_printer_paper_type },
-  { "tmg_set_printer_dpi", (void*) tmgc_tmg_set_printer_dpi },
-  { "tmg_set_default_zoom_factor", (void*) tmgc_tmg_set_default_zoom_factor },
-  { "tmg_get_default_zoom_factor", (void*) tmgc_tmg_get_default_zoom_factor },
-  { "tmg_inclusions_gc", (void*) tmgc_tmg_inclusions_gc },
-  { "tmg_update_all_path", (void*) tmgc_tmg_update_all_path },
-  { "tmg_update_all_buffers", (void*) tmgc_tmg_update_all_buffers },
-  { "tmg_set_message", (void*) tmgc_tmg_set_message },
-  { "tmg_set_message_temp", (void*) tmgc_tmg_set_message_temp },
-  { "tmg_recall_message", (void*) tmgc_tmg_recall_message },
-  { "tmg_yesP", (void*) tmgc_tmg_yesP },
-  { "tmg_quit_TeXmacs", (void*) tmgc_tmg_quit_TeXmacs },
-  { "tmg_treeP", (void*) tmgc_treeP },
-  { "tmg_tmP", (void*) tmgc_contentP },
-  { "tmg_observerP", (void*) tmgc_observerP },
-  { "tmg_urlP", (void*) tmgc_urlP },
-  { "tmg_modificationP", (void*) tmgc_modificationP },
-  { "tmg_patchP", (void*) tmgc_patchP },
-  { "tmg_blackboxP", (void*) tmgc_blackboxP },
+  { "typeset-check-mismatches", 0, (void*) tmgc_tmg_typeset_check_mismatches },
+  { "typeset-pass-count", 0, (void*) tmgc_tmg_typeset_pass_count },
+  { "typeset-redone-count", 0, (void*) tmgc_tmg_typeset_redone_count },
+  { "typeset-code-rows-made", 0, (void*) tmgc_tmg_typeset_code_rows_made },
+  { "typeset-code-records-made", 0, (void*) tmgc_tmg_typeset_code_records_made },
+  { "typeset-code-rich-made", 0, (void*) tmgc_tmg_typeset_code_rich_made },
+  { "texmacs-version-release", 1, (void*) tmgc_tmg_texmacs_version_release },
+  { "version-before?", 2, (void*) tmgc_tmg_version_beforeP },
+  { "updater-supported?", 0, (void*) tmgc_tmg_updater_supportedP },
+  { "updater-running?", 0, (void*) tmgc_tmg_updater_runningP },
+  { "updater-check-background", 0, (void*) tmgc_tmg_updater_check_background },
+  { "updater-check-foreground", 0, (void*) tmgc_tmg_updater_check_foreground },
+  { "updater-last-check", 0, (void*) tmgc_tmg_updater_last_check },
+  { "updater-set-interval", 1, (void*) tmgc_tmg_updater_set_interval },
+  { "get-original-path", 0, (void*) tmgc_tmg_get_original_path },
+  { "os-win32?", 0, (void*) tmgc_tmg_os_win32P },
+  { "os-mingw?", 0, (void*) tmgc_tmg_os_mingwP },
+  { "os-mingw64?", 0, (void*) tmgc_tmg_os_mingw64P },
+  { "os-macos?", 0, (void*) tmgc_tmg_os_macosP },
+  { "os-android?", 0, (void*) tmgc_tmg_os_androidP },
+  { "has-printing-cmd?", 0, (void*) tmgc_tmg_has_printing_cmdP },
+  { "x-gui?", 0, (void*) tmgc_tmg_x_guiP },
+  { "qt-gui?", 0, (void*) tmgc_tmg_qt_guiP },
+  { "vue-gui?", 0, (void*) tmgc_tmg_vue_guiP },
+  { "gui-set-next-window-as-popup", 0, (void*) tmgc_tmg_gui_set_next_window_as_popup },
+  { "gui-set-next-window-without-focus", 0, (void*) tmgc_tmg_gui_set_next_window_without_focus },
+  { "gui-test-snapshot", 1, (void*) tmgc_tmg_gui_test_snapshot },
+  { "gui-test-buttons", 0, (void*) tmgc_tmg_gui_test_buttons },
+  { "gui-test-click", 1, (void*) tmgc_tmg_gui_test_click },
+  { "gui-test-menu", 1, (void*) tmgc_tmg_gui_test_menu },
+  { "gui-test-menu-entries", 1, (void*) tmgc_tmg_gui_test_menu_entries },
+  { "gui-test-type", 1, (void*) tmgc_tmg_gui_test_type },
+  { "gui-test-click-later", 3, (void*) tmgc_tmg_gui_test_click_later },
+  { "gui-test-port", 0, (void*) tmgc_tmg_gui_test_port },
+  { "gui-test-raw", 1, (void*) tmgc_tmg_gui_test_raw },
+  { "gui-test-busy?", 0, (void*) tmgc_tmg_gui_test_busyP },
+  { "gui-test-texts", 0, (void*) tmgc_tmg_gui_test_texts },
+  { "gui-test-windows", 0, (void*) tmgc_tmg_gui_test_windows },
+  { "gui-test-set-pump", 1, (void*) tmgc_tmg_gui_test_set_pump },
+  { "gui-test-eval-later", 1, (void*) tmgc_tmg_gui_test_eval_later },
+  { "gui-test-file-dialog", 0, (void*) tmgc_tmg_gui_test_file_dialog },
+  { "gui-test-file-dialog-do", 1, (void*) tmgc_tmg_gui_test_file_dialog_do },
+  { "support-functionality?", 1, (void*) tmgc_tmg_support_functionalityP },
+  { "gui-version", 0, (void*) tmgc_tmg_gui_version },
+  { "default-look-and-feel", 0, (void*) tmgc_tmg_default_look_and_feel },
+  { "default-chinese-font", 0, (void*) tmgc_tmg_default_chinese_font },
+  { "default-japanese-font", 0, (void*) tmgc_tmg_default_japanese_font },
+  { "windows-cjk-font-candidates", 1, (void*) tmgc_tmg_windows_cjk_font_candidates },
+  { "default-korean-font", 0, (void*) tmgc_tmg_default_korean_font },
+  { "get-retina-factor", 0, (void*) tmgc_tmg_get_retina_factor },
+  { "get-retina-zoom", 0, (void*) tmgc_tmg_get_retina_zoom },
+  { "get-retina-icons", 0, (void*) tmgc_tmg_get_retina_icons },
+  { "get-retina-scale", 0, (void*) tmgc_tmg_get_retina_scale },
+  { "set-retina-factor", 1, (void*) tmgc_tmg_set_retina_factor },
+  { "set-retina-zoom", 1, (void*) tmgc_tmg_set_retina_zoom },
+  { "set-retina-icons", 1, (void*) tmgc_tmg_set_retina_icons },
+  { "set-retina-scale", 1, (void*) tmgc_tmg_set_retina_scale },
+  { "tm-output", 1, (void*) tmgc_tmg_tm_output },
+  { "tm-errput", 1, (void*) tmgc_tmg_tm_errput },
+  { "win32-display", 1, (void*) tmgc_tmg_win32_display },
+  { "cpp-error", 0, (void*) tmgc_tmg_cpp_error },
+  { "supports-native-pdf?", 0, (void*) tmgc_tmg_supports_native_pdfP },
+  { "mupdf-writes-pdf?", 0, (void*) tmgc_tmg_mupdf_writes_pdfP },
+  { "pdf-tag-printed?", 0, (void*) tmgc_tmg_pdf_tag_printedP },
+  { "pdf-tag-printed-places", 0, (void*) tmgc_tmg_pdf_tag_printed_places },
+  { "pdf-tag-printed-images", 0, (void*) tmgc_tmg_pdf_tag_printed_images },
+  { "pdf-tag-printed-files", 0, (void*) tmgc_tmg_pdf_tag_printed_files },
+  { "pdf-tag-printed-sources", 0, (void*) tmgc_tmg_pdf_tag_printed_sources },
+  { "pdf-tag-printed-reset", 0, (void*) tmgc_tmg_pdf_tag_printed_reset },
+  { "supports-ghostscript?", 0, (void*) tmgc_tmg_supports_ghostscriptP },
+  { "gs-executable", 0, (void*) tmgc_tmg_gs_executable },
+  { "rescue-mode?", 0, (void*) tmgc_tmg_rescue_modeP },
+  { "scheme-dialect", 0, (void*) tmgc_tmg_scheme_dialect },
+  { "get-texmacs-path", 0, (void*) tmgc_tmg_get_texmacs_path },
+  { "get-texmacs-home-path", 0, (void*) tmgc_tmg_get_texmacs_home_path },
+  { "get-user-login", 0, (void*) tmgc_tmg_get_user_login },
+  { "get-user-name", 0, (void*) tmgc_tmg_get_user_name },
+  { "plugin-list", 0, (void*) tmgc_tmg_plugin_list },
+  { "set-fast-environments", 1, (void*) tmgc_tmg_set_fast_environments },
+  { "font-exists-in-tt?", 1, (void*) tmgc_tmg_font_exists_in_ttP },
+  { "tex-font-found?", 4, (void*) tmgc_tmg_tex_font_foundP },
+  { "eval-system", 1, (void*) tmgc_tmg_eval_system },
+  { "var-eval-system", 1, (void*) tmgc_tmg_var_eval_system },
+  { "evaluate-system", 4, (void*) tmgc_tmg_evaluate_system },
+  { "async-eval-system", 2, (void*) tmgc_tmg_async_eval_system },
+  { "async-evaluate-system", 3, (void*) tmgc_tmg_async_evaluate_system },
+  { "async-evaluate-cancel", 1, (void*) tmgc_tmg_async_evaluate_cancel },
+  { "async-eval-system-full", 2, (void*) tmgc_tmg_async_eval_system_full },
+  { "async-eval-pending", 0, (void*) tmgc_tmg_async_eval_pending },
+  { "pdf->svg-native", 2, (void*) tmgc_tmg_pdf_2svg_native },
+  { "zip-archive?", 1, (void*) tmgc_tmg_zip_archiveP },
+  { "zip-unpack", 1, (void*) tmgc_tmg_zip_unpack },
+  { "zip-pack", 2, (void*) tmgc_tmg_zip_pack },
+  { "http-get", 2, (void*) tmgc_tmg_http_get },
+  { "http-post", 3, (void*) tmgc_tmg_http_post },
+  { "http-post-query", 3, (void*) tmgc_tmg_http_post_query },
+  { "async-http-post", 4, (void*) tmgc_tmg_async_http_post },
+  { "async-http-post-query", 4, (void*) tmgc_tmg_async_http_post_query },
+  { "get-locale-language", 0, (void*) tmgc_tmg_get_locale_language },
+  { "get-locale-charset", 0, (void*) tmgc_tmg_get_locale_charset },
+  { "locale-to-language", 1, (void*) tmgc_tmg_locale_to_language },
+  { "language-to-locale", 1, (void*) tmgc_tmg_language_to_locale },
+  { "texmacs-time", 0, (void*) tmgc_tmg_texmacs_time },
+  { "pretty-time", 1, (void*) tmgc_tmg_pretty_time },
+  { "cpu-idle-time", 0, (void*) tmgc_tmg_cpu_idle_time },
+  { "pretty-date", 2, (void*) tmgc_tmg_pretty_date },
+  { "texmacs-memory", 0, (void*) tmgc_tmg_texmacs_memory },
+  { "delete-deferred-widgets", 0, (void*) tmgc_tmg_delete_deferred_widgets },
+  { "bench-print", 1, (void*) tmgc_tmg_bench_print },
+  { "bench-print-all", 0, (void*) tmgc_tmg_bench_print_all },
+  { "system-wait", 2, (void*) tmgc_tmg_system_wait },
+  { "get-show-kbd", 0, (void*) tmgc_tmg_get_show_kbd },
+  { "set-show-kbd", 1, (void*) tmgc_tmg_set_show_kbd },
+  { "set-latex-command", 1, (void*) tmgc_tmg_set_latex_command },
+  { "set-bibtex-command", 1, (void*) tmgc_tmg_set_bibtex_command },
+  { "number-latex-errors", 1, (void*) tmgc_tmg_number_latex_errors },
+  { "number-latex-pages", 1, (void*) tmgc_tmg_number_latex_pages },
+  { "math-symbol-group", 1, (void*) tmgc_tmg_math_symbol_group },
+  { "math-group-members", 1, (void*) tmgc_tmg_math_group_members },
+  { "math-symbol-type", 1, (void*) tmgc_tmg_math_symbol_type },
+  { "object->command", 1, (void*) tmgc_tmg_object_2command },
+  { "command-eval", 1, (void*) tmgc_tmg_command_eval },
+  { "command-apply", 2, (void*) tmgc_tmg_command_apply },
+  { "exec-delayed", 1, (void*) tmgc_tmg_exec_delayed },
+  { "exec-delayed-pause", 1, (void*) tmgc_tmg_exec_delayed_pause },
+  { "protected-call", 1, (void*) tmgc_tmg_protected_call },
+  { "notify-preferences-booted", 0, (void*) tmgc_tmg_notify_preferences_booted },
+  { "cpp-has-preference?", 1, (void*) tmgc_tmg_cpp_has_preferenceP },
+  { "cpp-get-preference", 2, (void*) tmgc_tmg_cpp_get_preference },
+  { "cpp-set-preference", 2, (void*) tmgc_tmg_cpp_set_preference },
+  { "cpp-reset-preference", 1, (void*) tmgc_tmg_cpp_reset_preference },
+  { "save-preferences", 0, (void*) tmgc_tmg_save_preferences },
+  { "get-default-printing-command", 0, (void*) tmgc_tmg_get_default_printing_command },
+  { "set-input-language", 1, (void*) tmgc_tmg_set_input_language },
+  { "get-input-language", 0, (void*) tmgc_tmg_get_input_language },
+  { "set-output-language", 1, (void*) tmgc_tmg_set_output_language },
+  { "get-output-language", 0, (void*) tmgc_tmg_get_output_language },
+  { "translate", 1, (void*) tmgc_tmg_translate },
+  { "string-translate", 1, (void*) tmgc_tmg_string_translate },
+  { "translate-from-to", 3, (void*) tmgc_tmg_translate_from_to },
+  { "tree-translate", 1, (void*) tmgc_tmg_tree_translate },
+  { "tree-translate-from-to", 3, (void*) tmgc_tmg_tree_translate_from_to },
+  { "force-load-translations", 2, (void*) tmgc_tmg_force_load_translations },
+  { "color", 1, (void*) tmgc_tmg_color },
+  { "get-hex-color", 1, (void*) tmgc_tmg_get_hex_color },
+  { "paper-color", 1, (void*) tmgc_tmg_paper_color },
+  { "named-color->xcolormap", 1, (void*) tmgc_tmg_named_color_2xcolormap },
+  { "rgba->named-color", 1, (void*) tmgc_tmg_rgba_2named_color },
+  { "named-color->rgba", 1, (void*) tmgc_tmg_named_color_2rgba },
+  { "new-author", 0, (void*) tmgc_tmg_new_author },
+  { "set-author", 1, (void*) tmgc_tmg_set_author },
+  { "get-author", 0, (void*) tmgc_tmg_get_author },
+  { "debug-set", 2, (void*) tmgc_tmg_debug_set },
+  { "debug-get", 1, (void*) tmgc_tmg_debug_get },
+  { "debug-message", 2, (void*) tmgc_tmg_debug_message },
+  { "get-debug-messages", 2, (void*) tmgc_tmg_get_debug_messages },
+  { "clear-debug-messages", 0, (void*) tmgc_tmg_clear_debug_messages },
+  { "texmacs-skipped-nestings", 0, (void*) tmgc_tmg_texmacs_skipped_nestings },
+  { "cout-buffer", 0, (void*) tmgc_tmg_cout_buffer },
+  { "cout-unbuffer", 0, (void*) tmgc_tmg_cout_unbuffer },
+  { "mark-new", 0, (void*) tmgc_tmg_mark_new },
+  { "glyph-register", 2, (void*) tmgc_tmg_glyph_register },
+  { "glyph-recognize", 1, (void*) tmgc_tmg_glyph_recognize },
+  { "set-new-fonts", 1, (void*) tmgc_tmg_set_new_fonts },
+  { "new-fonts?", 0, (void*) tmgc_tmg_new_fontsP },
+  { "set-hand-tuned-math-fonts", 1, (void*) tmgc_tmg_set_hand_tuned_math_fonts },
+  { "math-font-profile-set", 2, (void*) tmgc_tmg_math_font_profile_set },
+  { "math-font-profile", 1, (void*) tmgc_tmg_math_font_profile },
+  { "math-font-profile-families", 0, (void*) tmgc_tmg_math_font_profile_families },
+  { "math-font-profile-attr", 2, (void*) tmgc_tmg_math_font_profile_attr },
+  { "math-family-for-text", 1, (void*) tmgc_tmg_math_family_for_text },
+  { "text-family-for-math", 1, (void*) tmgc_tmg_text_family_for_math },
+  { "hand-tuned-math-fonts?", 0, (void*) tmgc_tmg_hand_tuned_math_fontsP },
+  { "tmtm-eqnumber->nonumber", 1, (void*) tmgc_tmg_tmtm_eqnumber_2nonumber },
+  { "busy-versioning?", 0, (void*) tmgc_tmg_busy_versioningP },
+  { "players-set-elapsed", 2, (void*) tmgc_tmg_players_set_elapsed },
+  { "players-set-speed", 2, (void*) tmgc_tmg_players_set_speed },
+  { "apply-effect", 5, (void*) tmgc_tmg_apply_effect },
+  { "headless?", 0, (void*) tmgc_tmg_headlessP },
+  { "local-listen", 0, (void*) tmgc_tmg_local_listen },
+  { "local-unlisten", 0, (void*) tmgc_tmg_local_unlisten },
+  { "local-accept", 0, (void*) tmgc_tmg_local_accept },
+  { "local-connect", 1, (void*) tmgc_tmg_local_connect },
+  { "local-send", 2, (void*) tmgc_tmg_local_send },
+  { "local-receive", 1, (void*) tmgc_tmg_local_receive },
+  { "local-alive?", 1, (void*) tmgc_tmg_local_aliveP },
+  { "local-set-limit", 2, (void*) tmgc_tmg_local_set_limit },
+  { "local-send-raw", 2, (void*) tmgc_tmg_local_send_raw },
+  { "local-close", 1, (void*) tmgc_tmg_local_close },
+  { "shared-process-id", 0, (void*) tmgc_tmg_shared_process_id },
+  { "shared-real-path", 1, (void*) tmgc_tmg_shared_real_path },
+  { "shared-user-dir", 0, (void*) tmgc_tmg_shared_user_dir },
+  { "shared-list-dir", 1, (void*) tmgc_tmg_shared_list_dir },
+  { "shared-set-private", 1, (void*) tmgc_tmg_shared_set_private },
+  { "shared-create-file", 2, (void*) tmgc_tmg_shared_create_file },
+  { "shared-create-document", 2, (void*) tmgc_tmg_shared_create_document },
+  { "shared-lexists?", 1, (void*) tmgc_tmg_shared_lexistsP },
+  { "shared-replace-file", 2, (void*) tmgc_tmg_shared_replace_file },
+  { "shared-random-token", 0, (void*) tmgc_tmg_shared_random_token },
+  { "shared-lock-acquire", 1, (void*) tmgc_tmg_shared_lock_acquire },
+  { "shared-lock-held?", 1, (void*) tmgc_tmg_shared_lock_heldP },
+  { "shared-lock-release", 1, (void*) tmgc_tmg_shared_lock_release },
+  { "shared-lock-valid?", 2, (void*) tmgc_tmg_shared_lock_validP },
+  { "shared-lock-renew", 2, (void*) tmgc_tmg_shared_lock_renew },
+  { "shared-touch", 1, (void*) tmgc_tmg_shared_touch },
+  { "mcp-stdio-active?", 0, (void*) tmgc_tmg_mcp_stdio_activeP },
+  { "mcp-stdin-read", 0, (void*) tmgc_tmg_mcp_stdin_read },
+  { "mcp-stdin-eof?", 0, (void*) tmgc_tmg_mcp_stdin_eofP },
+  { "mcp-stdout-write", 1, (void*) tmgc_tmg_mcp_stdout_write },
+  { "mcp-json-valid?", 1, (void*) tmgc_tmg_mcp_json_validP },
+  { "exec-budget-start", 1, (void*) tmgc_tmg_exec_budget_start },
+  { "exec-budget-end", 0, (void*) tmgc_tmg_exec_budget_end },
+  { "shared-pid-alive?", 1, (void*) tmgc_tmg_shared_pid_aliveP },
+  { "shared-port-probe", 1, (void*) tmgc_tmg_shared_port_probe },
+  { "tt-exists?", 1, (void*) tmgc_tmg_tt_existsP },
+  { "tt-dump", 1, (void*) tmgc_tmg_tt_dump },
+  { "tt-font-name", 1, (void*) tmgc_tmg_tt_font_name },
+  { "tt-analyze", 1, (void*) tmgc_tmg_tt_analyze },
+  { "font-database-build", 1, (void*) tmgc_tmg_font_database_build },
+  { "font-database-build-local", 0, (void*) tmgc_tmg_font_database_build_local },
+  { "font-database-extend-local", 1, (void*) tmgc_tmg_font_database_extend_local },
+  { "font-database-build-global", 0, (void*) tmgc_tmg_font_database_build_global },
+  { "font-database-build-characteristics", 1, (void*) tmgc_tmg_font_database_build_characteristics },
+  { "font-database-insert-global", 1, (void*) tmgc_tmg_font_database_insert_global },
+  { "font-database-save-local-delta", 0, (void*) tmgc_tmg_font_database_save_local_delta },
+  { "font-database-load", 0, (void*) tmgc_tmg_font_database_load },
+  { "font-database-save", 0, (void*) tmgc_tmg_font_database_save },
+  { "font-database-filter", 0, (void*) tmgc_tmg_font_database_filter },
+  { "font-database-families", 0, (void*) tmgc_tmg_font_database_families },
+  { "font-database-delta-families", 0, (void*) tmgc_tmg_font_database_delta_families },
+  { "font-database-styles", 1, (void*) tmgc_tmg_font_database_styles },
+  { "font-database-search", 2, (void*) tmgc_tmg_font_database_search },
+  { "font-available-features", 1, (void*) tmgc_tmg_font_available_features },
+  { "font-logical-search", 4, (void*) tmgc_tmg_font_logical_search },
+  { "font-database-characteristics", 2, (void*) tmgc_tmg_font_database_characteristics },
+  { "font-database-substitutions", 1, (void*) tmgc_tmg_font_database_substitutions },
+  { "font-family->master", 1, (void*) tmgc_tmg_font_family_2master },
+  { "font-master->families", 1, (void*) tmgc_tmg_font_master_2families },
+  { "font-master-features", 1, (void*) tmgc_tmg_font_master_features },
+  { "font-family-features", 1, (void*) tmgc_tmg_font_family_features },
+  { "font-family-strict-features", 1, (void*) tmgc_tmg_font_family_strict_features },
+  { "font-style-features", 1, (void*) tmgc_tmg_font_style_features },
+  { "font-guessed-features", 2, (void*) tmgc_tmg_font_guessed_features },
+  { "font-guessed-distance", 4, (void*) tmgc_tmg_font_guessed_distance },
+  { "font-master-guessed-distance", 2, (void*) tmgc_tmg_font_master_guessed_distance },
+  { "font-family-guessed-features", 2, (void*) tmgc_tmg_font_family_guessed_features },
+  { "characteristic-distance", 2, (void*) tmgc_tmg_characteristic_distance },
+  { "trace-distance", 3, (void*) tmgc_tmg_trace_distance },
+  { "logical-font-public", 2, (void*) tmgc_tmg_logical_font_public },
+  { "logical-font-exact", 2, (void*) tmgc_tmg_logical_font_exact },
+  { "logical-font-private", 4, (void*) tmgc_tmg_logical_font_private },
+  { "logical-font-family", 1, (void*) tmgc_tmg_logical_font_family },
+  { "logical-font-variant", 1, (void*) tmgc_tmg_logical_font_variant },
+  { "logical-font-series", 1, (void*) tmgc_tmg_logical_font_series },
+  { "logical-font-shape", 1, (void*) tmgc_tmg_logical_font_shape },
+  { "logical-font-search", 1, (void*) tmgc_tmg_logical_font_search },
+  { "logical-font-search-exact", 1, (void*) tmgc_tmg_logical_font_search_exact },
+  { "search-font-families", 1, (void*) tmgc_tmg_search_font_families },
+  { "search-font-styles", 2, (void*) tmgc_tmg_search_font_styles },
+  { "logical-font-patch", 2, (void*) tmgc_tmg_logical_font_patch },
+  { "logical-font-substitute", 1, (void*) tmgc_tmg_logical_font_substitute },
+  { "font-family-main", 1, (void*) tmgc_tmg_font_family_main },
+  { "image->psdoc", 1, (void*) tmgc_tmg_image_2psdoc },
+  { "anim-control-times", 1, (void*) tmgc_tmg_anim_control_times },
+  { "tree->stree", 1, (void*) tmgc_tmg_tree_2stree },
+  { "stree->tree", 1, (void*) tmgc_tmg_stree_2tree },
+  { "tree->string", 1, (void*) tmgc_tmg_tree_2string },
+  { "string->tree", 1, (void*) tmgc_tmg_string_2tree },
+  { "tm->tree", 1, (void*) tmgc_tmg_tm_2tree },
+  { "tree-atomic?", 1, (void*) tmgc_tmg_tree_atomicP },
+  { "tree-compound?", 1, (void*) tmgc_tmg_tree_compoundP },
+  { "tree-label", 1, (void*) tmgc_tmg_tree_label },
+  { "tree-children", 1, (void*) tmgc_tmg_tree_children },
+  { "tree-arity", 1, (void*) tmgc_tmg_tree_arity },
+  { "tree-child-ref", 2, (void*) tmgc_tmg_tree_child_ref },
+  { "tree-child-set!", 3, (void*) tmgc_tmg_tree_child_setS },
+  { "tree-child-insert", 3, (void*) tmgc_tmg_tree_child_insert },
+  { "tree-ip", 1, (void*) tmgc_tmg_tree_ip },
+  { "tree-active?", 1, (void*) tmgc_tmg_tree_activeP },
+  { "tree-eq?", 2, (void*) tmgc_tmg_tree_eqP },
+  { "subtree", 2, (void*) tmgc_tmg_subtree },
+  { "tree-range", 3, (void*) tmgc_tmg_tree_range },
+  { "tree-copy", 1, (void*) tmgc_tmg_tree_copy },
+  { "tree-append", 2, (void*) tmgc_tmg_tree_append },
+  { "tree-right-index", 1, (void*) tmgc_tmg_tree_right_index },
+  { "tree-label-extension?", 1, (void*) tmgc_tmg_tree_label_extensionP },
+  { "tree-label-macro?", 1, (void*) tmgc_tmg_tree_label_macroP },
+  { "tree-label-parameter?", 1, (void*) tmgc_tmg_tree_label_parameterP },
+  { "tree-label-type", 1, (void*) tmgc_tmg_tree_label_type },
+  { "tree-multi-paragraph?", 1, (void*) tmgc_tmg_tree_multi_paragraphP },
+  { "tree-simplify", 1, (void*) tmgc_tmg_tree_simplify },
+  { "tree-minimal-arity", 1, (void*) tmgc_tmg_tree_minimal_arity },
+  { "tree-maximal-arity", 1, (void*) tmgc_tmg_tree_maximal_arity },
+  { "tree-possible-arity?", 2, (void*) tmgc_tmg_tree_possible_arityP },
+  { "tree-insert_point", 2, (void*) tmgc_tmg_tree_insert_point },
+  { "tree-is-dynamic?", 1, (void*) tmgc_tmg_tree_is_dynamicP },
+  { "tree-accessible-child?", 2, (void*) tmgc_tmg_tree_accessible_childP },
+  { "tree-accessible-children", 1, (void*) tmgc_tmg_tree_accessible_children },
+  { "tree-all-accessible?", 1, (void*) tmgc_tmg_tree_all_accessibleP },
+  { "tree-none-accessible?", 1, (void*) tmgc_tmg_tree_none_accessibleP },
+  { "tree-name", 1, (void*) tmgc_tmg_tree_name },
+  { "tree-long-name", 1, (void*) tmgc_tmg_tree_long_name },
+  { "tree-child-name", 2, (void*) tmgc_tmg_tree_child_name },
+  { "tree-child-long-name", 2, (void*) tmgc_tmg_tree_child_long_name },
+  { "tree-child-type", 2, (void*) tmgc_tmg_tree_child_type },
+  { "tree-child-env*", 3, (void*) tmgc_tmg_tree_child_env_dot },
+  { "tree-child-env", 4, (void*) tmgc_tmg_tree_child_env },
+  { "tree-descendant-env*", 3, (void*) tmgc_tmg_tree_descendant_env_dot },
+  { "tree-descendant-env", 4, (void*) tmgc_tmg_tree_descendant_env },
+  { "tree-load-inclusion", 1, (void*) tmgc_tmg_tree_load_inclusion },
+  { "tree-as-string", 1, (void*) tmgc_tmg_tree_as_string },
+  { "tree-extents", 1, (void*) tmgc_tmg_tree_extents },
+  { "tree-empty?", 1, (void*) tmgc_tmg_tree_emptyP },
+  { "tree-multi-line?", 1, (void*) tmgc_tmg_tree_multi_lineP },
+  { "tree-is-buffer?", 1, (void*) tmgc_tmg_tree_is_bufferP },
+  { "tree-search-sections", 1, (void*) tmgc_tmg_tree_search_sections },
+  { "tree-search-tree", 4, (void*) tmgc_tmg_tree_search_tree },
+  { "tree-search-tree-at", 5, (void*) tmgc_tmg_tree_search_tree_at },
+  { "tree-search-from", 7, (void*) tmgc_tmg_tree_search_from },
+  { "tree-search-replace-match", 4, (void*) tmgc_tmg_tree_search_replace_match },
+  { "tree-spell", 4, (void*) tmgc_tmg_tree_spell },
+  { "tree-spell*", 4, (void*) tmgc_tmg_tree_spell_dot },
+  { "tree-spell-at", 5, (void*) tmgc_tmg_tree_spell_at },
+  { "tree-spell-selection", 6, (void*) tmgc_tmg_tree_spell_selection },
+  { "previous-search-hit", 3, (void*) tmgc_tmg_previous_search_hit },
+  { "next-search-hit", 3, (void*) tmgc_tmg_next_search_hit },
+  { "navigate-search-hit", 4, (void*) tmgc_tmg_navigate_search_hit },
+  { "tag-minimal-arity", 1, (void*) tmgc_tmg_tag_minimal_arity },
+  { "tag-maximal-arity", 1, (void*) tmgc_tmg_tag_maximal_arity },
+  { "tag-possible-arity?", 2, (void*) tmgc_tmg_tag_possible_arityP },
+  { "set-access-mode", 1, (void*) tmgc_tmg_set_access_mode },
+  { "get-access-mode", 0, (void*) tmgc_tmg_get_access_mode },
+  { "tree-assign", 2, (void*) tmgc_tmg_tree_assign },
+  { "tree-var-insert", 3, (void*) tmgc_tmg_tree_var_insert },
+  { "tree-remove", 3, (void*) tmgc_tmg_tree_remove },
+  { "tree-split", 3, (void*) tmgc_tmg_tree_split },
+  { "tree-join", 2, (void*) tmgc_tmg_tree_join },
+  { "tree-assign-node", 2, (void*) tmgc_tmg_tree_assign_node },
+  { "tree-insert-node", 3, (void*) tmgc_tmg_tree_insert_node },
+  { "tree-remove-node", 2, (void*) tmgc_tmg_tree_remove_node },
+  { "tree-hash", 1, (void*) tmgc_tmg_tree_hash },
+  { "tree-cache-clear", 1, (void*) tmgc_tmg_tree_cache_clear },
+  { "tree-cache-clear-all", 0, (void*) tmgc_tmg_tree_cache_clear_all },
+  { "tree-cache-contains?", 2, (void*) tmgc_tmg_tree_cache_containsP },
+  { "tree-cache-put", 3, (void*) tmgc_tmg_tree_cache_put },
+  { "tree-cache-get", 2, (void*) tmgc_tmg_tree_cache_get },
+  { "tree-cache-get-any", 1, (void*) tmgc_tmg_tree_cache_get_any },
+  { "tree-cache-update", 2, (void*) tmgc_tmg_tree_cache_update },
+  { "tree-cache-update-tmdoc", 2, (void*) tmgc_tmg_tree_cache_update_tmdoc },
+  { "tree-cache-janitor", 1, (void*) tmgc_tmg_tree_cache_janitor },
+  { "tree-cache-janitor-all", 0, (void*) tmgc_tmg_tree_cache_janitor_all },
+  { "tree-cache-set-max-size", 2, (void*) tmgc_tmg_tree_cache_set_max_size },
+  { "tree-cache-size", 1, (void*) tmgc_tmg_tree_cache_size },
+  { "tree-hash-set-limit", 1, (void*) tmgc_tmg_tree_hash_set_limit },
+  { "cpp-tree-correct-node", 1, (void*) tmgc_tmg_cpp_tree_correct_node },
+  { "cpp-tree-correct-downwards", 1, (void*) tmgc_tmg_cpp_tree_correct_downwards },
+  { "cpp-tree-correct-upwards", 1, (void*) tmgc_tmg_cpp_tree_correct_upwards },
+  { "concat-tokenize-math", 1, (void*) tmgc_tmg_concat_tokenize_math },
+  { "concat-decompose", 1, (void*) tmgc_tmg_concat_decompose },
+  { "concat-recompose", 1, (void*) tmgc_tmg_concat_recompose },
+  { "with-like?", 1, (void*) tmgc_tmg_with_likeP },
+  { "with-same-type?", 2, (void*) tmgc_tmg_with_same_typeP },
+  { "with-similar-type?", 2, (void*) tmgc_tmg_with_similar_typeP },
+  { "with-correct", 1, (void*) tmgc_tmg_with_correct },
+  { "with-correct-superfluous", 1, (void*) tmgc_tmg_with_correct_superfluous },
+  { "invisible-correct-superfluous", 1, (void*) tmgc_tmg_invisible_correct_superfluous },
+  { "invisible-correct-missing", 2, (void*) tmgc_tmg_invisible_correct_missing },
+  { "automatic-correct", 2, (void*) tmgc_tmg_automatic_correct },
+  { "manual-correct", 1, (void*) tmgc_tmg_manual_correct },
+  { "tree-upgrade-brackets", 2, (void*) tmgc_tmg_tree_upgrade_brackets },
+  { "tree-upgrade-big", 1, (void*) tmgc_tmg_tree_upgrade_big },
+  { "tree-downgrade-brackets", 3, (void*) tmgc_tmg_tree_downgrade_brackets },
+  { "tree-downgrade-big", 1, (void*) tmgc_tmg_tree_downgrade_big },
+  { "math-status-print", 0, (void*) tmgc_tmg_math_status_print },
+  { "math-status-reset", 0, (void*) tmgc_tmg_math_status_reset },
+  { "math-stats-compile", 3, (void*) tmgc_tmg_math_stats_compile },
+  { "math-stats-occurrences", 2, (void*) tmgc_tmg_math_stats_occurrences },
+  { "math-stats-number-in-role", 2, (void*) tmgc_tmg_math_stats_number_in_role },
+  { "path-strip", 2, (void*) tmgc_tmg_path_strip },
+  { "path-inf?", 2, (void*) tmgc_tmg_path_infP },
+  { "path-inf-eq?", 2, (void*) tmgc_tmg_path_inf_eqP },
+  { "path-less?", 2, (void*) tmgc_tmg_path_lessP },
+  { "path-less-eq?", 2, (void*) tmgc_tmg_path_less_eqP },
+  { "path-start", 2, (void*) tmgc_tmg_path_start },
+  { "path-end", 2, (void*) tmgc_tmg_path_end },
+  { "path-next", 2, (void*) tmgc_tmg_path_next },
+  { "path-previous", 2, (void*) tmgc_tmg_path_previous },
+  { "path-next-word", 2, (void*) tmgc_tmg_path_next_word },
+  { "path-previous-word", 2, (void*) tmgc_tmg_path_previous_word },
+  { "path-next-node", 2, (void*) tmgc_tmg_path_next_node },
+  { "path-previous-node", 2, (void*) tmgc_tmg_path_previous_node },
+  { "path-next-tag", 3, (void*) tmgc_tmg_path_next_tag },
+  { "path-previous-tag", 3, (void*) tmgc_tmg_path_previous_tag },
+  { "path-next-tag-same-argument", 3, (void*) tmgc_tmg_path_next_tag_same_argument },
+  { "path-previous-tag-same-argument", 3, (void*) tmgc_tmg_path_previous_tag_same_argument },
+  { "path-next-argument", 2, (void*) tmgc_tmg_path_next_argument },
+  { "path-previous-argument", 2, (void*) tmgc_tmg_path_previous_argument },
+  { "path-previous-section", 2, (void*) tmgc_tmg_path_previous_section },
+  { "make-modification", 3, (void*) tmgc_tmg_make_modification },
+  { "modification-assign", 2, (void*) tmgc_tmg_modification_assign },
+  { "modification-insert", 3, (void*) tmgc_tmg_modification_insert },
+  { "modification-remove", 3, (void*) tmgc_tmg_modification_remove },
+  { "modification-split", 3, (void*) tmgc_tmg_modification_split },
+  { "modification-join", 2, (void*) tmgc_tmg_modification_join },
+  { "modification-assign-node", 2, (void*) tmgc_tmg_modification_assign_node },
+  { "modification-insert-node", 3, (void*) tmgc_tmg_modification_insert_node },
+  { "modification-remove-node", 2, (void*) tmgc_tmg_modification_remove_node },
+  { "modification-set-cursor", 3, (void*) tmgc_tmg_modification_set_cursor },
+  { "modification-kind", 1, (void*) tmgc_tmg_modification_kind },
+  { "modification-path", 1, (void*) tmgc_tmg_modification_path },
+  { "modification-tree", 1, (void*) tmgc_tmg_modification_tree },
+  { "modification-root", 1, (void*) tmgc_tmg_modification_root },
+  { "modification-index", 1, (void*) tmgc_tmg_modification_index },
+  { "modification-argument", 1, (void*) tmgc_tmg_modification_argument },
+  { "modification-label", 1, (void*) tmgc_tmg_modification_label },
+  { "modification-copy", 1, (void*) tmgc_tmg_modification_copy },
+  { "modification-applicable?", 2, (void*) tmgc_tmg_modification_applicableP },
+  { "modification-apply", 2, (void*) tmgc_tmg_modification_apply },
+  { "modification-inplace-apply", 2, (void*) tmgc_tmg_modification_inplace_apply },
+  { "modification-invert", 2, (void*) tmgc_tmg_modification_invert },
+  { "modification-commute?", 2, (void*) tmgc_tmg_modification_commuteP },
+  { "modification-can-pull?", 2, (void*) tmgc_tmg_modification_can_pullP },
+  { "modification-pull", 2, (void*) tmgc_tmg_modification_pull },
+  { "modification-co-pull", 2, (void*) tmgc_tmg_modification_co_pull },
+  { "patch-pair", 2, (void*) tmgc_tmg_patch_pair },
+  { "patch-compound", 1, (void*) tmgc_tmg_patch_compound },
+  { "patch-branch", 1, (void*) tmgc_tmg_patch_branch },
+  { "patch-birth", 2, (void*) tmgc_tmg_patch_birth },
+  { "patch-author", 2, (void*) tmgc_tmg_patch_author },
+  { "patch-pair?", 1, (void*) tmgc_tmg_patch_pairP },
+  { "patch-compound?", 1, (void*) tmgc_tmg_patch_compoundP },
+  { "patch-branch?", 1, (void*) tmgc_tmg_patch_branchP },
+  { "patch-birth?", 1, (void*) tmgc_tmg_patch_birthP },
+  { "patch-author?", 1, (void*) tmgc_tmg_patch_authorP },
+  { "patch-arity", 1, (void*) tmgc_tmg_patch_arity },
+  { "patch-ref", 2, (void*) tmgc_tmg_patch_ref },
+  { "patch-direct", 1, (void*) tmgc_tmg_patch_direct },
+  { "patch-inverse", 1, (void*) tmgc_tmg_patch_inverse },
+  { "patch-get-birth", 1, (void*) tmgc_tmg_patch_get_birth },
+  { "patch-get-author", 1, (void*) tmgc_tmg_patch_get_author },
+  { "patch-copy", 1, (void*) tmgc_tmg_patch_copy },
+  { "patch-applicable?", 2, (void*) tmgc_tmg_patch_applicableP },
+  { "patch-apply", 2, (void*) tmgc_tmg_patch_apply },
+  { "patch-inplace-apply", 2, (void*) tmgc_tmg_patch_inplace_apply },
+  { "patch-compactify", 1, (void*) tmgc_tmg_patch_compactify },
+  { "patch-cursor-hint", 2, (void*) tmgc_tmg_patch_cursor_hint },
+  { "patch-invert", 2, (void*) tmgc_tmg_patch_invert },
+  { "patch-commute?", 2, (void*) tmgc_tmg_patch_commuteP },
+  { "patch-can-pull?", 2, (void*) tmgc_tmg_patch_can_pullP },
+  { "patch-pull", 2, (void*) tmgc_tmg_patch_pull },
+  { "patch-co-pull", 2, (void*) tmgc_tmg_patch_co_pull },
+  { "patch-remove-set-cursor", 1, (void*) tmgc_tmg_patch_remove_set_cursor },
+  { "patch-modifies?", 1, (void*) tmgc_tmg_patch_modifiesP },
+  { "tree->ids", 1, (void*) tmgc_tmg_tree_2ids },
+  { "id->trees", 1, (void*) tmgc_tmg_id_2trees },
+  { "vertex->links", 1, (void*) tmgc_tmg_vertex_2links },
+  { "tree->tree-pointer", 1, (void*) tmgc_tmg_tree_2tree_pointer },
+  { "tree-observe", 2, (void*) tmgc_tmg_tree_observe },
+  { "tree-pointer-detach", 1, (void*) tmgc_tmg_tree_pointer_detach },
+  { "tree-pointer->tree", 1, (void*) tmgc_tmg_tree_pointer_2tree },
+  { "tree-note", 1, (void*) tmgc_tmg_tree_note },
+  { "tree-set-note", 2, (void*) tmgc_tmg_tree_set_note },
+  { "current-link-types", 0, (void*) tmgc_tmg_current_link_types },
+  { "get-locus-rendering", 1, (void*) tmgc_tmg_get_locus_rendering },
+  { "set-locus-rendering", 2, (void*) tmgc_tmg_set_locus_rendering },
+  { "declare-visited", 1, (void*) tmgc_tmg_declare_visited },
+  { "has-been-visited?", 1, (void*) tmgc_tmg_has_been_visitedP },
+  { "graphics-set", 2, (void*) tmgc_tmg_graphics_set },
+  { "graphics-has?", 1, (void*) tmgc_tmg_graphics_hasP },
+  { "graphics-ref", 1, (void*) tmgc_tmg_graphics_ref },
+  { "graphics-needs-update?", 0, (void*) tmgc_tmg_graphics_needs_updateP },
+  { "graphics-notify-update", 1, (void*) tmgc_tmg_graphics_notify_update },
+  { "cpp-string-number?", 1, (void*) tmgc_tmg_cpp_string_numberP },
+  { "string-occurs?", 2, (void*) tmgc_tmg_string_occursP },
+  { "string-count-occurrences", 2, (void*) tmgc_tmg_string_count_occurrences },
+  { "string-overlapping", 2, (void*) tmgc_tmg_string_overlapping },
+  { "string-replace", 3, (void*) tmgc_tmg_string_replace },
+  { "string-find-non-alpha", 3, (void*) tmgc_tmg_string_find_non_alpha },
+  { "string-alpha?", 1, (void*) tmgc_tmg_string_alphaP },
+  { "string-locase-alpha?", 1, (void*) tmgc_tmg_string_locase_alphaP },
+  { "upcase-first", 1, (void*) tmgc_tmg_upcase_first },
+  { "locase-first", 1, (void*) tmgc_tmg_locase_first },
+  { "upcase-all", 1, (void*) tmgc_tmg_upcase_all },
+  { "locase-all", 1, (void*) tmgc_tmg_locase_all },
+  { "string-union", 2, (void*) tmgc_tmg_string_union },
+  { "string-minus", 2, (void*) tmgc_tmg_string_minus },
+  { "escape-generic", 1, (void*) tmgc_tmg_escape_generic },
+  { "escape-verbatim", 1, (void*) tmgc_tmg_escape_verbatim },
+  { "escape-shell", 1, (void*) tmgc_tmg_escape_shell },
+  { "escape-to-ascii", 1, (void*) tmgc_tmg_escape_to_ascii },
+  { "unescape-guile", 1, (void*) tmgc_tmg_unescape_guile },
+  { "string-quote", 1, (void*) tmgc_tmg_string_quote },
+  { "string-unquote", 1, (void*) tmgc_tmg_string_unquote },
+  { "string-trim-spaces-left", 1, (void*) tmgc_tmg_string_trim_spaces_left },
+  { "string-trim-spaces-right", 1, (void*) tmgc_tmg_string_trim_spaces_right },
+  { "string-trim-spaces", 1, (void*) tmgc_tmg_string_trim_spaces },
+  { "downgrade-math-letters", 1, (void*) tmgc_tmg_downgrade_math_letters },
+  { "string-convert", 3, (void*) tmgc_tmg_string_convert },
+  { "encode-base64", 1, (void*) tmgc_tmg_encode_base64 },
+  { "decode-base64", 1, (void*) tmgc_tmg_decode_base64 },
+  { "sourcecode->cork", 1, (void*) tmgc_tmg_sourcecode_2cork },
+  { "cork->sourcecode", 1, (void*) tmgc_tmg_cork_2sourcecode },
+  { "utf8->cork", 1, (void*) tmgc_tmg_utf8_2cork },
+  { "cork->utf8", 1, (void*) tmgc_tmg_cork_2utf8 },
+  { "emoji-name", 1, (void*) tmgc_tmg_emoji_name },
+  { "emoji-names", 1, (void*) tmgc_tmg_emoji_names },
+  { "emoji-latex-name", 1, (void*) tmgc_tmg_emoji_latex_name },
+  { "emoji-from-latex", 1, (void*) tmgc_tmg_emoji_from_latex },
+  { "emoji-to-code-points", 1, (void*) tmgc_tmg_emoji_to_code_points },
+  { "cork-text->utf8", 1, (void*) tmgc_tmg_cork_text_2utf8 },
+  { "utf8->t2a", 1, (void*) tmgc_tmg_utf8_2t2a },
+  { "t2a->utf8", 1, (void*) tmgc_tmg_t2a_2utf8 },
+  { "utf8->html", 1, (void*) tmgc_tmg_utf8_2html },
+  { "html->utf8", 1, (void*) tmgc_tmg_html_2utf8 },
+  { "guess-wencoding", 1, (void*) tmgc_tmg_guess_wencoding },
+  { "tm->xml-name", 1, (void*) tmgc_tmg_tm_2xml_name },
+  { "old-tm->xml-cdata", 1, (void*) tmgc_tmg_old_tm_2xml_cdata },
+  { "tm->xml-cdata", 1, (void*) tmgc_tmg_tm_2xml_cdata },
+  { "xml-name->tm", 1, (void*) tmgc_tmg_xml_name_2tm },
+  { "old-xml-cdata->tm", 1, (void*) tmgc_tmg_old_xml_cdata_2tm },
+  { "xml-unspace", 3, (void*) tmgc_tmg_xml_unspace },
+  { "integer->hexadecimal", 1, (void*) tmgc_tmg_integer_2hexadecimal },
+  { "integer->padded-hexadecimal", 2, (void*) tmgc_tmg_integer_2padded_hexadecimal },
+  { "hexadecimal->integer", 1, (void*) tmgc_tmg_hexadecimal_2integer },
+  { "cpp-string-tokenize", 2, (void*) tmgc_tmg_cpp_string_tokenize },
+  { "cpp-string-recompose", 2, (void*) tmgc_tmg_cpp_string_recompose },
+  { "string-differences", 2, (void*) tmgc_tmg_string_differences },
+  { "string-distance", 2, (void*) tmgc_tmg_string_distance },
+  { "find-left-bracket", 3, (void*) tmgc_tmg_find_left_bracket },
+  { "find-right-bracket", 3, (void*) tmgc_tmg_find_right_bracket },
+  { "string->tmstring", 1, (void*) tmgc_tmg_string_2tmstring },
+  { "tmstring->string", 1, (void*) tmgc_tmg_tmstring_2string },
+  { "tmstring-length", 1, (void*) tmgc_tmg_tmstring_length },
+  { "tmstring-ref", 2, (void*) tmgc_tmg_tmstring_ref },
+  { "tmstring-reverse-ref", 2, (void*) tmgc_tmg_tmstring_reverse_ref },
+  { "tmstring->list", 1, (void*) tmgc_tmg_tmstring_2list },
+  { "list->tmstring", 1, (void*) tmgc_tmg_list_2tmstring },
+  { "string-next", 2, (void*) tmgc_tmg_string_next },
+  { "string-previous", 2, (void*) tmgc_tmg_string_previous },
+  { "string-grapheme-start", 2, (void*) tmgc_tmg_string_grapheme_start },
+  { "tmstring-split", 1, (void*) tmgc_tmg_tmstring_split },
+  { "tmstring-translit", 1, (void*) tmgc_tmg_tmstring_translit },
+  { "tmstring-locase-first", 1, (void*) tmgc_tmg_tmstring_locase_first },
+  { "tmstring-upcase-first", 1, (void*) tmgc_tmg_tmstring_upcase_first },
+  { "tmstring-locase-all", 1, (void*) tmgc_tmg_tmstring_locase_all },
+  { "tmstring-upcase-all", 1, (void*) tmgc_tmg_tmstring_upcase_all },
+  { "tmstring-unaccent-all", 1, (void*) tmgc_tmg_tmstring_unaccent_all },
+  { "tmstring-letter?", 1, (void*) tmgc_tmg_tmstring_letterP },
+  { "tmstring-before?", 2, (void*) tmgc_tmg_tmstring_beforeP },
+  { "multi-spell-start", 0, (void*) tmgc_tmg_multi_spell_start },
+  { "multi-spell-done", 0, (void*) tmgc_tmg_multi_spell_done },
+  { "single-spell-start", 1, (void*) tmgc_tmg_single_spell_start },
+  { "single-spell-done", 1, (void*) tmgc_tmg_single_spell_done },
+  { "spell-check", 2, (void*) tmgc_tmg_spell_check },
+  { "spell-check?", 2, (void*) tmgc_tmg_spell_checkP },
+  { "spell-accept", 2, (void*) tmgc_tmg_spell_accept },
+  { "spell-var-accept", 3, (void*) tmgc_tmg_spell_var_accept },
+  { "spell-insert", 2, (void*) tmgc_tmg_spell_insert },
+  { "spell-notify-insert", 2, (void*) tmgc_tmg_spell_notify_insert },
+  { "packrat-define", 3, (void*) tmgc_tmg_packrat_define },
+  { "packrat-property", 4, (void*) tmgc_tmg_packrat_property },
+  { "packrat-inherit", 2, (void*) tmgc_tmg_packrat_inherit },
+  { "packrat-parse", 3, (void*) tmgc_tmg_packrat_parse },
+  { "packrat-correct?", 3, (void*) tmgc_tmg_packrat_correctP },
+  { "packrat-context", 4, (void*) tmgc_tmg_packrat_context },
+  { "syntax-read-preferences", 1, (void*) tmgc_tmg_syntax_read_preferences },
+  { "parse-texmacs", 1, (void*) tmgc_tmg_parse_texmacs },
+  { "serialize-texmacs", 1, (void*) tmgc_tmg_serialize_texmacs },
+  { "parse-texmacs-snippet", 1, (void*) tmgc_tmg_parse_texmacs_snippet },
+  { "serialize-texmacs-snippet", 1, (void*) tmgc_tmg_serialize_texmacs_snippet },
+  { "texmacs->stm", 1, (void*) tmgc_tmg_texmacs_2stm },
+  { "stm->texmacs", 1, (void*) tmgc_tmg_stm_2texmacs },
+  { "stm-snippet->texmacs", 1, (void*) tmgc_tmg_stm_snippet_2texmacs },
+  { "cpp-texmacs->verbatim", 3, (void*) tmgc_tmg_cpp_texmacs_2verbatim },
+  { "cpp-verbatim-snippet->texmacs", 3, (void*) tmgc_tmg_cpp_verbatim_snippet_2texmacs },
+  { "cpp-verbatim->texmacs", 3, (void*) tmgc_tmg_cpp_verbatim_2texmacs },
+  { "cpp-source->texmacs", 1, (void*) tmgc_tmg_cpp_source_2texmacs },
+  { "cpp-source-snippet->texmacs", 1, (void*) tmgc_tmg_cpp_source_snippet_2texmacs },
+  { "source->cork", 1, (void*) tmgc_tmg_source_2cork },
+  { "parse-latex", 1, (void*) tmgc_tmg_parse_latex },
+  { "parse-latex-document", 1, (void*) tmgc_tmg_parse_latex_document },
+  { "latex->texmacs", 1, (void*) tmgc_tmg_latex_2texmacs },
+  { "cpp-latex-document->texmacs", 2, (void*) tmgc_tmg_cpp_latex_document_2texmacs },
+  { "latex-class-document->texmacs", 1, (void*) tmgc_tmg_latex_class_document_2texmacs },
+  { "tracked-latex->texmacs", 2, (void*) tmgc_tmg_tracked_latex_2texmacs },
+  { "conservative-texmacs->latex", 2, (void*) tmgc_tmg_conservative_texmacs_2latex },
+  { "tracked-texmacs->latex", 2, (void*) tmgc_tmg_tracked_texmacs_2latex },
+  { "conservative-latex->texmacs", 2, (void*) tmgc_tmg_conservative_latex_2texmacs },
+  { "get-line-number", 2, (void*) tmgc_tmg_get_line_number },
+  { "get-column-number", 2, (void*) tmgc_tmg_get_column_number },
+  { "try-latex-export", 4, (void*) tmgc_tmg_try_latex_export },
+  { "parse-xml", 1, (void*) tmgc_tmg_parse_xml },
+  { "parse-html", 1, (void*) tmgc_tmg_parse_html },
+  { "parse-bib", 1, (void*) tmgc_tmg_parse_bib },
+  { "conservative-bib-import", 3, (void*) tmgc_tmg_conservative_bib_import },
+  { "conservative-bib-export", 3, (void*) tmgc_tmg_conservative_bib_export },
+  { "clean-html", 1, (void*) tmgc_tmg_clean_html },
+  { "upgrade-tmml", 1, (void*) tmgc_tmg_upgrade_tmml },
+  { "upgrade-mathml", 1, (void*) tmgc_tmg_upgrade_mathml },
+  { "retrieve-mathjax", 1, (void*) tmgc_tmg_retrieve_mathjax },
+  { "vernac->texmacs", 1, (void*) tmgc_tmg_vernac_2texmacs },
+  { "vernac-document->texmacs", 1, (void*) tmgc_tmg_vernac_document_2texmacs },
+  { "compute-keys-string", 2, (void*) tmgc_tmg_compute_keys_string },
+  { "compute-keys-tree", 2, (void*) tmgc_tmg_compute_keys_tree },
+  { "compute-keys-url", 1, (void*) tmgc_tmg_compute_keys_url },
+  { "compute-index-string", 2, (void*) tmgc_tmg_compute_index_string },
+  { "compute-index-tree", 2, (void*) tmgc_tmg_compute_index_tree },
+  { "compute-index-url", 1, (void*) tmgc_tmg_compute_index_url },
+  { "compress-tree", 1, (void*) tmgc_tmg_compress_tree },
+  { "decompress-tree", 1, (void*) tmgc_tmg_decompress_tree },
+  { "compressed-contains-text?", 1, (void*) tmgc_tmg_compressed_contains_textP },
+  { "compressed->html", 2, (void*) tmgc_tmg_compressed_2html },
+  { "compress-html", 2, (void*) tmgc_tmg_compress_html },
+  { "decompress-html", 2, (void*) tmgc_tmg_decompress_html },
+  { "compress-table-select", 1, (void*) tmgc_tmg_compress_table_select },
+  { "compress-table-new", 1, (void*) tmgc_tmg_compress_table_new },
+  { "compress-table-open", 1, (void*) tmgc_tmg_compress_table_open },
+  { "compress-table-free", 1, (void*) tmgc_tmg_compress_table_free },
+  { "compress-table-size", 1, (void*) tmgc_tmg_compress_table_size },
+  { "compress-table-keys", 0, (void*) tmgc_tmg_compress_table_keys },
+  { "cpp-ai-chat-key", 2, (void*) tmgc_tmg_cpp_ai_chat_key },
+  { "cpp-ai-engine", 1, (void*) tmgc_tmg_cpp_ai_engine },
+  { "cpp-ai-chat-close", 2, (void*) tmgc_tmg_cpp_ai_chat_close },
+  { "cpp-ai-command", 3, (void*) tmgc_tmg_cpp_ai_command },
+  { "cpp-ai-eval-command", 1, (void*) tmgc_tmg_cpp_ai_eval_command },
+  { "cpp-ai-async-eval-command", 2, (void*) tmgc_tmg_cpp_ai_async_eval_command },
+  { "cpp-ai-output", 2, (void*) tmgc_tmg_cpp_ai_output },
+  { "cpp-ai-get-body", 1, (void*) tmgc_tmg_cpp_ai_get_body },
+  { "cpp-ai-latex-command", 3, (void*) tmgc_tmg_cpp_ai_latex_command },
+  { "cpp-ai-latex-request", 3, (void*) tmgc_tmg_cpp_ai_latex_request },
+  { "cpp-ai-latex-output", 3, (void*) tmgc_tmg_cpp_ai_latex_output },
+  { "cpp-ai-set-prices", 1, (void*) tmgc_tmg_cpp_ai_set_prices },
+  { "cpp-ai-chat", 3, (void*) tmgc_tmg_cpp_ai_chat },
+  { "cpp-ai-correct", 3, (void*) tmgc_tmg_cpp_ai_correct },
+  { "cpp-ai-translate", 4, (void*) tmgc_tmg_cpp_ai_translate },
+  { "json->tree", 1, (void*) tmgc_tmg_json_2tree },
+  { "tree->json", 1, (void*) tmgc_tmg_tree_2json },
+  { "json->typed-tree", 1, (void*) tmgc_tmg_json_2typed_tree },
+  { "typed-tree->json", 1, (void*) tmgc_tmg_typed_tree_2json },
+  { "lantool-correct", 2, (void*) tmgc_tmg_lantool_correct },
+  { "url->url", 1, (void*) tmgc_tmg_url_2url },
+  { "root->url", 1, (void*) tmgc_tmg_root_2url },
+  { "string->url", 1, (void*) tmgc_tmg_string_2url },
+  { "url->string", 1, (void*) tmgc_tmg_url_2string },
+  { "url->stree", 1, (void*) tmgc_tmg_url_2stree },
+  { "system->url", 1, (void*) tmgc_tmg_system_2url },
+  { "system-literal->url", 1, (void*) tmgc_tmg_system_literal_2url },
+  { "url->system", 1, (void*) tmgc_tmg_url_2system },
+  { "unix->url", 1, (void*) tmgc_tmg_unix_2url },
+  { "url->unix", 1, (void*) tmgc_tmg_url_2unix },
+  { "url-unix", 2, (void*) tmgc_tmg_url_unix },
+  { "url-none", 0, (void*) tmgc_tmg_url_none },
+  { "url-any", 0, (void*) tmgc_tmg_url_any },
+  { "url-wildcard", 1, (void*) tmgc_tmg_url_wildcard },
+  { "url-pwd", 0, (void*) tmgc_tmg_url_pwd },
+  { "url-parent", 0, (void*) tmgc_tmg_url_parent },
+  { "url-ancestor", 0, (void*) tmgc_tmg_url_ancestor },
+  { "url-append", 2, (void*) tmgc_tmg_url_append },
+  { "url-or", 2, (void*) tmgc_tmg_url_or },
+  { "url-none?", 1, (void*) tmgc_tmg_url_noneP },
+  { "url-rooted?", 1, (void*) tmgc_tmg_url_rootedP },
+  { "url-rooted-protocol?", 2, (void*) tmgc_tmg_url_rooted_protocolP },
+  { "url-rooted-web?", 1, (void*) tmgc_tmg_url_rooted_webP },
+  { "url-rooted-tmfs?", 1, (void*) tmgc_tmg_url_rooted_tmfsP },
+  { "url-rooted-tmfs-protocol?", 2, (void*) tmgc_tmg_url_rooted_tmfs_protocolP },
+  { "url-root", 1, (void*) tmgc_tmg_url_root },
+  { "url-unroot", 1, (void*) tmgc_tmg_url_unroot },
+  { "url-atomic?", 1, (void*) tmgc_tmg_url_atomicP },
+  { "url-concat?", 1, (void*) tmgc_tmg_url_concatP },
+  { "url-or?", 1, (void*) tmgc_tmg_url_orP },
+  { "url-ref", 2, (void*) tmgc_tmg_url_ref },
+  { "url-head", 1, (void*) tmgc_tmg_url_head },
+  { "url-tail", 1, (void*) tmgc_tmg_url_tail },
+  { "url-format", 1, (void*) tmgc_tmg_url_format },
+  { "url-suffix", 1, (void*) tmgc_tmg_url_suffix },
+  { "url-basename", 1, (void*) tmgc_tmg_url_basename },
+  { "url-glue", 2, (void*) tmgc_tmg_url_glue },
+  { "url-unglue", 2, (void*) tmgc_tmg_url_unglue },
+  { "url-relative", 2, (void*) tmgc_tmg_url_relative },
+  { "url-expand", 1, (void*) tmgc_tmg_url_expand },
+  { "url-factor", 1, (void*) tmgc_tmg_url_factor },
+  { "url-delta", 2, (void*) tmgc_tmg_url_delta },
+  { "url-secure?", 1, (void*) tmgc_tmg_url_secureP },
+  { "url-descends?", 2, (void*) tmgc_tmg_url_descendsP },
+  { "url-complete", 2, (void*) tmgc_tmg_url_complete },
+  { "url-resolve", 2, (void*) tmgc_tmg_url_resolve },
+  { "url-resolve-in-path", 1, (void*) tmgc_tmg_url_resolve_in_path },
+  { "url-resolve-pattern", 1, (void*) tmgc_tmg_url_resolve_pattern },
+  { "url-exists?", 1, (void*) tmgc_tmg_url_existsP },
+  { "url-exists-in-path?", 1, (void*) tmgc_tmg_url_exists_in_pathP },
+  { "url-exists-in-tex?", 1, (void*) tmgc_tmg_url_exists_in_texP },
+  { "url-concretize*", 1, (void*) tmgc_tmg_url_concretize_dot },
+  { "url-concretize", 1, (void*) tmgc_tmg_url_concretize },
+  { "url-sys-concretize", 1, (void*) tmgc_tmg_url_sys_concretize },
+  { "url-materialize", 2, (void*) tmgc_tmg_url_materialize },
+  { "url-test?", 2, (void*) tmgc_tmg_url_testP },
+  { "url-regular?", 1, (void*) tmgc_tmg_url_regularP },
+  { "url-directory?", 1, (void*) tmgc_tmg_url_directoryP },
+  { "url-link?", 1, (void*) tmgc_tmg_url_linkP },
+  { "url-newer?", 2, (void*) tmgc_tmg_url_newerP },
+  { "url-size", 1, (void*) tmgc_tmg_url_size },
+  { "url-last-modified", 1, (void*) tmgc_tmg_url_last_modified },
+  { "url-declare-out-of-date", 1, (void*) tmgc_tmg_url_declare_out_of_date },
+  { "url-temp", 0, (void*) tmgc_tmg_url_temp },
+  { "url-temp-dir", 0, (void*) tmgc_tmg_url_temp_dir },
+  { "url-scratch", 3, (void*) tmgc_tmg_url_scratch },
+  { "url-scratch?", 1, (void*) tmgc_tmg_url_scratchP },
+  { "url-backup", 1, (void*) tmgc_tmg_url_backup },
+  { "url-backup?", 1, (void*) tmgc_tmg_url_backupP },
+  { "url-cache-invalidate", 1, (void*) tmgc_tmg_url_cache_invalidate },
+  { "string-save", 2, (void*) tmgc_tmg_string_save },
+  { "string-load", 1, (void*) tmgc_tmg_string_load },
+  { "string-append-to-file", 2, (void*) tmgc_tmg_string_append_to_file },
+  { "system-move", 2, (void*) tmgc_tmg_system_move },
+  { "system-copy", 2, (void*) tmgc_tmg_system_copy },
+  { "system-remove", 1, (void*) tmgc_tmg_system_remove },
+  { "system-mkdir", 1, (void*) tmgc_tmg_system_mkdir },
+  { "system-rmdir", 1, (void*) tmgc_tmg_system_rmdir },
+  { "system-rmdir-recursive", 1, (void*) tmgc_tmg_system_rmdir_recursive },
+  { "system-setenv", 2, (void*) tmgc_tmg_system_setenv },
+  { "system-search-score", 2, (void*) tmgc_tmg_system_search_score },
+  { "system-1", 2, (void*) tmgc_tmg_system_1 },
+  { "system-2", 3, (void*) tmgc_tmg_system_2 },
+  { "system-url->string", 1, (void*) tmgc_tmg_system_url_2string },
+  { "url-grep", 2, (void*) tmgc_tmg_url_grep },
+  { "url-search-upwards", 3, (void*) tmgc_tmg_url_search_upwards },
+  { "picture-cache-reset", 0, (void*) tmgc_tmg_picture_cache_reset },
+  { "remote-files-refresh", 0, (void*) tmgc_tmg_remote_files_refresh },
+  { "set-file-focus", 1, (void*) tmgc_tmg_set_file_focus },
+  { "get-file-focus", 0, (void*) tmgc_tmg_get_file_focus },
+  { "persistent-set", 3, (void*) tmgc_tmg_persistent_set },
+  { "persistent-remove", 2, (void*) tmgc_tmg_persistent_remove },
+  { "persistent-has?", 2, (void*) tmgc_tmg_persistent_hasP },
+  { "persistent-get", 2, (void*) tmgc_tmg_persistent_get },
+  { "persistent-file-name", 2, (void*) tmgc_tmg_persistent_file_name },
+  { "tmdb-keep-history", 2, (void*) tmgc_tmg_tmdb_keep_history },
+  { "tmdb-set-field", 5, (void*) tmgc_tmg_tmdb_set_field },
+  { "tmdb-get-field", 4, (void*) tmgc_tmg_tmdb_get_field },
+  { "tmdb-remove-field", 4, (void*) tmgc_tmg_tmdb_remove_field },
+  { "tmdb-get-attributes", 3, (void*) tmgc_tmg_tmdb_get_attributes },
+  { "tmdb-set-entry", 4, (void*) tmgc_tmg_tmdb_set_entry },
+  { "tmdb-get-entry", 3, (void*) tmgc_tmg_tmdb_get_entry },
+  { "tmdb-remove-entry", 3, (void*) tmgc_tmg_tmdb_remove_entry },
+  { "tmdb-query", 5, (void*) tmgc_tmg_tmdb_query },
+  { "tmdb-inspect-history", 2, (void*) tmgc_tmg_tmdb_inspect_history },
+  { "tmdb-get-completions", 2, (void*) tmgc_tmg_tmdb_get_completions },
+  { "tmdb-get-name-completions", 2, (void*) tmgc_tmg_tmdb_get_name_completions },
+  { "supports-sql?", 0, (void*) tmgc_tmg_supports_sqlP },
+  { "sql-exec", 2, (void*) tmgc_tmg_sql_exec },
+  { "sql-quote", 1, (void*) tmgc_tmg_sql_quote },
+  { "server-define-error-codes", 0, (void*) tmgc_tmg_server_define_error_codes },
+  { "server-start", 0, (void*) tmgc_tmg_server_start },
+  { "server-stop", 0, (void*) tmgc_tmg_server_stop },
+  { "server-read", 1, (void*) tmgc_tmg_server_read },
+  { "server-write", 2, (void*) tmgc_tmg_server_write },
+  { "server-started?", 0, (void*) tmgc_tmg_server_startedP },
+  { "server-port-in-use", 0, (void*) tmgc_tmg_server_port_in_use },
+  { "legacy-client-start", 2, (void*) tmgc_tmg_legacy_client_start },
+  { "client-stop", 1, (void*) tmgc_tmg_client_stop },
+  { "client-read", 1, (void*) tmgc_tmg_client_read },
+  { "client-write", 2, (void*) tmgc_tmg_client_write },
+  { "client-protocol-version", 0, (void*) tmgc_tmg_client_protocol_version },
+  { "enter-secure-mode", 1, (void*) tmgc_tmg_enter_secure_mode },
+  { "server-client-address", 1, (void*) tmgc_tmg_server_client_address },
+  { "server-log-write-int", 2, (void*) tmgc_tmg_server_log_write_int },
+  { "supports-gnutls?", 0, (void*) tmgc_tmg_supports_gnutlsP },
+  { "gnutls-random-number", 1, (void*) tmgc_tmg_gnutls_random_number },
+  { "secure-random-number", 1, (void*) tmgc_tmg_secure_random_number },
+  { "tls-client-start", 3, (void*) tmgc_tmg_tls_client_start },
+  { "gnutls-generate-salt", 0, (void*) tmgc_tmg_gnutls_generate_salt },
+  { "hash-password-pbkdf2", 2, (void*) tmgc_tmg_hash_password_pbkdf2 },
+  { "generate-self-signed-certificate", 3, (void*) tmgc_tmg_generate_self_signed_certificate },
+  { "trust-certificate", 1, (void*) tmgc_tmg_trust_certificate },
+  { "disable-certificate-time-checks", 0, (void*) tmgc_tmg_disable_certificate_time_checks },
+  { "quit-TeXmacs-code", 1, (void*) tmgc_tmg_quit_TeXmacs_code },
+  { "connection-start", 2, (void*) tmgc_tmg_connection_start },
+  { "connection-status", 2, (void*) tmgc_tmg_connection_status },
+  { "connection-write-string", 3, (void*) tmgc_tmg_connection_write_string },
+  { "connection-write", 3, (void*) tmgc_tmg_connection_write },
+  { "connection-cmd", 3, (void*) tmgc_tmg_connection_cmd },
+  { "connection-eval", 3, (void*) tmgc_tmg_connection_eval },
+  { "connection-interrupt", 2, (void*) tmgc_tmg_connection_interrupt },
+  { "connection-stop", 2, (void*) tmgc_tmg_connection_stop },
+  { "code-set-line-layers", 3, (void*) tmgc_tmg_code_set_line_layers },
+  { "code-clear-line-layers", 1, (void*) tmgc_tmg_code_clear_line_layers },
+  { "code-line-layers", 1, (void*) tmgc_tmg_code_line_layers },
+  { "code-snapshot-new", 1, (void*) tmgc_tmg_code_snapshot_new },
+  { "code-snapshot-delete", 1, (void*) tmgc_tmg_code_snapshot_delete },
+  { "code-snapshot-change", 2, (void*) tmgc_tmg_code_snapshot_change },
+  { "code-snapshot-changed?", 2, (void*) tmgc_tmg_code_snapshot_changedP },
+  { "code-snapshot-text", 1, (void*) tmgc_tmg_code_snapshot_text },
+  { "code-line-fold-state", 1, (void*) tmgc_tmg_code_line_fold_state },
+  { "code-set-line-fold-state", 2, (void*) tmgc_tmg_code_set_line_fold_state },
+  { "code-column", 3, (void*) tmgc_tmg_code_column },
+  { "code-utf16-column", 2, (void*) tmgc_tmg_code_utf16_column },
+  { "code-utf16-offset", 2, (void*) tmgc_tmg_code_utf16_offset },
+  { "code-indent-end", 1, (void*) tmgc_tmg_code_indent_end },
+  { "widget-printer", 2, (void*) tmgc_tmg_widget_printer },
+  { "widget-color-picker", 3, (void*) tmgc_tmg_widget_color_picker },
+  { "widget-extend", 2, (void*) tmgc_tmg_widget_extend },
+  { "widget-hmenu", 1, (void*) tmgc_tmg_widget_hmenu },
+  { "widget-vmenu", 1, (void*) tmgc_tmg_widget_vmenu },
+  { "widget-tmenu", 2, (void*) tmgc_tmg_widget_tmenu },
+  { "widget-minibar-menu", 1, (void*) tmgc_tmg_widget_minibar_menu },
+  { "widget-separator", 1, (void*) tmgc_tmg_widget_separator },
+  { "widget-menu-group", 2, (void*) tmgc_tmg_widget_menu_group },
+  { "widget-pulldown-button", 2, (void*) tmgc_tmg_widget_pulldown_button },
+  { "widget-pullright-button", 2, (void*) tmgc_tmg_widget_pullright_button },
+  { "widget-menu-button", 5, (void*) tmgc_tmg_widget_menu_button },
+  { "widget-toggle", 3, (void*) tmgc_tmg_widget_toggle },
+  { "widget-setting-toggle", 4, (void*) tmgc_tmg_widget_setting_toggle },
+  { "widget-setting-group", 3, (void*) tmgc_tmg_widget_setting_group },
+  { "widget-balloon", 2, (void*) tmgc_tmg_widget_balloon },
+  { "widget-empty", 0, (void*) tmgc_tmg_widget_empty },
+  { "widget-text", 4, (void*) tmgc_tmg_widget_text },
+  { "widget-input", 5, (void*) tmgc_tmg_widget_input },
+  { "widget-enum", 5, (void*) tmgc_tmg_widget_enum },
+  { "widget-setting-enum", 6, (void*) tmgc_tmg_widget_setting_enum },
+  { "widget-choice", 4, (void*) tmgc_tmg_widget_choice },
+  { "widget-choices", 4, (void*) tmgc_tmg_widget_choices },
+  { "widget-filtered-choice", 4, (void*) tmgc_tmg_widget_filtered_choice },
+  { "widget-tree-view", 3, (void*) tmgc_tmg_widget_tree_view },
+  { "widget-xpm", 1, (void*) tmgc_tmg_widget_xpm },
+  { "widget-box", 5, (void*) tmgc_tmg_widget_box },
+  { "widget-glue", 4, (void*) tmgc_tmg_widget_glue },
+  { "widget-color", 5, (void*) tmgc_tmg_widget_color },
+  { "widget-hlist", 1, (void*) tmgc_tmg_widget_hlist },
+  { "widget-vlist", 1, (void*) tmgc_tmg_widget_vlist },
+  { "widget-division", 2, (void*) tmgc_tmg_widget_division },
+  { "widget-aligned", 2, (void*) tmgc_tmg_widget_aligned },
+  { "widget-tabs", 2, (void*) tmgc_tmg_widget_tabs },
+  { "widget-icon-tabs", 3, (void*) tmgc_tmg_widget_icon_tabs },
+  { "widget-responsive-tabs", 2, (void*) tmgc_tmg_widget_responsive_tabs },
+  { "widget-responsive-icon-tabs", 3, (void*) tmgc_tmg_widget_responsive_icon_tabs },
+  { "widget-scrollable", 2, (void*) tmgc_tmg_widget_scrollable },
+  { "widget-resize", 10, (void*) tmgc_tmg_widget_resize },
+  { "widget-hsplit", 2, (void*) tmgc_tmg_widget_hsplit },
+  { "widget-vsplit", 2, (void*) tmgc_tmg_widget_vsplit },
+  { "widget-texmacs-output", 2, (void*) tmgc_tmg_widget_texmacs_output },
+  { "widget-texmacs-input", 3, (void*) tmgc_tmg_widget_texmacs_input },
+  { "widget-ink", 1, (void*) tmgc_tmg_widget_ink },
+  { "widget-refresh", 2, (void*) tmgc_tmg_widget_refresh },
+  { "widget-refreshable", 2, (void*) tmgc_tmg_widget_refreshable },
+  { "object->promise-widget", 1, (void*) tmgc_tmg_object_2promise_widget },
+  { "tree-bounding-rectangle", 1, (void*) tmgc_tmg_tree_bounding_rectangle },
+  { "widget-size", 1, (void*) tmgc_tmg_widget_size },
+  { "texmacs-widget-size", 1, (void*) tmgc_tmg_texmacs_widget_size },
+  { "show-balloon", 3, (void*) tmgc_tmg_show_balloon },
+  { "get-style-menu", 0, (void*) tmgc_tmg_get_style_menu },
+  { "hidden-package?", 1, (void*) tmgc_tmg_hidden_packageP },
+  { "get-add-package-menu", 0, (void*) tmgc_tmg_get_add_package_menu },
+  { "get-remove-package-menu", 0, (void*) tmgc_tmg_get_remove_package_menu },
+  { "get-toggle-package-menu", 0, (void*) tmgc_tmg_get_toggle_package_menu },
+  { "refresh-now", 1, (void*) tmgc_tmg_refresh_now },
+  { "get-screen-size", 0, (void*) tmgc_tmg_get_screen_size },
+  { "buffer-list", 0, (void*) tmgc_tmg_buffer_list },
+  { "current-buffer-url", 0, (void*) tmgc_tmg_current_buffer_url },
+  { "path-to-buffer", 1, (void*) tmgc_tmg_path_to_buffer },
+  { "buffer-new", 0, (void*) tmgc_tmg_buffer_new },
+  { "buffer-rename", 2, (void*) tmgc_tmg_buffer_rename },
+  { "buffer-set", 2, (void*) tmgc_tmg_buffer_set },
+  { "buffer-get", 1, (void*) tmgc_tmg_buffer_get },
+  { "buffer-set-body", 2, (void*) tmgc_tmg_buffer_set_body },
+  { "buffer-get-body", 1, (void*) tmgc_tmg_buffer_get_body },
+  { "buffer-get-style", 1, (void*) tmgc_tmg_buffer_get_style },
+  { "buffer-set-style", 2, (void*) tmgc_tmg_buffer_set_style },
+  { "buffer-get-meta", 1, (void*) tmgc_tmg_buffer_get_meta },
+  { "buffer-meta-hash", 1, (void*) tmgc_tmg_buffer_meta_hash },
+  { "buffer-set-init", 3, (void*) tmgc_tmg_buffer_set_init },
+  { "buffer-reset-init", 2, (void*) tmgc_tmg_buffer_reset_init },
+  { "buffer-set-master", 2, (void*) tmgc_tmg_buffer_set_master },
+  { "buffer-get-master", 1, (void*) tmgc_tmg_buffer_get_master },
+  { "buffer-set-title", 2, (void*) tmgc_tmg_buffer_set_title },
+  { "buffer-get-title", 1, (void*) tmgc_tmg_buffer_get_title },
+  { "buffer-last-save", 1, (void*) tmgc_tmg_buffer_last_save },
+  { "buffer-last-visited", 1, (void*) tmgc_tmg_buffer_last_visited },
+  { "buffer-modified?", 1, (void*) tmgc_tmg_buffer_modifiedP },
+  { "buffer-modified-since-autosave?", 1, (void*) tmgc_tmg_buffer_modified_since_autosaveP },
+  { "buffer-pretend-modified", 1, (void*) tmgc_tmg_buffer_pretend_modified },
+  { "buffer-pretend-saved", 1, (void*) tmgc_tmg_buffer_pretend_saved },
+  { "buffer-set-read-only", 2, (void*) tmgc_tmg_buffer_set_read_only },
+  { "buffer-read-only?", 1, (void*) tmgc_tmg_buffer_read_onlyP },
+  { "buffer-pretend-autosaved", 1, (void*) tmgc_tmg_buffer_pretend_autosaved },
+  { "buffer-attach-notifier", 1, (void*) tmgc_tmg_buffer_attach_notifier },
+  { "buffer-has-name?", 1, (void*) tmgc_tmg_buffer_has_nameP },
+  { "buffer-aux?", 1, (void*) tmgc_tmg_buffer_auxP },
+  { "buffer-forget-history", 1, (void*) tmgc_tmg_buffer_forget_history },
+  { "buffer-embedded?", 1, (void*) tmgc_tmg_buffer_embeddedP },
+  { "buffer-import", 3, (void*) tmgc_tmg_buffer_import },
+  { "buffer-load", 1, (void*) tmgc_tmg_buffer_load },
+  { "buffer-export", 3, (void*) tmgc_tmg_buffer_export },
+  { "buffer-save", 1, (void*) tmgc_tmg_buffer_save },
+  { "tree-import-loaded", 3, (void*) tmgc_tmg_tree_import_loaded },
+  { "tree-import-loaded-from-object", 2, (void*) tmgc_tmg_tree_import_loaded_from_object },
+  { "tree-import", 2, (void*) tmgc_tmg_tree_import },
+  { "tree-inclusion", 1, (void*) tmgc_tmg_tree_inclusion },
+  { "tree-export", 3, (void*) tmgc_tmg_tree_export },
+  { "tree-load-style", 1, (void*) tmgc_tmg_tree_load_style },
+  { "buffer-focus", 1, (void*) tmgc_tmg_buffer_focus },
+  { "buffer-focus*", 1, (void*) tmgc_tmg_buffer_focus_dot },
+  { "view-list", 0, (void*) tmgc_tmg_view_list },
+  { "buffer->views", 1, (void*) tmgc_tmg_buffer_2views },
+  { "current-view-url", 0, (void*) tmgc_tmg_current_view_url },
+  { "window->view", 1, (void*) tmgc_tmg_window_2view },
+  { "view->buffer", 1, (void*) tmgc_tmg_view_2buffer },
+  { "view->window-url", 1, (void*) tmgc_tmg_view_2window_url },
+  { "view-new", 1, (void*) tmgc_tmg_view_new },
+  { "view-passive", 1, (void*) tmgc_tmg_view_passive },
+  { "view-recent", 1, (void*) tmgc_tmg_view_recent },
+  { "view-delete", 1, (void*) tmgc_tmg_view_delete },
+  { "window-set-view", 3, (void*) tmgc_tmg_window_set_view },
+  { "switch-to-buffer", 1, (void*) tmgc_tmg_switch_to_buffer },
+  { "set-drd", 1, (void*) tmgc_tmg_set_drd },
+  { "window-list", 0, (void*) tmgc_tmg_window_list },
+  { "windows-number", 0, (void*) tmgc_tmg_windows_number },
+  { "current-window", 0, (void*) tmgc_tmg_current_window },
+  { "buffer->windows", 1, (void*) tmgc_tmg_buffer_2windows },
+  { "window-to-buffer", 1, (void*) tmgc_tmg_window_to_buffer },
+  { "window->file", 1, (void*) tmgc_tmg_window_2file },
+  { "window-set-buffer", 2, (void*) tmgc_tmg_window_set_buffer },
+  { "window-focus", 1, (void*) tmgc_tmg_window_focus },
+  { "switch-to-window", 1, (void*) tmgc_tmg_switch_to_window },
+  { "new-buffer", 0, (void*) tmgc_tmg_new_buffer },
+  { "open-buffer-in-window", 3, (void*) tmgc_tmg_open_buffer_in_window },
+  { "open-window", 0, (void*) tmgc_tmg_open_window },
+  { "open-window-geometry", 1, (void*) tmgc_tmg_open_window_geometry },
+  { "clone-window", 0, (void*) tmgc_tmg_clone_window },
+  { "cpp-buffer-close", 1, (void*) tmgc_tmg_cpp_buffer_close },
+  { "kill-window", 1, (void*) tmgc_tmg_kill_window },
+  { "kill-current-window-and-buffer", 0, (void*) tmgc_tmg_kill_current_window_and_buffer },
+  { "project-attach", 1, (void*) tmgc_tmg_project_attach },
+  { "project-detach", 0, (void*) tmgc_tmg_project_detach },
+  { "project-attached?", 0, (void*) tmgc_tmg_project_attachedP },
+  { "project-get", 0, (void*) tmgc_tmg_project_get },
+  { "alt-window-handle", 0, (void*) tmgc_tmg_alt_window_handle },
+  { "alt-window-create-quit", 4, (void*) tmgc_tmg_alt_window_create_quit },
+  { "alt-window-create-plain", 3, (void*) tmgc_tmg_alt_window_create_plain },
+  { "alt-window-create-popup", 3, (void*) tmgc_tmg_alt_window_create_popup },
+  { "alt-window-create-tooltip", 3, (void*) tmgc_tmg_alt_window_create_tooltip },
+  { "alt-window-delete", 1, (void*) tmgc_tmg_alt_window_delete },
+  { "alt-window-show", 1, (void*) tmgc_tmg_alt_window_show },
+  { "alt-window-hide", 1, (void*) tmgc_tmg_alt_window_hide },
+  { "alt-window-set-on-top", 2, (void*) tmgc_tmg_alt_window_set_on_top },
+  { "font-debug-info", 1, (void*) tmgc_tmg_font_debug_info },
+  { "font-debug-info-of", 2, (void*) tmgc_tmg_font_debug_info_of },
+  { "font-debug-report", 0, (void*) tmgc_tmg_font_debug_report },
+  { "alt-window-get-size", 1, (void*) tmgc_tmg_alt_window_get_size },
+  { "alt-window-set-size", 3, (void*) tmgc_tmg_alt_window_set_size },
+  { "alt-window-get-position", 1, (void*) tmgc_tmg_alt_window_get_position },
+  { "alt-window-set-position", 3, (void*) tmgc_tmg_alt_window_set_position },
+  { "alt-window-search", 1, (void*) tmgc_tmg_alt_window_search },
+  { "embedded-opening", 0, (void*) tmgc_tmg_embedded_opening },
+  { "embedded-opening-set", 1, (void*) tmgc_tmg_embedded_opening_set },
+  { "embedded-tool-opening", 1, (void*) tmgc_tmg_embedded_tool_opening },
+  { "embedded-opening-abort", 1, (void*) tmgc_tmg_embedded_opening_abort },
+  { "supports-bibtex?", 0, (void*) tmgc_tmg_supports_bibtexP },
+  { "bibtex-run", 4, (void*) tmgc_tmg_bibtex_run },
+  { "bib-add-period", 1, (void*) tmgc_tmg_bib_add_period },
+  { "bib-locase-first", 1, (void*) tmgc_tmg_bib_locase_first },
+  { "bib-upcase-first", 1, (void*) tmgc_tmg_bib_upcase_first },
+  { "bib-locase", 1, (void*) tmgc_tmg_bib_locase },
+  { "bib-upcase", 1, (void*) tmgc_tmg_bib_upcase },
+  { "bib-default-preserve-case", 1, (void*) tmgc_tmg_bib_default_preserve_case },
+  { "bib-default-upcase-first", 1, (void*) tmgc_tmg_bib_default_upcase_first },
+  { "bib-purify", 1, (void*) tmgc_tmg_bib_purify },
+  { "bib-text-length", 1, (void*) tmgc_tmg_bib_text_length },
+  { "bib-field-pages", 1, (void*) tmgc_tmg_bib_field_pages },
+  { "bib-prefix", 2, (void*) tmgc_tmg_bib_prefix },
+  { "bib-empty?", 2, (void*) tmgc_tmg_bib_emptyP },
+  { "bib-field", 2, (void*) tmgc_tmg_bib_field },
+  { "bib-abbreviate", 3, (void*) tmgc_tmg_bib_abbreviate },
+  { "html-math-defs", 0, (void*) tmgc_tmg_html_math_defs },
+  { "extract-attachments", 1, (void*) tmgc_tmg_extract_attachments },
+  { "pdf-make-attachments", 3, (void*) tmgc_tmg_pdf_make_attachments },
+  { "pdf-get-linked-file-paths", 2, (void*) tmgc_tmg_pdf_get_linked_file_paths },
+  { "pdf-replace-linked-path", 2, (void*) tmgc_tmg_pdf_replace_linked_path },
+  { "pdf-get-attached-main-tm", 1, (void*) tmgc_tmg_pdf_get_attached_main_tm },
+  { "array-url-append", 2, (void*) tmgc_tmg_array_url_append },
+  { "root-tree", 0, (void*) tmgc_tmg_root_tree },
+  { "buffer-path", 0, (void*) tmgc_tmg_buffer_path },
+  { "buffer-tree", 0, (void*) tmgc_tmg_buffer_tree },
+  { "paragraph-tree", 0, (void*) tmgc_tmg_paragraph_tree },
+  { "cursor-path", 0, (void*) tmgc_tmg_cursor_path },
+  { "cursor-path*", 0, (void*) tmgc_tmg_cursor_path_dot },
+  { "selection-tree", 0, (void*) tmgc_tmg_selection_tree },
+  { "path-exists?", 1, (void*) tmgc_tmg_path_existsP },
+  { "cpp-path->tree", 1, (void*) tmgc_tmg_cpp_path_2tree },
+  { "path-correct-old", 1, (void*) tmgc_tmg_path_correct_old },
+  { "path-insert-with", 3, (void*) tmgc_tmg_path_insert_with },
+  { "path-remove-with", 2, (void*) tmgc_tmg_path_remove_with },
+  { "position-new-path", 1, (void*) tmgc_tmg_position_new_path },
+  { "position-delete", 1, (void*) tmgc_tmg_position_delete },
+  { "position-set", 2, (void*) tmgc_tmg_position_set },
+  { "position-get", 1, (void*) tmgc_tmg_position_get },
+  { "inside?", 1, (void*) tmgc_tmg_insideP },
+  { "cpp-insert", 1, (void*) tmgc_tmg_cpp_insert },
+  { "cpp-insert-go-to", 2, (void*) tmgc_tmg_cpp_insert_go_to },
+  { "insert-raw-go-to", 2, (void*) tmgc_tmg_insert_raw_go_to },
+  { "insert-raw-return", 0, (void*) tmgc_tmg_insert_raw_return },
+  { "remove-text", 1, (void*) tmgc_tmg_remove_text },
+  { "remove-structure", 1, (void*) tmgc_tmg_remove_structure },
+  { "remove-structure-upwards", 0, (void*) tmgc_tmg_remove_structure_upwards },
+  { "cpp-make", 1, (void*) tmgc_tmg_cpp_make },
+  { "cpp-make-arity", 2, (void*) tmgc_tmg_cpp_make_arity },
+  { "activate", 0, (void*) tmgc_tmg_activate },
+  { "insert-argument", 1, (void*) tmgc_tmg_insert_argument },
+  { "remove-argument", 1, (void*) tmgc_tmg_remove_argument },
+  { "insert-argument-at", 2, (void*) tmgc_tmg_insert_argument_at },
+  { "remove-argument-at", 2, (void*) tmgc_tmg_remove_argument_at },
+  { "cpp-make-with", 2, (void*) tmgc_tmg_cpp_make_with },
+  { "make-mod-active", 1, (void*) tmgc_tmg_make_mod_active },
+  { "make-style-with", 2, (void*) tmgc_tmg_make_style_with },
+  { "cpp-make-hybrid", 0, (void*) tmgc_tmg_cpp_make_hybrid },
+  { "activate-latex", 0, (void*) tmgc_tmg_activate_latex },
+  { "activate-hybrid", 1, (void*) tmgc_tmg_activate_hybrid },
+  { "activate-symbol", 0, (void*) tmgc_tmg_activate_symbol },
+  { "make-return-before", 0, (void*) tmgc_tmg_make_return_before },
+  { "make-return-after", 0, (void*) tmgc_tmg_make_return_after },
+  { "can-insert-at?", 2, (void*) tmgc_tmg_can_insert_atP },
+  { "temp-proof-fix", 0, (void*) tmgc_tmg_temp_proof_fix },
+  { "get-full-env", 0, (void*) tmgc_tmg_get_full_env },
+  { "get-all-inits", 0, (void*) tmgc_tmg_get_all_inits },
+  { "init-default-one", 1, (void*) tmgc_tmg_init_default_one },
+  { "init-env", 2, (void*) tmgc_tmg_init_env },
+  { "init-env-tree", 2, (void*) tmgc_tmg_init_env_tree },
+  { "init-style", 1, (void*) tmgc_tmg_init_style },
+  { "get-style-tree", 0, (void*) tmgc_tmg_get_style_tree },
+  { "set-style-tree", 1, (void*) tmgc_tmg_set_style_tree },
+  { "get-env", 1, (void*) tmgc_tmg_get_env },
+  { "get-env-tree", 1, (void*) tmgc_tmg_get_env_tree },
+  { "get-env-tree-at", 2, (void*) tmgc_tmg_get_env_tree_at },
+  { "get-init", 1, (void*) tmgc_tmg_get_init },
+  { "get-init-tree", 1, (void*) tmgc_tmg_get_init_tree },
+  { "context-has?", 1, (void*) tmgc_tmg_context_hasP },
+  { "style-has?", 1, (void*) tmgc_tmg_style_hasP },
+  { "init-has?", 1, (void*) tmgc_tmg_init_hasP },
+  { "get-page-count", 0, (void*) tmgc_tmg_get_page_count },
+  { "get-page-width", 1, (void*) tmgc_tmg_get_page_width },
+  { "get-pages-width", 1, (void*) tmgc_tmg_get_pages_width },
+  { "get-page-height", 1, (void*) tmgc_tmg_get_page_height },
+  { "get-page-overflow", 0, (void*) tmgc_tmg_get_page_overflow },
+  { "get-total-width", 1, (void*) tmgc_tmg_get_total_width },
+  { "get-total-height", 1, (void*) tmgc_tmg_get_total_height },
+  { "get-reference", 1, (void*) tmgc_tmg_get_reference },
+  { "set-reference", 2, (void*) tmgc_tmg_set_reference },
+  { "reset-reference", 1, (void*) tmgc_tmg_reset_reference },
+  { "find-references", 1, (void*) tmgc_tmg_find_references },
+  { "list-references", 0, (void*) tmgc_tmg_list_references },
+  { "list-references*", 1, (void*) tmgc_tmg_list_references_dot },
+  { "get-auxiliary", 1, (void*) tmgc_tmg_get_auxiliary },
+  { "set-auxiliary", 2, (void*) tmgc_tmg_set_auxiliary },
+  { "reset-auxiliary", 1, (void*) tmgc_tmg_reset_auxiliary },
+  { "list-auxiliaries", 0, (void*) tmgc_tmg_list_auxiliaries },
+  { "list-auxiliaries*", 1, (void*) tmgc_tmg_list_auxiliaries_dot },
+  { "get-attachment", 1, (void*) tmgc_tmg_get_attachment },
+  { "set-attachment", 2, (void*) tmgc_tmg_set_attachment },
+  { "reset-attachment", 1, (void*) tmgc_tmg_reset_attachment },
+  { "list-attachments", 0, (void*) tmgc_tmg_list_attachments },
+  { "list-attachments*", 1, (void*) tmgc_tmg_list_attachments_dot },
+  { "make-htab", 1, (void*) tmgc_tmg_make_htab },
+  { "make-space", 1, (void*) tmgc_tmg_make_space },
+  { "make-var-space", 3, (void*) tmgc_tmg_make_var_space },
+  { "make-hspace", 1, (void*) tmgc_tmg_make_hspace },
+  { "make-var-hspace", 3, (void*) tmgc_tmg_make_var_hspace },
+  { "make-vspace-before", 1, (void*) tmgc_tmg_make_vspace_before },
+  { "make-var-vspace-before", 3, (void*) tmgc_tmg_make_var_vspace_before },
+  { "make-vspace-after", 1, (void*) tmgc_tmg_make_vspace_after },
+  { "make-var-vspace-after", 3, (void*) tmgc_tmg_make_var_vspace_after },
+  { "make-image", 6, (void*) tmgc_tmg_make_image },
+  { "length-decode", 1, (void*) tmgc_tmg_length_decode },
+  { "length-add", 2, (void*) tmgc_tmg_length_add },
+  { "length-sub", 2, (void*) tmgc_tmg_length_sub },
+  { "length-max", 2, (void*) tmgc_tmg_length_max },
+  { "length-min", 2, (void*) tmgc_tmg_length_min },
+  { "length-mult", 2, (void*) tmgc_tmg_length_mult },
+  { "length?", 1, (void*) tmgc_tmg_lengthP },
+  { "length-divide", 2, (void*) tmgc_tmg_length_divide },
+  { "cpp-make-rigid", 0, (void*) tmgc_tmg_cpp_make_rigid },
+  { "cpp-make-lprime", 1, (void*) tmgc_tmg_cpp_make_lprime },
+  { "cpp-make-rprime", 1, (void*) tmgc_tmg_cpp_make_rprime },
+  { "cpp-make-below", 0, (void*) tmgc_tmg_cpp_make_below },
+  { "cpp-make-above", 0, (void*) tmgc_tmg_cpp_make_above },
+  { "cpp-make-script", 2, (void*) tmgc_tmg_cpp_make_script },
+  { "cpp-make-fraction", 0, (void*) tmgc_tmg_cpp_make_fraction },
+  { "cpp-make-sqrt", 0, (void*) tmgc_tmg_cpp_make_sqrt },
+  { "cpp-make-wide", 1, (void*) tmgc_tmg_cpp_make_wide },
+  { "cpp-make-wide-under", 1, (void*) tmgc_tmg_cpp_make_wide_under },
+  { "cpp-make-var-sqrt", 0, (void*) tmgc_tmg_cpp_make_var_sqrt },
+  { "cpp-make-neg", 0, (void*) tmgc_tmg_cpp_make_neg },
+  { "cpp-make-tree", 0, (void*) tmgc_tmg_cpp_make_tree },
+  { "make-subtable", 0, (void*) tmgc_tmg_make_subtable },
+  { "table-deactivate", 0, (void*) tmgc_tmg_table_deactivate },
+  { "table-extract-format", 0, (void*) tmgc_tmg_table_extract_format },
+  { "table-insert-row", 1, (void*) tmgc_tmg_table_insert_row },
+  { "table-insert-column", 1, (void*) tmgc_tmg_table_insert_column },
+  { "table-remove-row", 1, (void*) tmgc_tmg_table_remove_row },
+  { "table-remove-column", 1, (void*) tmgc_tmg_table_remove_column },
+  { "table-nr-rows", 0, (void*) tmgc_tmg_table_nr_rows },
+  { "table-nr-columns", 0, (void*) tmgc_tmg_table_nr_columns },
+  { "table-get-extents", 0, (void*) tmgc_tmg_table_get_extents },
+  { "table-set-extents", 2, (void*) tmgc_tmg_table_set_extents },
+  { "table-which-row", 0, (void*) tmgc_tmg_table_which_row },
+  { "table-which-column", 0, (void*) tmgc_tmg_table_which_column },
+  { "table-which-cells", 0, (void*) tmgc_tmg_table_which_cells },
+  { "table-cell-path", 2, (void*) tmgc_tmg_table_cell_path },
+  { "table-go-to", 2, (void*) tmgc_tmg_table_go_to },
+  { "table-set-format", 2, (void*) tmgc_tmg_table_set_format },
+  { "table-get-format-all", 0, (void*) tmgc_tmg_table_get_format_all },
+  { "table-get-format", 1, (void*) tmgc_tmg_table_get_format },
+  { "table-del-format", 1, (void*) tmgc_tmg_table_del_format },
+  { "table-row-decoration", 1, (void*) tmgc_tmg_table_row_decoration },
+  { "table-column-decoration", 1, (void*) tmgc_tmg_table_column_decoration },
+  { "table-format-center", 0, (void*) tmgc_tmg_table_format_center },
+  { "table-correct-block-content", 0, (void*) tmgc_tmg_table_correct_block_content },
+  { "set-cell-mode", 1, (void*) tmgc_tmg_set_cell_mode },
+  { "get-cell-mode", 0, (void*) tmgc_tmg_get_cell_mode },
+  { "cell-set-format", 2, (void*) tmgc_tmg_cell_set_format },
+  { "cell-get-format", 1, (void*) tmgc_tmg_cell_get_format },
+  { "cell-del-format", 1, (void*) tmgc_tmg_cell_del_format },
+  { "table-test", 0, (void*) tmgc_tmg_table_test },
+  { "key-press", 1, (void*) tmgc_tmg_key_press },
+  { "raw-emulate-keyboard", 1, (void*) tmgc_tmg_raw_emulate_keyboard },
+  { "complete-try?", 0, (void*) tmgc_tmg_complete_tryP },
+  { "get-input-mode", 0, (void*) tmgc_tmg_get_input_mode },
+  { "key-press-search", 1, (void*) tmgc_tmg_key_press_search },
+  { "key-press-replace", 1, (void*) tmgc_tmg_key_press_replace },
+  { "key-press-spell", 1, (void*) tmgc_tmg_key_press_spell },
+  { "key-press-complete", 1, (void*) tmgc_tmg_key_press_complete },
+  { "mouse-any", 6, (void*) tmgc_tmg_mouse_any },
+  { "get-mouse-position", 0, (void*) tmgc_tmg_get_mouse_position },
+  { "xy->path", 2, (void*) tmgc_tmg_xy_2path },
+  { "set-mouse-pointer", 2, (void*) tmgc_tmg_set_mouse_pointer },
+  { "set-predef-mouse-pointer", 1, (void*) tmgc_tmg_set_predef_mouse_pointer },
+  { "go-to-path", 1, (void*) tmgc_tmg_go_to_path },
+  { "go-left", 0, (void*) tmgc_tmg_go_left },
+  { "go-right", 0, (void*) tmgc_tmg_go_right },
+  { "go-up", 0, (void*) tmgc_tmg_go_up },
+  { "go-down", 0, (void*) tmgc_tmg_go_down },
+  { "go-start", 0, (void*) tmgc_tmg_go_start },
+  { "go-end", 0, (void*) tmgc_tmg_go_end },
+  { "go-start-of", 1, (void*) tmgc_tmg_go_start_of },
+  { "go-end-of", 1, (void*) tmgc_tmg_go_end_of },
+  { "go-start-with", 2, (void*) tmgc_tmg_go_start_with },
+  { "go-end-with", 2, (void*) tmgc_tmg_go_end_with },
+  { "go-start-line", 0, (void*) tmgc_tmg_go_start_line },
+  { "go-end-line", 0, (void*) tmgc_tmg_go_end_line },
+  { "go-page-up", 0, (void*) tmgc_tmg_go_page_up },
+  { "go-page-down", 0, (void*) tmgc_tmg_go_page_down },
+  { "go-start-paragraph", 0, (void*) tmgc_tmg_go_start_paragraph },
+  { "go-end-paragraph", 0, (void*) tmgc_tmg_go_end_paragraph },
+  { "label->path", 1, (void*) tmgc_tmg_label_2path },
+  { "go-to-label", 1, (void*) tmgc_tmg_go_to_label },
+  { "cursor-accessible?", 0, (void*) tmgc_tmg_cursor_accessibleP },
+  { "cursor-show-if-hidden", 0, (void*) tmgc_tmg_cursor_show_if_hidden },
+  { "select-all", 0, (void*) tmgc_tmg_select_all },
+  { "select-line", 0, (void*) tmgc_tmg_select_line },
+  { "select-from-cursor", 0, (void*) tmgc_tmg_select_from_cursor },
+  { "select-from-cursor-if-active", 0, (void*) tmgc_tmg_select_from_cursor_if_active },
+  { "select-from-keyboard", 1, (void*) tmgc_tmg_select_from_keyboard },
+  { "select-from-shift-keyboard", 0, (void*) tmgc_tmg_select_from_shift_keyboard },
+  { "select-enlarge", 0, (void*) tmgc_tmg_select_enlarge },
+  { "select-enlarge-environmental", 0, (void*) tmgc_tmg_select_enlarge_environmental },
+  { "selection-active-any?", 0, (void*) tmgc_tmg_selection_active_anyP },
+  { "selection-active-normal?", 0, (void*) tmgc_tmg_selection_active_normalP },
+  { "selection-active-table?", 0, (void*) tmgc_tmg_selection_active_tableP },
+  { "selection-active-small?", 0, (void*) tmgc_tmg_selection_active_smallP },
+  { "selection-active-enlarging?", 0, (void*) tmgc_tmg_selection_active_enlargingP },
+  { "selection-set-start", 0, (void*) tmgc_tmg_selection_set_start },
+  { "selection-set-end", 0, (void*) tmgc_tmg_selection_set_end },
+  { "selection-get-start", 0, (void*) tmgc_tmg_selection_get_start },
+  { "selection-get-end", 0, (void*) tmgc_tmg_selection_get_end },
+  { "selection-get-start*", 0, (void*) tmgc_tmg_selection_get_start_dot },
+  { "selection-get-end*", 0, (void*) tmgc_tmg_selection_get_end_dot },
+  { "selection-path", 0, (void*) tmgc_tmg_selection_path },
+  { "selection-set", 2, (void*) tmgc_tmg_selection_set },
+  { "selection-set-range-set", 1, (void*) tmgc_tmg_selection_set_range_set },
+  { "clipboard-set", 2, (void*) tmgc_tmg_clipboard_set },
+  { "clipboard-get", 1, (void*) tmgc_tmg_clipboard_get },
+  { "cpp-clipboard-copy", 1, (void*) tmgc_tmg_cpp_clipboard_copy },
+  { "cpp-clipboard-cut", 1, (void*) tmgc_tmg_cpp_clipboard_cut },
+  { "clipboard-cut-at", 1, (void*) tmgc_tmg_clipboard_cut_at },
+  { "clipboard-cut-between", 2, (void*) tmgc_tmg_clipboard_cut_between },
+  { "cpp-clipboard-paste", 1, (void*) tmgc_tmg_cpp_clipboard_paste },
+  { "selection-move", 0, (void*) tmgc_tmg_selection_move },
+  { "clipboard-clear", 1, (void*) tmgc_tmg_clipboard_clear },
+  { "selection-cancel", 0, (void*) tmgc_tmg_selection_cancel },
+  { "clipboard-set-import", 1, (void*) tmgc_tmg_clipboard_set_import },
+  { "clipboard-set-export", 1, (void*) tmgc_tmg_clipboard_set_export },
+  { "clipboard-get-import", 0, (void*) tmgc_tmg_clipboard_get_import },
+  { "clipboard-get-export", 0, (void*) tmgc_tmg_clipboard_get_export },
+  { "set-manual-focus-path", 1, (void*) tmgc_tmg_set_manual_focus_path },
+  { "get-manual-focus-path", 0, (void*) tmgc_tmg_get_manual_focus_path },
+  { "get-focus-path", 0, (void*) tmgc_tmg_get_focus_path },
+  { "set-alt-selection", 2, (void*) tmgc_tmg_set_alt_selection },
+  { "get-alt-selection", 1, (void*) tmgc_tmg_get_alt_selection },
+  { "cancel-alt-selection", 1, (void*) tmgc_tmg_cancel_alt_selection },
+  { "cancel-alt-selections", 0, (void*) tmgc_tmg_cancel_alt_selections },
+  { "set-user-cursor", 4, (void*) tmgc_tmg_set_user_cursor },
+  { "cancel-user-cursor", 1, (void*) tmgc_tmg_cancel_user_cursor },
+  { "cancel-user-cursors", 0, (void*) tmgc_tmg_cancel_user_cursors },
+  { "clear-undo-history", 0, (void*) tmgc_tmg_clear_undo_history },
+  { "commit-changes", 0, (void*) tmgc_tmg_commit_changes },
+  { "start-slave", 1, (void*) tmgc_tmg_start_slave },
+  { "mark-start", 1, (void*) tmgc_tmg_mark_start },
+  { "mark-end", 1, (void*) tmgc_tmg_mark_end },
+  { "mark-cancel", 1, (void*) tmgc_tmg_mark_cancel },
+  { "remove-undo-mark", 0, (void*) tmgc_tmg_remove_undo_mark },
+  { "add-undo-mark", 0, (void*) tmgc_tmg_add_undo_mark },
+  { "unredoable-undo", 0, (void*) tmgc_tmg_unredoable_undo },
+  { "undo-possibilities", 0, (void*) tmgc_tmg_undo_possibilities },
+  { "undo", 1, (void*) tmgc_tmg_undo },
+  { "redo-possibilities", 0, (void*) tmgc_tmg_redo_possibilities },
+  { "redo", 1, (void*) tmgc_tmg_redo },
+  { "show-history", 0, (void*) tmgc_tmg_show_history },
+  { "archive-state", 0, (void*) tmgc_tmg_archive_state },
+  { "start-editing", 0, (void*) tmgc_tmg_start_editing },
+  { "end-editing", 0, (void*) tmgc_tmg_end_editing },
+  { "cancel-editing", 0, (void*) tmgc_tmg_cancel_editing },
+  { "in-graphics?", 0, (void*) tmgc_tmg_in_graphicsP },
+  { "get-graphical-x", 0, (void*) tmgc_tmg_get_graphical_x },
+  { "get-graphical-y", 0, (void*) tmgc_tmg_get_graphical_y },
+  { "get-graphical-pixel", 0, (void*) tmgc_tmg_get_graphical_pixel },
+  { "get-graphical-object", 0, (void*) tmgc_tmg_get_graphical_object },
+  { "set-graphical-object", 1, (void*) tmgc_tmg_set_graphical_object },
+  { "invalidate-graphical-object", 0, (void*) tmgc_tmg_invalidate_graphical_object },
+  { "graphical-select", 2, (void*) tmgc_tmg_graphical_select },
+  { "graphical-select-area", 4, (void*) tmgc_tmg_graphical_select_area },
+  { "in-normal-mode?", 0, (void*) tmgc_tmg_in_normal_modeP },
+  { "in-search-mode?", 0, (void*) tmgc_tmg_in_search_modeP },
+  { "in-replace-mode?", 0, (void*) tmgc_tmg_in_replace_modeP },
+  { "in-spell-mode?", 0, (void*) tmgc_tmg_in_spell_modeP },
+  { "search-start", 1, (void*) tmgc_tmg_search_start },
+  { "search-button-next", 0, (void*) tmgc_tmg_search_button_next },
+  { "replace-start", 3, (void*) tmgc_tmg_replace_start },
+  { "spell-start", 0, (void*) tmgc_tmg_spell_start },
+  { "spell-replace", 1, (void*) tmgc_tmg_spell_replace },
+  { "session-complete-command", 1, (void*) tmgc_tmg_session_complete_command },
+  { "custom-complete", 1, (void*) tmgc_tmg_custom_complete },
+  { "keyboard-focus-on", 1, (void*) tmgc_tmg_keyboard_focus_on },
+  { "broadcast-message", 1, (void*) tmgc_tmg_broadcast_message },
+  { "view-set-property", 2, (void*) tmgc_tmg_view_set_property },
+  { "view-get-property", 1, (void*) tmgc_tmg_view_get_property },
+  { "get-window-width", 0, (void*) tmgc_tmg_get_window_width },
+  { "get-window-height", 0, (void*) tmgc_tmg_get_window_height },
+  { "get-window-x", 0, (void*) tmgc_tmg_get_window_x },
+  { "get-window-y", 0, (void*) tmgc_tmg_get_window_y },
+  { "get-canvas-x", 0, (void*) tmgc_tmg_get_canvas_x },
+  { "get-canvas-y", 0, (void*) tmgc_tmg_get_canvas_y },
+  { "get-scroll-x", 0, (void*) tmgc_tmg_get_scroll_x },
+  { "get-scroll-y", 0, (void*) tmgc_tmg_get_scroll_y },
+  { "set-scroll", 2, (void*) tmgc_tmg_set_scroll },
+  { "get-cursor-x", 0, (void*) tmgc_tmg_get_cursor_x },
+  { "get-cursor-y", 0, (void*) tmgc_tmg_get_cursor_y },
+  { "clear-buffer", 0, (void*) tmgc_tmg_clear_buffer },
+  { "tex-buffer", 0, (void*) tmgc_tmg_tex_buffer },
+  { "clear-local-info", 0, (void*) tmgc_tmg_clear_local_info },
+  { "refresh-window", 0, (void*) tmgc_tmg_refresh_window },
+  { "update-forced", 0, (void*) tmgc_tmg_update_forced },
+  { "apply-changes", 0, (void*) tmgc_tmg_apply_changes },
+  { "update-path", 1, (void*) tmgc_tmg_update_path },
+  { "update-current-buffer", 0, (void*) tmgc_tmg_update_current_buffer },
+  { "update-current-buffer-keep", 0, (void*) tmgc_tmg_update_current_buffer_keep },
+  { "renumber-auto-labels", 0, (void*) tmgc_tmg_renumber_auto_labels },
+  { "update-players", 2, (void*) tmgc_tmg_update_players },
+  { "generate-all-aux", 0, (void*) tmgc_tmg_generate_all_aux },
+  { "generate-aux", 1, (void*) tmgc_tmg_generate_aux },
+  { "notify-page-change", 0, (void*) tmgc_tmg_notify_page_change },
+  { "notify-change", 1, (void*) tmgc_tmg_notify_change },
+  { "notified-change?", 1, (void*) tmgc_tmg_notified_changeP },
+  { "get-metadata", 1, (void*) tmgc_tmg_get_metadata },
+  { "cpp-nr-pages", 0, (void*) tmgc_tmg_cpp_nr_pages },
+  { "print-to-file", 1, (void*) tmgc_tmg_print_to_file },
+  { "print-pages-to-file", 3, (void*) tmgc_tmg_print_pages_to_file },
+  { "print", 0, (void*) tmgc_tmg_print },
+  { "print-pages", 2, (void*) tmgc_tmg_print_pages },
+  { "print-snippet", 3, (void*) tmgc_tmg_print_snippet },
+  { "print-snippet-in", 3, (void*) tmgc_tmg_print_snippet_in },
+  { "html-math-snippet", 3, (void*) tmgc_tmg_html_math_snippet },
+  { "html-snippet-id", 2, (void*) tmgc_tmg_html_snippet_id },
+  { "html-snippet-last", 0, (void*) tmgc_tmg_html_snippet_last },
+  { "graphics-file-to-clipboard", 1, (void*) tmgc_tmg_graphics_file_to_clipboard },
+  { "export-postscript", 1, (void*) tmgc_tmg_export_postscript },
+  { "export-pages-postscript", 3, (void*) tmgc_tmg_export_pages_postscript },
+  { "footer-eval", 1, (void*) tmgc_tmg_footer_eval },
+  { "texmacs-exec", 1, (void*) tmgc_tmg_texmacs_exec },
+  { "texmacs-exec*", 1, (void*) tmgc_tmg_texmacs_exec_dot },
+  { "texmacs-expand", 1, (void*) tmgc_tmg_texmacs_expand },
+  { "verbatim-expand", 1, (void*) tmgc_tmg_verbatim_expand },
+  { "latex-expand", 1, (void*) tmgc_tmg_latex_expand },
+  { "html-expand", 1, (void*) tmgc_tmg_html_expand },
+  { "markdown-expand", 1, (void*) tmgc_tmg_markdown_expand },
+  { "office-expand", 1, (void*) tmgc_tmg_office_expand },
+  { "animate-checkout", 1, (void*) tmgc_tmg_animate_checkout },
+  { "animate-commit", 1, (void*) tmgc_tmg_animate_commit },
+  { "idle-time", 0, (void*) tmgc_tmg_idle_time },
+  { "change-time", 0, (void*) tmgc_tmg_change_time },
+  { "menu-before-action", 0, (void*) tmgc_tmg_menu_before_action },
+  { "menu-after-action", 0, (void*) tmgc_tmg_menu_after_action },
+  { "update-menus", 0, (void*) tmgc_tmg_update_menus },
+  { "show-tree", 0, (void*) tmgc_tmg_show_tree },
+  { "show-box", 0, (void*) tmgc_tmg_show_box },
+  { "show-env", 0, (void*) tmgc_tmg_show_env },
+  { "show-path", 0, (void*) tmgc_tmg_show_path },
+  { "show-cursor", 0, (void*) tmgc_tmg_show_cursor },
+  { "show-selection", 0, (void*) tmgc_tmg_show_selection },
+  { "selection-rectangles", 0, (void*) tmgc_tmg_selection_rectangles },
+  { "show-meminfo", 0, (void*) tmgc_tmg_show_meminfo },
+  { "edit-special", 0, (void*) tmgc_tmg_edit_special },
+  { "edit-test", 0, (void*) tmgc_tmg_edit_test },
+  { "insert-kbd-wildcard", 5, (void*) tmgc_tmg_insert_kbd_wildcard },
+  { "set-variant-keys", 2, (void*) tmgc_tmg_set_variant_keys },
+  { "kbd-pre-rewrite", 1, (void*) tmgc_tmg_kbd_pre_rewrite },
+  { "kbd-post-rewrite", 2, (void*) tmgc_tmg_kbd_post_rewrite },
+  { "kbd-system-rewrite", 1, (void*) tmgc_tmg_kbd_system_rewrite },
+  { "set-font-rules", 1, (void*) tmgc_tmg_set_font_rules },
+  { "window-get-serial", 0, (void*) tmgc_tmg_window_get_serial },
+  { "window-set-property", 2, (void*) tmgc_tmg_window_set_property },
+  { "window-get-property", 1, (void*) tmgc_tmg_window_get_property },
+  { "show-header", 1, (void*) tmgc_tmg_show_header },
+  { "show-icon-bar", 2, (void*) tmgc_tmg_show_icon_bar },
+  { "show-side-tools", 2, (void*) tmgc_tmg_show_side_tools },
+  { "show-bottom-tools", 2, (void*) tmgc_tmg_show_bottom_tools },
+  { "show-footer", 1, (void*) tmgc_tmg_show_footer },
+  { "visible-header?", 0, (void*) tmgc_tmg_visible_headerP },
+  { "visible-icon-bar?", 1, (void*) tmgc_tmg_visible_icon_barP },
+  { "visible-side-tools?", 1, (void*) tmgc_tmg_visible_side_toolsP },
+  { "visible-bottom-tools?", 1, (void*) tmgc_tmg_visible_bottom_toolsP },
+  { "visible-footer?", 0, (void*) tmgc_tmg_visible_footerP },
+  { "full-screen-mode", 2, (void*) tmgc_tmg_full_screen_mode },
+  { "full-screen?", 0, (void*) tmgc_tmg_full_screenP },
+  { "full-screen-edit?", 0, (void*) tmgc_tmg_full_screen_editP },
+  { "set-window-zoom-factor", 1, (void*) tmgc_tmg_set_window_zoom_factor },
+  { "get-window-zoom-factor", 0, (void*) tmgc_tmg_get_window_zoom_factor },
+  { "shell", 1, (void*) tmgc_tmg_shell },
+  { "dialogue-end", 0, (void*) tmgc_tmg_dialogue_end },
+  { "cpp-choose-file", 5, (void*) tmgc_tmg_cpp_choose_file },
+  { "tm-interactive", 2, (void*) tmgc_tmg_tm_interactive },
+  { "cpp-style-clear-cache", 0, (void*) tmgc_tmg_cpp_style_clear_cache },
+  { "set-script-status", 1, (void*) tmgc_tmg_set_script_status },
+  { "set-printing-command", 1, (void*) tmgc_tmg_set_printing_command },
+  { "set-printer-paper-type", 1, (void*) tmgc_tmg_set_printer_paper_type },
+  { "get-printer-paper-type", 0, (void*) tmgc_tmg_get_printer_paper_type },
+  { "set-printer-dpi", 1, (void*) tmgc_tmg_set_printer_dpi },
+  { "set-default-zoom-factor", 1, (void*) tmgc_tmg_set_default_zoom_factor },
+  { "get-default-zoom-factor", 0, (void*) tmgc_tmg_get_default_zoom_factor },
+  { "inclusions-gc", 0, (void*) tmgc_tmg_inclusions_gc },
+  { "update-all-path", 1, (void*) tmgc_tmg_update_all_path },
+  { "update-all-buffers", 0, (void*) tmgc_tmg_update_all_buffers },
+  { "update-picture-buffers", 0, (void*) tmgc_tmg_update_picture_buffers },
+  { "set-message", 2, (void*) tmgc_tmg_set_message },
+  { "set-message-temp", 3, (void*) tmgc_tmg_set_message_temp },
+  { "recall-message", 0, (void*) tmgc_tmg_recall_message },
+  { "yes?", 1, (void*) tmgc_tmg_yesP },
+  { "quit-TeXmacs", 0, (void*) tmgc_tmg_quit_TeXmacs },
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-language-new", 1, (void*) tmgc_tmg_tree_sitter_language_new },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-language-load", 1, (void*) tmgc_tmg_tree_sitter_language_load },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-parse-sexp", 2, (void*) tmgc_tmg_tree_sitter_parse_sexp },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-query-new", 2, (void*) tmgc_tmg_tree_sitter_query_new },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-query-capture-names", 1, (void*) tmgc_tmg_tree_sitter_query_capture_names },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-query-captures", 2, (void*) tmgc_tmg_tree_sitter_query_captures },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-sexp", 2, (void*) tmgc_tmg_syntax_region_sexp },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-node-at", 4, (void*) tmgc_tmg_syntax_region_node_at },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-node-range", 6, (void*) tmgc_tmg_syntax_region_node_range },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-errors", 2, (void*) tmgc_tmg_syntax_region_errors },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-last-nodes", 2, (void*) tmgc_tmg_syntax_region_last_nodes },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-captures", 3, (void*) tmgc_tmg_syntax_region_captures },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-statistics", 2, (void*) tmgc_tmg_syntax_region_statistics },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-full-parses", 0, (void*) tmgc_tmg_syntax_region_full_parses },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-forget", 1, (void*) tmgc_tmg_syntax_region_forget },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-indent", 5, (void*) tmgc_tmg_syntax_region_indent },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-errors-with", 5, (void*) tmgc_tmg_syntax_region_errors_with },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-node-move", 5, (void*) tmgc_tmg_syntax_region_node_move },
+#endif
+#ifdef USE_TREE_SITTER
+  { "syntax-region-node-info", 4, (void*) tmgc_tmg_syntax_region_node_info },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-set-highlighter", 3, (void*) tmgc_tmg_tree_sitter_set_highlighter },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-set-injections", 2, (void*) tmgc_tmg_tree_sitter_set_injections },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-set-injection-name", 2, (void*) tmgc_tmg_tree_sitter_set_injection_name },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-reset-highlights", 0, (void*) tmgc_tmg_tree_sitter_reset_highlights },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-fold-state", 1, (void*) tmgc_tmg_tree_sitter_fold_state },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-set-fold-state", 2, (void*) tmgc_tmg_tree_sitter_set_fold_state },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-pending-updates", 0, (void*) tmgc_tmg_tree_sitter_pending_updates },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-line-colors", 2, (void*) tmgc_tmg_tree_sitter_line_colors },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-line-tokens", 2, (void*) tmgc_tmg_tree_sitter_line_tokens },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-set-highlighting", 1, (void*) tmgc_tmg_tree_sitter_set_highlighting },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-wrap-language", 1, (void*) tmgc_tmg_tree_sitter_wrap_language },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-program-language", 1, (void*) tmgc_tmg_tree_sitter_program_language },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-set-scanner", 2, (void*) tmgc_tmg_tree_sitter_set_scanner },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-unpack", 2, (void*) tmgc_tmg_tree_sitter_unpack },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-lexer-lookahead", 0, (void*) tmgc_tmg_tree_sitter_lexer_lookahead },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-lexer-advance", 1, (void*) tmgc_tmg_tree_sitter_lexer_advance },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-lexer-mark-end", 0, (void*) tmgc_tmg_tree_sitter_lexer_mark_end },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-lexer-set-result", 1, (void*) tmgc_tmg_tree_sitter_lexer_set_result },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-lexer-column", 0, (void*) tmgc_tmg_tree_sitter_lexer_column },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-lexer-eof?", 0, (void*) tmgc_tmg_tree_sitter_lexer_eofP },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-lexer-advance-while", 2, (void*) tmgc_tmg_tree_sitter_lexer_advance_while },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-lexer-advance-until", 2, (void*) tmgc_tmg_tree_sitter_lexer_advance_until },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-lexer-skip-spaces", 2, (void*) tmgc_tmg_tree_sitter_lexer_skip_spaces },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-tables-start", 1, (void*) tmgc_tmg_tree_sitter_tables_start },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-tables-finish", 2, (void*) tmgc_tmg_tree_sitter_tables_finish },
+#endif
+#ifdef USE_TREE_SITTER
+  { "tree-sitter-tables-export", 2, (void*) tmgc_tmg_tree_sitter_tables_export },
+#endif
+#ifdef USE_LSP
+  { "lsp-start", 2, (void*) tmgc_tmg_lsp_start },
+#endif
+#ifdef USE_LSP
+  { "lsp-send", 2, (void*) tmgc_tmg_lsp_send },
+#endif
+#ifdef USE_LSP
+  { "lsp-listen", 2, (void*) tmgc_tmg_lsp_listen },
+#endif
+#ifdef USE_LSP
+  { "lsp-alive?", 1, (void*) tmgc_tmg_lsp_aliveP },
+#endif
+#ifdef USE_LSP
+  { "lsp-stop", 1, (void*) tmgc_tmg_lsp_stop },
+#endif
+#ifdef USE_LSP
+  { "lsp-document-text", 1, (void*) tmgc_tmg_lsp_document_text },
+#endif
+  { "tree?", 1, (void*) tmgc_treeP },
+  { "tm?", 1, (void*) tmgc_contentP },
+  { "observer?", 1, (void*) tmgc_observerP },
+  { "url?", 1, (void*) tmgc_urlP },
+  { "modification?", 1, (void*) tmgc_modificationP },
+  { "patch?", 1, (void*) tmgc_patchP },
+  { "blackbox?", 1, (void*) tmgc_blackboxP },
 };
 
 static const int tmg_entry_count=
   (int) (sizeof (tmg_entries) / sizeof (tmg_entries[0]));
 
-static_assert (sizeof (tmg_entries) / sizeof (tmg_entries[0]) <= 4096,
-               "Chez Scheme: glue foreign symbol table overflow");
-
 /* ---------------------------------------------------------------------------
  * Registration
  * ------------------------------------------------------------------------- */
 
+/* The routines for boot-chez.scm, which defines them while it is loaded:
+   a list of (name arity . address), the address of the shim, which
+   foreign-procedure takes in place of the name of a foreign symbol. */
+static tmscm
+tm_glue_table () {
+  tmscm l= Snil;
+  for (int i= tmg_entry_count - 1; i >= 0; i--)
+    l= Scons (Scons (Sstring_to_symbol (tmg_entries[i].name),
+                     Scons (Sfixnum (tmg_entries[i].arity),
+                            Sunsigned ((uptr) tmg_entries[i].fn))),
+              l);
+  return l;
+}
+
 static bool tmg_registered= false;
 
 /* Called from custom_init(), i.e. inside Sbuild_heap() before the boot files
-   are evaluated.  That placement is the point of this file: it is what makes
-   the glue visible to boot-chez.scm and to any secondary boot file loaded
-   during heap construction. */
+   are evaluated, so that boot-chez.scm -- and any secondary boot file loaded
+   during heap construction -- has the glue. */
 void
 initialize_glue_chez () {
   if (tmg_registered) return;
   tmg_registered= true;
-  for (int i= 0; i < tmg_entry_count; i++)
-    Sforeign_symbol (tmg_entries[i].name, tmg_entries[i].fn);
+  Sforeign_symbol ("tm_glue_table", (void*) tm_glue_table);
 }
 
 int

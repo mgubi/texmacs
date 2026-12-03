@@ -73,8 +73,15 @@ void QTMApplication::set_window_icon (string icon_path) {
   }
 }
 
+extern bool qt_exit_begun;
+
 bool QTMApplication::notify (QObject* receiver, QEvent* event)
 {
+  // once the process ends (qt_forget_deferred_deletes), nothing is deleted
+  // later: on Windows, the deferred deletes posted by the static destructors
+  // were delivered during the shutdown of the DLLs, and ~QWidget crashed
+  // (#776)
+  if (qt_exit_begun && event->type () == QEvent::DeferredDelete) return true;
   try {
     return QApplication::notify (receiver, event);
   }
@@ -98,7 +105,9 @@ void QTMApplication::notify_preference (string var) {
 }
 
 void qt_notify_preference (string var) {
-  QTMApplication* app= static_cast<QTMApplication*> (QApplication::instance ());
+  // under -headless, the application is a QCoreApplication, not a
+  // QTMApplication (#923)
+  QTMApplication* app= qobject_cast<QTMApplication*> (QCoreApplication::instance ());
   if (app) app->notify_preference (var);
 }
 
@@ -124,6 +133,12 @@ void QTMApplication::toggleOnScreenKeyboardVisibility() {
 ******************************************************************************/
 
 
+// The name of the server of a running TeXmacs, to which another one started
+// passes its files: Upsilon has its own, so that it runs beside a stock
+// TeXmacs, which used the same name (each removed the server of the other,
+// and the files went to the TeXmacs already running, whichever it was)
+static const char* local_server_name= "org.texmacs.upsilon.local";
+
 QTMLocalServer::QTMLocalServer (): QObject (NULL) {
   server= NULL;
   alive= false;
@@ -146,11 +161,11 @@ QTMLocalServer::QTMLocalServer (): QObject (NULL) {
   server= new QLocalServer (this);
   connect (server, &QLocalServer::newConnection, this,
 	   &QTMLocalServer::onNewConnection);
-  if (!QLocalServer::removeServer ("org.texmacs.local")) {
-    //qCritical () << "QTMLocalServer failed to grab org.texmacs.local";
+  if (!QLocalServer::removeServer (local_server_name)) {
+    //qCritical () << "QTMLocalServer failed to grab the local server";
     return;
   }      
-  if (!server->listen ("org.texmacs.local")) {
+  if (!server->listen (local_server_name)) {
     //qCritical () << "QTMLocalServer failed to start: "
     //             << server->errorString ();
     return;
@@ -242,7 +257,7 @@ QTMLocalServer::onClientDisconnected () {
 bool
 send_to_single_instance (string s) {
   QLocalSocket socket;
-  socket.connectToServer ("org.texmacs.local");
+  socket.connectToServer (local_server_name);
   if (!socket.waitForConnected (1000)) // 1s
     return false;
   string msg= (as_string (N (s)) * "\n") * s; // same as tm_link

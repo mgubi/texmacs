@@ -22,10 +22,12 @@ bool          ps_read_bbox (string buf, int& x1, int& y1, int& x2, int& y2 );
 void          set_imgbox_cache(tree t, int w,  int h, int xmin=0, int ymin=0);
 void          clear_imgbox_cache(tree t);
 void          clearall_imgbox_cache();
+unsigned long long imgbox_stamp ();
 string 	      ps_load (url image, bool conv=true);
 void          image_size (url image, int& w, int& h);
 void          pdf_image_size (url image, int& w, int& h);
 void          svg_image_size (url image, int& w, int& h);
+bool          native_pdf_to_svg (url pdf, url svg);
 void          image_to_eps (url image, url eps, int w_pt= 0, int h_pt= 0, int dpi= 0);
 void          image_to_pdf (url image, url eps, int w_pt= 0, int h_pt= 0, int dpi= 0,
                             bool placeholder= true);

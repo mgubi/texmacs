@@ -21,6 +21,7 @@
 #include "editor.hpp"
 #include "modification.hpp"
 #include "patch.hpp"
+#include "analyze.hpp"
 
 /******************************************************************************
 * The object representation class
@@ -428,7 +429,63 @@ object eval (string expr) {
 object eval (object expr) {
   return call ("tm-eval", expr); }
 object eval_secure (string expr) {
-  return eval ("(wrap-eval-secure " * expr * ")"); }
+  return call ("secure-eval", string_to_object (expr)); }
+
+// A name in a module or a plugin, as a document gives it: what it says is
+// put into Scheme which is evaluated, so it is checked to be a name and no
+// more (a document could otherwise run any code when it was typeset)
+static bool
+module_name_char (char c) {
+  return is_alpha (c) || is_digit (c) ||
+         c == '-' || c == '_' || c == '+' || c == '*' || c == '!' ||
+         c == '?' || c == '=';
+}
+
+static bool
+is_plugin_name (string s) {
+  if (N(s) == 0) return false;
+  for (int i= 0; i < N(s); i++)
+    if (!module_name_char (s[i])) return false;
+  return true;
+}
+
+// one or more modules, "(utils misc doxygen)" or "(a b) (c d)": lists of
+// names, not nested
+static bool
+is_module_list (string s) {
+  int i= 0, n= N(s), groups= 0;
+  while (true) {
+    while (i < n && s[i] == ' ') i++;
+    if (i == n) return groups > 0;
+    if (s[i] != '(') return false;
+    i++;
+    int names= 0;
+    while (true) {
+      while (i < n && s[i] == ' ') i++;
+      if (i < n && s[i] == ')') { i++; break; }
+      int start= i;
+      while (i < n && module_name_char (s[i])) i++;
+      if (i == start) return false;
+      names++;
+    }
+    if (names == 0) return false;
+    groups++;
+  }
+}
+
+// Loads the modules or initialises the plugin named by the argument of a
+// <use-module>; false, and nothing evaluated, for anything else
+bool
+use_module (string s) {
+  if (starts (s, "(")) {
+    if (is_module_list (s)) { eval ("(use-modules " * s * ")"); return true; }
+    std_error << "Not a module: " << s << "\n";
+  }
+  else if (is_plugin_name (s)) {
+    eval ("(plugin-initialize '" * s * ")"); return true; }
+  else if (s != "") std_error << "Not a plugin: " << s << "\n";
+  return false;
+}
 object eval_file (string name) {
   return tmscm_to_object (eval_scheme_file (name)); }
 bool exec_file (url u) {
@@ -436,7 +493,7 @@ bool exec_file (url u) {
   return tmscm_is_equal (object_to_tmscm (ret), TMSCM_UNSPECIFIED); }
 
 #if defined(USE_CHEZ)
-// tm-apply resolves a symbol by name, while eval compiles code on Chez
+// tm-call-0..4 resolve a symbol by name, while eval compiles code on Chez
 #define SCHEME_FUN(fun) symbol_to_tmscm (fun)
 #else
 #define SCHEME_FUN(fun) eval_scheme (fun)
@@ -523,7 +580,7 @@ get_preference (string var, string def) {
 * Delayed evaluation
 ******************************************************************************/
 
-#ifndef QTTEXMACS
+#if !defined(QTTEXMACS) && !defined(AQUATEXMACS)
 static array<object> delayed_queue;
 static array<time_t> start_queue;
 
@@ -568,7 +625,7 @@ clear_pending_commands () {
   delayed_queue= array<object> (0);
   start_queue  = array<time_t> (0);
 }
-#endif // QTTEXMACS
+#endif // !defined(QTTEXMACS) && !defined(AQUATEXMACS)
 
 /******************************************************************************
 * Protected evaluation

@@ -13,12 +13,21 @@
 #include "qt_utilities.hpp"
 #include "qt_gui.hpp"
 #include "QTMPipeLink.hpp"
+#include "tm_timer.hpp"
 #include <QByteArray>
+#include <QList>
 
 #ifdef OS_MINGW
 #include <windows.h>
 #elif !defined(OS_ANDROID)
-#include <wordexp.h>
+#include <unistd.h>
+#include <signal.h>
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#ifdef __linux__
+#include <dirent.h>
+#endif
 #endif
 
 static string
@@ -53,7 +62,12 @@ QTMPipeLink::~QTMPipeLink () {
 
 bool
 QTMPipeLink::launchCmd () {
-  if (state () != QProcess::NotRunning) killProcess (1000);
+  // what is left of a program stopped or ended before, which is still to
+  // be killed (reap_ending_pipe_links), is killed now: later, finishKill
+  // would wait for and kill the new program (#769)
+  if (kill_at != 0) finishKill ();
+  // (also what is left of the group of a program which has ended)
+  if (state () != QProcess::NotRunning || group > 0) killProcess (1000);
 
   QString raw = utf8_to_qstring(cmd);
   QString program;
@@ -76,23 +90,19 @@ QTMPipeLink::launchCmd () {
   LocalFree(argv);
 
 #elif !defined(OS_ANDROID)
-  wordexp_t exp;
-  memset(&exp, 0, sizeof(exp));
-
-  int status = wordexp(raw.toUtf8().constData(), &exp, 0);
-
-  if (status != 0) {
-    wordfree(&exp);
-    return false;
-  }
-
-  if (exp.we_wordc > 0) {
-    program = QString::fromUtf8(exp.we_wordv[0]);
-    for (size_t i = 1; i < exp.we_wordc; ++i)
-    args << QString::fromUtf8(exp.we_wordv[i]);
-  }
-
-  wordfree(&exp);
+  // as the pipes without Qt (System/Link/pipe_link.cpp): sh runs the
+  // command, so that it may start with a word of the shell (if, readarray),
+  // in a process group of its own, which stop terminates as a whole; a
+  // program which is not found is still an error at once
+  if (!pipe_program_found (cmd)) return false;
+  program = "/bin/sh";
+  args << "-c" << raw;
+#if QT_VERSION >= 0x060000
+  // (an interrupt is not ignored there: a TeXmacs started with SIGINT
+  // ignored, as by `sh ... &', would pass that on to the plugin)
+  setChildProcessModifier ([] () {
+    ::setsid (); ::signal (SIGINT, SIG_DFL); ::signal (SIGQUIT, SIG_DFL); });
+#endif
 #else
   QStringList list = QProcess::splitCommand(raw);
   if (!list.isEmpty()) {
@@ -105,6 +115,9 @@ QTMPipeLink::launchCmd () {
 
   bool ok = waitForStarted();
   if (ok) {
+#if !defined (OS_MINGW) && !defined (OS_ANDROID)
+    group= processId ();  // (the program leads its group: setsid)
+#endif
     // NOTE: unique, since a process which exited by itself is started
     // again without disconnecting (see killProcess)
     connect(this, SIGNAL(readyReadStandardOutput()), SLOT(readErrOut()),
@@ -120,7 +133,8 @@ QTMPipeLink::writeStdin (string s) {
   c_string _s (s);
   if (DEBUG_IO) debug_io << "[INPUT]" << debug_io_string ((char*)_s);
   int written= QIODevice::write (_s, N(s));
-  if (written == -1 || !waitForBytesWritten (-1)) return -1;
+  // (not blocking: QProcess keeps the rest and writes it from its loop)
+  if (written == -1 || (blocking && !waitForBytesWritten (-1))) return -1;
   return written;
 }
 
@@ -141,6 +155,74 @@ QTMPipeLink::listenChannel (ProcessChannel channel, int msecs) {
   return waitForReadyRead (msecs);
 }
 
+#if !defined (OS_MINGW) && !defined (OS_ANDROID)
+static bool
+group_alive (pid_t pg) {
+  // whether a process of the group pg is left (EPERM: a member which we may
+  // not signal). On Linux, Qt reaps the program only when it waits for it:
+  // until then the program is a zombie of the group, which is not counted
+#ifdef __linux__
+  DIR* dir= opendir ("/proc");
+  if (dir != NULL) {
+    bool found= false;
+    while (!found) {
+      struct dirent* e= readdir (dir);
+      if (e == NULL) break;
+      if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+      char path[64], buf[512];
+      snprintf (path, sizeof (path), "/proc/%s/stat", e->d_name);
+      FILE* f= fopen (path, "r");
+      if (f == NULL) continue;
+      size_t n= fread (buf, 1, sizeof (buf) - 1, f);
+      fclose (f);
+      buf[n]= '\0';
+      // pid (command) state ppid pgrp ...: the command may hold parentheses
+      char* p= strrchr (buf, ')');
+      char state;
+      int ppid, pgrp;
+      if (p != NULL && sscanf (p + 1, " %c %d %d", &state, &ppid, &pgrp) == 3)
+        found= (pgrp == pg && state != 'Z' && state != 'X');
+    }
+    closedir (dir);
+    return found;
+  }
+#endif
+  return ::killpg (pg, 0) == 0 || errno == EPERM;
+}
+
+// the stopped programs which have not ended yet (see killProcess)
+static QList<QTMPipeLink*> ending_links;
+#endif
+
+void
+QTMPipeLink::finishKill () {
+#if !defined (OS_MINGW) && !defined (OS_ANDROID)
+  ending_links.removeAll (this);
+  if (kill_at == 0) return;
+  kill_at= 0;
+  if (group_alive ((pid_t) ending_pg)) ::killpg ((pid_t) ending_pg, SIGKILL);
+  waitForFinished (1000);
+  if (state () != QProcess::NotRunning) {
+    kill ();
+    waitForFinished (1000);
+  }
+#endif
+}
+
+void
+reap_ending_pipe_links (bool all) {
+#if !defined (OS_MINGW) && !defined (OS_ANDROID)
+  if (ending_links.isEmpty ()) return;
+  QList<QTMPipeLink*> l= ending_links;
+  time_t now= texmacs_time ();
+  for (QTMPipeLink* p: l)
+    if (all || now >= p->kill_at || !group_alive ((pid_t) p->ending_pg))
+      p->finishKill ();
+#else
+  (void) all;
+#endif
+}
+
 void
 QTMPipeLink::killProcess (int msecs) {
   disconnect (SIGNAL(readyReadStandardOutput ()), this, SLOT(readErrOut ()));
@@ -148,9 +230,72 @@ QTMPipeLink::killProcess (int msecs) {
 #ifdef OS_MINGW
   (void) msecs;
   close ();
-#else
+#elif defined(OS_ANDROID)
   terminate ();
   if (! waitForFinished (msecs)) kill ();
+#else
+  // Ask the process group of the program to terminate and give all of it
+  // up to 2 s (or msecs), as the pipes without Qt do: a wrapper script
+  // often runs the program as a child of its own, which still cleans up
+  // when the wrapper is gone; then kill what is left. A stop (msecs 0)
+  // only waits for the first 50 ms: a program which takes longer (or
+  // ignores SIGTERM) is killed later by reap_ending_pipe_links, so that
+  // the interface is not blocked meanwhile
+  if (kill_at != 0) { finishKill (); return; }  // (stopped before)
+  int limit= (msecs > 0? msecs: 2000);
+  // the group, also when the program has ended (by itself, or by an
+  // interrupt) and Qt has seen it: processId () is then 0, and what is
+  // left of the group (programs in the background) was left running (#769)
+  qint64 pid= group;
+  group= 0;
+  if (pid <= 0) pid= processId ();
+  if (pid > 0 && ::killpg ((pid_t) pid, SIGTERM) == 0) {
+    // The group is waited for before any wait of Qt: once Qt sees that
+    // the program has finished, it closes the pipes, and what is left of
+    // the group then dies of SIGPIPE when it writes (as a shell reporting
+    // that its child was terminated) instead of cleaning up
+    int wait= (msecs > 0? limit: 50);
+    for (int waited= 0; waited < wait; waited += 10) {
+      if (!group_alive ((pid_t) pid)) break;
+      ::usleep (10000);
+    }
+    if (msecs == 0 && group_alive ((pid_t) pid)) {
+      ending_pg= pid;
+      kill_at  = texmacs_time () + limit;
+      ending_links << this;
+      return;
+    }
+    if (group_alive ((pid_t) pid)) ::killpg ((pid_t) pid, SIGKILL);
+    waitForFinished (1000);
+  }
+  if (state () != QProcess::NotRunning) {
+    kill ();
+    // the process is reaped here: QProcess reaps it only when it notices
+    // its end, in the event loop or in a wait; without one (a script run
+    // with -x, the test suites) a stopped plugin stayed a zombie where
+    // QProcess is told of the end by a pidfd (Linux), not by SIGCHLD (macOS)
+    waitForFinished (1000);
+  }
 #endif
 }
+
+void
+QTMPipeLink::forgetEndedGroup () {
+  // the group of a program which has ended, once nothing is left of it
+  // (its number may then be that of another group)
+#if !defined (OS_MINGW) && !defined (OS_ANDROID)
+  if (group > 0 && state () == QProcess::NotRunning &&
+      ::killpg ((pid_t) group, 0) == -1 && errno != EPERM)
+    group= 0;
+#endif
+}
+
+#if !defined (OS_MINGW) && !defined (OS_ANDROID) && QT_VERSION < 0x060000
+void
+QTMPipeLink::setupChildProcess () {
+  ::setsid ();
+  ::signal (SIGINT, SIG_DFL);
+  ::signal (SIGQUIT, SIG_DFL);
+}
+#endif
 

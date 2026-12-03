@@ -19,35 +19,25 @@
 ;; construction -- notably a secondary boot file such as texmacs.boot -- can
 ;; see any glue at all.
 ;;
-;; This generator replaces it with static registration.  It reads the same
-;; declarative specifications that build-glue.scm consumes and emits two
-;; artefacts:
+;; This generator replaces it with a table in C++.  It reads the same
+;; declarative specifications that build-glue.scm consumes and writes
 ;;
 ;;   src/Scheme/Chez/glue_chez.cpp
 ;;       forward declarations for every tmg_* entry point, exception-safe
-;;       tmgc_* shims around them, and initialize_glue_chez(), which records
-;;       each shim in Chez's foreign symbol table with Sforeign_symbol().
-;;       That table is pure C, so it can be populated from custom_init()
+;;       tmgc_* shims around them, and the table of the routines: the name,
+;;       the number of arguments and the shim of each.  initialize_glue_chez()
+;;       registers one foreign symbol, tm_glue_table, from custom_init()
 ;;       inside Sbuild_heap(), before any boot file is evaluated.
 ;;
-;;   TeXmacs/progs/kernel/boot/glue-chez.scm
-;;       one (foreign-procedure ...) binding per entry point, which the Chez
-;;       compiler turns into a direct call to the C function.  boot-chez.scm
-;;       includes it, so every name initialize_glue() used to define exists
-;;       by the time any later boot file or module runs.
-;;
-;; Signature classification.  A routine is bound "raw" (no transcoding at
-;; all) when neither its result nor any of its arguments can carry a
-;; bytevector across the boundary; everything else gets the UTF-8 wrappers
-;; that the old tm-install-procedure! path applied:
-;;
-;;     (recur-utf8->string (c-fn (recur-string->utf8 arg) ...))
-;;
-;; The classification is derived from the declared types rather than copied
-;; from raw-ffi-table.scm, so it stays correct when a signature changes.  It
-;; reproduces that table exactly: of its 441 entries, the 436 that survive the
-;; exclusion list below come out raw here, and nothing outside it does.  That
-;; equality is the check to re-run after touching *tm-string-types*.
+;; As with Guile and s7, nothing is written for the Scheme side: boot-chez.scm
+;; asks the table for the routines while it is loaded, and defines each of
+;; them with the procedure of its number of arguments (tm-glue-procedure),
+;; one foreign-procedure per number of arguments for all the routines.  Chez
+;; cannot make a Scheme procedure of a C function from C, as Guile and s7 do,
+;; and one foreign-procedure and one procedure per routine made 5 MB of
+;; compiled code (#944).  Strings cross the boundary as they are, byte strings
+;; on both sides (string_to_tmscm and tmscm_to_string in chez_tm.cpp), so no
+;; argument or result is converted (#947).
 ;;
 ;; Usage:
 ;;   scheme --script src/Scheme/Chez/build-glue-chez.scm [repo-root]
@@ -62,60 +52,34 @@
 ;;; Configuration
 ;;;
 ;;; Top-level constants carry earmuffs, as elsewhere in the kernel
-;;; (*raw-ffi-table*, *boot-chez-loaded*, *traced-so-files*).
+;;; (*boot-chez-loaded*, *traced-so-files*).
 ;;; ---------------------------------------------------------------------------
 
 ;; The declarative specifications, in the order initialize_glue() installs
-;; them (glue_basic, glue_editor, glue_server).
-(define *spec-relative-paths*
-  '("src/Scheme/Glue/build-glue-basic.scm"
-    "src/Scheme/Glue/build-glue-editor.scm"
-    "src/Scheme/Glue/build-glue-server.scm"))
+;; them, each with the macro of the optional feature it belongs to (glue.cpp
+;; compiles glue_treesit.cpp and glue_lsp.cpp only with it), or #f.
+(define *specs*
+  '(("src/Scheme/Glue/build-glue-basic.scm" . #f)
+    ("src/Scheme/Glue/build-glue-editor.scm" . #f)
+    ("src/Scheme/Glue/build-glue-server.scm" . #f)
+    ("src/Scheme/Glue/build-glue-treesit.scm" . "USE_TREE_SITTER")
+    ("src/Scheme/Glue/build-glue-lsp.scm" . "USE_LSP")))
+
+(define *spec-relative-paths* (map car *specs*))
 
 (define *out-cpp-relative-path* "src/Scheme/Chez/glue_chez.cpp")
-(define *out-scm-relative-path* "TeXmacs/progs/kernel/boot/glue-chez.scm")
-(define *raw-ffi-table-relative-path* "TeXmacs/progs/kernel/boot/raw-ffi-table.scm")
 
-;; Routines the C++ side does not provide for Chez Scheme, because their
-;; definitions and/or registrations in src/Scheme/Glue/glue_basic.cpp sit
-;; inside
-;;     #ifndef TEXMACS_ENGINE_CHEZ
-;; blocks.  Emitting a binding for any of them would either fail to link or
-;; shadow the definition the kernel already has:
+;; Routines of the specifications left out of the table, because Chez has
+;; its own definition, which the glue would replace:
 ;;
-;;   string-load                           defined by boot-chez.scm
-;;   string-search-{forwards,backwards}    defined by chez-compat.scm
+;;   string-search-{forwards,backwards}    defined by chez-compat.scm, which
+;;                                         checks the position
 ;;
-;; The five os-*? predicates used to be on this list.  Their guard has been
-;; removed from glue_basic.cpp, so they are now ordinary glue like everything
-;; else: generated here and installed by initialize_glue() on the legacy path.
 ;; tm-output and tm-errput are generated: Scheme output goes through the
 ;; C++ streams, which cout-buffer captures (tm-with-output-to-string); the
 ;; definitions of boot-chez.scm only serve until this glue is loaded.
 (define *chez-unsupported-names*
-  '(string-load string-search-forwards string-search-backwards))
-
-;; The glue type names whose values are Scheme objects holding a TeXmacs
-;; string -- a raw 8-bit bytevector on the C++ side, a Scheme string on the
-;; Scheme side.  Every argument and result of one of these types needs
-;; transcoding at the boundary; every other type is either a number or an
-;; opaque blackbox and crosses untouched.
-;;
-;;   string       bytevector on the C++ side (string_to_tmscm)
-;;   scheme_tree  may hold quoted strings, which scheme_tree_to_tmscm turns
-;;                into bytevectors
-;;   content      tmscm_to_content accepts a string
-;;   object       an untyped Scheme object handle, so anything
-;;   url          tmscm_to_url accepts a string and turns it into a url
-;;   array_url    same, element-wise
-;;   array_string, list_string  arrays and lists of strings
-;;
-;; Opaque handles that never carry text -- tree, path, patch, modification,
-;; observer, widget, promise_widget, command, tree_label -- are not listed:
-;; they cross the boundary as blackboxes, which recur-*-transcode leaves
-;; alone, so transcoding them would only walk the structure for nothing.
-(define *tm-string-types*
-  '(string scheme_tree content object url array_url array_string list_string))
+  '(string-search-forwards string-search-backwards))
 
 ;; The seven core predicates are not part of the declarative specifications:
 ;; initialize_glue() installs them directly from src/Scheme/Scheme/glue.cpp.
@@ -235,8 +199,8 @@
 ;;;      bool (string string))
 ;;;
 ;;; c-function and foreign-symbol differ only for the core predicates, whose C
-;;; functions (treeP, urlP, ...) predate the tmg_ convention while their
-;;; foreign symbols still follow it.
+;;; functions (treeP, urlP, ...) predate the tmg_ convention; the foreign
+;;; symbol names the tmgc_ shim of the routine.
 ;;; ---------------------------------------------------------------------------
 
 (define (e-name e) (car e))
@@ -245,30 +209,14 @@
 (define (e-ret  e) (cadddr e))
 (define (e-args e) (car (cddddr e)))
 (define (e-arity e) (length (e-args e)))
+;; the macro of the optional feature of the entry, or #f
+(define (e-feature e) (and (> (length e) 5) (list-ref e 5)))
 
-;; Read the whitelist of raw procedures from raw-ffi-table.scm
-(define *raw-ffi-table* #f)
-
-(define (load-raw-ffi-table!)
-  (let ((forms (read-file-forms (under *raw-ffi-table-relative-path*))))
-    (let loop ((f forms))
-      (cond
-        ((null? f)
-         (error 'build-glue-chez "could not find raw symbol list in raw-ffi-table.scm"))
-        ((and (pair? (car f))
-              (eq? (car (car f)) 'for-each)
-              (pair? (cddr (car f)))
-              (pair? (caddr (car f)))
-              (eq? (car (caddr (car f))) 'quote))
-         (let ((ht (make-eq-hashtable)))
-           (for-each (lambda (s) (hashtable-set! ht s #t)) (cadr (caddr (car f))))
-           (set! *raw-ffi-table* ht)
-           ht))
-        (else (loop (cdr f)))))))
-
-(define (raw-ffi? name)
-  (unless *raw-ffi-table* (load-raw-ffi-table!))
-  (hashtable-ref *raw-ffi-table* (string->symbol name) #f))
+;; text wrapped in #ifdef FEATURE ... #endif when the entry has a feature
+(define (cpp-if-feature e text)
+  (if (e-feature e)
+      (string-append "#ifdef " (e-feature e) "\n" text "#endif\n")
+      text))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Output helpers
@@ -292,74 +240,11 @@
   (join ", " n (lambda (i) (string-append "tmscm a" (number->string i)))))
 (define (cpp-actuals n) (join ", " n (lambda (i) (string-append "a" (number->string i)))))
 
-(define (scheme-formals n)
-  (join " " n (lambda (i) (string-append "a" (number->string i)))))
-(define (scheme-ffi-types n) (join " " n (lambda (i) "scheme-object")))
-
-;; Per-signature encoding overrides for C++ glue procedures whose `string'
-;; parameters or return values carry 8-bit Cork or raw binary bytes instead
-;; of UTF-8.  Keeping this table here avoids modifying upstream's
-;; build-glue-*.scm specs or regenerating glue_basic.cpp.
-;;
-;; Format: (proc-name (ret-enc arg1-enc arg2-enc ...))
-;; Encodings:
-;;   cork -> recur-string->cork (arg) / recur-cork->string (ret)
-;;   utf8 -> recur-string->utf8 (arg) / recur-utf8->string (ret)
-;;   raw  -> pass-through without string transcoding
-;;   #f   -> fall back to default type-based rule
-(define *chez-encoding-overrides*
-  '(("cork->utf8"               (utf8 cork))
-    ("cork->sourcecode"         (utf8 cork))
-    ("escape-to-ascii"          (utf8 cork))
-    ("parse-texmacs"            (utf8 cork))
-    ("parse-texmacs-snippet"    (utf8 cork))
-    ("utf8->cork"               (cork utf8))
-    ("sourcecode->cork"         (cork utf8))
-    ("serialize-texmacs"        (cork utf8))
-    ("serialize-texmacs-snippet" (cork utf8))))
-
-(define (override-enc->type orig-type enc)
-  (case enc
-    ((#f)   orig-type)
-    ((cork) 'cork_string)
-    ((utf8) 'utf8_string)
-    ((raw)  'raw_bytes)
-    (else   (error 'build-glue-chez "unknown encoding override"))))
-
-;; Rewrite an entry's (ret-type arg-types) using *chez-encoding-overrides*
-;; so scheme-arg-transcoder and scheme-ret-transcoder dispatch purely on type.
-(define (apply-encoding-overrides entry)
-  (let* ((name (car entry))
-         (ret (cadr entry))
-         (args (caddr entry))
-         (p (assoc name *chez-encoding-overrides*)))
-    (if (not p)
-        entry
-        (let ((sig (cadr p)))
-          (unless (= (length (cdr sig)) (length args))
-            (error 'build-glue-chez
-                   (string-append "encoding override arity mismatch for " name)))
-          (list name
-                (override-enc->type ret (car sig))
-                (map override-enc->type args (cdr sig)))))))
-
-(define (scheme-arg-transcoder name type)
-  (cond
-    ((or (raw-ffi? name) (eq? type 'raw_bytes)) #f)
-    ((memq type '(cork_string content scheme_tree)) "recur-string->cork")
-    (else "recur-string->utf8")))
-
-(define (scheme-ret-transcoder name ret-type)
-  (cond
-    ((or (raw-ffi? name) (eq? ret-type 'raw_bytes)) #f)
-    ((memq ret-type '(cork_string scheme_tree)) "recur-cork->string")
-    (else "recur-utf8->string")))
-
 ;;; ---------------------------------------------------------------------------
 ;;; C++ artefact
 ;;; ---------------------------------------------------------------------------
 
-(define (cpp-banner entries raw-count)
+(define (cpp-banner entries)
   (string-append "
 /******************************************************************************
 * MODULE     : glue_chez.cpp
@@ -376,41 +261,39 @@
 *   src/Scheme/Glue/build-glue-basic.scm
 *   src/Scheme/Glue/build-glue-editor.scm
 *   src/Scheme/Glue/build-glue-server.scm
+*   src/Scheme/Glue/build-glue-treesit.scm (USE_TREE_SITTER)
+*   src/Scheme/Glue/build-glue-lsp.scm (USE_LSP)
 * Do not edit it by hand; re-run the generator instead.
 *
 * WHAT IT REPLACES
 * ----------------
-* initialize_glue() (src/Scheme/Scheme/glue.cpp) installs every C++ routine
-* into Scheme at run time: one tmscm_install_procedure() per routine, each of
-* which is a Scall3 into (tm-install-procedure! name id arity), which interns
-* a symbol and allocates a closure.  Two consequences matter here:
+* For Guile and s7, initialize_glue() (src/Scheme/Scheme/glue.cpp) installs
+* every C++ routine into Scheme at run time, one tmscm_install_procedure()
+* per routine.  For Chez that would need a live Scheme heap, so it could not
+* run before Sbuild_heap() returns, and a boot file evaluated during heap
+* construction -- texmacs.boot -- would see no glue; tmscm_install_procedure
+* does nothing for Chez (chez_tm.hpp).
 *
-*   - it costs ~" (number->string entries) " round trips into the interpreter during
-*     every start-up, plus the resulting nursery churn;
-*   - it needs a live Scheme heap, so it cannot run before Sbuild_heap()
-*     returns.  Any boot file evaluated during heap construction -- a
-*     secondary boot file such as texmacs.boot -- therefore sees no glue.
-*
-* This file replaces that with pure C registration.  Sforeign_symbol() records
-* an entry in Chez's foreign symbol table, which is a plain C array: no heap,
-* no interning, no Scheme call.  initialize_glue_chez() can therefore run from
-* custom_init() inside Sbuild_heap(), before a single boot file is evaluated,
-* and TeXmacs/progs/kernel/boot/glue-chez.scm -- included by boot-chez.scm --
-* binds the same names with (foreign-procedure ...), which the Chez compiler
-* emits as a direct call to the C function instead of a table lookup.
+* This file replaces that with a table: the Scheme name, the number of
+* arguments and the shim of each routine.  initialize_glue_chez() registers
+* one foreign symbol, tm_glue_table, from custom_init() inside Sbuild_heap(),
+* before a single boot file is evaluated; Sforeign_symbol() only writes to a
+* C table.  boot-chez.scm calls it while it is loaded, and defines every
+* routine with the foreign procedure of its number of arguments, called at
+* the address of the shim (tm-glue-procedure): one compiled foreign call per
+* number of arguments, not one per routine (#944).
 *
 * WHY THE tmgc_ SHIMS
 * -------------------
 * The generated tmg_* routines are ordinary C++ and may throw (tm_throw,
 * FAILED, and the kernel's string exceptions).  Letting a C++ exception unwind
 * through Chez's foreign-call frame would abort the process, so each entry
-* point is wrapped in a tmgc_ shim that contains the throw and returns the
-* (cons #t (cons msg '())) error pair the kernel already handles -- exactly
-* what tm_fast_call_N did on the legacy path.  The shim also records the
-* routine name for the diagnostics in chez_tm.hpp.
+* point is wrapped in a tmgc_ shim that contains the throw and returns
+* (tm-glue-error message), which tm-glue-check (boot-chez.scm) raises.  The
+* shim also records the routine name (current_glue_proc) for the messages of
+* chez_tm.hpp.
 *
-* " (number->string entries) " routines: " (number->string raw-count) " bound raw, "
-   (number->string (- entries raw-count)) " with UTF-8 transcoding.
+* " (number->string entries) " routines.
 ******************************************************************************/
 
 #include \"chez_tm.hpp\"
@@ -496,8 +379,9 @@ tmg_error_std (const std::string& e) {
     " * ------------------------------------------------------------------------- */\n"
     (apply string-append
       (map (lambda (e)
-             (string-append "extern tmscm " (e-cfn e) " ("
-                            (cpp-formals (e-arity e)) ");\n"))
+             (cpp-if-feature e
+               (string-append "extern tmscm " (e-cfn e) " ("
+                              (cpp-formals (e-arity e)) ");\n")))
            all))))
 
 (define (cpp-shims all)
@@ -507,49 +391,65 @@ tmg_error_std (const std::string& e) {
     " * ------------------------------------------------------------------------- */\n"
     (apply string-append
       (map (lambda (e)
-             (string-append "TMG_GUARDED_" (number->string (e-arity e))
-                            " (\"" (e-name e) "\", " (e-cfn e) ")\n"))
+             (cpp-if-feature e
+               (string-append "TMG_GUARDED_" (number->string (e-arity e))
+                              " (\"" (e-name e) "\", " (e-cfn e) ")\n")))
            all))))
 
 (define (cpp-table all)
   (string-append
     "\n/* ---------------------------------------------------------------------------\n"
-    " * Foreign symbol table\n"
+    " * The table of the routines\n"
     " *\n"
-    " * The name is what glue-chez.scm passes to foreign-procedure; the pointer is\n"
-    " * the shim, not the raw tmg_* entry point.\n"
+    " * The Scheme name, the number of arguments, and the shim, not the raw tmg_*\n"
+    " * entry point.  The routines of an optional feature are in the table only\n"
+    " * when it is built, so that (defined? 'name) tells whether the build has\n"
+    " * them.\n"
     " * ------------------------------------------------------------------------- */\n"
     "\nstruct tmg_entry {\n"
     "  const char* name;\n"
+    "  int         arity;\n"
     "  void*       fn;\n"
     "};\n"
     "\nstatic const tmg_entry tmg_entries[]= {\n"
     (apply string-append
       (map (lambda (e)
-             (string-append "  { \"" (e-sym e) "\", (void*) tmgc_" (e-cfn e) " },\n"))
+             (cpp-if-feature e
+               (string-append "  { \"" (e-name e) "\", "
+                              (number->string (e-arity e))
+                              ", (void*) tmgc_" (e-cfn e) " },\n")))
            all))
     "};\n"
     "\nstatic const int tmg_entry_count=\n"
-    "  (int) (sizeof (tmg_entries) / sizeof (tmg_entries[0]));\n"
-    "\nstatic_assert (sizeof (tmg_entries) / sizeof (tmg_entries[0]) <= 4096,\n"
-    "               \"Chez Scheme: glue foreign symbol table overflow\");\n"))
+    "  (int) (sizeof (tmg_entries) / sizeof (tmg_entries[0]));\n"))
 
 (define (cpp-registration entries)
   (string-append
     "\n/* ---------------------------------------------------------------------------\n"
     " * Registration\n"
     " * ------------------------------------------------------------------------- */\n"
+    "\n/* The routines for boot-chez.scm, which defines them while it is loaded:\n"
+    "   a list of (name arity . address), the address of the shim, which\n"
+    "   foreign-procedure takes in place of the name of a foreign symbol. */\n"
+    "static tmscm\n"
+    "tm_glue_table () {\n"
+    "  tmscm l= Snil;\n"
+    "  for (int i= tmg_entry_count - 1; i >= 0; i--)\n"
+    "    l= Scons (Scons (Sstring_to_symbol (tmg_entries[i].name),\n"
+    "                     Scons (Sfixnum (tmg_entries[i].arity),\n"
+    "                            Sunsigned ((uptr) tmg_entries[i].fn))),\n"
+    "              l);\n"
+    "  return l;\n"
+    "}\n"
     "\nstatic bool tmg_registered= false;\n"
     "\n/* Called from custom_init(), i.e. inside Sbuild_heap() before the boot files\n"
-    "   are evaluated.  That placement is the point of this file: it is what makes\n"
-    "   the glue visible to boot-chez.scm and to any secondary boot file loaded\n"
-    "   during heap construction. */\n"
+    "   are evaluated, so that boot-chez.scm -- and any secondary boot file loaded\n"
+    "   during heap construction -- has the glue. */\n"
     "void\n"
     "initialize_glue_chez () {\n"
     "  if (tmg_registered) return;\n"
     "  tmg_registered= true;\n"
-    "  for (int i= 0; i < tmg_entry_count; i++)\n"
-    "    Sforeign_symbol (tmg_entries[i].name, tmg_entries[i].fn);\n"
+    "  Sforeign_symbol (\"tm_glue_table\", (void*) tm_glue_table);\n"
     "}\n"
     "\nint\n"
     "chez_glue_procedure_count () {\n"
@@ -557,136 +457,13 @@ tmg_error_std (const std::string& e) {
     "}\n"))
 
 ;;; ---------------------------------------------------------------------------
-;;; Scheme artefact
-;;; ---------------------------------------------------------------------------
-
-(define (scm-banner entries raw-count)
-  (string-append
-    ";;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;\n"
-    ";;\n"
-    ";; MODULE      : glue-chez.scm\n"
-    ";; DESCRIPTION : Native FFI bindings for the C++ glue layer\n"
-    ";; COPYRIGHT   : (C) 2026\n"
-    ";;\n"
-    ";; This software falls under the GNU general public license version 3 or\n"
-    ";; later. It comes WITHOUT ANY WARRANTY WHATSOEVER. For details, see the\n"
-    ";; file LICENSE in the root directory or\n"
-    ";; <http://www.gnu.org/licenses/gpl-3.0.html>.\n"
-    ";;\n"
-    ";;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;\n"
-    ";;\n"
-    ";; Generated by src/Scheme/Chez/build-glue-chez.scm from\n"
-    ";;   src/Scheme/Glue/build-glue-basic.scm\n"
-    ";;   src/Scheme/Glue/build-glue-editor.scm\n"
-    ";;   src/Scheme/Glue/build-glue-server.scm\n"
-    ";; Do not edit it by hand; re-run the generator instead.\n"
-    ";;\n"
-    ";; boot-chez.scm includes this file, so every name initialize_glue() used to\n"
-    ";; define at run time exists before any later boot file or module is loaded.\n"
-    ";; The C side of each binding is registered by initialize_glue_chez()\n"
-    ";; (src/Scheme/Chez/glue_chez.cpp) from custom_init(), i.e. during\n"
-    ";; Sbuild_heap(), so foreign-procedure can resolve it while this file is\n"
-    ";; being loaded -- and, when boot-chez.scm is compiled, while it is expanded.\n"
-    ";;\n"
-    ";; Plain define, not define-public: boot-chez.scm is loaded and compiled with\n"
-    ";; compile-export-mode? off, where define-public expands to define anyway, and\n"
-    ";; define at the top level of the interaction environment is already global.\n"
-    ";;\n"
-    ";; Two groups:\n"
-    ";;\n"
-    ";;   raw        no argument or result can carry a string, so the binding is\n"
-    ";;              the foreign procedure itself: one direct call, no allocation.\n"
-    ";;\n"
-    ";;   transcoded arguments and results may carry a TeXmacs string, which the\n"
-    ";;              kernel represents as a raw 8-bit bytevector.  The wrapper\n"
-    ";;              converts Scheme strings to bytevectors on the way in and back\n"
-    ";;              on the way out, exactly as tm-install-procedure! did.\n"
-    ";;\n"
-    ";; " (number->string entries) " routines: " (number->string raw-count)
-    " raw, " (number->string (- entries raw-count)) " transcoded.\n"
-    ";;\n"
-    ";;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;\n"
-    "\n"))
-
-(define (scm-raw-binding entry)
-  ;; the C function, then the procedure, which raises its errors
-  (let* ((n (e-arity entry))
-         (alias (string-append "c-glue-raw-" (e-name entry))))
-    (string-append
-      "(define " alias "\n"
-      "  (foreign-procedure \"" (e-sym entry) "\" ("
-      (scheme-ffi-types n) ") scheme-object))\n"
-      "(define (" (e-name entry) (if (= n 0) "" " ") (scheme-formals n) ")\n"
-      "  (tm-glue-check (" alias (if (= n 0) "" " ") (scheme-formals n) ")))\n")))
-
-(define (scheme-arg-actual name i type)
-  (let ((trans (scheme-arg-transcoder name type))
-        (var (string-append "a" (number->string i))))
-    (if trans
-        (string-append "(" trans " " var ")")
-        var)))
-
-(define (scheme-arg-actuals name types)
-  (let loop ((i 1) (types types))
-    (if (null? types)
-        ""
-        (string-append (if (= i 1) "" " ")
-                       (scheme-arg-actual name i (car types))
-                       (loop (+ i 1) (cdr types))))))
-
-;; `string-convert' is TeXmacs's universal character-set converter (e.g. "Cork" -> "UTF-8",
-;; "UTF-8" -> "LaTeX", etc.). C++ never calls Scheme's string-convert (C++ invokes its native
-;; `convert(s, from, to)' in src/Data/String/converter.cpp directly).
-;;
-;; Unlike ordinary glue routines whose encoding is statically determined by glue type signatures,
-;; the encoding of `s` and the return value here depends dynamically on the `from' and `to' arguments:
-;;   - If `from' is "Cork", `s' holds raw 8-bit Cork bytes (must pass via recur-string->cork;
-;;     UTF-8 transcoding would corrupt bytes >= 128 into 2-byte sequences).
-;;   - If `to' is "Cork", C++ outputs raw Cork bytes (must decode via recur-cork->string into
-;;     Scheme characters 0..255).
-;;   - Otherwise, standard UTF-8 / ASCII transcoding applies.
-(define (scm-string-convert-binding alias sym)
-  (string-append
-    ";; Universal character-set converter: dynamically transcode Cork vs UTF-8 based on from/to\n"
-    "(define " alias "\n"
-    "  (foreign-procedure \"" sym "\" (scheme-object scheme-object scheme-object) scheme-object))\n\n"
-    "(define (string-convert s from to)\n"
-    "  (let* ((in-b (if (equal? from \"Cork\") (recur-string->cork s) (recur-string->utf8 s)))\n"
-    "         (f-b  (recur-string->utf8 from))\n"
-    "         (t-b  (recur-string->utf8 to))\n"
-    "         (res  (tm-glue-check (" alias " in-b f-b t-b))))\n"
-    "    (if (equal? to \"Cork\")\n"
-    "        (recur-cork->string res)\n"
-    "        (recur-utf8->string res))))\n\n"))
-
-(define (scm-transcoded-binding entry)
-  (let* ((name (e-name entry))
-         (sym (e-sym entry))
-         (alias (string-append "c-glue-" (substring sym 4 (string-length sym))))
-         (args (e-args entry))
-         (n (length args))
-         (out-trans (scheme-ret-transcoder name (e-ret entry)))
-         (actuals (scheme-arg-actuals name args)))
-    (if (string=? name "string-convert")
-        (scm-string-convert-binding alias sym)
-        ;; Emit two top-level definitions per transcoded glue routine:
-        ;;   1. `c-glue-*': the raw (foreign-procedure ...) registration (no encoding support).
-        ;;   2. `<name>':   the public calling handle that transcodes string args/return values.
-        (let ((call-expr (string-append "(tm-glue-check (" alias (if (= n 0) "" " ") actuals "))")))
-          (string-append
-            "(define " alias "\n"
-            "  (foreign-procedure \"" sym "\" (" (scheme-ffi-types n) ") scheme-object))\n\n"
-            "(define (" name (if (= n 0) "" " ") (scheme-formals n) ")\n"
-            "  " (if out-trans (string-append "(" out-trans " " call-expr ")") call-expr) ")\n\n")))))
-
-;;; ---------------------------------------------------------------------------
 ;;; Main
 ;;; ---------------------------------------------------------------------------
 
 ;; Stop on the first repeat in `keys`.  A repeat means two spec entries claim
-;; one binding: the generated C++ would define a symbol twice, or two
-;; Sforeign_symbol calls would fight over one foreign name -- both of which only
-;; surface at link or load time, far from the cause.  The C-function check is
+;; one binding: the generated C++ would define a symbol twice, or the table
+;; would define one Scheme name twice -- which only surface at link or load
+;; time, far from the cause.  The C-function check is
 ;; the one that can actually fire, because mangle is lossy (? -> P, - -> _,
 ;; > -> 2, < -> F): "a-b" and "a_b" both become tmg_a_b.
 (define (assert-unique! what keys)
@@ -698,7 +475,12 @@ tmg_error_std (const std::string& e) {
           (else (loop (cdr l) (cons (car l) seen))))))
 
 (define (build!)
-  (let* ((all (apply append (map spec-entries *spec-relative-paths*)))
+  (let* ((all (apply append
+                     (map (lambda (spec)
+                            ;; (name return-type arg-types feature)
+                            (map (lambda (e) (append e (list (cdr spec))))
+                                 (spec-entries (car spec))))
+                          *specs*)))
          (kept (filter (lambda (e)
                          (not (memq (string->symbol (car e))
                                     *chez-unsupported-names*)))
@@ -706,82 +488,43 @@ tmg_error_std (const std::string& e) {
          ;; (scheme-name c-function foreign-symbol return-type arg-types).
          ;; spec-entries still yields the raw (name return-type arg-types)
          ;; shape at this point.
-         (entries (map (lambda (raw-e)
-                         (let* ((e (apply-encoding-overrides raw-e))
-                                (m (mangle (car e))))
-                           (list (car e) m m (cadr e) (caddr e))))
+         (entries (map (lambda (e)
+                         (let ((m (mangle (car e))))
+                           (list (car e) m m (cadr e) (caddr e)
+                                 (cadddr e))))
                        kept))
          ;; The core predicates keep their historical C function names but are
-         ;; registered under the same tmg_<mangled> convention as everything
-         ;; else, so glue-chez.scm needs no special case for them.
+         ;; in the table like everything else.
          (core (map (lambda (cp)
                       (let ((name (car cp)) (cfn (cdr cp)))
                         (list name cfn (mangle name) 'bool (list 'object))))
                     *core-predicates*))
          (all-entries (append entries core))
-         (raw (filter (lambda (e) (raw-ffi? (e-name e))) all-entries))
-         (wrapped (filter (lambda (e) (not (raw-ffi? (e-name e)))) all-entries))
          (total (length all-entries)))
 
-    ;; Consistency checks:
-    ;; 1. Every symbol in raw-ffi-table must be in all-entries
-    (let ((all-names (map (lambda (e) (string->symbol (e-name e))) all-entries))
-          (raw-table (load-raw-ffi-table!)))
-      (vector-for-each
-        (lambda (s)
-          (unless (memq s all-names)
-            (error 'build-glue-chez
-                   (string-append "symbol in raw-ffi-table not in glue entries: "
-                                  (symbol->string s)))))
-        (hashtable-keys raw-table)))
-
-    ;; Three name spaces, one check each.  This runs before anything is
-    ;; written, so a collision leaves the artefacts untouched.
+    ;; Two name spaces, one check each.  This runs before anything is
+    ;; written, so a collision leaves the artefact untouched.
     (assert-unique! "Scheme name" (map e-name all-entries))
     (assert-unique! "C function name" (map e-cfn all-entries))
-    (assert-unique! "foreign symbol name" (map e-sym all-entries))
 
     (let* ((cpp-text
             (string-append
-              (cpp-banner total (length raw))
+              (cpp-banner total)
               (apply string-append (map cpp-guard-macro '(0 1 2 3 4 5 6 7 8 9 10)))
               (cpp-externs all-entries)
               (cpp-shims all-entries)
               (cpp-table all-entries)
-              (cpp-registration all-entries)))
-           (scm-text
-            (string-append
-              (scm-banner total (length raw))
-              ";;; --- Raw bindings: no transcoding, one direct call each -----------\n"
-              "\n"
-              (apply string-append (map scm-raw-binding raw))
-              "\n"
-              ";;; --- Transcoded bindings: UTF-8 at the boundary -------------------\n"
-              "\n"
-              (apply string-append (map scm-transcoded-binding wrapped))
-              "\n"
-              ";;; The names of the glue routines (closure?, boot-chez.scm)\n"
-              "(define tm-glue-names\n  '("
-              (apply string-append
-                     (map (lambda (e) (string-append (e-name e) " "))
-                          (append raw wrapped)))
-              "))\n")))
+              (cpp-registration all-entries))))
 
       (write-text (under *out-cpp-relative-path*) cpp-text)
-      (write-text (under *out-scm-relative-path*) scm-text)
 
       (display "build-glue-chez: ")
       (display (number->string total))
       (display " routines (")
-      (display (number->string (length raw)))
-      (display " raw, ")
-      (display (number->string (length wrapped)))
-      (display " transcoded, ")
       (display (number->string (length core)))
       (display " core predicates), ")
       (display (number->string (- (length all) (length kept))))
       (display " skipped for Chez\n")
-      (display "  -> ") (display (under *out-cpp-relative-path*)) (newline)
-      (display "  -> ") (display (under *out-scm-relative-path*)) (newline))))
+      (display "  -> ") (display (under *out-cpp-relative-path*)) (newline))))
 
 (build!)

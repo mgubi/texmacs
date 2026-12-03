@@ -76,6 +76,7 @@ initialize_default_env () {
   env (FONT_SIZE)        = "1";         // the font size multiplier
   env (FONT_BASE_SIZE)   = "10";        // the font base size
   env (FONT_EFFECTS)     = "";          // additional effects applied to font
+  env (FONT_FEATURES)    = "";          // OpenType features, e.g. onum,smcp
   env (MAGNIFICATION)    = "1";         // magnification (slides for instance)
   env (COLOR)            = "black";     // the color
   env (OPACITY)          = "100%";      // the opacity
@@ -112,11 +113,15 @@ initialize_default_env () {
   env (MATH_BOT_SWELL_END)  = "-2.5ex"; // maximal padding reached here
 
   env (PROG_LANGUAGE)    = "scheme";    // the default programming language
+  env ("code-lines")     = "false";     // a document typeset as lines of code
+  env ("code-invisibles") = "false";     // show the spaces, tabs... there
+  env ("code-tall-objects")= "natural";  // or shrink to the rows there
   env (PROG_SCRIPTS)     = "none";      // the scripting language
   env (PROG_FONT)        = "roman";     // the font name in prog mode
   env (PROG_FONT_FAMILY) = "tt";        // the font family in prog mode
   env (PROG_FONT_SERIES) = "medium";    // the font series in prog mode
   env (PROG_FONT_SHAPE)  = "right";     // the font shape in prog mode
+  env (PROG_TAB_WIDTH)   = "8";         // the columns between tab stops
   env (PROG_SESSION)     = "default";   // computer algebra session name
 
   env (KEYWORD_COLOR)     = "#8020c0";   // syntax highlight color for keywords
@@ -135,6 +140,7 @@ initialize_default_env () {
   env (MISC_LEXEME_COLOR) = "";          // ,, color for miscellaneous lexemes
   env (ALT_KEYWORD_COLOR) = "#309090";   // alternative color for keywords
   env (ALT_CONSTANT_COLOR)= "#800080";   // alternative color for constants
+  env (ADAPT_DARK_COLORS)= "false";     // lighten literal colors on dark paper
 
   env (PAR_MODE)         = "justify";   // outline method
   env (PAR_FLEXIBILITY)  = "1000";      // threshold for switching to ragged

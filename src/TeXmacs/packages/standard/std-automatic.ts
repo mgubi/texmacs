@@ -24,7 +24,11 @@
 
   <\active*>
     <\src-comment>
-      Automatically generated labels.
+      Automatically generated labels. Their numbers come from the
+      primitive auto-id, with which the labels keep their names when
+      others are added before them; the macro auto-id below takes its
+      place in a version of TeXmacs which does not have the primitive,
+      and numbers them with the counter.
     </src-comment>
   </active*>
 
@@ -34,9 +38,11 @@
 
   <assign|set-part|<macro|Id|body|<with|current-part|<merge|<value|current-part>|.|<arg|Id>>|auto-nr|0|<arg|body>>>>
 
-  <assign|the-auto|<macro|<merge|auto|<value|current-part>|-|<value|auto-nr>>>>
+  <assign|auto-id|<macro|what|<if|<equal|<arg|what>|new>|<inc-auto>|<value|auto-nr>>>>
 
-  <assign|auto-label|<macro|<inc-auto><label|<the-auto>>>>
+  <assign|the-auto|<macro|<merge|auto|<value|current-part>|-|<auto-id|last>>>>
+
+  <assign|auto-label|<macro|<auto-id|new><label|<the-auto>>>>
 
   <\active*>
     <\src-comment>
@@ -59,9 +65,39 @@
 
   <assign|cite-arg-extra|<macro|key|<cite-sep><cite-arg|<arg|key>>>>
 
-  <assign|cite|<xmacro|keys|<render-cite|<cite-arg|<arg|keys|0>><map-args|cite-arg-extra|concat|keys|1>>>>
+  <active*|<src-short-comment|With a bibliography in a CSL style, a citation is written to the auxiliary data and shown as the style prints it; see progs/csl/csl-bib.scm>>
 
-  <assign|cite-detail|<macro|key|details|<render-cite-detail|<cite-arg|<arg|key>>|<arg|details>>>>
+  <assign|cite-csl-key|<macro|key|<merge|<arg|key>|,>>>
+
+  <assign|cite-csl-id|<macro|key|<arg|key>>>
+
+  <assign|cite-csl-details|<macro|details|<if|<equal|<get-label|<arg|details>>|string>|<arg|details>|*>>>
+
+  <assign|cite-csl-name|<macro|mode|sig|<merge|<value|bib-prefix>|-cite-|<arg|mode>|:|<arg|sig>>>>
+
+  <assign|cite-nr|0>
+
+  <assign|cite-inline|<macro|body|<arg|body>>>
+
+  <assign|cite-note|<macro|body|<footnote|<arg|body>>>>
+
+  <assign|cite-csl-get|<macro|mode|sig|body|<if|<has-binding|<merge|<cite-csl-name|<arg|mode>|<arg|sig>>|#|<value|cite-nr>>>|<get-binding|<merge|<cite-csl-name|<arg|mode>|<arg|sig>>|#|<value|cite-nr>>>|<if|<has-binding|<cite-csl-name|<arg|mode>|<arg|sig>>>|<get-binding|<cite-csl-name|<arg|mode>|<arg|sig>>>|<arg|body>>>>>
+
+  <assign|cite-csl|<macro|mode|sig|data|keys|body|<if|<has-binding|<merge|<value|bib-prefix>|-csl>>|<assign|cite-nr|<plus|<value|cite-nr>|1>><write|<merge|<value|bib-prefix>|-cites>|<tuple|<arg|mode>|<arg|data>|<value|cite-nr>>><arg|keys><if|<equal|<get-binding|<merge|<value|bib-prefix>|-csl>>|note>|<if|<equal|<arg|mode>|p>|<cite-note|<cite-csl-get|p|<arg|sig>|<arg|body>>>|<if|<equal|<arg|mode>|t>|<cite-csl-get|t|<arg|sig>|<arg|body>><cite-note|<cite-csl-get|n|<arg|sig>|>>|<cite-csl-get|<arg|mode>|<arg|sig>|<arg|body>>>>|<cite-csl-get|<arg|mode>|<arg|sig>|<arg|body>>>|<arg|body>>>>
+
+  <assign|cite-std|<xmacro|keys|<render-cite|<cite-arg|<arg|keys|0>><map-args|cite-arg-extra|concat|keys|1>>>>
+
+  <assign|cite|<xmacro|keys|<cite-csl|p|<map-args|cite-csl-key|merge|keys>|<map-args|cite-csl-id|tuple|keys>|<map-args|nocite-arg|concat|keys>|<render-cite|<cite-arg|<arg|keys|0>><map-args|cite-arg-extra|concat|keys|1>>>>>
+
+  <assign|cite-detail|<macro|key|details|<cite-csl|p|<merge|<arg|key>|{|<cite-csl-details|<arg|details>>|,>|<tuple|<tuple|<arg|key>|<arg|details>>>|<nocite-arg|<arg|key>>|<render-cite-detail|<cite-arg|<arg|key>>|<arg|details>>>>>
+
+  <assign|cite-parenthesized|<xmacro|keys|<cite-csl|p|<map-args|cite-csl-key|merge|keys>|<map-args|cite-csl-id|tuple|keys>|<map-args|nocite-arg|concat|keys>|<render-cite|<cite-arg|<arg|keys|0>><map-args|cite-arg-extra|concat|keys|1>>>>>
+
+  <assign|cite-textual|<xmacro|keys|<cite-csl|t|<map-args|cite-csl-key|merge|keys>|<map-args|cite-csl-id|tuple|keys>|<map-args|nocite-arg|concat|keys>|<render-cite|<cite-arg|<arg|keys|0>><map-args|cite-arg-extra|concat|keys|1>>>>>
+
+  <assign|cite-author|<macro|key|<cite-csl|a|<merge|<arg|key>|,>|<tuple|<arg|key>>|<nocite-arg|<arg|key>>|<render-cite|<cite-arg|<arg|key>>>>>>
+
+  <assign|cite-year|<macro|key|<cite-csl|y|<merge|<arg|key>|,>|<tuple|<arg|key>>|<nocite-arg|<arg|key>>|<render-cite|<cite-arg|<arg|key>>>>>>
 
   <assign|cite-raw|<xmacro|keys|<cite-arg|<arg|keys|0>><map-args|cite-arg-extra|concat|keys|1>>>
 
@@ -73,6 +109,14 @@
   <drd-props|cite|arity|<tuple|repeat|1|1>|accessible|none|identifier|all>
 
   <drd-props|nocite|arity|<tuple|repeat|1|1>|accessible|none|identifier|all>
+
+  <drd-props|cite-parenthesized|arity|<tuple|repeat|1|1>|accessible|none|identifier|all>
+
+  <drd-props|cite-textual|arity|<tuple|repeat|1|1>|accessible|none|identifier|all>
+
+  <drd-props|cite-author|arity|1|accessible|none|identifier|all>
+
+  <drd-props|cite-year|arity|1|accessible|none|identifier|all>
 
   <drd-props|cite-detail|arity|2|unaccessible|0|identifier|0>
 
@@ -130,7 +174,7 @@
   toc entry>|dark green|what><assign|toc-next|<arg|what>>>>>
 
   <assign|toc-entry|<macro|type|what|<quasi|<style-with|src-compact|none|||<flag|<localize|table
-  of contents>|dark green|what><auto-label><write|<value|toc-prefix>|<compound|<unquote|<arg|type>>|<arg|what>|<pageref|<the-auto>>>><style-with|src-compact|none|<if|<equal|<value|toc-next>|>|<toc-notify|<arg|type>|<arg|what>>|<toc-notify|<arg|type>|<value|toc-next>><assign|toc-next|>>>>>>>
+  of contents>|dark green|what><auto-label><with|auto-written|<the-auto>|<write|<value|toc-prefix>|<compound|<unquote|<arg|type>>|<arg|what>|<pageref|<value|auto-written>>>>><style-with|src-compact|none|<if|<equal|<value|toc-next>|>|<toc-notify|<arg|type>|<arg|what>>|<toc-notify|<arg|type>|<value|toc-next>><assign|toc-next|>>>>>>>
 
   <assign|toc-main-1|<macro|what|<toc-entry|toc-strong-1|<arg|what>>>>
 
@@ -326,7 +370,7 @@
 
   <assign|part-info|<macro|name|<style-with|src-compact|none|<label|<merge|part:|<arg|name>>><write|parts|<tuple|<arg|name>|chapter-nr|<value|chapter-nr>|section-nr|<value|section-nr>|subsection-nr|<value|subsection-nr>>>>>>
 
-  <assign|shared|<macro|unique-id|mirror-id|body|<with|old-color|<value|locus-color>|locus-color|preserve|<locus|<id|<arg|mirror-id>>|<observer|<arg|unique-id>|mirror-notify>|<surround|<hidden|<part-info|<arg|unique-id>><extern|mirror-initialize|<quote-arg|xbody>>>|<right-flush>|<with|locus-color|<value|old-color>|<arg|body>>>>>>>
+  <assign|shared|<macro|unique-id|mirror-id|body|<with|old-color|<value|locus-color>|locus-color|preserve|<locus|<id|<arg|mirror-id>>|<observer|<arg|unique-id>|mirror-notify>|<surround|<hidden|<part-info|<arg|unique-id>><extern|mirror-initialize|<quote-arg|body>>>|<right-flush>|<with|locus-color|<value|old-color>|<arg|body>>>>>>>
 
   <assign|include|<macro|name|<\surround|<part-info|<arg|name>>|>
     <include*|<arg|name>>

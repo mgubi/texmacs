@@ -34,12 +34,83 @@
 (define check-count 0)
 (define check-failure-count 0)
 
+;; Tests must not write preferences, but each window notes its geometry in
+;; them when it is placed, and any update or saved preference then writes them
+;; to the disk. At the end of a suite, the geometry of all the windows goes back
+;; to what the file said when the suite started, and a file which did not exist
+;; and has nothing else in it is removed. Any other preference which a suite
+;; leaves behind stays in the file, where it can be seen. A file which does not
+;; read as pairs gets its contents back, and it never stops a suite.
+(define preferences-file "$TEXMACS_HOME_PATH/system/preferences.scm")
+(define preferences-contents #f)
+(define preferences-pairs #f)
+
+(define (preference-pair? x)
+  (and (list? x) (== (length x) 2) (string? (car x)) (string? (cadr x))))
+
+(define (preferences-read s)
+  ;; the pairs written in @s, #f if it is anything else
+  (catch #t
+    (lambda ()
+      (with l (string->object (string-append "(" s "\n)"))
+        (and (list? l)
+             (not (list-find l (lambda (x) (not (preference-pair? x)))))
+             l)))
+    (lambda args #f)))
+
+(define (preferences-load)
+  (if (url-exists? preferences-file) (string-load preferences-file) ""))
+
+(define (preferences-note-start)
+  (catch #t
+    (lambda ()
+      (set! preferences-contents
+            (and (url-exists? preferences-file) (preferences-load)))
+      (set! preferences-pairs
+            (if preferences-contents (preferences-read preferences-contents) '())))
+    (lambda args
+      (set! preferences-contents #f)
+      (set! preferences-pairs #f))))
+
+(define (window-preference? x)
+  (list-or (map (lambda (what) (string-starts? (car x) what))
+                '("abscissa " "ordinate " "width " "height "))))
+
+(define (preferences-restore-windows now)
+  ;; @now are the pairs which were just saved
+  (for-each (lambda (x)
+              (when (and (window-preference? x)
+                         (not (assoc (car x) preferences-pairs)))
+                (cpp-reset-preference (car x))))
+            now)
+  (for-each (lambda (x)
+              (when (window-preference? x)
+                (cpp-set-preference (car x) (cadr x))))
+            preferences-pairs)
+  (save-preferences)
+  (when (and (not preferences-contents)
+             (url-exists? preferences-file)
+             (== (string-load preferences-file) ""))
+    (system-remove preferences-file)))
+
+(define (preferences-restore)
+  (catch #t
+    (lambda ()
+      (save-preferences)
+      (if preferences-pairs
+          (with now (preferences-read (preferences-load))
+            (when now (preferences-restore-windows now)))
+          (when preferences-contents
+            (string-save preferences-contents preferences-file))))
+    (lambda args (noop))))
+
 (tm-define (check-suite name)
   (:synopsis "Start the test suite @name")
   (set! check-suite-name name)
   (set! check-group-name "")
   (set! check-count 0)
   (set! check-failure-count 0)
+  (preferences-note-start)
   (display* "Test suite of " name "\n")
   (force-output))
 
@@ -72,7 +143,8 @@
   ;; the output is flushed, so that a crash shows the group it was in
   (set! check-group-name name)
   (display* "  group " name "\n")
-  (force-output))
+  (force-output)
+  (check-free-closed-views))
 
 (tm-define (check-report ok? what detail)
   (:synopsis "Count a check of @what, a failure with @detail unless @ok?")
@@ -126,8 +198,70 @@
 (define-public-macro (check-error expr key)
   `(check-raises ,(object->string expr) (lambda () ,expr) ,key))
 
+(tm-define (check-isolate-git)
+  (:synopsis "Ignore the global and system configurations of Git")
+  ;; NOTE: tests/scheme/check.sh sets them for all suites already; they
+  ;; cannot be unset afterwards (the empty value also means no global
+  ;; configuration), so that they stay for the rest of the process.
+  ;; GIT_CONFIG_GLOBAL needs Git 2.32 or newer.
+  (system-setenv "GIT_CONFIG_GLOBAL" "/dev/null")
+  (system-setenv "GIT_CONFIG_NOSYSTEM" "1")
+  ;; (without a shell, which eval-system does not use on Windows)
+  (with v (string->list (cadr (evaluate-system (list "git" "--version")
+                                               '() '() '(1 2))))
+    (with n (map string->number
+                 (string-tokenize-by-char
+                  (list->string (list-filter v (lambda (c)
+                                                 (or (char-numeric? c)
+                                                     (== c #\.)))))
+                  #\.))
+      (when (and (>= (length n) 2) (car n) (cadr n)
+                 (or (< (car n) 2) (and (== (car n) 2) (< (cadr n) 32))))
+        (display* "  warning: Git older than 2.32 reads the global "
+                  "configuration of the user\n")))))
+
+;; The widget of a view which a window no longer shows (a buffer closed,
+;; another buffer shown) is deleted by Qt once its event loop runs again,
+;; and keeps the editor of the view alive until then, with its boxes and its
+;; history (about 1 MB each). The suites run before the event loop starts:
+;; without this, each buffer they open stays in memory, and a run of all
+;; the suites in one process goes over 2 GB (#967)
+(tm-define (check-free-closed-views)
+  (:synopsis "Delete the widgets of the views which were closed")
+  (delete-deferred-widgets))
+
+;; The buffer which was current before a check opened its own: buffer-close
+;; of the check's buffer already shows the most recent view of another one
+;; in the window, often that of @buf, and switch-to-buffer to the buffer
+;; shown makes a second view and hides the first (#925); switch-to-buffer*
+;; does nothing for the current buffer, goes to the window of a buffer
+;; shown elsewhere, and otherwise shows a view of @buf not in a window.
+(tm-define (check-restore-buffer buf)
+  (:synopsis "Make @buf current again without giving it a new view")
+  (when (buffer-exists? buf) (switch-to-buffer* buf))
+  (check-free-closed-views))
+
+;; The views of a buffer, to compare before and after a suite: a suite
+;; leaves the buffer where it started with the views it had
+(tm-define (check-buffer-views buf)
+  (:synopsis "The views of @buf, as sorted strings")
+  (if (buffer-exists? buf)
+      (sort (map url->string (buffer->views buf)) string<?)
+      '()))
+
+;; A window which is killed keeps its views, hidden: a check which made one
+;; of @buf (a new window, or the deletion of a view, which shows another
+;; buffer) deletes it afterwards
+(tm-define (check-delete-new-views buf views)
+  (:synopsis "Delete the views of @buf not among @views and not in a window")
+  (when (buffer-exists? buf)
+    (for (v (buffer->views buf))
+      (when (and (nin? v views) (url-none? (view->window-url v)))
+        (view-delete v)))))
+
 (tm-define (check-end)
   (:synopsis "End the test suite and return its number of failures")
+  (preferences-restore)
   (display* "Total: " (number->string check-count) " checks, "
             (number->string check-failure-count) " failed\n")
   (force-output)

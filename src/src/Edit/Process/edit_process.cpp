@@ -68,7 +68,9 @@ copy_bst_file (url base, string style) {
   string bst= style * ".bst";
   url u1= url ("$TEXMACS_HOME_PATH/system/bib", bst);
   url u2= relative (base, bst);
-  if (!exists (u1) && exists (u2)) copy (u2, u1);
+  if (exists (u2) &&
+      (!exists (u1) || last_modified (u2, false) > last_modified (u1, false)))
+    copy (u2, u1);
 }
 
 url
@@ -156,7 +158,8 @@ edit_process_rep::generate_bibliography (
   }
   else {
     bool star= false;
-    if (!bibtex_present () || starts (style, "tm-"))
+    bool csl= starts (style, "csl-");
+    if (!bibtex_present () || starts (style, "tm-") || csl)
       if (is_document (bib_t)) {
         tree new_t (DOCUMENT);
         for (int i=0; i<N(bib_t); i++)
@@ -175,8 +178,9 @@ edit_process_rep::generate_bibliography (
       }
     for (int i=0; i<N(bib_t); i++)
       if (bib_t[i] == "*") star= true;
-    if (!bibtex_present () && !starts (style, "tm-")) {
+    if (!bibtex_present () && !starts (style, "tm-") && !csl) {
       if (style == "abbrv") style= "tm-abbrv";
+      else if (style == "abstract") style= "tm-abstract";
       else if (style == "acm") style= "tm-acm";
       else if (style == "alpha") style= "tm-alpha";
       else if (style == "elsart-num") style= "tm-elsart-num";
@@ -208,12 +212,30 @@ edit_process_rep::generate_bibliography (
       t= stree_to_tree (call (string ("bib-process"),
                               bib, style (3, N(style)), ot));
     }
+    else if (csl) {
+      // a style of the Citation Style Language, see progs/csl
+      string sbib;
+      if (load_string (bib_file, sbib, false))
+        std_error << "Could not load BibTeX file " << fname;
+      string xsbib;
+      if (!load_string (xbib_file, xsbib, false))
+        sbib << "\n" << xsbib;
+      tree te= bib_entries (parse_bib (sbib), bib_t);
+      eval ("(use-modules (csl csl-bib))");
+      object ot= tree_to_stree (te);
+      object ok= tree_to_stree (bib_t);
+      array<object> args;
+      args << object (bib) << object (style) << ot << ok;
+      t= stree_to_tree (call (string ("csl-bib-process"), args));
+    }
     else t= bibtex_run (bib, style, bib_file, bib_t);
     t= arrange_bib (t);
     if (supports_db ())
       (void) call (string ("bib-attach"), bib, bib_t, bib_file, xbib_file);
     if (uses_natbib (t) && !defined_at_init ("cite-author-year-package")) {
-      tree st= get_style ();
+      // (a copy: << appends in place, and change_style would then find the
+      // style unchanged and give it to no other view, #535)
+      tree st= copy (get_style ());
       if (is_atomic (st)) st= tuple (st);
       bool missing= true;
       for (int i=0; i<N(st); i++)
@@ -481,7 +503,8 @@ edit_process_rep::generate_index (string idx) {
     locale_less_eq_operator::le= get_std_locale (get_init_string ("language"));
 #else
     locale_less_eq_operator::locale_name = language_to_locale (get_init_string ("language"));
-    locale_less_eq_operator::locale_name[2] = '-';
+    if (N (locale_less_eq_operator::locale_name) > 2)
+      locale_less_eq_operator::locale_name[2] = '-';
 #endif
     merge_sort_leq<string,locale_less_eq_operator> (entry);
 #else

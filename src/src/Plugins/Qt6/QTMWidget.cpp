@@ -89,7 +89,10 @@ QTMWidget::QTMWidget (QWidget* _parent, qt_widget _tmwid)
     QApplication::postEvent(this, new QFocusEvent(QEvent::FocusIn, Qt::OtherFocusReason));
 }
 
+extern QTMWidget *last_focused_widget;
+
 QTMWidget::~QTMWidget () {
+  if (last_focused_widget == this) last_focused_widget= nullptr;
   if (DEBUG_QT)
     debug_qt << "Destroying " << from_qstring(objectName()) << " of widget "
              << (tm_widget() ? tm_widget()->type_as_string() : "NULL") << LF;
@@ -347,14 +350,18 @@ QTMWidget::inputMethodEvent (QInputMethodEvent* event) {
       if (DEBUG_QT)
         debug_qt << "IM committing: " << commit_string.toUtf8().data() << LF;
       if (preediting || get_preference ("speech", "off") == "off")
-        for (int i = 0; i < commit_string.size(); ++i) {
-          // keep surrogate pairs (non-BMP characters) together
-          int n= (commit_string[i].isHighSurrogate () &&
-                  i + 1 < commit_string.size () &&
-                  commit_string[i+1].isLowSurrogate ())? 2: 1;
-          kbdEvent (0, Qt::NoModifier, commit_string.mid (i, n));
-          i += n - 1;
+      {
+        // one key per character of TeXmacs: an emoji sequence (a family,
+        // a flag, a skin tone) by its name, whole, not code point after
+        // code point, and a character beyond the BMP not cut in two
+        string cs= from_qstring (commit_string);
+        for (int i= 0; i < N(cs); ) {
+          int j= i;
+          tm_char_forwards (cs, j);
+          kbdEvent (0, Qt::NoModifier, to_qstring (cs (i, j)));
+          i= j;
         }
+      }
       else {
         string s= "speech:" * from_qstring (commit_string);
         kbdEvent (0, Qt::NoModifier, to_qstring (s));
@@ -962,7 +969,7 @@ QTMWidget::dropEvent (QDropEvent *event) {
           // retrieve a meaningful string for the label if available
           // and only the first line as it can be multiline
           buf= md->text ().toUtf8 ().split('\n')[0];
-          label= string (buf.constData (), buf.size ());
+          label= utf8_to_cork (string (buf.constData (), buf.size ()));
         }
         tree ln (HLINK, label, url);
         doc << ln;
@@ -994,8 +1001,10 @@ QTMWidget::dropEvent (QDropEvent *event) {
                    "", "", "", "");
     doc << t;
   } else if (md->hasText ()) {
+    // read as a pasted plain text (#918): not the raw UTF-8 bytes, whose
+    // newlines and tabs would be the dot accents and macrons of Cork
     buf= md->text ().toUtf8 ();
-    doc << string (buf.constData (), buf.size ());
+    doc << as_tree (call ("dropped-text", string (buf.constData (), buf.size ())));
   }
 
   if (N(doc)>0) {

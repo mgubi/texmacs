@@ -66,7 +66,14 @@ tex_rubber_font_rep::tex_rubber_font_rep (string name,
     font_rep (name), trl (trl_name), dsize (dsize2),
     ext (load_translator (trl_name))
 {
-  load_tex (family2, size2, dpi2, dsize, tfm, pk);
+  bool found= load_tex (family2, size2, dpi2, dsize, tfm, pk);
+  // (the codes drawn, for the text of a PDF: those of the translator of
+  // the delimiters, and their larger variants after the metric)
+  // (a family not found: ecrm took its place)
+  if (found && !is_nil (pk)) {
+    pk->add_encoding (trl_name);
+    if (pk->metric == "") pk->metric= tfm->res_name;
+  }
 
   family       = family2;
   size         = size2;
@@ -80,7 +87,7 @@ tex_rubber_font_rep::tex_rubber_font_rep (string name,
   spc->max     = spc->def + conv (tfm->spc_stretch ());
   extra        = conv (tfm->spc_extra ());
   extra->min   = extra->min >> 1;
-  extra->max   = extra->min << 1;
+  extra->max   = extra->def << 1;
   mspc         = spc;
   sep          = ((((dpi*PIXEL)/72)*design_size) >> 8) / 10;
 
@@ -105,7 +112,8 @@ tex_rubber_font_rep::tex_rubber_font_rep (string name,
 font
 tex_rubber_font (string trl_name,
 		 string family, int size, int dpi, int dsize) {
-  string name= "tex-rubber:"*family * as_string (size) * "@" * as_string(dpi);
+  string name= "tex-rubber:" * trl_name * ":" * family * as_string (size) *
+    "@" * as_string(dpi) * ":" * as_string (dsize);
   return make (font, name,
     tm_new<tex_rubber_font_rep> (name, trl_name, family, size, dpi, dsize));
 }

@@ -253,6 +253,10 @@
   (check= (string-recompose-comma '("a" "b" "c")) "a, b, c")
   (check= (string-recompose-comma '("a")) "a")
   (check= (string-recompose-comma '()) "")
+  ;; linear: the lines of a long source file (quadratic, this took minutes
+  ;; and gigabytes)
+  (with l (make-list 100000 (make-string 40 #\a))
+    (check= (string-length (string-recompose l "\n")) 4099999))
   (check= (raw-quote "x") "\"x\"")
   (check= (raw-quote "") "\"\"")
   (check= (raw-quote "a\"b") "\"a\"b\""))
@@ -325,6 +329,55 @@
   (check= (base-test-curried-twice 2 '(0 1 2)) '(2 4))
   (check= (base-test-curried-twice 3 '(0 1 2)) '(3 6)))
 
+;; A procedure defined inside another under the name of a macro (collect
+;; of boot-9 in Guile, with of TeXmacs) is that procedure in all the body
+;; of the other, not the macro (sections-of-changes in git-project.scm)
+(define (base-test-local-collect l)
+  (define (collect x y) (list 'local x y))
+  (collect (car l) (length l)))
+
+(define (base-test-local-with x)
+  (define (with a b) (+ a b))
+  (let ((y (with x 1)))
+    (with y 10)))
+
+;; Two named lets, one inside the other, both called in tail position only:
+;; the inner one (each) calls the outer one (loop) when it is done
+(define (base-test-nested-loops n)
+  (let ((rounds 0) (sum 0))
+    (let loop ()
+      (set! rounds (+ rounds 1))
+      (let each ((i 0))
+        (if (< i n)
+            (begin (set! sum (+ sum (each-value i))) (each (+ i 1)))
+            (if (< rounds 3) (loop) (list rounds sum)))))))
+
+(define (each-value i) (* i i))
+
+;; The same, with each called from within an argument (+ 0 ...), so that it
+;; is a procedure, not a loop, whose body calls the named let around it: the
+;; parser of tree-sitter (ts-parse.scm) applied a value of each as a
+;; procedure under guile_cpp
+(define (base-test-nested-loops* n)
+  (let ((rounds 0))
+    (let loop ()
+      (set! rounds (+ rounds 1))
+      (let* ((v (make-vector n 1)) (k (vector-length v)) (last #f))
+        (let each ((i 0))
+          (if (< i k)
+              (let ((r (vector-ref v i)))
+                (set! last r)
+                (+ 0 (each (+ i 1))))
+              (cond ((and last (< rounds 4)) (loop))
+                    (else rounds))))))))
+
+(define (test-local-definitions)
+  (check-group "local definitions and loops")
+  (check= (base-test-local-collect '(a b c)) '(local a 3))
+  (check= (base-test-local-with 4) 15)
+  (check= (base-test-nested-loops 3) '(3 15))
+  (check= (base-test-nested-loops* 2) 4))
+
 ;; object->string* writes the kinds of data it knows and #f for others
 (define (test-objects)
   (check-group "objects")
@@ -358,6 +411,27 @@
   (check= (tuple? '(a b) 'a) #t)
   (check= (tuple? '(a b) 'a 2) #f)
   (check= (tuple? '() 'a) #f))
+
+;; object-address, a primitive of Guile 1.8 which guile_cpp lacked: GOOPS
+;; prints its instances and classes with it, boot-9 its modules, srfi-35
+;; its condition types, and they failed with "Unbound variable:
+;; object-address". (GOOPS itself is not loaded here: it would change the
+;; primitives of the process for the suites which follow.)
+(define (test-object-addresses)
+  (check-group "object addresses")
+  (when (== (scheme-dialect) "guile-c")
+    (let ((p (list 1 2)) (q (list 1 2)))
+      (check-true (integer? (object-address p)))
+      (check= (object-address p) (object-address p))
+      (check-false (= (object-address p) (object-address q))))
+    (with s (call-with-output-string
+              (lambda (port) (display (current-module) port)))
+      (check-true (string-starts? s "#<"))
+      ;; boot-9's %print-module ends with the address in hex
+      (check-true (string-ends?
+                   s (string-append
+                      " " (number->string (object-address (current-module)) 16)
+                      ">"))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Urls and output
@@ -536,8 +610,8 @@
     (ahash-table-invert h)
     (check= (sorted-alist h) '((a . 1) (b . 2) (c . 3)))))
 
-;; ahash-with binds a key during its body and puts the old value back; a key
-;; which was missing comes back bound to #f
+;; ahash-with binds a key during its body and puts the old value back, also
+;; after an error; a key which was missing comes back bound to #f
 (define (test-hash-with)
   (check-group "ahash-with")
   (let ((h (make-abc)))
@@ -546,7 +620,16 @@
     (check= (ahash-with h 'z 5 (+ (ahash-ref h 'z) (ahash-ref h 'b))) 7)
     (check= (ahash-ref h 'z) #f)
     (check= (ahash-with h 'a 2 (ahash-with h 'a 3 (ahash-ref h 'a))) 3)
-    (check= (ahash-ref h 'a) 1)))
+    (check= (ahash-ref h 'a) 1)
+    ;; also after an error in the body (#902)
+    (check= (catch #t (lambda () (ahash-with h 'a 10 (car '())))
+              (lambda args 'error))
+            'error)
+    (check= (ahash-ref h 'a) 1)
+    (check= (catch #t (lambda () (ahash-with h 'z 5 (ahash-with h 'a 3 (car '()))))
+              (lambda args 'error))
+            'error)
+    (check= (list (ahash-ref h 'a) (ahash-ref h 'z)) '(1 #f))))
 
 (define-table base-test-table
   (a . 1)
@@ -585,6 +668,389 @@
   (check= (ahash-ref base-test-collection 'w) #f))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Deep recursions and deep lists
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (deep-map-recursion n)
+  ;; @n levels of a recursion through map (a builtin of C under femtolisp)
+  (if (= n 0) 0
+      (car (map (lambda (x) (+ x (deep-map-recursion (- n 1)))) '(1)))))
+
+(define (call-return return x)
+  ;; a callback named return (LanguageTool, the AI translation...)
+  (return x))
+
+(define (deep-nest n wrap leaf)
+  ;; @leaf wrapped @n times by @wrap
+  (do ((i 0 (+ i 1)) (x leaf (wrap x))) ((= i n) x)))
+
+(define (nest-depth x unwrap)
+  ;; how many times @unwrap applies to @x (until it gives #f), and the leaf
+  (let loop ((x x) (n 0))
+    (let ((y (unwrap x)))
+      (if y (loop y (+ n 1)) (list n x)))))
+
+(define (deep-nest-survives-gc? n wrap unwrap)
+  ;; nesting @n deep through @wrap is still there after a collection
+  (let ((x (deep-nest n wrap "leaf")))
+    (gc)
+    (equal? (nest-depth x unwrap) (list n "leaf"))))
+
+(define (test-deep-recursions)
+  (check-group "deep recursions")
+  ;; a local variable named return is called (femtolisp made it its special
+  ;; form return, which gave its argument: the callbacks were never called)
+  (check= (call-return (lambda (y) (list 'called y)) 1) '(called 1))
+  (check= (let ((return (lambda (y) (* 2 y)))) (if #t (return 3) 0)) 6)
+  ;; a recursion too deep for the stack is the error 'stack-overflow, which
+  ;; the callers catch (the HTML export then cuts the tree, #813): Guile's
+  ;; key, which femtolisp gives too (it gave 'memory-error); s7, whose stack
+  ;; is on the heap, goes to the end
+  (check-true (in? (catch #t (lambda () (deep-map-recursion 200000) 'whole)
+                     (lambda (key . args) key))
+                   '(whole stack-overflow)))
+  ;; the collector of femtolisp copied the cars of the lists by a recursion
+  ;; of C as deep as their nesting: a crash past 150000 levels
+  (when (femtolisp-scheme?)
+    (let ((x (do ((i 0 (+ i 1)) (t "leaf" (list 'f t))) ((= i 1000000) t))))
+      (gc)
+      (check= (let loop ((t x) (n 0))
+                (if (pair? t) (loop (cadr t) (+ n 1)) (list n t)))
+              '(1000000 "leaf"))))
+  ;; and the other objects by a recursion of C too (#908): a crash for data
+  ;; nested deep through vectors, closures, the tails of improper lists,
+  ;; vectors in lists or hash tables (and the values of femtolisp's own
+  ;; gensyms, which TeXmacs does not make: its gensym interns its symbols)
+  (when (femtolisp-scheme?)
+    (check-true (deep-nest-survives-gc? 1000000
+                  (lambda (x) (vector x))
+                  (lambda (x) (and (vector? x) (vector-ref x 0)))))
+    (check-true (deep-nest-survives-gc? 1000000
+                  (lambda (x) (lambda () x))
+                  (lambda (x) (and (procedure? x) (x)))))
+    (check-true (deep-nest-survives-gc? 1000000
+                  (lambda (x) (cons 'f (vector x)))
+                  (lambda (x) (and (pair? x) (vector-ref (cdr x) 0)))))
+    (check-true (deep-nest-survives-gc? 1000000
+                  (lambda (x) (list (vector x)))
+                  (lambda (x) (and (pair? x) (vector-ref (car x) 0)))))
+    (check-true (deep-nest-survives-gc? 200000
+                  (lambda (x) (let ((h (make-ahash-table)))
+                                (ahash-set! h 'next x) h))
+                  (lambda (x) (and (hash-table? x) (ahash-ref x 'next))))))
+  ;; a hash table reachable from its own values is copied once by the
+  ;; collector of femtolisp (a crash, or two copies of the table)
+  (let ((h (make-ahash-table)))
+    (ahash-set! h 'self h)
+    (ahash-set! h 'list (list 1 h))
+    (gc)
+    (check-true (eq? (ahash-ref h 'self) h))
+    (check-true (eq? (cadr (ahash-ref h 'list)) h))))
+
+;; restricted-vector-sort! of guile_cpp sorted the vector in place with
+;; std::stable_sort, which merges through a buffer of malloc: an element
+;; which was only there while the predicate ran (and collected) was freed
+;; (sort.cpp). The predicate collects every 1500 calls and allocates, so
+;; that the freed cells are used again.
+(define (sort-with-collections n)
+  ;; the elements left at the wrong place or damaged after the sort
+  (let* ((k 0)
+         (v (list->vector (map (lambda (i) (list i (make-string 3 #\a)))
+                               (iota n)))))
+    (restricted-vector-sort!
+     v (lambda (a b)
+         (set! k (+ k 1))
+         (when (= (modulo k 1500) 0) (gc) (make-list 2000 'x) (make-string 100))
+         (> (car a) (car b)))
+     0 n)
+    (let loop ((i 0) (bad 0))
+      (if (= i n) bad
+          (let ((e (vector-ref v i)))
+            (loop (+ i 1)
+                  (if (and (pair? e) (integer? (car e)) (= (car e) (- n 1 i))
+                           (string? (cadr e)) (string=? (cadr e) "aaa"))
+                      bad (+ bad 1))))))))
+
+(define (sort-or-error seq less)
+  (catch #t (lambda () (sort seq less)) (lambda args 'error)))
+
+(define (shuffled n)
+  ;; 0 ... n-1 in another order
+  (map (lambda (i) (modulo (* i 7919) n)) (iota n)))
+
+(define (permutation-or-error? thunk n)
+  ;; @thunk gives a vector of 0 ... n-1 in some order, or raises an error
+  (catch #t
+    (lambda () (equal? (sort (vector->list (thunk)) <) (iota n)))
+    (lambda args #t)))
+
+(define (circular-making-predicate l)
+  ;; makes the list @l of 3 elements circular at its first call, then
+  ;; answers #f; an error after 10000 calls (an unbounded walk)
+  (let ((calls 0))
+    (lambda (x y)
+      (set! calls (+ calls 1))
+      (when (= calls 1) (set-cdr! (cddr l) l))
+      (when (> calls 10000) (error "circular-making-predicate: unbounded"))
+      #f)))
+
+(define (sorted-strings n m)
+  ;; @n strings of numbers below @m (many equal) sorted by string<=?
+  (sort (map (lambda (i) (number->string (modulo (* i 7) m))) (iota n))
+        string<=?))
+
+(define (test-sort-collections)
+  (check-group "sorting and the collector")
+  ;; (the sorts of Guile 1.8 and of guile_cpp: restricted-vector-sort! is
+  ;; theirs)
+  (when (defined? 'restricted-vector-sort!)
+    (check= (sort-with-collections 2000) 0)
+    (let ((v (vector 5 3 9 1 7 2)))
+      (restricted-vector-sort! v < 1 5)
+      (check= v #(5 1 3 7 9 2)))
+    ;; predicates which are not strict orders (<=, string<=?, always true,
+    ;; as menus of TeXmacs use): guile_cpp's std::sort ran off the end of
+    ;; its items (a crash, or #<unknown> in the result)
+    (check= (sort (make-list 5000 7) <=) (make-list 5000 7))
+    ;; (the quicksort of vectors of Guile 1.8 may refuse such a predicate:
+    ;; an error, but not a wrong result)
+    (check-true (in? (sort-or-error (make-vector 5000 7) <=)
+                     (list (make-vector 5000 7) 'error)))
+    (check-true (in? (sort-or-error (make-vector 1000 1) (lambda (a b) #t))
+                     (list (make-vector 1000 1) 'error)))
+    (check= (apply + (sort (iota 3000) (lambda (a b) #t))) (apply + (iota 3000)))
+    (check= (sort (list 3 1 2 1 3) <=) '(1 1 2 3 3))
+    (for-each (lambda (n)
+                (check= (sorted-strings n 5)
+                        (sort (map (lambda (i) (number->string (modulo (* i 7) 5)))
+                                   (iota n))
+                              string<?)))
+              '(30 100 1000))
+    ;; sort is stable on lists, as in Guile 1.8
+    (let* ((l (map (lambda (i) (cons (modulo i 3) i)) (iota 1200)))
+           (key<? (lambda (a b) (< (car a) (car b))))
+           (by-key (append-map (lambda (k) (list-filter l (lambda (p) (= (car p) k))))
+                               '(0 1 2))))
+      (check= (sort l key<?) by-key)
+      (check= (stable-sort (list->vector l) key<?) (list->vector by-key)))
+    ;; a predicate which cuts the list sort! writes into (a crash)
+    (let ((l (list 5 4 3 2 1 0)))
+      (sort! l (lambda (a b) (set-cdr! l '()) (< a b)))
+      (check-true (list? l)))
+    ;; any predicate (random here) gives a permutation of the input:
+    ;; std::stable_sort of libstdc++ went out of its buffer with such
+    ;; predicates (guile_cpp's sorts are now a merge sort of their own);
+    ;; the quicksort of vectors of Guile 1.8 may raise an error instead
+    (for-each
+     (lambda (n)
+       (let ((l (shuffled n)) (rnd (lambda (a b) (= (random 2) 0))))
+         (check= (sort (sort l rnd) <) (iota n))
+         (check= (sort (stable-sort l rnd) <) (iota n))
+         (check-true (permutation-or-error?
+                      (lambda () (sort (list->vector l) rnd)) n))
+         (check-true (permutation-or-error?
+                      (lambda () (let ((v (list->vector l))) (sort! v rnd) v)) n))
+         (check-true (permutation-or-error?
+                      (lambda () (let ((v (list->vector l)))
+                                   (restricted-vector-sort! v rnd 0 n) v))
+                      n))))
+     '(0 1 2 3 5 16 17 100 1000 3000))
+    ;; sorted? with a predicate which cuts the list (a crash)
+    (let ((l (list 1 2 3 4 5)))
+      (check-true (boolean? (sorted? l (lambda (a b) (set-cdr! l '()) (< a b))))))
+    ;; a predicate which makes the list circular: the walks of sorted?,
+    ;; merge and merge! are bounded by the lengths at the start, as in Guile
+    ;; 1.8 (they never ended; here an error after 10000 calls)
+    (let ((l (list 1 2 3)))
+      (check= (sorted? l (circular-making-predicate l)) #t))
+    (let ((a (list 1 3 5)))
+      (check= (length (merge a (list 100 200) (circular-making-predicate a))) 5))
+    (let ((a (list 1 3 5)))
+      (check= (length (merge! a (list 100 200) (circular-making-predicate a))) 5))
+    ;; a circular list is an error (sort ate all the memory), as in Guile 1.8
+    (let ((l (list 3 1 2)))
+      (set-cdr! (cddr l) l)
+      (check= (catch #t (lambda () (sort l <) 'sorted) (lambda args (car args)))
+              'wrong-type-arg)
+      (check= (catch #t (lambda () (sort! l <) 'sorted) (lambda args (car args)))
+              'wrong-type-arg))
+    ;; as in Guile 1.8: () is sorted before the predicate is checked, merge
+    ;; of an improper list is an error, the order of the keys which <= does
+    ;; not separate
+    (check= (sort '() 'not-a-procedure) '())
+    (check= (catch #t (lambda () (merge '(1 3 . 5) '(2) <)) (lambda args (car args)))
+            'wrong-type-arg)
+    (check= (merge '(1 3 5) '(2 4) <) '(1 2 3 4 5))
+    (check= (sort '((1 . a) (0 . x) (1 . b) (1 . c) (0 . y))
+                  (lambda (a b) (<= (car a) (car b))))
+            '((0 . y) (0 . x) (1 . c) (1 . b) (1 . a)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The reports of the errors
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; An error which reaches a call of Scheme from C++ (a menu item, a key, a
+;; delayed command: here command-eval) is printed on the error port with the
+;; position of the expression which failed and, with the debug option
+;; backtrace (developer mode), the procedures which led to it, as with Guile
+;; 1.8; guile_cpp reads the stack where the error is thrown, before C++
+;; unwinds it (guile_cpp_tm.cpp, capture_error_stack)
+
+(define (error-report-inner x)
+  (let ((y (+ x 1)))
+    (car y)))
+
+(define (error-report-outer x)
+  (list (error-report-inner x)))
+
+;; the handler of a lazy-catch which escapes by a continuation: its error
+;; must leave nothing behind for a later throw to the same key
+(define (error-report-escape)
+  (call/cc
+    (lambda (k)
+      (lazy-catch 'error-report-key
+                  (lambda () (list 1) (throw 'error-report-key))
+                  (lambda args (k 'escaped))))))
+
+(define (error-report-throw)
+  (list 2)
+  (throw 'error-report-key))
+
+;; a handler which runs for a caught throw calls C++, which calls Scheme,
+;; where a throw to the same key is not caught: its own stack, not the one
+;; of an earlier throw whose handler escaped
+(define (error-report-site-x) (list 1 (throw 'error-report-kk)))
+(define (error-report-site-y) (vector 2 (throw 'error-report-kk)))
+(define (error-report-site-z) (list 3 (throw 'error-report-kk)))
+
+(define (error-report-stale!)
+  (catch 'error-report-foo
+    (lambda ()
+      (lazy-catch #t (lambda () (error-report-site-x))
+                  (lambda args (throw 'error-report-foo))))
+    (lambda args #f)))
+
+(define (error-report-inner-call)
+  (command-eval (object->command error-report-site-y)))
+
+(tm-define (error-report-macro x)
+  (with y (+ x 1)
+    (when (> y 0)
+      (string-append "a" y))))
+
+;; what (thunk) prints on the error port when a command runs it
+(define (error-report thunk backtrace?)
+  (let* ((port (open-output-string))
+         (old (current-error-port))
+         (was-on? (in? 'backtrace (debug-options))))
+    (dynamic-wind
+      (lambda ()
+        (set-current-error-port port)
+        (if backtrace? (debug-enable 'backtrace) (debug-disable 'backtrace)))
+      (lambda () (command-eval (object->command thunk)))
+      (lambda ()
+        (set-current-error-port old)
+        (if was-on? (debug-enable 'backtrace) (debug-disable 'backtrace))))
+    (get-output-string port)))
+
+;; s contains "<file>:<line>:<column>: <what>", the file ending with name
+(define (error-at? s name what)
+  (define (digits i)
+    (if (and (< i (string-length s)) (char-numeric? (string-ref s i)))
+        (digits (+ i 1))
+        i))
+  (define (number-colon i)
+    (with j (digits i)
+      (and (> j i) (< j (string-length s)) (== (string-ref s j) #\:) (+ j 1))))
+  (let search ((from 0))
+    (with i (string-search-forwards (string-append name ":") from s)
+      (and (>= i 0)
+           (or (with j (number-colon (+ i (string-length name) 1))
+                 (with k (and j (number-colon j))
+                   (and k (string-starts? (substring s k (string-length s))
+                                          (string-append " " what)))))
+               (search (+ i 1)))))))
+
+(define (found? what s)
+  (>= (string-search-forwards what 0 s) 0))
+
+(define (test-error-reports)
+  (check-group "error reports")
+  (when (== (scheme-dialect) "guile-c")
+    (with r (error-report (lambda () (error-report-outer 5)) #f)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):"))
+      (check-true (found? "(expecting pair): 6" r))
+      (check-false (found? "Backtrace:" r)))
+    (with r (error-report (lambda () (error-report-outer 5)) #t)
+      (check-true (found? "Backtrace:" r))
+      (check-true (found? "error-report-outer" r))
+      (check-true (found? "error-report-inner" r))
+      (check-true (error-at? r "base-test.scm" "In procedure car")))
+    ;; the code of macros (with, when, tm-define) keeps its positions
+    (with r (error-report (lambda () (error-report-macro 1)) #f)
+      (check-true (error-at? r "base-test.scm" "In procedure string-append")))
+    ;; a throw to another key
+    (with r (error-report (lambda () (throw 'error-report-key 1)) #f)
+      (check-true (found? "uncaught throw to error-report-key" r)))
+    ;; a handler which throws the error again (wrap-catch, which the menus
+    ;; use, or by hand), or which returns after a catch of its own: the
+    ;; position and the stack of the first throw
+    (with r (error-report (lambda () ((wrap-catch error-report-outer) 5)) #t)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):"))
+      (check-true (found? "error-report-inner" r)))
+    (with r (error-report
+             (lambda ()
+               (lazy-catch #t (lambda () (error-report-outer 5))
+                           (lambda err (apply throw err))))
+             #f)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):")))
+    (with r (error-report
+             (lambda ()
+               (lazy-catch #t (lambda () (error-report-outer 5))
+                           (lambda err
+                             (catch #t (lambda () (throw 'error-report-other))
+                                    (lambda args #f))
+                             #f)))
+             #f)
+      (check-true (error-at? r "base-test.scm"
+                             "In procedure car in expression (car y):")))
+    ;; a later throw has its own stack, not the one of an escaped handler
+    (check= (error-report (lambda () (error-report-escape)) #t) "")
+    (with r (error-report (lambda () (error-report-throw)) #t)
+      (check-true (found? "error-report-throw" r))
+      (check-false (found? "error-report-escape" r)))
+    (with r (error-report
+             (lambda ()
+               (error-report-stale!)
+               (catch 'error-report-kk
+                 (lambda ()
+                   (lazy-catch #t (lambda () (error-report-site-z))
+                               (lambda args (error-report-inner-call))))
+                 (lambda args #f)))
+             #t)
+      (check-true (found? "error-report-site-y" r))
+      (check-false (found? "error-report-site-x" r)))
+    (with r (error-report
+             (lambda ()
+               (error-report-stale!)
+               (catch 'error-report-kk
+                 (lambda ()
+                   (with-throw-handler #t (lambda () (error-report-site-z))
+                                       (lambda args (error-report-inner-call))))
+                 (lambda args #f)))
+             #t)
+      (check-true (found? "error-report-site-y" r))
+      (check-false (found? "error-report-site-x" r)))
+    ;; an error which a catch of Scheme takes is not printed
+    (check= (error-report (lambda ()
+                            (catch #t (lambda () (car 1)) (lambda args #f)))
+                          #t)
+            "")))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -603,7 +1069,9 @@
   (test-symbols)
   (test-functions)
   (test-curried-define)
+  (test-local-definitions)
   (test-objects)
+  (test-object-addresses)
   (test-urls)
   (test-output)
   (test-hash-basics)
@@ -611,4 +1079,7 @@
   (test-hash-operations)
   (test-hash-with)
   (test-dictionaries)
+  (test-deep-recursions)
+  (test-sort-collections)
+  (test-error-reports)
   (check-end))

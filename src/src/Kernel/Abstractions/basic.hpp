@@ -42,7 +42,10 @@ typedef unsigned int color;
 #define MAX_INT ((int) 0x7fffffff)
 #define MIN_INT ((int) 0x80000000)
 
-#if SIZEOF_VOID_P == 8
+// the browser (WebAssembly) has pointers of 32 bits, but its positions are
+// of 64 bits as on the desktop: a document of more than 2^31 units (about
+// 1300 pages of A4) otherwise wraps around (the cursor in a tall document)
+#if SIZEOF_VOID_P == 8 || defined (__EMSCRIPTEN__)
   #define SI_64 1
 #elif SIZEOF_VOID_P == 4
   #define SI_32 1
@@ -106,7 +109,8 @@ enum { DEBUG_FLAG_AUTO, DEBUG_FLAG_VERBOSE, DEBUG_FLAG_EVENTS,
        DEBUG_FLAG_BENCH, DEBUG_FLAG_HISTORY, DEBUG_FLAG_QT,
        DEBUG_FLAG_QT_WIDGETS, DEBUG_FLAG_KEYBOARD, DEBUG_FLAG_PACKRAT,
        DEBUG_FLAG_FLATTEN, DEBUG_FLAG_PARSER, DEBUG_FLAG_CORRECT,
-       DEBUG_FLAG_CONVERT, DEBUG_FLAG_REMOTE, DEBUG_FLAG_LIVE };
+       DEBUG_FLAG_CONVERT, DEBUG_FLAG_REMOTE, DEBUG_FLAG_LIVE,
+       DEBUG_FLAG_FONTS };
 bool debug (int which, bool write_flag= false);
 int  debug_off ();
 void debug_on (int status);
@@ -132,6 +136,7 @@ bool debug_get (string s);
 #define DEBUG_CONVERT (debug (DEBUG_FLAG_CONVERT))
 #define DEBUG_REMOTE (debug (DEBUG_FLAG_REMOTE))
 #define DEBUG_LIVE (debug (DEBUG_FLAG_LIVE))
+#define DEBUG_FONTS (debug (DEBUG_FLAG_FONTS))
 #define DEBUG_AQUA (debug (DEBUG_FLAG_QT))
 #define DEBUG_AQUA_WIDGETS (debug (DEBUG_FLAG_QT_WIDGETS))
 
@@ -208,14 +213,17 @@ tm_ostream& operator << (tm_ostream& out, display_control ctrl);
 
 bool gui_is_x ();
 bool gui_is_qt ();
+bool gui_is_vue ();
 bool os_win32 ();
 bool os_mingw ();
 bool os_mingw64 ();
 bool os_macos ();
 bool os_android ();
 bool use_macos_fonts ();
+bool use_macos_keys ();
 const char* default_look_and_feel ();
 void gui_set_next_window_as_popup ();
+void gui_set_next_window_without_focus ();
 bool support_functionality (string);
 
 template<typename T>

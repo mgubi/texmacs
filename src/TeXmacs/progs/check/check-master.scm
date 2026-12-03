@@ -13,7 +13,9 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (texmacs-module (check check-master)
-  (:use (kernel boot abbrevs-test)
+  (:use (check check-lib)
+        (convert latex tmtex-pdflatex)
+        (kernel boot abbrevs-test)
         (kernel logic logic-engine-test)
         (kernel texmacs tm-define-test)
         (kernel texmacs tm-dialogue-test)
@@ -39,28 +41,47 @@
         (check lists-test)
         (check base-test)
         (check trees-test)
+        (check search-test)
         (check define-test)
         (check latex-test)
         (check formats-test)
+        (check source-files-test)
+        (check code-test)
+        (check markdown-test)
+        (check office-test)
         (check editing-test)
+        (check open-formats-test)
+        (check read-only-test)
         (check typeset-test)
+        (check code-lines-test)
+        (check opentype-typeset-test)
+        (check emoji-test)
+        (check pattern-test)
         (check bibtex-test)
+        (check csl-test)
+        (check zotero-test)
         (check database-test)
         (check math-edit-test)
         (check table-test)
+        (check fonts-test)
         (check text-structure-test)
         (check graphics-edit-test)
         (check version-test)
+        (check git-test)
         (check links-test)
         (check misc-modules-test)
         (check remote-test)
+        (check web-files-test)
+        (check print-test)
         (check kbd-menu-test)
         (check structures-test)
         (check convert-more-test)
         (check parse-test)
         (check macro-drd-test)
         (check crypto-test)
-        (check plugins-test)))
+        (check plugins-test)
+        (check ai-test)
+        (kernel texmacs tm-secure-test)))
 
 ;; test suites which only make sense with S7
 (if (s7-scheme?)
@@ -70,29 +91,11 @@
 ;; Test LaTeX export
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(tm-define (run-pdflatex tex-file)
-  (and (url-exists? tex-file)
-       (let* ((tex-dir  (url-head tex-file))
-              (pdf-file (url-glue (url-unglue tex-file 4) ".pdf"))
-              (log-file (url-glue (url-unglue tex-file 4) ".log"))
-              (cmd1 (string-append "cd " (system-url->string tex-dir)))
-              (cmd2 (string-append "pdflatex -interaction=batchmode "
-                                   (url->string (url-tail tex-file))))
-              (cmd  (string-append cmd1 "; " cmd2 " > /dev/null")))
-         (system-remove pdf-file)
-         (system-remove log-file)
-         (system cmd)
-         (and (url-exists? log-file)
-              (list (url-exists? pdf-file)
-                    (number-latex-errors log-file)
-                    (number-latex-pages log-file))))))
-
 (define (check-latex-export-one tm-file)
   (display* "Checking LaTeX export of " (url->string tm-file) "...\n")
   (with latex-file (url-glue (url-unglue tm-file 3) ".tex")
     (with-aux tm-file
       (system-remove latex-file)
-      (if (url? latex-file) (set! current-save-target latex-file))
       (export-buffer-main (current-buffer) latex-file
                           "latex" (list :overwrite))
       (display* "Checking LaTeX on " (url->string latex-file) "...\n")
@@ -145,41 +148,77 @@
     ("tm-convert" regtest-tm-convert error)
     ("regexp" regtest-regexp error)
     ("logic-query" regtest-logic-queries error)
+    ("secure" regtest-secure error)
     ("glue" glue-test-failures count)
     ("lists" lists-test-failures count)
     ("base" base-test-failures count)
     ("trees" trees-test-failures count)
+    ("search" search-test-failures count)
     ("latex" latex-test-failures count)
     ("formats" formats-test-failures count)
+    ("source-files" source-files-test-failures count)
+    ("code" code-test-failures count)
+    ("markdown" markdown-test-failures count)
+    ("office" office-test-failures count)
     ;; opens buffers and edits them
     ("editing" editing-test-failures count)
+    ;; opens files of other formats, and closes them
+    ("open-formats" open-formats-test-failures count)
+    ;; read-only buffers, and the console of the error messages (a window)
+    ("read-only" read-only-test-failures count)
     ("typeset" typeset-test-failures count)
+    ("code-lines" code-lines-test-failures count)
+    ("opentype-typeset" opentype-typeset-test-failures count)
+    ("emoji" emoji-test-failures count)
+    ("pattern" pattern-test-failures count)
     ;; after editing: generating a bibliography or the auxiliary data of a
     ;; document processes the pending GUI events, among which those of the
     ;; views which editing closed (#174)
     ("bibtex" bibtex-test-failures count)
+    ("csl" csl-test-failures count)
+    ;; generates the tables of the JSON grammar of misc/tree-sitter
+    ("treesit" treesit-test-failures count)
     ;; generates the auxiliary data of documents in the temporary directory
     ("links" links-test-failures count)
     ("structures" structures-test-failures count)
     ("convert-more" convert-more-test-failures count)
     ("math-edit" math-edit-test-failures count)
     ("table" table-test-failures count)
+    ("fonts" fonts-test-failures count)
     ("text-structure" text-structure-test-failures count)
     ("graphics-edit" graphics-edit-test-failures count)
     ;; makes a throwaway git repository in the temporary directory
     ("version" version-test-failures count)
+    ;; makes throwaway git repositories in the temporary directory, and
+    ;; runs this TeXmacs as their merge driver
+    ("git" git-test-failures count)
     ("misc-modules" misc-modules-test-failures count)
+    ;; prints the document for File > Preview (no viewer is started)
+    ("print" print-test-failures count)
     ;; loads the keyword tables of the program languages
     ("parse" parse-test-failures count)
     ("database" database-test-failures count)
+    ;; with a fake Zotero; opens documents (so after links) and loads the
+    ;; modules of the bibliographic database (so after database); writes
+    ;; bibliographies and a database in the temporary directory
+    ("zotero" zotero-test-failures count)
     ("crypto" crypto-test-failures count)
+    ;; the answers of the AI engines, converted without a network
+    ("ai" ai-test-failures count)
     ;; server and clients in this process, with databases in the temporary
     ;; directory and the server files of the (scratch) home, which it cleans
     ("remote" remote-test-failures count)
+    ;; a local web server (python3) in the temporary directory, stopped at
+    ;; the end, and a buffer printed to PDF
+    ("web-files" web-files-test-failures count)
     ;; starts plugin processes (shell, python when present) and stops them
     ("plugins" plugins-test-failures count)
     ;; loads every lazy menu, and maps and unmaps test keys
     ("kbd-menu" kbd-menu-test-failures count)
+    ;; starts sh, cat and printf as language servers, and stops them; with
+    ;; clangd, edits a C++ buffer, which loads the keyboard maps of programs:
+    ;; after kbd-menu, whose math checks must come before (see there)
+    ("lsp" lsp-test-failures count)
     ;; loads every style package, and with them the Scheme modules they use
     ("macro-drd" macro-drd-test-failures count)
     ("tm-define-regression" regtest-tm-define error)
@@ -198,7 +237,70 @@
 
 ;; the number of failures of a suite; an error which escapes the suite
 ;; counts as one, and does not stop the suites after it
+;; the suites of the features of program code which a build may leave out
+;; (src/docs/code-features.md): run when the feature is there (its glue); their
+;; modules are loaded then (those of tree-sitter call its glue when they
+;; are loaded)
+(define feature-suites
+  '(("treesit" tree-sitter-program-language (check treesit-test))
+    ("lsp" lsp-start (check lsp-test))))
+
+(define (suite-built? suite)
+  (with f (assoc (car suite) feature-suites)
+    (or (not f) (defined? (cadr f)))))
+
 (define (suite-failures suite)
+  (if (not (suite-built? suite))
+      (begin
+        (display* "Suite " (car suite) ": not in this build\n")
+        0)
+    ;; a suite leaves the buffer where it started with the views it had: a
+    ;; view it added stays hidden, and makes the views (and the undo
+    ;; histories) of the suites after it differ (#925). It closes the
+    ;; buffers it opened: they stay in memory, and the completion of words
+    ;; and the indices of the buffers of the suites after it differ (#967)
+    (let* ((buf (current-buffer))
+           (views (check-buffer-views buf))
+           (bufs (buffer-list))
+           (n (begin
+                (with f (assoc (car suite) feature-suites)
+                  (when f (module-provide (caddr f))))
+                (suite-failures* suite)))
+           (left (list-filter (buffer-list) (lambda (b) (nin? b bufs))))
+           (errors 0)
+           (cleanup
+            (lambda (what thunk)
+              ;; an error of the cleanup is a failure of the suite, and does
+              ;; not stop the cleanup nor the suites after it
+              (catch #t thunk
+                (lambda (key . args)
+                  (set! errors (+ errors 1))
+                  (display* "  FAILED [" (car suite) "] " what ": "
+                            (object->string (cons key args)) "\n"))))))
+      (when (nnull? left)
+        (display* "  FAILED [" (car suite) "] buffers left open: "
+                  (object->string (map url->string left)) "\n")
+        (for (b left)
+          (cleanup (string-append "closing " (url->string b))
+                   (lambda () (buffer-pretend-saved b) (buffer-close b))))
+        (cleanup "going back to the buffer where the suite started"
+                 (lambda () (check-restore-buffer buf))))
+      ;; the widgets of the views which the suite closed (check-lib)
+      (cleanup "deleting the widgets of the closed views"
+               (lambda () (check-free-closed-views)))
+      ;; (after the cleanup, which may also change them)
+      (with after (check-buffer-views buf)
+        (+ n errors
+           (if (null? left) 0 1)
+           (if (== after views) 0
+               (begin
+                 (display* "  FAILED [" (car suite) "] the views of the buffer "
+                           "where the suite started: expected "
+                           (object->string views) ", got "
+                           (object->string after) "\n")
+                 1)))))))
+
+(define (suite-failures* suite)
   (let ((f (eval (cadr suite)))
         (kind (caddr suite)))
     (set! integration-failure-total 0)

@@ -57,17 +57,41 @@ SIGN = misc/admin/sign_update
 
 SCHEME_DIR = @SCHEME_DIR@
 CHEZ_BIN = @CHEZ_BIN@
+CHEZ_DIR = @CHEZ_DIR@
 
 TEXMACS: SAFE_TEXMACS_REV EMPTY_DIRS @MKGUILE@
 	cd src; $(MAKE) -r -f makefile
 	$(MAKE) -f Makefile PLUGINS
 	$(MAKE) -f Makefile CHEZ_MODULES
+	$(MAKE) -f Makefile GUILE_CPP_DATA
+
+# With guile_cpp: its Scheme library (that of Guile 1.8: ice-9, oop, srfi),
+# vendored in src/Scheme/guile_cpp/guile_cpp/share/guile/1.8, is copied into
+# TeXmacs/boot/guile_cpp, where guile_cpp_tm.cpp finds it from TEXMACS_PATH:
+# the packages carry it with the TeXmacs folder (INSTALL_DATA copies boot)
+GUILE_CPP_DATA_SRC = src/Scheme/guile_cpp/guile_cpp/share/guile/1.8
+GUILE_CPP_DATA:
+	@if test "$(SCHEME_DIR)" = "guile_cpp"; then \
+	  $(MKDIR) $(tmdir)/boot/guile_cpp; \
+	  for d in ice-9 oop srfi; do \
+	    $(RM) -r $(tmdir)/boot/guile_cpp/$$d; \
+	    cp -R $(GUILE_CPP_DATA_SRC)/$$d $(tmdir)/boot/guile_cpp/ || exit 1; \
+	  done; \
+	fi
 
 # With Chez Scheme: compile the modules of TeXmacs/progs (those whose source
 # changed) into TeXmacs/boot, then the boot image TeXmacs/boot/texmacs.boot
 # (docs/chez/01-build.md). TeXmacs runs headless, with a home of its own.
+# The heap images of Chez (petite.boot, scheme.boot), those of the Chez linked
+# into texmacs.bin, are copied first into TeXmacs/boot, where TeXmacs finds
+# them before those of the installation of Chez: a package carries them.
 CHEZ_MODULES:
 	@if test "$(SCHEME_DIR)" = "Chez"; then \
+	  $(MKDIR) $(tmdir)/boot; \
+	  for f in petite.boot scheme.boot; do \
+	    cmp -s $(CHEZ_DIR)/$$f $(tmdir)/boot/$$f || \
+	      cp -f $(CHEZ_DIR)/$$f $(tmdir)/boot/$$f || exit 1; \
+	  done; \
 	  home=`pwd`/.chez-compile-home; $(MKDIR) $$home; \
 	  TEXMACS_PATH=`pwd`/$(tmdir) TEXMACS_BOOT_PATH=`pwd`/$(tmdir)/boot \
 	  TEXMACS_HOME_PATH=$$home QT_QPA_PLATFORM=offscreen \
@@ -88,6 +112,7 @@ CHEZ_MODULES:
 
 STATIC_TEXMACS: SAFE_TEXMACS_REV EMPTY_DIRS 
 	cd src; $(MAKE) -r -f makefile link=static CFLAGS=-D__TMSTATIC__
+	$(MAKE) -f Makefile GUILE_CPP_DATA
 	$(MAKE) -f Makefile PLUGINS
 	$(MAKE) -f Makefile EX_PLUGINS
 	$(CP) misc/scripts/fig2ps $(tmdir)/bin
@@ -118,7 +143,7 @@ GLUE:
 SAFE_TEXMACS_REV:
 	@echo "@ALTERNATIVE_VERSION@" > "$(tmdir)/SVNREV"
 
-.PHONY: TEXMACS STATIC_TEXMACS DEPS GLUE EXPERIMENTAL CHEZ_MODULES
+.PHONY: TEXMACS STATIC_TEXMACS DEPS GLUE EXPERIMENTAL CHEZ_MODULES GUILE_CPP_DATA
 
 deps: DEPS
 clean: CLEAN
@@ -190,6 +215,8 @@ INSTALL_DATA:
 	$(CP) $(tmdir)/progs $(DESTDIR)
 	if test "$(SCHEME_DIR)" = "Chez" -a -d $(tmdir)/boot; then \
 	  $(CP) $(tmdir)/boot $(DESTDIR); fi
+	if test "$(SCHEME_DIR)" = "guile_cpp" -a -d $(tmdir)/boot/guile_cpp; then \
+	  $(MKDIR) $(DESTDIR)/boot; $(CP) $(tmdir)/boot/guile_cpp $(DESTDIR)/boot; fi
 	$(CP) $(tmdir)/styles $(DESTDIR)
 	$(CP) $(tmdir)/texts $(DESTDIR)
 	$(CP) $(tmdir)/SVNREV $(DESTDIR)
@@ -499,6 +526,7 @@ MACOS_BUNDLE: TEXMACS
 	$(MKDIR) $(MACOS_PACKAGE_RESOURCES)/bin $(MACOS_PACKAGE_RESOURCES)/lib \
 		$(MACOS_PACKAGE_RESOURCES)/share
 	$(CP) $(MACOS_PACKAGE_SRC)/Info.plist $(MACOS_PACKAGE_CONTENTS)
+	$(MACOS_PACKAGE_SRC)/set-bundle-revision.sh $(MACOS_PACKAGE_CONTENTS)/Info.plist .
 	$(CP) $(MACOS_PACKAGE_SRC)/PkgInfo $(MACOS_PACKAGE_CONTENTS)
 	$(CP) TeXmacs/bin/texmacs.bin $(MACOS_PACKAGE_CONTENTS)/MacOS/TeXmacs
 		
@@ -506,11 +534,22 @@ MACOS_BUNDLE: TEXMACS
 
 	$(CP) $(MACOS_PACKAGE_SRC)/TeXmacs-document.icns \
 				$(MACOS_PACKAGE_RESOURCES)
-	$(CP) src/Plugins/Cocoa/English.lproj $(MACOS_PACKAGE_RESOURCES)
 	$(CP) misc/admin/texmacs_updates_dsa_pub.pem $(MACOS_PACKAGE_RESOURCES)
 	$(CP) TeXmacs $(MACOS_PACKAGE_RESOURCES)/share
 	$(RM) $(MACOS_PACKAGE_TEXMACS)/bin/texmacs.bin
 	if test -n "@GS_EXE@";then  $(CP) @GS_EXE@ $(MACOS_PACKAGE_TEXMACS)/bin/;fi
+# (cp, not CP: with rsync, -R means --relative)
+# (Ghostscript of the package, built by packages/build-gs.sh: GS_BUNDLE is
+# its gs, GS_LICENSES the folder with its license; gs_utilities.cpp runs
+# the bin/gs of the TeXmacs folder before the one of the system)
+	if test -n "$(GS_BUNDLE)"; then \
+	  $(CP) "$(GS_BUNDLE)" $(MACOS_PACKAGE_TEXMACS)/bin/gs; \
+	  $(CHMOD) 755 $(MACOS_PACKAGE_TEXMACS)/bin/gs; \
+	fi
+	if test -n "$(GS_LICENSES)"; then \
+	  $(MKDIR) $(MACOS_PACKAGE_TEXMACS)/misc/licenses/ghostscript; \
+	  cp -R "$(GS_LICENSES)"/. $(MACOS_PACKAGE_TEXMACS)/misc/licenses/ghostscript/; \
+	fi
 	if test -n "@GUILE_DATA_PATH@"; then \
 	  find @GUILE_DATA_PATH@ -type d -name ice-9 -exec $(CP) {} $(MACOS_PACKAGE_TEXMACS)/progs/ \; ; \
 	  $(CHMOD) -R go=rX $(MACOS_PACKAGE_TEXMACS)/progs/ice-9; \
@@ -525,9 +564,27 @@ MACOS_BUNDLE: TEXMACS
 	fi
 	@echo ----------------------------------------------------
 	@echo TeXmacs has been bundled in $(MACOS_PACKAGE_APP)
+	@# NOTE: the libraries modified by bundle-libs.sh are signed first
+	@# (--deep does not sign the libraries in Resources/lib, and macOS
+	@# kills the processes which load a library with a broken signature;
+	@# there are none when they are linked statically)
+	@# (the program gs, in Resources, which --deep does not sign either)
 	@if test -n "@SIGNID@";then \
-		codesign --timestamp --deep -s @SIGNID@ $(MACOS_PACKAGE_APP) &&\
-		echo "Bundle successfully signed" || echo "Signing failed"; fi
+		find $(MACOS_PACKAGE_RESOURCES)/lib -name '*.dylib' -exec \
+			codesign --force --timestamp -s @SIGNID@ {} + &&\
+		if test -f $(MACOS_PACKAGE_TEXMACS)/bin/gs; then \
+			codesign --force --timestamp -s @SIGNID@ $(MACOS_PACKAGE_TEXMACS)/bin/gs; fi &&\
+		codesign --force --timestamp --deep -s @SIGNID@ $(MACOS_PACKAGE_APP) &&\
+		echo "Bundle successfully signed" ||\
+		{ echo "Signing failed"; exit 1; }; \
+	else \
+		find $(MACOS_PACKAGE_RESOURCES)/lib -name '*.dylib' -exec \
+			codesign --force -s - {} + &&\
+		if test -f $(MACOS_PACKAGE_TEXMACS)/bin/gs; then \
+			codesign --force -s - $(MACOS_PACKAGE_TEXMACS)/bin/gs; fi &&\
+		codesign --force --deep -s - $(MACOS_PACKAGE_APP) &&\
+		echo "Bundle signed ad hoc (no identity given to configure)" ||\
+		{ echo "Signing failed"; exit 1; }; fi
 
 
 MACOS_PACKAGE: MACOS_BUNDLE
@@ -569,15 +626,35 @@ WINDOWS_BUNDLE: TEXMACS WINDOWS_PDB
 	$(RM) $(WINDOWS_BUILD_BIN_DIR)/texmacs
 	$(MV) $(WINDOWS_BUILD_BIN_DIR)/texmacs.bin $(WINDOWS_BUILD_BIN_DIR)/texmacs.exe
 	if test -n "@SIGNID@"; then @SIGNID@ $(WINDOWS_BUILD_BIN_DIR)/texmacs.exe; fi
+# (the extra programs of the TeXmacs repository, when there is one:
+# XTRA_CMD is empty without it, and "/"* would copy the whole root)
 	if test -n "@XTRA_CMD@" && test -d "@XTRA_CMD@"; then $(CP) -u "@XTRA_CMD@/"* $(WINDOWS_BUILD_BIN_DIR)/; fi
 	if [ -d "$(TMREPO)" ]; then \
 		$(CP) -r $(TMREPO)/lib/aspell-* $(WINDOWS_BUILD_DIR); \
 	fi
 	if test -x "@GS_EXE@"; then $(CP) @GS_EXE@ $(WINDOWS_BUILD_BIN_DIR)/;fi
+# (Ghostscript and Aspell of the package, built by packages/build-gs.sh and
+# packages/windows/build-aspell.sh: GS_BUNDLE is gs.exe, ASPELL_DATA the
+# folder aspell-0.60 with the dictionaries, which ispell.cpp finds in the
+# TeXmacs folder; GS_LICENSES and ASPELL_LICENSES have their licenses)
+	if test -n "$(GS_BUNDLE)"; then $(CP) "$(GS_BUNDLE)" $(WINDOWS_BUILD_BIN_DIR)/gs.exe; fi
+	if test -n "$(ASPELL_DATA)"; then \
+		$(RM) -r $(WINDOWS_BUILD_DIR)/aspell-0.60; \
+		cp -R "$(ASPELL_DATA)" $(WINDOWS_BUILD_DIR)/aspell-0.60; \
+	fi
+	if test -n "$(GS_LICENSES)"; then \
+		$(MKDIR) $(WINDOWS_BUILD_DIR)/misc/licenses/ghostscript; \
+		cp -R "$(GS_LICENSES)"/. $(WINDOWS_BUILD_DIR)/misc/licenses/ghostscript/; \
+	fi
+	if test -n "$(ASPELL_LICENSES)"; then \
+		$(MKDIR) $(WINDOWS_BUILD_DIR)/misc/licenses/aspell; \
+		cp -R "$(ASPELL_LICENSES)"/. $(WINDOWS_BUILD_DIR)/misc/licenses/aspell/; \
+	fi
 	for f in $(WINDOWS_BUILD_BIN_DIR)/*.exe;do $(WINDOWS_PACKAGE_SRC)/copydll.sh $$f;done
 	$(CP) misc/admin/texmacs_updates_dsa_pub.pem $(WINDOWS_BUILD_DIR)/bin
 	if test -n "@GUILE_DATA_PATH@"; then find @GUILE_DATA_PATH@ -type d -name ice-9 -exec $(CP) {} $(WINDOWS_BUILD_DIR)/progs/ \; ; fi
 	if test -d "$(QT_PLUGINS_PATH)";then $(CP) -u $$(cygpath -u $(QT_PLUGINS_PATH)/*) $(WINDOWS_BUILD_BIN_DIR);fi
+	packages/collect-licenses.sh $(WINDOWS_BUILD_BIN_DIR) $(WINDOWS_BUILD_DIR)/misc/licenses/system
 
 WINDOWS_PACKAGE: WINDOWS_BUNDLE
 	$(MKDIR) $(WINDOWS_PACKAGE_DIR)

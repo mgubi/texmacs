@@ -19,6 +19,7 @@
     (texmacs texmacs tm-print)
     (texmacs keyboard config-kbd)
     (convert latex init-latex)
+    (convert html html-formulas)
     (language natural)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -137,9 +138,12 @@
     (-> "Converters"
         (-> "TeXmacs -> Html"
 ;           (toggle ("Use CSS" "texmacs->html:css"))
-            (toggle ("Use MathJax" "texmacs->html:mathjax"))
-            (toggle ("Use MathML" "texmacs->html:mathml"))
-            (toggle ("Export formulas as images" "texmacs->html:images")))
+            (-> "Mathematical formulas"
+                ("Static SVG" (html-formulas-set "static"))
+                ("MathJax" (html-formulas-set "mathjax"))
+                ("MathML" (html-formulas-set "mathml"))
+                ("Images" (html-formulas-set "images"))
+                ("HTML tables" (html-formulas-set "html"))))
         (-> "LaTeX -> TeXmacs"
             (toggle ("Import sophisticated objects as pictures"
                      "latex->texmacs:fallback-on-pictures"))
@@ -204,6 +208,8 @@
               (toggle ("Expand beamer slides" "texmacs->pdf:expand slides"))
 	      (toggle ("Distill encapsulated Pdf files" "texmacs->pdf:distill inclusion"))
 	      (toggle ("Check exported files" "texmacs->pdf:check"))
+	      (when (get-boolean-preference "native pdf")
+	        (toggle ("Tagged Pdf (PDF/UA)" "texmacs->pdf:tagged")))
 	      (enum ("Pdf version" "texmacs->pdf:version")
 		    ("Default" "default")
 		    ("1.4" "1.4")
@@ -242,7 +248,10 @@
         (toggle ("Linking tool" "linking tool"))
         (toggle ("Remote tool" "remote tool"))
         (toggle ("Source macros tool" "source tool"))
-        (toggle ("Versioning tool" "versioning tool")))
+        (-> "Versioning tool"
+            ("Automatic" (set-versioning-tool "auto"))
+            ("Always" (set-versioning-tool "on"))
+            ("Never" (set-versioning-tool "off"))))
     ---
     (enum ("Autosave" "autosave")
           ("5 s" "5")

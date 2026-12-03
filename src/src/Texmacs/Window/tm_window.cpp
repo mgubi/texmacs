@@ -17,6 +17,7 @@
 #include "iterator.hpp"
 #include "boot.hpp"
 #include "drd_std.hpp"
+#include "patch.hpp"
 
 int geometry_w= 800, geometry_h= 600;
 int geometry_x= 0  , geometry_y= 0;
@@ -26,7 +27,9 @@ widget make_menu_widget (object menu);
 widget make_menu_widget (object menu, int w, int h);
 void refresh_size (widget wid, bool exact);
 
-static int last_window_handle= 0;
+static int pending_window_handle= 0; // window under construction, 0 if none
+static void end_tool_openings (string prefix, bool all);
+static bool is_named_field (url name);
 static hashmap<int,widget> window_table (NULL);
 static hashmap<tree,path> window_by_name;
 static time_t refresh_time= 0;
@@ -138,7 +141,7 @@ tm_window_rep::tm_window_rep (widget wid2, tree geom):
   wid (wid2), id (create_window_id ()),
   serial (tm_window_serial++),
   menu_current (object ()), menu_cache (widget ()),
-  text_ptr (NULL)
+  text_ptr (NULL), cur_url (url_none ())
 {
   zoomf= retina_zoom * get_server () -> get_default_zoom_factor ();
 }
@@ -162,7 +165,7 @@ tm_window_rep::tm_window_rep (tree doc, command quit):
   wid (win), id (url_none ()),
   serial (tm_window_serial++),
   menu_current (object ()), menu_cache (widget ()),
-  text_ptr (NULL)
+  text_ptr (NULL), cur_url (url_none ())
 {
   zoomf= retina_zoom * get_doc_zoom_factor (doc);
   if (zoomf < 0.0)
@@ -170,6 +173,8 @@ tm_window_rep::tm_window_rep (tree doc, command quit):
 }
 
 tm_window_rep::~tm_window_rep () {
+  // the tools of a window end with it (#776)
+  if (!is_none (id)) end_tool_openings (as_string (id) * "|", true);
   if (!is_none (id)) destroy_window_id (id);
 }
 
@@ -213,47 +218,271 @@ texmacs_window_widget (widget wid, tree geom) {
 }
 
 /******************************************************************************
+* Openings of embedded TeXmacs widgets (#776)
+*
+* A named texmacs-input has one editor per opening of the dialog or the tool
+* which shows it. An opening is a number, never reused, taken:
+* - by a dialog when its window is made (window_handle): every refresh of
+*   the dialog is in that opening, which ends with the window, or at once
+*   if the build of the window fails (embedded_opening_abort);
+* - by a tool of a tool slot of a window (side, left, bottom, extra) when it
+*   is shown at a build of the slot while it was not before; a tool still
+*   shown keeps its opening; a tool no longer shown ends it;
+* - elsewhere (a menu, a widget made by hand), by the field itself: a field
+*   whose name is in a live opening is made again in that opening, else in a
+*   new one, which ends when its widget is let go.
+* The refreshables keep the opening in which they were made. A field made
+* again in its opening keeps its view, and so its editor and its history;
+* a field in a new opening gets a new view. When an opening ends, the views
+* of its fields are deleted, and the buffers of unnamed fields closed; the
+* end of a dialog (its window deleted, or its build failed) also closes the
+* named buffers which no other view shows, as the buffer of a console or of
+* a macro editor: a tool keeps them, for the Scheme code which may use them
+* further (the search toolbar after the search tool).
+******************************************************************************/
+
+static int current_opening= 0;  // the opening whose widgets are being made
+static int opening_next= 1;
+static hashset<int> live_openings;   // of dialogs and tools, until they end
+static hashset<int> adhoc_openings;  // of fields made elsewhere
+static hashmap<int,int> dialog_opening (0);  // alternative window -> opening
+static hashmap<int,int> dialog_previous (0); // the opening before its build
+static hashmap<int,int> dialog_pending (0);  // the window built before it
+static hashmap<string,int> tool_opening (0); // "window|slot|tool" -> opening
+static hashmap<int,array<url> > opening_fields; // the names of its fields
+static hashmap<string,url> field_view (url_none ()); // "opening|name" ->
+static hashmap<string,int> field_built (-1); // the history version of the
+                                             // field after its last build
+static hashmap<string,int> field_owner (0);  // name -> its latest opening
+static tm_window_rep* tool_build_win= NULL;  // tool slot being made
+static int tool_build_which= -1;
+static hashset<string> tool_build_seen;
+
+struct tool_slot_build {
+  // the context of the build of a tool slot, restored afterwards, also
+  // after an error
+  tm_window_rep* win;
+  int which;
+  hashset<string> seen;
+  int op;
+  tool_slot_build (tm_window_rep* w, int wh):
+    win (tool_build_win), which (tool_build_which), seen (tool_build_seen),
+    op (current_opening) {
+      tool_build_win= w; tool_build_which= wh;
+      tool_build_seen= hashset<string> (); current_opening= 0; }
+  ~tool_slot_build () {
+    tool_build_win= win; tool_build_which= which;
+    tool_build_seen= seen; current_opening= op; }
+};
+
+static int
+new_opening (bool adhoc) {
+  int op= opening_next++;
+  if (adhoc) adhoc_openings->insert (op);
+  else live_openings->insert (op);
+  return op;
+}
+
+static bool
+is_live_opening (int op) {
+  return op == 0 || live_openings->contains (op) ||
+         adhoc_openings->contains (op);
+}
+
+static string
+field_key (int op, url name) {
+  return as_string (op) * "|" * as_string (name);
+}
+
+int
+embedded_opening () {
+  return current_opening;
+}
+
+bool
+embedded_opening_set (int op) {
+  // false for an opening which has ended: a refreshable of a dialog which
+  // is closed, but not yet let go, makes nothing more
+  current_opening= op;
+  return is_live_opening (op);
+}
+
+int
+embedded_tool_opening (string tool) {
+  // the opening of a tool of the tool slot being made, which becomes the
+  // current one; returns the former current opening
+  int old= current_opening;
+  if (tool_build_win == NULL) return old;
+  string key= as_string (tool_build_win->id) * "|" *
+              as_string (tool_build_which) * "|" * tool;
+  if (!tool_opening->contains (key)) tool_opening (key)= new_opening (false);
+  tool_build_seen->insert (key);
+  current_opening= tool_opening [key];
+  return old;
+}
+
+static void
+end_field (int op, url name, bool detach, bool close,
+           url focus= url_none ()) {
+  // the end of a field of an opening: its view is deleted, with its editor
+  // and its history. The buffer of an unnamed field is closed. A named
+  // buffer is closed with close (the field ends with its dialog window, or
+  // its widget is destroyed by its window), when no other view shows it,
+  // also if the Scheme code made it before the dialog (as before #776);
+  // otherwise it stays (a tool no longer shown, whose buffer the Scheme
+  // code may use further: the search toolbar after the search tool). With
+  // detach, the widget which still shows it, and which is let go later, no
+  // longer shows its editor. If the field has the focus, it goes to the
+  // window focus (the window of a tool), else to the first window
+  string key = field_key (op, name);
+  tm_view v  = concrete_view (field_view [key]);
+  field_view->reset (key);
+  field_built->reset (key);
+  if (field_owner [as_string (name)] == op)
+    field_owner->reset (as_string (name));
+  if (opening_fields->contains (op)) {
+    array<url> a= opening_fields [op], b;
+    for (int i=0; i<N(a); i++)
+      if (a[i] != name) b << a[i];
+    if (N(b) == 0) {
+      opening_fields->reset (op);
+      adhoc_openings->remove (op);
+    }
+    else opening_fields (op)= b;
+  }
+  if (v == NULL) return;
+  url u= abstract_view (v);
+  if (detach && v->win != NULL) set_scrollable (v->win->wid, glue_widget ());
+  v->win= NULL;
+  v->ed->cvw= NULL;
+  if (u == get_current_view_safe ()) {
+    url nv= url_none ();
+    if (!is_none (focus) && contains (focus, windows_list ()))
+      nv= window_to_view (focus);
+    array<url> ws= windows_list ();
+    for (int i=0; i<N(ws) && (is_none (nv) || nv == u); i++)
+      nv= window_to_view (ws[i]);
+    if (!is_none (nv) && nv != u) set_current_view (nv);
+  }
+  if ((close || !is_named_field (name)) && N (buffer_to_views (name)) == 1)
+    remove_buffer (name);
+  else delete_view (u);
+}
+
+static void
+end_opening (int op, bool detach, bool close, url focus= url_none ()) {
+  live_openings->remove (op);
+  if (!opening_fields->contains (op)) return;
+  array<url> a= copy (opening_fields [op]);
+  for (int i=0; i<N(a); i++) end_field (op, a[i], detach, close, focus);
+  opening_fields->reset (op);
+}
+
+static void
+end_tool_openings (string prefix, bool all) {
+  // the tools of a slot no longer shown at its build (whose widgets are
+  // let go later), or all the tools of a window which is deleted
+  array<string> gone;
+  iterator<string> it= iterate (tool_opening);
+  while (it->busy ()) {
+    string key= it->next ();
+    if (starts (key, prefix) && (all || !tool_build_seen->contains (key)))
+      gone << key;
+  }
+  // the focus of a tool which ends goes to its window, if it remains
+  url focus= url_none ();
+  if (!all && tool_build_win != NULL && !is_none (tool_build_win->id))
+    focus= abstract_window (tool_build_win);
+  for (int i=0; i<N(gone); i++) {
+    int op= tool_opening [gone[i]];
+    tool_opening->reset (gone[i]);
+    end_opening (op, !all, false, focus);
+  }
+}
+
+/******************************************************************************
 * Closing embedded TeXmacs widgets
 ******************************************************************************/
 
 class close_embedded_command_rep: public command_rep {
-  tm_view vw;
+  // The command keeps the name of the buffer and the window of the widget,
+  // not the view: the buffer may have been closed before the widget (its
+  // view is deleted then), the opening of the widget may have ended, or the
+  // field be shown by a newer widget of its opening, which takes over its
+  // view (#775, #776)
+  // A widget has two such commands, of which at most one runs: one for its
+  // destruction by its window, one for when it is let go without that
+  // (dropped: side tools made again, #776), which keeps a named buffer.
+  tm_window win;
   url name;
   int win_id;
+  url main_win;  // the window of the focus when the widget was made
+  int op;        // the opening of the field
+  bool dropped;
 public:
-  close_embedded_command_rep (tm_view vw2, url n2, int win2):
-    vw (vw2), name (n2), win_id (win2) {
-      window_by_name(name->t)= path (win_id, window_by_name[name->t]); }
+  close_embedded_command_rep (tm_window w2, url n2, int win2, url m2,
+                              int op2, bool d):
+    win (w2), name (n2), win_id (win2), main_win (m2), op (op2),
+    dropped (d) {
+      if (win_id != 0 && !dropped)
+        window_by_name(name->t)= path (win_id, window_by_name[name->t]); }
   void apply ();
   tm_ostream& print (tm_ostream& out) {
     return out << "<command close_embedded>"; }
 };
 
-void
-close_embedded_command_rep::apply () {
-  //cout << "Destroy " << vw->buf->buf->name << "\n";
-  ASSERT (!is_nil(vw->ed), "embedded command acting on deleted editor");
-  url foc= abstract_window (vw->ed->mvw->win);
-  if (is_none (foc)) {
-    array<url> a= windows_list ();
-    ASSERT (N(a) != 0, "no remaining windows");
-    foc= a[0];
-  }
-  window_focus (foc);
-  //cout << "Changed focus\n";
-  tm_window win= vw->win;
-  ASSERT (N (buffer_to_views (vw->buf->buf->name)) == 1,
-          "invalid cloned embedded TeXmacs widget");
-  window_by_name(name->t)= remove<int> (window_by_name[name->t], win_id);
-  remove_buffer (vw->buf->buf->name);
-  //cout << "Deleted buffer\n";
-  tm_delete (win);
-  //cout << "Deleted window\n";
+static void
+attach_embedded_view (tm_view vw, tm_window win) {
+  vw->win= win;
+  set_scrollable (win->wid, vw->ed);
+  vw->ed->cvw= win->wid.rep;
 }
 
-command
-close_embedded_command (tm_view vw, url name, int win) {
-  return tm_new<close_embedded_command_rep> (vw, name, win);
+void
+close_embedded_command_rep::apply () {
+  // the view of the buffer which is still shown by this widget, if any
+  tm_view vw= NULL;
+  array<url> vs= buffer_to_views (name);
+  for (int i=0; i<N(vs); i++) {
+    tm_view v= concrete_view (vs[i]);
+    if (v != NULL && v->win == win) vw= v;
+  }
+  // the focus goes back to the master window; when the widget was let go
+  // (side tools made again, #776), only if the focus was in it
+  tm_view cur= concrete_view (get_current_view_safe ());
+  if (!dropped || cur == NULL || cur->win == win) {
+    array<url> a= windows_list ();
+    url foc= main_win;
+    if (is_none (foc) || !contains (foc, a))
+      foc= (N(a) == 0? url_none (): a[0]);
+    if (!is_none (foc)) window_focus (foc);
+  }
+  // unregister the window only when it still shows the buffer, or the
+  // buffer is gone: a newer widget of the same dialog (made again by a
+  // refreshable) may have taken the buffer over without registering (#776)
+  if (vw != NULL || !contains (name, get_all_buffers ()))
+    window_by_name(name->t)= remove<int> (window_by_name[name->t], win_id);
+  if (vw != NULL) {
+    // the widget still shows its field: the field ends with it (its dialog
+    // is closed, or it is let go otherwise than at the end of its opening)
+    if (field_view [field_key (op, name)] == abstract_view (vw))
+      end_field (op, name, false, !dropped);
+    else {
+      // not a field of this opening (should not happen)
+      vw->win= NULL;
+      vw->ed->cvw= NULL;
+      if (N (vs) == 1 && !(dropped && is_named_field (name)))
+        remove_buffer (name);
+      else delete_view (abstract_view (vw));
+    }
+  }
+  tm_delete (win);
+}
+
+static command
+close_embedded_command (tm_window win, url name, int id, url mainw,
+                        int op, bool d) {
+  return tm_new<close_embedded_command_rep> (win, name, id, mainw, op, d);
 }
 
 static path
@@ -278,12 +507,21 @@ is_embedded_buffer (url name) {
 * Embedded TeXmacs widgets
 ******************************************************************************/
 
+static string embedded_prefix= "tmfs://aux/TeXmacs-input-";
+
 url
 embedded_name (url name) {
   static int nr= 0;
   if (!is_none (name)) return name;
   nr++;
-  return url (string ("tmfs://aux/TeXmacs-input-" * as_string (nr)));
+  return url (embedded_prefix * as_string (nr));
+}
+
+static bool
+is_named_field (url name) {
+  // the name of a texmacs-input which was given one, not made by
+  // embedded_name
+  return !starts (as_string (name), embedded_prefix);
 }
 
 tree
@@ -326,17 +564,98 @@ texmacs_input_widget (tree doc, tree style, url wname) {
   url       base = get_master_buffer (get_current_buffer ());
   tm_view   curvw= concrete_view (get_current_view ());
   url       name = embedded_name (wname);
-  if (contains (name, get_all_buffers ())) set_buffer_tree (name, doc);
-  else create_buffer (name, doc);
-  tm_view   vw   = concrete_view (get_passive_view (name));
+  // One editor per opening of a named texmacs-input (#776): made again in
+  // its opening (a refresh, side tools made again), the field keeps its
+  // view, with its editor and its undo history; in a new opening, it gets a
+  // new view, whose editor starts with an empty history
+  int op= current_opening;
+  if (!is_live_opening (op)) op= new_opening (true);
+  if (op == 0) {
+    // made outside a dialog or a tool: in the opening of the former field
+    // of that name made outside a dialog or a tool, if it is still there (a
+    // menu made again), else in a new one; never in the opening of a
+    // dialog or a tool, whose view would be taken from its widget
+    int own= field_owner [as_string (name)];
+    if (own != 0 && adhoc_openings->contains (own) &&
+        concrete_view (field_view [field_key (own, name)]) != NULL)
+      op= own;
+    else op= new_opening (true);
+  }
+  string  key   = field_key (op, name);
+  tm_view vw    = concrete_view (field_view [key]);
+  bool    exists= contains (name, get_all_buffers ());
+  if (vw != NULL && exists) {
+    // a new content is an edit which can be undone; when nothing was typed
+    // since the former build (a field which shows results), it joins the
+    // step of the former content instead of adding one, so that the
+    // history does not pile up the contents. Nothing was typed when the
+    // history of the editor is as the former build left it: field_built
+    // holds its version then, or -1 when the step on top is not the step
+    // of a build (the build changed nothing after a typing)
+    editor ed    = vw->ed;
+    ed->confirm_changes ();
+    bool   typed = (ed->history_version () != field_built [key]);
+    double author= get_author ();
+    set_author (ed->this_author ());
+    if (typed) {
+      // a new step, unless the content is the same; in that case the step
+      // on top is still the typing, which a later build must not retract
+      int v= ed->history_version ();
+      set_buffer_tree (name, doc);
+      ed->confirm_changes ();
+      if (ed->history_version () != v) field_built (key)= ed->history_version ();
+      else field_built (key)= -1;
+    }
+    else {
+      bool had= (ed->undo_possibilities () > 0);
+      if (had) ed->retract_change ();
+      int v= ed->history_version ();
+      set_buffer_tree (name, doc);
+      ed->confirm_changes ();
+      // (a field without history keeps none)
+      if (!had) ed->clear_undo_history ();
+      // the step on top is the step of this build, unless the new content
+      // undid the retracted step: the step on top is then an older one
+      if (!had || ed->history_version () != v)
+        field_built (key)= ed->history_version ();
+      else field_built (key)= -1;
+    }
+    set_author (author);
+  }
+  else {
+    if (exists) set_buffer_tree (name, doc);
+    else create_buffer (name, doc);
+    vw= concrete_view (get_new_view (name));
+    field_view  (key)= abstract_view (vw);
+    field_built (key)= vw->ed->history_version ();
+    // (a new array: the default value of the hashmap, which a missing key
+    // gets, must not be appended to)
+    array<url> fields;
+    if (opening_fields->contains (op)) fields= copy (opening_fields [op]);
+    if (!contains (name, fields)) {
+      fields << name;
+      opening_fields (op)= fields;
+    }
+  }
+  field_owner (as_string (name))= op;
+  // the window to which the focus returns when the widget is closed: the
+  // one which has the focus, if it is a window of TeXmacs (not a field)
+  url mainw= url_none ();
+  if (curvw != NULL && curvw->win != NULL && !is_none (curvw->win->id))
+    mainw= abstract_window (curvw->win);
   tm_window win  = tm_new<tm_window_rep> (doc, command ());
   set_master_buffer (name, base);
-  vw->win= win;
-  set_scrollable (win->wid, vw->ed);
-  vw->ed->cvw= win->wid.rep;
-  vw->ed->mvw= curvw;
-  command close_cmd= close_embedded_command (vw, name, last_window_handle);
-  return wrapped_widget (win->wid, close_cmd);
+  attach_embedded_view (vw, win);
+  // NOTE: the widget is in an alternative window only when it is made while
+  // that window is being built (between window_handle and window_create);
+  // the widgets of the side tools of a main window are in none
+  int     id       = pending_window_handle;
+  command close_cmd= close_embedded_command (win, name, id, mainw, op, false);
+  // when the widget is let go without being destroyed by its window, and
+  // without the end of its opening, a buffer without a name is closed too:
+  // nothing else can use it (#776)
+  command drop_cmd = close_embedded_command (win, name, id, mainw, op, true);
+  return wrapped_widget (win->wid, close_cmd, drop_cmd);
 }
 
 /******************************************************************************
@@ -358,7 +677,10 @@ tm_window_rep::set_modified (bool flag) {
 
 void
 tm_window_rep::set_window_url (url u) {
-  if (!is_none (u)) set_file (wid, as_string (u));
+  if (!is_none (u)) {
+    cur_url= u;
+    set_file (wid, as_string (u));
+  }
 }
 
 void
@@ -373,6 +695,7 @@ tm_window_rep::unmap () {
 
 void
 tm_window_rep::refresh () {
+  menu_current= hashmap<int,object> (object ());
   menu_cache= hashmap<object,widget> (widget ());
 }
 
@@ -394,11 +717,11 @@ tm_window_rep::get_menu_widget (int which, string menu, widget& w) {
   the_drd= old_drd;
   //if (which == 10) cout << "xmenu= " << xmenu << "\n";
   //cout << "xmenu= " << xmenu << "\n";
+  if (menu_current[which] == xmenu) return false;
   if (menu_cache->contains (xmenu)) {
     //if (menu_current[which] == xmenu) cout << "Same " << menu << "\n";
     //if (which == 10) cout << which << " -> cached? " << (menu_current[which] == xmenu? "yes": "no") << LF;
     //cout << which << " -> cached? " << (menu_current[which] == xmenu) << LF;
-    if (menu_current[which] == xmenu) return false;
     if (which < 10) {
       menu_current (which)= xmenu;
       //cout << "Cached " << menu << "\n";
@@ -411,10 +734,20 @@ tm_window_rep::get_menu_widget (int which, string menu, widget& w) {
   menu_current (which)= xmenu;
   //cout << "Compute " << menu << "\n";
   object umenu= eval ("'" * menu);
-  if (which == 10 || which == 11) w= make_menu_widget (umenu, 400, 1000);
+  // the tools of a tool slot: a tool already shown keeps its opening, a new
+  // one takes one, and the openings of the tools no longer shown end (#776)
+  if (which >= 10) {
+    tool_slot_build build (this, which);
+    if (which == 10 || which == 11) w= make_menu_widget (umenu, 400, 1000);
+    else w= make_menu_widget (umenu);
+    end_tool_openings (as_string (id) * "|" * as_string (which) * "|", false);
+  }
   else w= make_menu_widget (umenu);
-  if (menu_caching)
-    if (which >= 10 || as_bool (call ("cache-menu?", xmenu))) {
+  // the cache is only read for the menus and the icon bars (which < 10):
+  // the widgets of the side and bottom tools were kept for nothing, with
+  // the buffers of their texmacs-input (#776)
+  if (menu_caching && which < 10)
+    if (as_bool (call ("cache-menu?", xmenu))) {
       //if (which == 10) cout << which << " -> cached" << LF;
       //cout << which << " -> cached" << LF;
       menu_cache (xmenu)= w;
@@ -523,6 +856,14 @@ void
 tm_window_rep::set_window_zoom_factor (double zoom) {
   zoomf= retina_zoom * zoom;
   ::set_zoom_factor (wid, zoomf);
+  // under -headless the window is a stand-in (headless_widget) which does
+  // not pass the zoom on to the canvas of its view, as a window does
+  // (an embedded window, of an input field, has no id: its view is not
+  // found by window_to_view)
+  if (headless_mode && !is_none (id) && !is_none (window_to_view (id))) {
+    tm_view vw= concrete_view (window_to_view (id));
+    if (vw != NULL) vw->ed->handle_set_zoom_factor (zoomf);
+  }
 }
 
 double
@@ -637,36 +978,79 @@ tm_window_rep::interactive_return () {
 int
 window_handle () {
   static int window_next= 1;
-  last_window_handle= window_next;
+  // the widgets of the window are made in its opening (#776); the window
+  // and the opening which were being built before are built again after
+  // its window_create, or after embedded_opening_abort if its build fails
+  // (the Scheme code builds windows through window-build, which calls it;
+  // a build which fails without it leaves its opening current)
+  dialog_pending  (window_next)= pending_window_handle;
+  dialog_previous (window_next)= current_opening;
+  dialog_opening  (window_next)= new_opening (false);
+  pending_window_handle= window_next;
+  current_opening= dialog_opening [window_next];
   return window_next++;
+}
+
+static void
+window_build_end (int win) {
+  // the build of a window has ended: the window and the opening which were
+  // being built before it are current again (a window built while another
+  // one was)
+  if (win == pending_window_handle)
+    pending_window_handle= dialog_pending [win];
+  if (current_opening != 0 && current_opening == dialog_opening [win])
+    current_opening= dialog_previous [win];
+  dialog_pending->reset (win);
+  dialog_previous->reset (win);
+}
+
+static void
+window_register (int win, widget pww) {
+  window_table (win)= pww;
+  window_build_end (win);
+}
+
+void
+embedded_opening_abort (int win) {
+  // the build of a window failed before window_create (an error in the
+  // Scheme code which makes its widget): its opening ends at once, with
+  // the fields already made in it, and the build context of before is
+  // restored (#776)
+  if (window_table->contains (win) || !dialog_opening->contains (win)) return;
+  int op= dialog_opening [win];
+  window_build_end (win);
+  dialog_opening->reset (win);
+  // (the widgets made by the failed build may still be held by Scheme:
+  // they no longer show the editors which end)
+  end_opening (op, true, true);
 }
 
 void
 window_create (int win, widget wid, string name, command quit) {
   widget pww;
   pww= plain_window_widget (wid, name, quit);
-  window_table (win)= pww;
+  window_register (win, pww);
 }
 
 void
 window_create_plain (int win, widget wid, string name) {
   widget pww;
   pww= plain_window_widget (wid, name);
-  window_table (win)= pww;
+  window_register (win, pww);
 }
 
 void
 window_create_popup (int win, widget wid, string name) {
   widget pww;
   pww= popup_window_widget (wid, name);
-  window_table (win)= pww;
+  window_register (win, pww);
 }
 
 void
 window_create_tooltip (int win, widget wid, string name) {
   widget pww;
   pww= tooltip_window_widget (wid, name);
-  window_table (win)= pww;
+  window_register (win, pww);
 }
 
 /*
@@ -696,6 +1080,12 @@ window_delete (int win) {
   window_table->reset (win);
   send_destroy (pww);
   destroy_window_widget (pww);
+  // the fields of the window end with it (#776)
+  if (dialog_opening->contains (win)) {
+    int op= dialog_opening [win];
+    dialog_opening->reset (win);
+    end_opening (op, false, true);
+  }
   busy (win)= false;
 }
 
@@ -711,6 +1101,12 @@ window_hide (int win) {
   ASSERT (window_table->contains (win), "window does not exist");
   widget pww= window_table [win];
   set_visibility (pww, false);
+}
+
+void
+window_set_on_top (int win, bool flag) {
+  ASSERT (window_table->contains (win), "window does not exist");
+  set_on_top (window_table [win], flag);
 }
 
 scheme_tree
@@ -757,9 +1153,21 @@ windows_refresh (string kind) {
   while (it->busy ()) {
     int id= it->next ();
     send_refresh (window_table[id], kind);
-#ifdef X11TEXMACS
+#if defined(X11TEXMACS) || defined(QTWKTEXMACS) || defined(SDLTEXMACS)
     if (kind == "auto") refresh_size (window_table[id], false);
 #endif
+  }
+  // a refresh asked for by name (refresh-now) reaches the windows of the
+  // editors too, which window_table does not hold: else it was lost while
+  // no other window was open (the widgets of that kind in the menus of an
+  // editor window, e.g. the typographic palette of the colour menus, which
+  // changes as it is chosen in the open menu)
+  if (kind != "auto") {
+    array<url> l= windows_list ();
+    for (int i=0; i<N(l); i++) {
+      tm_window w= concrete_window (l[i]);
+      if (w != NULL) send_refresh (w->win, kind);
+    }
   }
   if (kind == "auto") windows_delayed_refresh (1000000000);
 }

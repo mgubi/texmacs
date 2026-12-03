@@ -74,7 +74,7 @@
     (define-public (save-object file value)
       (call-with-output-file (url-materialize file "")
         (lambda (port)
-          (let-temporarily (((*s7* 'print-length) 9223372036854775807))
+          (let-temporarily (((*s7* 'print-length) (ash 1 40)))
             (write value port)))))
     (define-public (save-object file value)
       (call-with-output-file (url-materialize file "")
@@ -122,25 +122,22 @@
      ,@body))
 
 
-;; handle multiple values in a way compatible with s7 (and backcompatible with guile)
+;; dynamic-wind exists in every Scheme of TeXmacs (built in in Guile and s7,
+;; defined in r5rs-femtolisp.scm for femtolisp) and returns the values of
+;; its body, also multiple ones
 (define-public-macro (with-global var val . body)
+  ;; the variable is restored after an error too. dynamic-wind restores it
+  ;; while the error unwinds, without catching it: backtraces still point at
+  ;; the error, and no handler runs where the error happened (a lazy-catch
+  ;; rethrowing from its handler took more stack at each level of
+  ;; with-global, beyond the limit of Guile after a stack overflow: a crash
+  ;; in a deep recursion, #813)
   (let ((old (gensym)) (new (gensym)))
-    `(let ((,old ,var))
-       (set! ,var ,val)
-       (call-with-values 
-          (lambda () ,@body) 
-          (lambda vals 
-            (set! ,var ,old) 
-            (apply values vals))))))
- 
-;; old code
-;(define-public-macro (with-global var val . body)
-;  (let ((old (gensym)) (new (gensym)))
-;    `(let ((,old ,var))
-;       (set! ,var ,val)
-;       (let ((,new (begin ,@body))) ;; handle multiple values in s7
-;         (set! ,var ,old)
-;         ,new))))
+    `(let* ((,old ,var) (,new ,val))
+       (dynamic-wind
+         (lambda () (set! ,var ,new))
+         (lambda () ,@body)
+         (lambda () (set! ,var ,old))))))
 
 (define-public-macro (and-with var val . body)
   `(with ,var ,val
@@ -253,3 +250,4 @@
 (define-public (qt5-or-later-gui?) (in? (gui-version) (list "qt5" "qt6")))
 (define-public (qt6-gui?) (== (gui-version) "qt6"))
 (define-public (qt6-or-later-gui?) (in? (gui-version) (list "qt6")))
+(define-public (ns-gui?) (== (gui-version) "ns")) ; the native Cocoa interface

@@ -10,6 +10,12 @@
 ******************************************************************************/
 
 #include "glue.hpp"
+#include "build_revision.hpp"
+#include "gui_test.hpp"
+
+// the glue type uint (see build-glue): the C library of macOS declares it,
+// that of the browser build does not (a typedef may be repeated in C++)
+typedef unsigned int uint;
 
 #include "promise.hpp"
 #include "tree.hpp"
@@ -20,14 +26,24 @@
 
 #include "boxes.hpp"
 #include "editor.hpp"
+#include "typesetter.hpp" // get_typeset_check_mismatches
 #include "universal.hpp"
 #include "convert.hpp"
+#include "stack_guard.hpp"
 #include "file.hpp"
+#ifdef USE_GS
+#include "Ghostscript/gs_utilities.hpp"
+#endif
 #include "locale.hpp"
 #include "iterator.hpp"
 #include "Freetype/tt_tools.hpp"
 #include "Database/database.hpp"
 #include "Sqlite3/sqlite3.hpp"
+#ifdef USE_TREE_SITTER
+#include "TreeSitter/tree_sitter_glue.hpp"
+#include "TreeSitter/syntax_region.hpp"
+#include "TreeSitter/ts_highlight.hpp"
+#endif
 #include "Updater/tm_updater.hpp"
 
 tmscm 
@@ -71,7 +87,7 @@ texmacs_version (string which) {
   if (which == "stable") return TM_STABLE;
   if (which == "devel-release") return TM_DEVEL_RELEASE;
   if (which == "stable-release") return TM_STABLE_RELEASE;
-  if (which == "revision") return TEXMACS_REVISION;
+  if (which == "revision") return get_build_revision ();
   return TEXMACS_VERSION;
 }
 
@@ -123,13 +139,31 @@ get_bounding_rectangle (tree t) {
   return ret;
 }
 
+bool use_mupdf_pdf (); // edit_main.cpp
+bool use_pdf ();       // edit_main.cpp
+
 bool
 supports_native_pdf () {
 #ifdef PDF_RENDERER
   return true;
 #else
+#ifdef MUPDF_RENDERER
+  // The writer on MuPDF is a native PDF renderer too, when it is the one
+  // chosen. Saying so keeps the Scheme side and the C++ side of the same
+  // mind: printer-file-suffix would otherwise ask for PostScript while
+  // use_pdf () was writing a PDF (see docs/pdf-output-with-mupdf.md).
+  return use_mupdf_pdf ();
+#else
   return false;
 #endif
+#endif
+}
+
+// Is a PDF target written by the MuPDF renderer? (as print_doc and printer
+// decide; for pdf-encryption?, since only that renderer encrypts)
+bool
+mupdf_writes_pdf () {
+  return use_pdf () && use_mupdf_pdf ();
 }
 
 bool
@@ -138,6 +172,15 @@ supports_ghostscript () {
   return true;
 #else
   return false;
+#endif
+}
+
+string
+get_gs_executable () {
+#ifdef USE_GS
+  return gs_executable ();
+#else
+  return "";
 #endif
 }
 
@@ -528,12 +571,48 @@ scheme_tree_to_tmscm (scheme_tree t) {
   }
 }
 
-scheme_tree
-tmscm_to_scheme_tree (tmscm p) {
+/******************************************************************************
+* Lists of Scheme nested too deep
+******************************************************************************/
+
+// A list of Scheme made into a tree is cut at the depth which the editor can
+// take (tree_max_depth, as the reader of .tm files does): deeper, the
+// conversion itself, and then the recursions of C++ on the tree (the
+// typesetter, the paths, the converters...), overflowed the stack, a crash
+// under every Scheme (#813). What is deeper is an error "nesting too deep"
+// (in a table, a cell with the error: texmacs_nesting_error); one warning
+// for each conversion which cuts. The cuts are not counted with those of the
+// reader (texmacs-skipped-nestings, which marks a buffer whose file was cut):
+// a tree which the reader cut, converted to Scheme and back deeper in the
+// stack, is cut again a few levels higher, also while another buffer loads
+
+struct tmscm_depth_cap {
+  int max;  // deeper lists are cut
+  int cut;  // the number of lists cut
+  int at;   // the least depth at which a list was cut
+  tmscm_depth_cap (): max (tree_max_depth ()), cut (0), at (max) {}
+  bool too_deep (int depth) {
+    if (!tree_too_deep (depth, max)) return false;
+    if (depth < at) at= depth;
+    return true; }
+  void done (const char* what) {
+    if (cut == 0) return;
+    convert_warning << "Scheme " << what << " nested deeper than "
+                    << at << " levels cut" << LF; }
+};
+
+static scheme_tree
+tmscm_to_scheme_tree (tmscm p, int depth, tmscm_depth_cap& cap) {
   if (tmscm_is_list (p)) {
+    if (cap.too_deep (depth)) {
+      cap.cut++;
+      tmscm f= tmscm_is_pair (p)? tmscm_car (p): tmscm_null ();
+      string name= tmscm_is_symbol (f)? tmscm_to_symbol (f): string ("");
+      return tree_to_scheme_tree (texmacs_nesting_error (name));
+    }
     tree t (TUPLE);
     while (!tmscm_is_null (p)) {
-      t << tmscm_to_scheme_tree (tmscm_car (p));
+      t << tmscm_to_scheme_tree (tmscm_car (p), depth + 1, cap);
       p= tmscm_cdr (p);
     }
     return t;
@@ -548,19 +627,35 @@ tmscm_to_scheme_tree (tmscm p) {
   return "?";
 }
 
+scheme_tree
+tmscm_to_scheme_tree (tmscm p) {
+  tmscm_depth_cap cap;
+  scheme_tree t= tmscm_to_scheme_tree (p, 0, cap);
+  cap.done ("list");
+  return t;
+}
+
 /******************************************************************************
 * Content
 ******************************************************************************/
 
-bool
-tmscm_is_content (tmscm p) {
+static bool
+tmscm_is_content (tmscm p, int depth, tmscm_depth_cap& cap) {
   if (tmscm_is_string (p) || tmscm_is_tree (p)) return true;
   else if (!tmscm_is_pair (p) || !tmscm_is_symbol (tmscm_car (p))) return false;
+  // (what is deeper is not looked at: the conversion cuts it)
+  else if (cap.too_deep (depth)) return true;
   else {
     for (p= tmscm_cdr (p); tmscm_is_pair (p); p= tmscm_cdr (p))
-      if (!tmscm_is_content (tmscm_car (p))) return false;
+      if (!tmscm_is_content (tmscm_car (p), depth + 1, cap)) return false;
     return tmscm_is_null (p);
   }
+}
+
+bool
+tmscm_is_content (tmscm p) {
+  tmscm_depth_cap cap;
+  return tmscm_is_content (p, 0, cap);
 }
 
 #define content tree
@@ -568,21 +663,33 @@ tmscm_is_content (tmscm p) {
    TMSCM_ASSERT (tmscm_is_content (p), p, arg, rout)
 #define content_to_tmscm tree_to_tmscm
 
-tree
-tmscm_to_content (tmscm p) {
+static tree
+tmscm_to_content (tmscm p, int depth, tmscm_depth_cap& cap) {
   if (tmscm_is_string (p)) return tmscm_to_string (p);
   if (tmscm_is_tree (p)) return tmscm_to_tree (p);
   if (tmscm_is_pair (p)) {
     if (!tmscm_is_symbol (tmscm_car (p))) return "?";
+    if (cap.too_deep (depth)) {
+      cap.cut++;
+      return texmacs_nesting_error (tmscm_to_symbol (tmscm_car (p)));
+    }
     tree t (make_tree_label (tmscm_to_symbol (tmscm_car (p))));
     p= tmscm_cdr (p);
     while (!tmscm_is_null (p)) {
-      t << tmscm_to_content (tmscm_car (p));
+      t << tmscm_to_content (tmscm_car (p), depth + 1, cap);
       p= tmscm_cdr (p);
     }
     return t;
   }
   return "?";
+}
+
+tree
+tmscm_to_content (tmscm p) {
+  tmscm_depth_cap cap;
+  tree t= tmscm_to_content (p, 0, cap);
+  cap.done ("content");
+  return t;
 }
 
 tmscm 
@@ -597,10 +704,9 @@ contentP (tmscm t) {
 
 bool
 tmscm_is_path (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_int (tmscm_car (p)) &&
-    tmscm_is_path (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_int (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_PATH(p,arg,rout) \
@@ -619,13 +725,18 @@ path_to_tmscm (path p) {
 
 path
 tmscm_to_path (tmscm p) {
-  if (tmscm_is_null (p)) return path ();
+  // (a loop: a recursion along the list overflowed the stack for long ones)
+  array<int> a;
+  for (; !tmscm_is_null (p); p= tmscm_cdr (p)) {
 #ifdef USE_CHEZ
-  // Chez's tmscm_car does not check its argument
-  if (!tmscm_is_pair (p) || !tmscm_is_int (tmscm_car (p))) return path ();
+    // Chez's tmscm_car does not check its argument
+    if (!tmscm_is_pair (p) || !tmscm_is_int (tmscm_car (p))) return path ();
 #endif
-  return path ((int) tmscm_to_int (tmscm_car (p)), 
-                      tmscm_to_path (tmscm_cdr (p)));
+    a << (int) tmscm_to_int (tmscm_car (p));
+  }
+  path r;
+  for (int i= N(a) - 1; i >= 0; i--) r= path (a[i], r);
+  return r;
 }
 
 
@@ -875,15 +986,14 @@ typedef hashmap<string,string> table_string_string;
 
 bool
 tmscm_is_table_string_string (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else if (!tmscm_is_pair (p)) return false;
-  else {
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  for (; tmscm_is_pair (p); p= tmscm_cdr (p)) {
     tmscm f= tmscm_car (p);
-    return tmscm_is_pair (f) &&
-    tmscm_is_string (tmscm_car (f)) &&
-    tmscm_is_string (tmscm_cdr (f)) &&
-    tmscm_is_table_string_string (tmscm_cdr (p));
+    if (!(tmscm_is_pair (f) &&
+          tmscm_is_string (tmscm_car (f)) &&
+          tmscm_is_string (tmscm_cdr (f)))) return false;
   }
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_TABLE_STRING_STRING(p,arg,rout) \
@@ -941,10 +1051,9 @@ typedef array<array<array<double> > > array_array_array_double;
 
 static bool
 tmscm_is_array_int (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_int (tmscm_car (p)) &&
-    tmscm_is_array_int (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_int (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_INT(p,arg,rout) \
@@ -981,10 +1090,9 @@ tmscm_to_array_int (tmscm p) {
 /* NOTE: not yet needed
 static bool
 tmscm_is_array_SI (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_SI (tmscm_car (p)) &&
-    tmscm_is_array_SI (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_SI (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_SI(p,arg,rout) \
@@ -1016,19 +1124,17 @@ tmscm_to_array_SI (tmscm p) {
 
 /* static */ bool
 tmscm_is_array_string (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) && 
-    tmscm_is_string (tmscm_car (p)) &&
-    tmscm_is_array_string (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_string (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 
 /* static */ bool
 tmscm_is_array_double (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_double (tmscm_car (p)) &&
-    tmscm_is_array_double (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_double (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_DOUBLE(p,arg,rout) \
@@ -1059,10 +1165,9 @@ tmscm_to_array_double (tmscm p) {
 
 static bool
 tmscm_is_array_array_double (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_array_double (tmscm_car (p)) &&
-    tmscm_is_array_array_double (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_array_double (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_ARRAY_DOUBLE(p,arg,rout) \
@@ -1093,10 +1198,9 @@ tmscm_to_array_array_double (tmscm p) {
 
 static bool
 tmscm_is_array_array_array_double (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_array_array_double (tmscm_car (p)) &&
-    tmscm_is_array_array_array_double (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_array_array_double (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_ARRAY_ARRAY_DOUBLE(p,arg,rout) \
@@ -1158,10 +1262,9 @@ tmscm_to_array_string (tmscm p) {
 
 static bool
 tmscm_is_array_tree (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) && 
-    tmscm_is_tree (tmscm_car (p)) &&
-    tmscm_is_array_tree (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_tree (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_TREE(p,arg,rout) \
@@ -1192,10 +1295,9 @@ tmscm_to_array_tree (tmscm p) {
 
 static bool
 tmscm_is_array_widget (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_widget (tmscm_car (p)) &&
-    tmscm_is_array_widget (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_widget (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_WIDGET(p,arg,rout) \
@@ -1226,10 +1328,9 @@ tmscm_to_array_widget (tmscm p) {
 
 static bool
 tmscm_is_array_url (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_url (tmscm_car (p)) &&
-    tmscm_is_array_url (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_url (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 
@@ -1261,10 +1362,9 @@ tmscm_to_array_url (tmscm p) {
 
 static bool
 tmscm_is_array_patch (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_patch (tmscm_car (p)) &&
-    tmscm_is_array_patch (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_patch (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 
@@ -1296,10 +1396,9 @@ tmscm_to_array_patch (tmscm p) {
 
 static bool
 tmscm_is_array_path (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_path (tmscm_car (p)) &&
-    tmscm_is_array_path (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_path (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_ARRAY_PATH(p,arg,rout) \
@@ -1336,10 +1435,9 @@ typedef list<string> list_string;
 
 bool
 tmscm_is_list_string (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_string (tmscm_car (p)) &&
-    tmscm_is_list_string (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_string (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_LIST_STRING(p,arg,rout) \
@@ -1359,19 +1457,22 @@ list_string_to_tmscm (list_string l) {
 
 list_string
 tmscm_to_list_string (tmscm p) {
-  if (tmscm_is_null (p)) return list_string ();
-  return list_string (tmscm_to_string (tmscm_car (p)),
-            tmscm_to_list_string (tmscm_cdr (p)));
+  // (a loop: a recursion along the list overflowed the stack for long ones)
+  array<string> a;
+  for (; !tmscm_is_null (p); p= tmscm_cdr (p))
+    a << tmscm_to_string (tmscm_car (p));
+  list_string r;
+  for (int i= N(a) - 1; i >= 0; i--) r= list_string (a[i], r);
+  return r;
 }
 
 typedef list<tree> list_tree;
 
 bool
 tmscm_is_list_tree (tmscm p) {
-  if (tmscm_is_null (p)) return true;
-  else return tmscm_is_pair (p) &&
-    tmscm_is_tree (tmscm_car (p)) &&
-    tmscm_is_list_tree (tmscm_cdr (p));
+  // (a loop: the tail call is not always a jump, guile_cpp in WebAssembly)
+  while (tmscm_is_pair (p) && tmscm_is_tree (tmscm_car (p))) p= tmscm_cdr (p);
+  return tmscm_is_null (p);
 }
 
 #define TMSCM_ASSERT_LIST_TREE(p,arg,rout) \
@@ -1391,9 +1492,13 @@ list_tree_to_tmscm (list_tree l) {
 
 list_tree
 tmscm_to_list_tree (tmscm p) {
-  if (tmscm_is_null (p)) return list_tree ();
-  return list_tree (tmscm_to_tree (tmscm_car (p)),
-            tmscm_to_list_tree (tmscm_cdr (p)));
+  // (a loop: a recursion along the list overflowed the stack for long ones)
+  array<tree> a;
+  for (; !tmscm_is_null (p); p= tmscm_cdr (p))
+    a << tmscm_to_tree (tmscm_car (p));
+  list_tree r;
+  for (int i= N(a) - 1; i >= 0; i--) r= list_tree (a[i], r);
+  return r;
 }
 
 /******************************************************************************
@@ -1404,10 +1509,19 @@ tmscm_to_list_tree (tmscm p) {
 #include "tm_window.hpp"
 #include "boot.hpp"
 #include "connect.hpp"
+#ifdef USE_LSP
+#include "lsp_link.hpp"
+#endif
+#include "local_link.hpp"
+#include "mcp_stdio.hpp"
+#include "code_lines.hpp"
+#include "code_regions.hpp"
 #include "convert.hpp"
 #include "file.hpp"
 #include "image_files.hpp"
 #include "web_files.hpp"
+#include "zip_files.hpp"
+#include "data_cache.hpp"
 #include "sys_utils.hpp"
 #include "client_server.hpp"
 #include "analyze.hpp"
@@ -1437,10 +1551,19 @@ tmscm_to_list_tree (tmscm p) {
 
 #include "Pdf/pdf_hummus_extract_attachment.hpp"
 #include "Pdf/pdf_hummus_make_attachment.hpp"
+#include "Html_math/html_math.hpp"
 
 #include "../Glue/glue_basic.cpp"
 #include "../Glue/glue_editor.cpp"
 #include "../Glue/glue_server.cpp"
+// (the features of program code which a build may leave out, see
+// src/docs/code-features.md and misc/m4/tm_code.m4)
+#ifdef USE_TREE_SITTER
+#include "../Glue/glue_treesit.cpp"
+#endif
+#ifdef USE_LSP
+#include "../Glue/glue_lsp.cpp"
+#endif
 
 void
 initialize_glue () {
@@ -1455,4 +1578,10 @@ initialize_glue () {
   initialize_glue_basic ();
   initialize_glue_editor ();
   initialize_glue_server ();
+#ifdef USE_TREE_SITTER
+  initialize_glue_treesit ();
+#endif
+#ifdef USE_LSP
+  initialize_glue_lsp ();
+#endif
 }

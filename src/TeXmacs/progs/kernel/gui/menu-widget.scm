@@ -67,6 +67,7 @@
     (vlist :menu-item-list)
     (division :%1 :menu-item-list)
     (class :%1 :menu-item-list)
+    (named :string? :menu-item-list)
     (aligned :menu-item-list)
     (aligned-item :%2)
     (tabs :menu-item-list)
@@ -89,6 +90,7 @@
     (vsplit :menu-item :menu-item)
     (refresh :%1 :string?)
     (refreshable :%1 :menu-item-list)
+    (opening :%1 :menu-item-list)
     (cached :%1 :%1 :menu-item-list)
     (if :%1 :menu-item-list)
     (when :%1 :menu-item-list)
@@ -112,6 +114,15 @@
   (make-menu-error "menu has bad format (make-menu) in " (object->string p)))
 
 (define (make-menu-empty) (widget-hmenu '()))
+
+;; A procedure through which the menu buttons run their commands (it gets
+;; the command as a procedure without arguments), or #f. A promise sets it
+;; for the items it yields, their submenus included (menu-wrap-commands):
+;; the menus of the tags of the footer run them with the cursor in the tag
+(define menu-command-wrapper #f)
+
+(tm-define (menu-wrap-commands wrap)
+  (set! menu-command-wrapper wrap))
 
 (define (delay-command cmd)
   (object->command (lambda () (exec-delayed cmd))))
@@ -390,7 +401,10 @@
 	  (widget-balloon but bal)))))
 
 (define (make-menu-entry-button style bar? bal? check label short action)
-  (let* ((command (make-menu-command (if (active? style) (apply action '()))))
+  (let* ((wrap menu-command-wrapper)
+         (command (make-menu-command
+                   (when (active? style)
+                     (if wrap (wrap action) (apply action '())))))
          (l (make-menu-label label style))
          (pressed? (and bar? (!= check "")))
          (new-style (logior style (if pressed? widget-style-pressed 0))))
@@ -507,6 +521,23 @@
                             (make-menu-command (insert sym))
                             "" "" style))))
 
+(define (quote-angles s)
+  ;; "<pm>" becomes "<less>pm<gtr>", which is shown as <pm> and not drawn
+  ;; as the symbol itself
+  (apply string-append
+         (map (lambda (c)
+                (cond ((== c #\<) "<less>")
+                      ((== c #\>) "<gtr>")
+                      (else (string c))))
+              (string->list s))))
+
+(define (symbol-balloon-text symstring sh)
+  ;; what the balloon of a symbol button says: the markup of the symbol,
+  ;; and the keyboard equivalent after it when there is one
+  (with txt (quote-angles symstring)
+    (if (== sh "") txt
+        (string-append txt ",  keyboard equivalent: " sh))))
+
 (define (make-menu-symbol p style)
   "Make @(symbol :string? :*) menu item."
   ;; Possibilities for p:
@@ -517,12 +548,9 @@
           (make-menu-error "invalid symbol command in " p)
           (let* ((source (and opt-cmd (promise-source opt-cmd)))
                  (sh (kbd-find-shortcut (if source source symstring) #f)))
-            (if (== sh "")
-                (make-menu-symbol-button style symstring opt-cmd)
-                (widget-balloon
-                 (make-menu-symbol-button style symstring opt-cmd)
-                 (make-menu-label (string-append "Keyboard equivalent: " sh)
-                                  style))))))))
+            (widget-balloon
+             (make-menu-symbol-button style symstring opt-cmd)
+             (make-menu-label (symbol-balloon-text symstring sh) style)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Composite menus and submenus
@@ -550,16 +578,38 @@
     (with inner (make-menu-items (list (cons 'vertical items)) style #f)
       (widget-division (name) (car inner)))))
 
+(define (make-menu-named p style bar?)
+  "Make @(named :string? :menu-item-list) items."
+  ;; for the scripted tests (docs/gui-scripting.md): the items are those of
+  ;; the menu, which a test can name by #name, where they are in a division
+  ;; "named:name" (Vue puts the name in their path); not on the ports
+  ;; without the hooks of the tests, where a division would change them
+  (with (tag name . items) p
+    (with l (make-menu-items items style bar?)
+      (if (== (gui-test-port) "") l
+          (map (lambda (w) (widget-division (string-append "named:" name) w))
+               l)))))
+
 (define (make-menu-class p style)
   "Make @(class :%1 :menu-item-list) item."
   (with (tag name . items) p
     (with inner (make-menu-items (list (cons 'horizontal items)) style #f)
       (widget-division (name) (car inner)))))
 
+(define (make-aligned-cell x style)
+  ;; one widget for a cell: the cells of the two columns go by pairs, and a
+  ;; cell which makes several widgets (buttons with glue between them) or
+  ;; none put the columns out of step (Qt stopped on it: "aligned_widget:
+  ;; N(lhs) != N(rhs)", the preferences of the AI sessions, #398)
+  (with l (make-menu-items x style #f)
+    (cond ((null? l) (widget-hmenu '()))
+          ((null? (cdr l)) (car l))
+          (else (widget-hlist l)))))
+
 (define (make-aligned p style)
   "Make @(aligned :menu-item-list) item."
-  (widget-aligned (make-menu-items (map cadr (cdr p)) style #f)
-                  (make-menu-items (map caddr (cdr p)) style #f)))
+  (widget-aligned (map (lambda (x) (make-aligned-cell x style)) (map cadr (cdr p)))
+                  (map (lambda (x) (make-aligned-cell x style)) (map caddr (cdr p)))))
 
 (define (make-aligned-item p style)
   "Make @(aligned-item :%2) item."
@@ -650,8 +700,11 @@
            ((cond ((== tag '=>) widget-pulldown-button)
                   ((== tag '->) widget-pullright-button))
             (make-menu-label label style)
-            (object->promise-widget
-             (lambda () (make-menu-widget (list 'vertical items) style))))))
+            (with wrap menu-command-wrapper
+              (object->promise-widget
+               (lambda ()
+                 (with-global menu-command-wrapper wrap
+                   (make-menu-widget (list 'vertical items) style))))))))
       (if (tuple? label 'balloon 2)
           (let* ((text (caddr label))
                  (ftxt (translate text))
@@ -685,7 +738,7 @@
           (h (h-cmd)))
       (with (w1 w2 w3 hpos) (decode-resize w "left")
         (with (h1 h2 h3 vpos) (decode-resize h "top")
-          (with-global global-resize (list w1 w2 w3 hpos h1 h2 h3 hpos)
+          (with-global global-resize (list w1 w2 w3 hpos h1 h2 h3 vpos)
             (with inner (make-menu-items (list (cons 'vertical items)) style #f)
               (widget-resize (car inner) style
                              w1 h1 w2 h2 w3 h3 hpos vpos))))))))
@@ -755,22 +808,61 @@
 
 (define (make-menu-promise p style bar?)
   "Make @(promise :%1) menu items."
-  (with value ((cadr p))
-    ;;(make-menu-items value style bar?)
-    (if (match? value ':menu-item) (make-menu-items value style bar?)
-        (make-menu-error "promise did not yield a menu: " value))))
+  ;; the promise may set menu-command-wrapper for the items it yields
+  (with-global menu-command-wrapper menu-command-wrapper
+    (with value ((cadr p))
+      ;;(make-menu-items value style bar?)
+      (if (match? value ':menu-item) (make-menu-items value style bar?)
+          (make-menu-error "promise did not yield a menu: " value)))))
 
 (define (make-refresh p style bar?)
   "Make @(refresh :%1 :string?) widget."
   (with (tag s kind) p
     (list (widget-refresh (if (string? s) s (symbol->string s)) kind))))
 
+(define (embedded-opening-live? op)
+  (let* ((old (embedded-opening))
+         (live? (embedded-opening-set op)))
+    (embedded-opening-set old)
+    live?))
+
+(define (in-opening op thunk)
+  ;; run @thunk with @op as the opening of the texmacs-input it makes, and
+  ;; restore the former opening afterwards (#776)
+  (let ((old (embedded-opening)))
+    (embedded-opening-set op)
+    (with r (catch #t thunk
+              (lambda args (embedded-opening-set old) (apply throw args)))
+      (embedded-opening-set old)
+      r)))
+
 (define (make-refreshable p style bar?)
   "Make @(refreshable :%1 :menu-item-list) menu items."
+  ;; the content is made again in the opening of the dialog or tool in
+  ;; which the refreshable was made: its texmacs-input keep their editors;
+  ;; once that opening has ended (a dialog closed, but its widgets not yet
+  ;; let go), it is made empty
   (with (tag kind . items) p
-    (list (widget-refreshable
-            (lambda () (widget-vmenu (make-menu-items-list items style bar?)))
-            (kind)))))
+    (let ((op (embedded-opening)))
+      (list (widget-refreshable
+              (lambda ()
+                (in-opening op
+                  (lambda ()
+                    (if (embedded-opening-live? op)
+                        (widget-vmenu (make-menu-items-list items style bar?))
+                        (widget-vmenu '())))))
+              (kind))))))
+
+(define (make-opening p style bar?)
+  "Make @(opening :%1 :menu-item-list) menu items."
+  ;; a tool of a tool slot, whose texmacs-input are in the opening of the
+  ;; tool: the same as long as the tool is shown (#776)
+  (with (tag tool . items) p
+    (let ((old (embedded-tool-opening tool)))
+      (with op (embedded-opening)
+        (embedded-opening-set old)
+        (in-opening op
+          (lambda () (make-menu-items-list items style bar?)))))))
 
 (define cached-widgets (make-ahash-table))
 
@@ -879,6 +971,8 @@
             ,(lambda (p style bar?) (list (make-menu-division p style))))
   (class (:%1 :*)
             ,(lambda (p style bar?) (list (make-menu-class p style))))
+  (named (:string? :*)
+         ,(lambda (p style bar?) (make-menu-named p style bar?)))
   (aligned (:*)
          ,(lambda (p style bar?) (list (make-aligned p style))))
   (aligned-item (:%2)
@@ -935,6 +1029,8 @@
            ,(lambda (p style bar?) (make-refresh p style bar?)))
   (refreshable (:%1 :*)
                ,(lambda (p style bar?) (make-refreshable p style bar?)))
+  (opening (:%1 :*)
+           ,(lambda (p style bar?) (make-opening p style bar?)))
   (cached (:%1 :%1 :*)
                ,(lambda (p style bar?) (make-cached p style bar?))))
 
@@ -1142,6 +1238,7 @@
   (vlist ,(lambda (p) `(vlist ,@(menu-expand-list (cdr p)))))
   (division ,(lambda (p) `(division ,((cadr p)) ,@(menu-expand-list (cddr p)))))
   (class ,(lambda (p) `(class ,(cadr p) ,@(menu-expand-list (cddr p)))))
+  (named ,(lambda (p) `(named ,(cadr p) ,@(menu-expand-list (cddr p)))))
   (aligned ,(lambda (p) `(aligned ,@(menu-expand-list (cdr p)))))
   (aligned-item ,(lambda (p) `(aligned-item ,@(menu-expand-list (cdr p)))))
   (tabs ,(lambda (p) `(tabs ,@(menu-expand-list (cdr p)))))
@@ -1170,6 +1267,7 @@
   (promise ,menu-expand-promise)
   (refresh ,replace-procedures)
   (refreshable ,replace-procedures)
+  (opening ,(lambda (p) `(opening ,(cadr p) ,@(menu-expand-list (cddr p)))))
   (cached ,replace-procedures))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1219,29 +1317,43 @@
     (for-each (lambda (buf) (ahash-set! window-deleters buf del)) bufs)
     del))
 
+(tm-define (window-build win thunk)
+  (:synopsis "Build the window @win, made by @alt-window-handle, by @thunk")
+  ;; if the build fails before alt-window-create, the opening of the window
+  ;; ends at once, with the texmacs-input made in it, and the window and the
+  ;; opening built before it are current again (#776)
+  (catch #t thunk
+    (lambda args
+      (embedded-opening-abort win)
+      (apply throw args))))
+
 (tm-define (top-window menu-promise name . opts)
   (:interactive #t)
   (with (bufs qqq) (decode-options opts)
     (let* ((win (alt-window-handle))
-           (del (make-window-deleter win bufs))
-           (qui (object->command (lambda () (qqq) (del))))
-           (men (menu-promise))
-           (scm (list 'vertical men))
-           (wid (make-menu-widget* scm 0)))
-      (alt-window-create-quit win wid (translate name) qui)
+           (del (make-window-deleter win bufs)))
+      (window-build win
+        (lambda ()
+          (let* ((qui (object->command (lambda () (qqq) (del))))
+                 (men (menu-promise))
+                 (scm (list 'vertical men))
+                 (wid (make-menu-widget* scm 0)))
+            (alt-window-create-quit win wid (translate name) qui))))
       (alt-window-show win))))
 
 (tm-define (dialogue-window menu-promise cmd name . opts)
   (:interactive #t)
   (with (bufs qqq) (decode-options opts)
     (let* ((win (alt-window-handle))
-           (del (make-window-deleter win bufs))
-           (qui (object->command (lambda () (qqq) (del))))
-           (lbd (lambda x (apply cmd x) (del)))
-           (men (menu-promise lbd))
-           (scm (list 'vertical men))
-           (wid (make-menu-widget* scm 0)))
-      (alt-window-create-quit win wid (translate name) qui)
+           (del (make-window-deleter win bufs)))
+      (window-build win
+        (lambda ()
+          (let* ((qui (object->command (lambda () (qqq) (del))))
+                 (lbd (lambda x (apply cmd x) (del)))
+                 (men (menu-promise lbd))
+                 (scm (list 'vertical men))
+                 (wid (make-menu-widget* scm 0)))
+            (alt-window-create-quit win wid (translate name) qui))))
       (alt-window-show win))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1250,11 +1362,13 @@
 
 (tm-define (interactive-window wid-promise cmd name)
   (:interactive #t)
-  (let* ((win (alt-window-handle))
-         (lbd (lambda x (apply cmd x) (alt-window-delete win)))
-         (com (object->command (menu-protect lbd)))
-         (wid (wid-promise com)))
-    (alt-window-create-plain win wid (translate name))
+  (let* ((win (alt-window-handle)))
+    (window-build win
+      (lambda ()
+        (let* ((lbd (lambda x (apply cmd x) (alt-window-delete win)))
+               (com (object->command (menu-protect lbd)))
+               (wid (wid-promise com)))
+          (alt-window-create-plain win wid (translate name)))))
     (alt-window-show win)))
 
 (tm-define (interactive-print done u)
@@ -1466,6 +1580,11 @@
   (with win (if (null? opt-win) (current-window) (car opt-win))
     (and-with l (window->tools win pos)
       (in? tool l))))
+
+(tm-define (tool-opening tool items)
+  (:synopsis "The menu @items of @tool, in the opening of the tool (#776)")
+  ;; (a list of menu items, as the widgets of tm-widget give)
+  (list `(opening ,(symbol->string (car tool)) ,@items)))
 
 (tm-define (tool-select pos tool . opt-win)
   (:check-mark "v" tool-active?)

@@ -12,7 +12,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (texmacs-module (prog java-edit)
-  (:use (prog prog-edit)))
+  (:use (prog prog-edit) (code code-syntax)))
 
 (tm-define (get-tabstop)
   (:mode in-prog-java?)
@@ -20,5 +20,6 @@
 
 (tm-define (program-compute-indentation doc row col)
   (:mode in-prog-java?)
-  (get-tabstop))
+  (or (syntax-compute-indentation doc row (program-indent-step))
+      (program-indent-step)))
 

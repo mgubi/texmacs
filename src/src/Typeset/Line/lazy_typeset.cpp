@@ -179,8 +179,17 @@ add_markers (edit_env env, lazy par, path ip) {
 * Hidden
 ******************************************************************************/
 
+array<line_item> typeset_concat_or_table (edit_env env, tree t, path ip);
+
 lazy_hidden_rep::lazy_hidden_rep (edit_env env2, tree t2, path ip2):
-  lazy_rep (LAZY_HIDDEN, ip2), env (env2), t (t2), ip (ip2) {}
+  lazy_rep (LAZY_HIDDEN, ip2), env (env2), t (t2), ip (ip2)
+{
+  // the body is executed here, in the order of the document, as the
+  // paragraphs (make_lazy_paragraph), and only broken into lines when the
+  // width is known: what it assigns (the definitions of a hide-preamble)
+  // holds for the paragraphs after it, as with the bridges (bridge_hidden)
+  items= typeset_concat_or_table (env, t, ip);
+}
 
 format
 lazy_hidden_rep::query (lazy_type request, format fm) {
@@ -196,8 +205,8 @@ lazy_hidden_rep::produce (lazy_type request, format fm) {
     format_vstream fvs= (format_vstream) fm; 
     stack_border temp_sb;
     array<page_item> temp_l=
-      typeset_stack (env, t, ip, fvs->width,
-                     fvs->before, fvs->after, temp_sb);
+      typeset_stack (env, join (join (fvs->before, items), fvs->after), ip,
+                     fvs->width, temp_sb);
     int i=0, n= N(temp_l);
     for (i=0; i<n; i++)
       if (temp_l[i]->type != PAGE_CONTROL_ITEM) {
@@ -353,9 +362,29 @@ make_lazy_compound (edit_env env, tree t, path ip) {
 
 lazy
 make_lazy_rewrite (edit_env env, tree t, path ip) {
-  tree r= env->rewrite (t);
   array<line_item> a= typeset_marker (env, descend (ip, 0));
   array<line_item> b= typeset_marker (env, descend (ip, 1));
+  // <include*|f|doc>: the document doc of f, given as a child, is typeset
+  // in place (a tagged PDF, print_doc), as bridge_rewrite_rep::my_typeset
+  if (is_given_inclusion (t)) {
+    url save_name= env->cur_file_name;
+    url incl_file= relative (env->base_file_name,
+                             url_unix (env->exec_string (t[0])));
+    if (inclusion_busy (incl_file))
+      return make_lazy (env, attach_right (tree (_ERROR, "inclusion cycle"),
+                                           ip));
+    env->cur_file_name= incl_file;
+    env->secure= is_secure (env->cur_file_name);
+    lazy par;
+    {
+      inclusion_guard guard (incl_file);
+      par= make_lazy (env, t[1], descend (ip, 1));
+    }
+    env->cur_file_name= save_name;
+    env->secure= is_secure (env->cur_file_name);
+    return lazy_surround (a, b, par, ip);
+  }
+  tree r= env->rewrite (t);
   lazy par= make_lazy (env, attach_right (r, ip));
   return lazy_surround (a, b, par, ip);
 }

@@ -17,11 +17,13 @@ rest of TeXmacs uses for every Scheme (`tmscm`, `tmscm_car`,
   locks its Scheme value (`Slock_object`, `object.cpp`); the builders of
   lists and vectors in `glue.cpp` keep their partial results on a locked
   root stack (`ChezRoot`).
-- **Strings** cross as bytevectors: `string_to_tmscm` copies the bytes of a
-  TeXmacs string into a bytevector, `tmscm_to_string` back. On the Scheme
-  side, the wrappers of the glue turn the bytevectors into byte strings and
-  back (`recur-utf8->string` and `recur-string->utf8`, recursively through
-  lists and vectors; the names come from the original UTF-8 strings).
+- **Strings** cross as they are, byte strings on both sides (#947):
+  `string_to_tmscm` makes a Scheme string of the bytes of a TeXmacs string
+  (`chez_bytes_to_string`), `tmscm_to_string` reads them back; a character
+  above 255, which only `integer->char` makes, comes out in UTF-8. A
+  bytevector is not a string for the glue. Nothing is converted on the
+  Scheme side, and `string-load` is the routine of the glue, as with Guile
+  and s7.
 - **Strings and symbols made by C++** (`eval_scheme`, `symbol_to_tmscm`, the
   error messages of the glue) are built byte by byte
   (`chez_bytes_to_string`): Chez's `Sstring_of_length` and
@@ -36,18 +38,25 @@ rest of TeXmacs uses for every Scheme (`tmscm`, `tmscm_car`,
 
 The specifications of the glue (`src/Scheme/Glue/build-glue-*.scm`) are the
 same for every Scheme. `src/Scheme/Chez/build-glue-chez.scm`, run by Chez,
-generates:
+generates `src/Scheme/Chez/glue_chez.cpp`: one C function `tmg_NAME` per
+routine, wrapped in a shim (`tmgc_tmg_NAME`) that catches C++ exceptions,
+and the table of the routines (1402): the Scheme name, the number of
+arguments and the shim of each. `initialize_glue_chez`, called from
+`custom_init` before the boot files are loaded, registers one foreign
+symbol, `tm_glue_table`, which returns the table as a list of
+`(name arity . address)`.
 
-- `src/Scheme/Chez/glue_chez.cpp`: one C function `tmg_NAME` per routine,
-  wrapped in a shim (`tmgc_tmg_NAME`) that catches C++ exceptions, and
-  `initialize_glue_chez`, which registers them as foreign symbols (1187);
-- `TeXmacs/progs/kernel/boot/glue-chez.scm`: the Scheme side, a
-  `foreign-procedure` per routine, and the list `tm-glue-names`.
-
-Each routine is bound **raw** (the arguments and the result go through
-unchanged) or **transcoded** (the strings in the arguments and the result
-are converted, recursively). The raw ones are listed in
-`kernel/boot/raw-ffi-table.scm` (444 routines, which take or give no string).
+As with Guile and s7, nothing is generated for the Scheme side.
+`boot-chez.scm` reads the table when it is loaded and defines each routine
+with `tm-glue-procedure`: the `foreign-procedure` of its number of arguments
+(0 to 10), called at the address of the shim, and `tm-glue-check`, which
+raises the errors of the C++ side. Chez cannot make a procedure of a C
+function from C, so the Scheme side is these eleven foreign procedures for
+all the routines; one `foreign-procedure` and one procedure for each routine
+made 5 MB of compiled code (#944). Each procedure takes exactly the
+arguments of its routine (its arity is checked by `glue-test.scm`), and
+`procedure-name` gives the name of a routine (`tm-glue-names`). The
+arguments and the result go through unchanged.
 
 ## 4.3 Errors across the boundary
 

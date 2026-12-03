@@ -328,6 +328,18 @@ qt_ui_element_rep::operator tree () {
   }
 }
 
+static void
+add_test_name (QObject* o, string name) {
+  // the name of a (named ...) of the menus, for the scripted tests
+  // (qt_test.cpp): kept in the property tmNamed, the names of nested ones
+  // one after the other, the outer first (it is given last)
+  if (!starts (name, "named:")) return;
+  QVariant v= o->property ("tmNamed");
+  QString n= to_qstring (name);
+  if (v.isValid ()) n= n + "\t" + v.toString ();
+  o->setProperty ("tmNamed", n);
+}
+
 QAction* 
 qt_ui_element_rep::as_qaction () {
   //if (DEBUG_QT_WIDGETS)
@@ -613,7 +625,21 @@ qt_ui_element_rep::as_qaction () {
     {
       url    image = open_box<url>(load);
       act = new QTMAction (NULL);
+      // the name of its file, by which the scripted tests name it
+      act->setProperty ("tmIcon", to_qstring (basename (image)));
       tmapp()->icon_manager().setActionIcon (act, image);
+    }
+      break;
+
+    case division_widget:
+    {
+      // a division in a menu: the action of what it holds, which keeps the
+      // name of the division (a (named ...) of the menus, which the
+      // scripted tests read, see qt_test.cpp)
+      typedef pair<string, widget> T;
+      T x = open_box<T>(load);
+      act = concrete (x.x2)->as_qaction ();
+      if (act != NULL) add_test_name (act, x.x1);
     }
       break;
 
@@ -938,6 +964,7 @@ qt_ui_element_rep::as_qwidget (QWidget* parent_widget) {
         b->setPopupMode (QToolButton::InstantPopup);
         b->setAutoRaise (true);
         b->setMenu (lm);
+        b->setProperty ("tmIcon", to_qstring (basename (image)));
         qwid = b;
       } else if (qtw->type == text_widget) {
         typedef quartet<string, int, color, bool> T1;
@@ -1048,6 +1075,7 @@ qt_ui_element_rep::as_qwidget (QWidget* parent_widget) {
     {
       url image = open_box<url>(load);
       QLabel* l = new QLabel (parent_widget);
+      l->setProperty ("tmIcon", to_qstring (basename (image)));
       tmapp()->icon_manager().setLabelPixmap (l, image);
       qwid = l;
     }
@@ -1085,8 +1113,8 @@ qt_ui_element_rep::as_qwidget (QWidget* parent_widget) {
       typedef quintuple<command, array<string>, string, int, string> T;
       T                x = open_box<T>(load);
       command        cmd = x.x1;
-      QStringList values = to_qstringlist (x.x2);
-      QString      value = to_qstring (x.x3);
+      QStringList values = to_qstringlist_value (x.x2);
+      QString      value = to_qstring_value (x.x3);
       int          style = x.x4;
             
       QTMComboBox* w = new QTMComboBox (parent_widget);
@@ -1148,8 +1176,8 @@ qt_ui_element_rep::as_qwidget (QWidget* parent_widget) {
       T                x = open_box<T>(load);
       command        cmd = x.x1;
       QString       txt = to_qstring (x.x2);
-      QStringList values = to_qstringlist (x.x3);
-      QString      value = to_qstring (x.x4);
+      QStringList values = to_qstringlist_value (x.x3);
+      QString      value = to_qstring_value (x.x4);
       int          style = x.x5;
 
       QTMSettingSelect * w = new QTMSettingSelect (parent_widget);
@@ -1205,7 +1233,7 @@ qt_ui_element_rep::as_qwidget (QWidget* parent_widget) {
     {
       typedef quintuple<command, array<string>, array<string>, bool, int> T;
       T  x = open_box<T>(load);
-      qwid = new QTMListView (x.x1, to_qstringlist(x.x2), to_qstringlist(x.x3),
+      qwid = new QTMListView (x.x1, to_qstringlist_value (x.x2), to_qstringlist_value (x.x3),
                               x.x4, true, false, x.x5, parent_widget);
     }
       break;
@@ -1220,8 +1248,8 @@ qt_ui_element_rep::as_qwidget (QWidget* parent_widget) {
       QVBoxLayout* layout = new QVBoxLayout ();
       qwid->setLayout (layout);
 
-      QTMListView* choiceWidget = new QTMListView (x.x1, to_qstringlist (x.x2),
-                                                   QStringList (to_qstring (x.x3)),
+      QTMListView* choiceWidget = new QTMListView (x.x1, to_qstringlist_value (x.x2),
+                                                   QStringList (to_qstring_value (x.x3)),
                                                    false, true, true, 0, qwid);
 
       QTMLineEdit* lineEdit = new QTMLineEdit (qwid, "string", "1w");
@@ -1232,7 +1260,7 @@ qt_ui_element_rep::as_qwidget (QWidget* parent_widget) {
       QObject::connect (lineEdit, &QLineEdit::textChanged,
                         choiceWidget, &QTMListView::setFilterRegularExpression);
 #endif
-      lineEdit->setText (to_qstring (filter));
+      lineEdit->setText (to_qstring_value (filter));
       lineEdit->setFocusPolicy (Qt::StrongFocus);
 
       layout->addWidget (lineEdit);
@@ -1317,7 +1345,10 @@ qt_ui_element_rep::as_qwidget (QWidget* parent_widget) {
 
       QWidget* qw = w->as_qwidget(parent_widget);
       qwid = qw;
-      qwid->setObjectName (to_qstring (name));
+      // a (named ...) of the menus keeps the name of the widget (its
+      // objectName, which other code sets): the scripted tests read it
+      if (starts (name, "named:")) add_test_name (qwid, name);
+      else qwid->setObjectName (to_qstring (name));
     }
       break;
       

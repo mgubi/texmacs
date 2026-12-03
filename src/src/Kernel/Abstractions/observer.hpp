@@ -35,6 +35,8 @@ typedef list<int> path;
 #define OBSERVER_WIDGET     9
 
 #define ADDENDUM_PLAYER     1
+#define ADDENDUM_AUTO_ID    2
+#define ADDENDUM_NOTE       3
 
 /******************************************************************************
 * The observer class
@@ -151,6 +153,7 @@ void remove_observer (observer& o, observer what);
 void attach_observer (tree& ref, observer o);
 void detach_observer (tree& ref, observer o);
 void clean_observers (tree& ref);
+void simplify_observers (tree& ref);
 
 path obtain_ip (tree& ref);
 void attach_ip (tree& ref, path ip);
@@ -159,6 +162,7 @@ bool ip_attached (path ip);
 
 tree obtain_tree (observer o);
 observer tree_pointer_new (tree t);
+observer tree_pointer_cb_new (tree t, string cb); // calls the Scheme function cb
 void tree_pointer_delete (observer o);
 
 path obtain_position (observer o);
@@ -166,6 +170,9 @@ path obtain_position (observer o);
 observer tree_addendum_new (tree t, int kind, blackbox bb, bool keep= true);
 void tree_addendum_delete (observer o);
 void tree_addendum_delete (tree t, int type);
+void tree_addenda_copy (tree from, tree to);
+string tree_note (tree t);
+void tree_set_note (tree t, string s);
 
 observer search_observer (tree& ref, int type);
 bool admits_edit_observer (tree t);

@@ -18,7 +18,8 @@
 ******************************************************************************/
 
 tm_frame_rep::tm_frame_rep ():
-  full_screen (false), full_screen_edit (false), dialogue_win () {}
+  full_screen (false), full_screen_edit (false),
+  saved_header (true), saved_footer (true), dialogue_win () {}
 tm_frame_rep::~tm_frame_rep () {}
 
 /******************************************************************************
@@ -214,6 +215,25 @@ tm_frame_rep::set_window_zoom_factor (double zoom) {
   if (!has_current_window ()) return;
   if (zoom >= 25.0 ) zoom= 25.0;
   if (zoom <=  0.04) zoom=  0.04;
+  // The coordinates of the window are those of the document times the
+  // magnification, in 32 bits: in a long document (a full manual), a
+  // large zoom made them overflow far from its start, and the view, the
+  // scrolls and the drawing went wrong. The extents of the window grow as
+  // the zoom: they stay below 2^30 (half of the limit, for the sums of
+  // two coordinates)
+  double old_zoom= concrete_window () -> get_window_zoom_factor ();
+  SI x1, y1, x2, y2;
+  concrete_window () -> get_extents (x1, y1, x2, y2);
+  double far= 0.0;
+  SI ext[4]= { x1, y1, x2, y2 };
+  for (int i=0; i<4; i++) {
+    double d= ext[i] < 0? -((double) ext[i]): (double) ext[i];
+    if (d > far) far= d;
+  }
+  if (old_zoom > 0.0 && far > 0.0) {
+    double most= old_zoom * 1073741824.0 / far;
+    if (zoom > most) zoom= most;
+  }
   zoom= normal_zoom (zoom);
   concrete_window () -> set_window_zoom_factor (zoom);
 }
@@ -230,31 +250,37 @@ tm_frame_rep::get_window_zoom_factor () {
 
 void
 tm_frame_rep::get_visible (SI& x1, SI& y1, SI& x2, SI& y2) {
+  if (!has_current_window ()) { x1= y1= x2= y2= 0; return; }
   concrete_window () -> get_visible (x1, y1, x2, y2);
 }
 
 void
 tm_frame_rep::set_scrollbars (int sb) {
+  if (!has_current_window ()) return;
   concrete_window () -> set_scrollbars (sb);
 }
 
 void
 tm_frame_rep::scroll_where (SI& x, SI& y) {
+  if (!has_current_window ()) { x= y= 0; return; }
   concrete_window () -> get_scroll_pos (x, y);
 }
 
 void
 tm_frame_rep::scroll_to (SI x, SI y) {
+  if (!has_current_window ()) return;
   concrete_window () -> set_scroll_pos (x, y);
 }
 
 void
 tm_frame_rep::get_extents (SI& x1, SI& y1, SI& x2, SI& y2) {
+  if (!has_current_window ()) { x1= y1= x2= y2= 0; return; }
   concrete_window () -> get_extents (x1, y1, x2, y2);
 }
 
 void
 tm_frame_rep::set_extents (SI x1, SI y1, SI x2, SI y2) {
+  if (!has_current_window ()) return;
   concrete_window () -> set_extents (x1, y1, x2, y2);
 }
 
@@ -285,13 +311,21 @@ tm_frame_rep::recall_message () {
 void
 tm_frame_rep::full_screen_mode (bool on, bool edit) {
   if (!has_current_window ()) return;
+  bool hidden= full_screen && !full_screen_edit;
   if (on && !edit) {
+    if (!hidden) {
+      // NOTE: like full_screen, the saved visibilities are stored per
+      // server, not per window; leaving presentation mode in another
+      // window than the one where it was entered restores this state there
+      saved_header= visible_header ();
+      saved_footer= visible_footer ();
+    }
     show_header (false);
     show_footer (false);
   }
-  else {
-    show_header (true);
-    show_footer (true);
+  else if (hidden) {
+    show_header (saved_header);
+    show_footer (saved_footer);
   }
   set_full_screen (concrete_window () -> win, on);
   get_current_editor () -> full_screen_mode (on && !edit);

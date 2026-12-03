@@ -14,7 +14,8 @@
 (texmacs-module (kernel texmacs tm-modes)
   (:use
     (kernel logic logic-rules) (kernel logic logic-query) (kernel logic logic-data)
-    (kernel texmacs tm-plugins) (kernel texmacs tm-preferences)))
+    (kernel texmacs tm-plugins) (kernel texmacs tm-preferences)
+    (kernel texmacs tm-program-languages)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Defining new modes
@@ -76,10 +77,9 @@
 ;; Checking modes
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;FIXME: in-active-graphics% and developer-mode%
-; seems to be the only two modes which do not have the associated procedure
-; is the code below meaningful? why we need to do the eval?
-; I want maybe to have the catch inside the eval
+; Every mode given to lazy-keyboard has its predicate here; the eval is only
+; a fallback for a mode defined elsewhere, and raising and catching an error
+; there at every lazy-keyboard-force is slow (#947)
 
 (define-public (texmacs-in-mode? mode)
   (with proc (symbol-procedure mode)
@@ -149,10 +149,75 @@
 (define-public (has-llama?) #f)
 (define-public (has-mistral-7b?) #f)
 (define-public (has-albert?) #f)
+(define-public (has-claude?) #f)
+(define-public (has-openrouter?) #f)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Mode related
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Versioning tool
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; With the preference "versioning tool" set to "auto", the versioning tool
+;; is active for documents inside a working tree of Git or Subversion.
+;; NOTE: this is tested very often (e.g. for the keyboard), hence the cache;
+;; no external command is run here. Directories which are not versioned are
+;; tested again after a while, for repositories created outside TeXmacs.
+
+(define versioning-directory-table (make-ahash-table))
+(define versioning-directory-delay 10000)
+
+(define (versioning-directory-sub dir)
+  (cond ((or (url-exists? (url-append dir ".git"))
+             (url-exists? (url-append dir ".svn"))) dir)
+        ((== (url-head dir) dir) #f)
+        (else (versioning-directory-sub (url-head dir)))))
+
+(define-public (versioning-directory u)
+  "Root of the Git or Subversion working tree containing @u, or @#f"
+  (and (url? u) (url-rooted? u) (not (url-rooted-tmfs? u))
+       (not (url-rooted-web? u))
+       (let* ((dir (url-head u))
+              (key (url->system dir))
+              (old (ahash-ref versioning-directory-table key)))
+         (if (and old (or (url? old)
+                          (< (- (texmacs-time) old) versioning-directory-delay)))
+             (and (url? old) old)
+             (with r (versioning-directory-sub dir)
+               ;; NOTE: the time is kept for directories which are not versioned
+               (ahash-set! versioning-directory-table key (or r (texmacs-time)))
+               r)))))
+
+(define-public (git-directory? u)
+  "Is @u inside a Git working tree?"
+  (and-with d (versioning-directory u)
+    (url-exists? (url-append d ".git"))))
+
+(define-public (git-context? u)
+  "Is @u a document inside a Git working tree, or a Git page?"
+  (or (git-directory? u)
+      (and (url? u) (url-rooted-tmfs? u)
+           (list-or (map (cut string-starts? (url->unix u) <>)
+                         '("tmfs://git/" "tmfs://commit/" "tmfs://blame/"))))))
+
+(define-public (versioning-directory-reset)
+  (set! versioning-directory-table (make-ahash-table)))
+
+(define-public (versioning-tool-active?)
+  (with p (get-preference "versioning tool")
+    (or (== p "on")
+        (and (== p "auto")
+             (with u (current-buffer)
+               (or (nnot (versioning-directory u))
+                   (and (url? u) (url-rooted-tmfs? u)
+                        (list-or (map (cut string-starts? (url->unix u) <>)
+                                      versioning-pages)))))))))
+
+(define versioning-pages
+  '("tmfs://git/" "tmfs://commit/" "tmfs://history/" "tmfs://revision/"
+    "tmfs://blame/"))
 
 (texmacs-modes
   (always% #t)
@@ -186,6 +251,7 @@
   (in-plugin-with-converters%
    (plugin-supports-math-input-ref (get-env "prog-language")))
   (in-screens% (inside? 'screens))
+  (in-active-graphics% (and (in-graphics?) (== (get-env "preamble") "false")))
   (in-article% (style-has? "header-article-package"))
   (in-book% (style-has? "header-book-package"))
   (in-letter% (style-has? "header-letter-package"))
@@ -202,32 +268,20 @@
   (in-comment% (style-has? "comment-dtd"))
   (with-any-selection% (selection-active-any?))
   (with-active-selection% (selection-active-normal?))
-  (in-cpp% (== (get-env "prog-language") "cpp"))
-  (in-prog-cpp% #t in-prog% in-cpp%)
-  (in-dot% (== (get-env "prog-language") "dot"))
-  (in-prog-dot% #t in-prog% in-dot%)
-  (in-octave% (== (get-env "prog-language") "octave"))
-  (in-prog-octave% #t in-prog% in-octave%)
-  (in-java% (== (get-env "prog-language") "java"))
-  (in-prog-java% #t in-prog% in-java%)
-  (in-javascript% (== (get-env "prog-language") "javascript"))
-  (in-prog-javascript% #t in-prog% in-javascript%)
-  (in-json% (== (get-env "prog-language") "json"))
-  (in-prog-json% #t in-prog% in-json%)
-  (in-fortran% (== (get-env "prog-language") "fortran"))
-  (in-prog-fortran% #t in-prog% in-fortran%)
-  (in-scala% (== (get-env "prog-language") "scala"))
-  (in-prog-scala% #t in-prog% in-scala%)
-  (in-scheme% (== (get-env "prog-language") "scheme"))
-  (in-prog-scheme% #t in-prog% in-scheme%)
-  (in-python% (== (get-env "prog-language") "python"))
-  (in-prog-python% #t in-prog% in-python%)
-  (in-julia% (== (get-env "prog-language") "julia"))
-  (in-prog-julia% #t in-prog% in-julia%)
   (in-verbatim% (or (inside? 'verbatim) (inside? 'verbatim-code) 
                     (inside? 'code)) in-text%)
   (in-variants-disabled% 
    (tree-in? (tree-up (cursor-tree)) '(hlink reference pageref label))))
+
+;; in-<name>% and in-prog-<name>% for each program language
+;; (tm-program-languages.scm). On Chez the modes are made when the module is
+;; compiled, like the others of this file: the public names of a module are
+;; only global once it is loaded, so the eval would not find texmacs-mode.
+(define-macro (program-language-modes)
+  `(texmacs-modes ,@(program-language-mode-items)))
+(if (chez-scheme?)
+    (program-language-modes)
+    (eval `(texmacs-modes ,@(program-language-mode-items))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Language related
@@ -314,7 +368,7 @@
   (simple-menus% (== (get-preference "detailed menus") "simple"))
   (detailed-menus% (== (get-preference "detailed menus") "detailed"))
   (window-per-buffer% (== (get-preference "buffer management") "separate"))
-  (buffers-share-window% (== (get-preference "buffer management") "share"))
+  (buffers-share-window% (== (get-preference "buffer management") "shared"))
   (with-database-tool% (== (get-preference "database tool") "on"))
   (with-debugging-tool% (== (get-preference "debugging tool") "on"))
   (with-developer-tool% (== (get-preference "developer tool") "on"))
@@ -322,7 +376,7 @@
   (with-presentation-tool% (== (get-preference "presentation tool") "on"))
   (with-remote-tool% (== (get-preference "remote tool") "on"))
   (with-source-tool% (== (get-preference "source tool") "on"))
-  (with-versioning-tool% (== (get-preference "versioning tool") "on"))
+  (with-versioning-tool% (versioning-tool-active?))
   (with-keyboard-tool% (== (get-preference "keyboard tool") "on"))
   (in-presentation% (or (style-has? "beamer-style")
                         (== (get-preference "presentation tool") "on")

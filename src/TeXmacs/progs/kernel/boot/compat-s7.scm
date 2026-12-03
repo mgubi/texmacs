@@ -41,6 +41,10 @@
 
 (define-public lazy-catch catch)
 
+;; last-pair is that of the reference implementation of SRFI-1:
+;;   Copyright (c) 1998, 1999 by Olin Shivers. You may do as you please with
+;;   this code as long as you do not remove this copyright notice or hold me
+;;   liable for its use.
 (define-public (last-pair lis)
 ;;  (check-arg pair? lis last-pair)
   (let lp ((lis lis))
@@ -156,6 +160,17 @@
     (do ((end (string-length s) (- end 1)))
         ((or (= end 0) (not (m (string-ref s (- end 1)))))
          (substring s 0 end)))))
+
+(define-public (string-trim s . opt)
+  ;; SRFI-13: without the characters at the start which match
+  (let ((m (if (pair? opt) (char-matcher (car opt)) char-whitespace?))
+        (n (string-length s)))
+    (do ((start 0 (+ start 1)))
+        ((or (= start n) (not (m (string-ref s start))))
+         (substring s start n)))))
+
+(define-public (string-trim-both s . opt)
+  (apply string-trim (cons (apply string-trim-right (cons s opt)) opt)))
 
 ;; Guile's stable-sort (a merge sort on lists, also accepting vectors)
 (define-public (stable-sort seq less?)
@@ -301,6 +316,8 @@
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; hashing (use S7 internal hash)
+;; (the interface and the default bound as in the reference implementation
+;; of SRFI-69, Copyright (c) 2005 Panu Kalliokoski, MIT license)
 
 (define *default-bound* (- (expt 2 29) 3))
 

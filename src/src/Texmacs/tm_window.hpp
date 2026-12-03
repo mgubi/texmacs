@@ -31,6 +31,7 @@ protected:
   string*  text_ptr;  // where the interactive string is returned
   command  call_back; // called when typing finished
   string   cur_title; // current window title
+  url      cur_url;   // url last sent to the window (its file)
 
 public:
   tm_window_rep (widget wid2, tree geom);
@@ -39,6 +40,7 @@ public:
   void set_window_name (string s);
   void set_modified (bool flag);
   void set_window_url (url u);
+  inline url get_window_url () { return cur_url; }
   void map ();
   void unmap ();
   void refresh ();
@@ -107,6 +109,7 @@ void window_create_tooltip  (int win, widget wid, string name);
 void window_delete (int win);
 void window_show (int win);
 void window_hide (int win);
+void window_set_on_top (int win, bool flag);
 scheme_tree window_get_size (int win);
 void window_set_size (int win, int w, int h);
 scheme_tree window_get_position (int win);
@@ -114,5 +117,9 @@ void window_set_position (int win, int x, int y);
 void windows_delayed_refresh (int ms);
 void windows_refresh (string kind= "auto");
 path window_search (url name);
+int  embedded_opening ();
+bool embedded_opening_set (int op);
+int  embedded_tool_opening (string tool);
+void embedded_opening_abort (int win);
 
 #endif // defined TM_WINDOW_H

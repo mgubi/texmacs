@@ -75,7 +75,8 @@ bibtex_update_encoding (string s) {
   for (int i=0; i<N(a); i++) {
     array<string> b= tokenize (a[i], "\n");
     for (int j=0; j<N(b); j++)
-      b[j]= cork_to_sourcecode (western_to_cork (b[j]));
+      // a line of LaTeX: its tabs stay tabs (#439)
+      b[j]= cork_text_to_sourcecode (western_to_cork (b[j]));
     if (i == 0) {
       if (N(b) > 0 && starts (b[0], "\\begin{thebibliography}"))
         r << b[0] << "\n";
@@ -118,7 +119,7 @@ bibtex_load_bbl (string bib, url bbl_file) {
 	  item= compound ("bibitem*", as_string (count++), item[0]);
 	t[i][0]= item;
 	tree v (CONCAT, compound ("bibitem*", item[0]));
-	if (is_atomic (item[1]))
+	if (N(item) > 1 && is_atomic (item[1]))
 	  v << tree (LABEL, bib * "-" * item[1]->label);
 	if (N(t[i])>1) {
 	  v << remove_start_space (t[i][1]);
@@ -161,6 +162,16 @@ complete_bib_file (url& bib_file, tree bib_t) {
     }
 }
 
+static string
+bibtex_failure (string log, int ret) {
+  // the first error of bibtex, the line before its "---line n of file"
+  int pos= search_forwards ("\n---", 0, log);
+  if (pos < 0) return "exit status " * as_string (ret);
+  int start= pos;
+  while (start > 0 && log[start-1] != '\n') start--;
+  return log (start, pos);
+}
+
 tree
 bibtex_run (string bib, string style, url bib_file, tree bib_t) {
   if (!bibtex_present ()) {
@@ -183,23 +194,41 @@ bibtex_run (string bib, string style, url bib_file, tree bib_t) {
   if ((N(bib_name) >= 4) && (bib_name (N(bib_name)-4, N(bib_name)) == ".bib"))
     bib_name= bib_name (0, N(bib_name)- 4);
   bib_s << "\\bibdata{" << bib_name << "}\n";
-  save_string ("$TEXMACS_HOME_PATH/system/bib/temp.aux", bib_s);
+  // each run has its own directory, so that simultaneous runs (two
+  // instances of TeXmacs) do not share their temp.* files; the .bst files
+  // copied by copy_bst_file stay in $TEXMACS_HOME_PATH/system/bib
+  url run_dir= url_temp ("-bib");
+  mkdir (run_dir);
+  string rdir= concretize (run_dir);
+  string bst_dir= concretize (url ("$TEXMACS_HOME_PATH/system/bib"));
+  save_string (run_dir * "temp.aux", bib_s);
+  bool failed= false;
+  string log;
+  int ret= 0;
 
 #ifdef OS_WIN32_LATER
   c_string directory (dir);
-  RunBibtex (directory, "$TEXMACS_HOME_PATH/system/bib", "temp");
+  RunBibtex (directory, rdir, "temp");
 #else
-  string cmdln= "cd $TEXMACS_HOME_PATH/system/bib; ";
+  string cmdln= "cd \"" * rdir * "\"; ";
   cmdln << "BIBINPUTS=\"" << dir << "\":$BIBINPUTS "
-	<< "BSTINPUTS=\"" << dir << "\":$BSTINPUTS "
+	<< "BSTINPUTS=\"" << dir << "\":\"" << bst_dir << "\":$BSTINPUTS "
 	<< bibtex_command
-        << " temp > $TEXMACS_HOME_PATH/system/bib/temp.log";
+        << " temp > \"" << rdir << "/temp.log\"";
   if (DEBUG_AUTO) {
     if (!(DEBUG_STD))
       debug_shell << cmdln << "\n";
   }
-  string log;
-  if (system (cmdln, log))
+  string out;
+  ret= system (cmdln, log);
+  // the messages of bibtex go to temp.log
+  if (!load_string (run_dir * "temp.log", out, false)) log= out * log;
+  // some bibtex versions exit with status 1 when there were only warnings
+  bool only_warnings= occurs ("Warning--", log) &&
+                      !occurs ("error message", log) &&
+                      !occurs ("fatal error", log);
+  failed= (ret != 0 && !only_warnings);
+  if (failed)
     bibtex_error << log << "\n";
   else {
     int pos=0;
@@ -214,7 +243,16 @@ bibtex_run (string bib, string style, url bib_file, tree bib_t) {
   }
 #endif
 
-  return bibtex_load_bbl (bib, "$TEXMACS_HOME_PATH/system/bib/temp.bbl");
+  string bbl;
+  bool no_items= load_string (run_dir * "temp.bbl", bbl, false) ||
+                 !occurs ("\\bibitem", bbl);
+  tree r= bibtex_load_bbl (bib, run_dir * "temp.bbl");
+  rmdir_recursive (run_dir);
+  // a failed run whose .bbl has no item (no .bbl, or an empty
+  // thebibliography) is reported with its error
+  if (failed && no_items)
+    return "Error: bibtex failed (" * bibtex_failure (log, ret) * ")";
+  return r;
   /*
   string result;
   if (load_string ("$TEXMACS_HOME_PATH/system/bib/temp.bbl", result, false))
