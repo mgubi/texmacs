@@ -236,6 +236,13 @@ void VM::init_options() {
         heap_.collect();
         return SCM_UNSPECIFIED;
     });
+    // the number of an object, as in Guile 1.8 (gc.c): its tagged value,
+    // the address of a heap object, which never moves; eq? objects have the
+    // same number. GOOPS prints its instances with it, boot-9 its modules,
+    // srfi-35 its condition types.
+    define_proc("object-address", 1, 0, false, [this](const SCM* a, size_t) -> SCM {
+        return make_uinteger(a[0].bits);
+    });
     define_proc("gc-stats", 0, 0, false, [this](const SCM*, size_t) -> SCM {
         SCM r = SCM_EOL;
         r = cons(cons(make_symbol("gc-time-taken"), make_integer(static_cast<int64_t>(heap_.gc_time_sec() * 1000000.0))), r);
