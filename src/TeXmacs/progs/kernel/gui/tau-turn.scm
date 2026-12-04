@@ -78,6 +78,41 @@
   (with part (tau-part-name which)
     (tau-post "chrome" part (serialized part menu))))
 
+;; The parts are described to the page when they changed, and all of them
+;; when another place takes the bars: the page has one set of them, for the
+;; view which has the keyboard (Texmacs/Window/tm_frame.cpp asks, with the
+;; DRD of that view)
+(define bars-owner 0)
+(define described-parts (make-ahash-table))
+
+(tm-define (tau-forget-parts)
+  (:synopsis "Describe all the parts again, at the next change")
+  (set! bars-owner 0))
+
+(tm-define (tau-describe-part which menu place)
+  (:synopsis "Describe the menu @menu (a string) for the part @which")
+  (lazy-initialize-force)
+  ;; (an error in the expansion is said and taken as what it gives, which
+  ;; differs from what was described: the part is described again, as
+  ;; well as it can be; as the calls from C++ do, s7_tm.cpp)
+  (let* ((xmenu (#_catch #t
+                  (lambda () (menu-expand (string->object menu)))
+                  (lambda (type info)
+                    (display* "Error: "
+                              (#_catch #t (lambda () (apply format #f info))
+                                (lambda _ (list type info)))
+                              "\n")
+                    (cons type info)))))
+    (if (!= bars-owner place)
+        (begin
+          (set! bars-owner place)
+          (set! described-parts (make-ahash-table)))
+        (set! xmenu (and (not (equal? (ahash-ref described-parts which) xmenu))
+                         xmenu)))
+    (when xmenu
+      (ahash-set! described-parts which xmenu)
+      (tau-chrome which (string->object menu)))))
+
 (tm-define (tau-popup menu view)
   (:synopsis "The context menu @menu (a name) of the view @view")
   ;; (a part as the others, which the page shows under the pointer)

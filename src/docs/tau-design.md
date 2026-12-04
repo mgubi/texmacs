@@ -2066,6 +2066,21 @@ composed by `command-footer-text`; the editor still finds what the
 command is. The messages and footers after hybrid and LaTeX commands and
 after shortcuts in text and in math are the same before and after.
 
+**The bars in Scheme (stage H3).** Which part of the interface is
+described to the page, and when, is decided in Scheme
+(`tau-describe-part` in `kernel/gui/tau-turn.scm`): a part again when its
+expanded menu changed, all of them when another place takes the bars. The
+frame (`tm_frame.cpp`) asks it, with the DRD of the current view, and asks
+Scheme directly whether a bar is shown, to show or hide it, for the footer
+and for full screen; the hooks of `tau_hooks.cpp` which only passed these
+on, and their stubs in the shell (which has no frame), are gone. An error
+in the expansion of a menu is caught there as the calls from C++ catch it
+(s7's own `catch`, as in `s7_tm.cpp`): it is said, and the part is
+described again, as before. The messages to the page (which parts are
+described and shown, after loading documents, going into math and tables,
+switching documents and showing or hiding bars) are the same before and
+after.
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.

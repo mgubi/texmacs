@@ -10,35 +10,14 @@
 *******************************************************************************
 * The core has no windows (Texmacs/tm_window.hpp): a view is shown at a
 * place, which is a number, and the bars around the views are of the page.
-* What the editor and the windows of the core say of them (tm_frame.cpp,
-* tm_window.cpp, new_view.cpp, edit_mouse.cpp) is given to Scheme
-* (kernel/gui/tau-turn.scm), which tells the page at the end of the turn.
+* What the views of the core say of them (new_view.cpp, the context menu
+* of tm_editor_host.cpp) is given to Scheme (kernel/gui/tau-turn.scm),
+* which tells the page at the end of the turn; the bars and the footer
+* are asked of it by tm_frame.cpp itself.
 ******************************************************************************/
 
 #include "Tau/tau_core.hpp"
 #include "editor.hpp"
-
-// What is shown of the interface, and the footer, are decided by Scheme
-// (kernel/gui/tau-turn.scm), which tells the page at the end of the turn
-bool
-tau_get_visible (string part) {
-  return as_bool (call ("tau-get-visible", object (part)));
-}
-
-void
-tau_set_visible (string part, bool flag) {
-  call ("tau-set-visible", object (part), object (flag));
-}
-
-void
-tau_fullscreen (bool on) {
-  call ("tau-fullscreen", object (on));
-}
-
-void
-tau_footer (string side, string text) {
-  call ("tau-footer", object (side), object (text));
-}
 
 // A view is shown at a place, or not any more (attach_view and detach_view
 // in Texmacs/Data/new_view.cpp). The page is told of the views of its
@@ -56,14 +35,6 @@ void
 tau_place_deleted (int place) {
   // (the page learns it from the state of the buffers and the places)
   (void) place;
-}
-
-// a menu, an icon bar or the tools of a window, described to the page:
-// which is -1 for the menu bar, 0 to 3 for the icon bars, 10 and more for
-// the side tools, 20 and more for the bottom tools (tm_window.cpp)
-void
-tau_chrome (int which, object menu) {
-  call ("tau-chrome", object (which), menu);
 }
 
 // the context menu of a view: a part as the others, which the page shows

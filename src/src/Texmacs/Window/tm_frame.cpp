@@ -43,13 +43,18 @@ icon_bar_name (int which) {
 * the current view is asked of the view itself (its size, where it
 * scrolls), kept for its place (the zoom factor, properties) or said to the
 * page (the bars, the tools and the footer, of which the page has one set,
-* for the view which has the keyboard: Tau/tau_hooks.cpp).
+* for the view which has the keyboard: kernel/gui/tau-turn.scm decides).
 ******************************************************************************/
 
-void tau_chrome (int which, object menu);
-void tau_set_visible (string part, bool flag);
-bool tau_get_visible (string part);
-void tau_footer (string side, string text);
+static bool
+get_visible_part (string part) {
+  return as_bool (call ("tau-get-visible", object (part)));
+}
+
+static void
+set_visible_part (string part, bool flag) {
+  call ("tau-set-visible", object (part), object (flag));
+}
 
 // (made when first asked: the trees and the objects of Scheme are not
 // there yet when the program starts)
@@ -134,38 +139,19 @@ tm_frame_rep::menu_widget (string menu, widget& w) {
 
 drd_info use_current_drd (); // Data/new_view.cpp
 
-static int bars_owner= 0;
-static hashmap<int,object>&
-described_parts_table () {
-  static hashmap<int,object>* t= NULL;
-  if (t == NULL) t= tm_new<hashmap<int,object> > (null_object ());
-  return *t;
-}
-#define described_parts (described_parts_table ())
-
 void
 forget_described_parts () {
-  bars_owner= 0;
+  call ("tau-forget-parts");
 }
 
+// (what is described and when: kernel/gui/tau-turn.scm; the menu is
+// expanded with the DRD of the current view)
 static void
 describe_part (int which, string menu) {
   int place= current_place ();
   if (place <= 0) return;
-  eval ("(lazy-initialize-force)");
   drd_info old_drd= use_current_drd ();
-  object xmenu= call ("menu-expand", eval ("'" * menu));
-  if (bars_owner != place) {
-    bars_owner= place;
-    described_parts= hashmap<int,object> (null_object ());
-  }
-  else if (described_parts->contains (which) &&
-           described_parts [which] == xmenu) {
-    the_drd= old_drd;
-    return;
-  }
-  described_parts (which)= xmenu;
-  tau_chrome (which, eval ("'" * menu));
+  call ("tau-describe-part", object (which), object (menu), object (place));
   the_drd= old_drd;
 }
 
@@ -199,58 +185,58 @@ icon_bar_part (int which) {
 
 void
 tm_frame_rep::show_header (bool flag) {
-  tau_set_visible ("menu", flag);
+  set_visible_part ("menu", flag);
 }
 
 void
 tm_frame_rep::show_icon_bar (int which, bool flag) {
   if ((which<0) || (which>3)) return;
-  tau_set_visible (icon_bar_part (which), flag);
+  set_visible_part (icon_bar_part (which), flag);
 }
 
 void
 tm_frame_rep::show_side_tools (int which, bool flag) {
   if ((which<0) || (which>1)) return;
-  tau_set_visible ("side-" * as_string (which), flag);
+  set_visible_part ("side-" * as_string (which), flag);
 }
 
 void
 tm_frame_rep::show_bottom_tools (int which, bool flag) {
   if ((which<0) || (which>1)) return;
-  tau_set_visible ("bottom-" * as_string (which), flag);
+  set_visible_part ("bottom-" * as_string (which), flag);
 }
 
 void
 tm_frame_rep::show_footer (bool flag) {
-  tau_set_visible ("footer", flag);
+  set_visible_part ("footer", flag);
 }
 
 bool
 tm_frame_rep::visible_header () {
-  return tau_get_visible ("menu");
+  return get_visible_part ("menu");
 }
 
 bool
 tm_frame_rep::visible_icon_bar (int which) {
   if ((which<0) || (which>3)) return false;
-  return tau_get_visible (icon_bar_part (which));
+  return get_visible_part (icon_bar_part (which));
 }
 
 bool
 tm_frame_rep::visible_side_tools (int which) {
   if ((which<0) || (which>1)) return false;
-  return tau_get_visible ("side-" * as_string (which));
+  return get_visible_part ("side-" * as_string (which));
 }
 
 bool
 tm_frame_rep::visible_bottom_tools (int which) {
   if ((which<0) || (which>1)) return false;
-  return tau_get_visible ("bottom-" * as_string (which));
+  return get_visible_part ("bottom-" * as_string (which));
 }
 
 bool
 tm_frame_rep::visible_footer () {
-  return tau_get_visible ("footer");
+  return get_visible_part ("footer");
 }
 
 /******************************************************************************
@@ -327,12 +313,12 @@ tm_frame_rep::set_extents (SI x1, SI y1, SI x2, SI y2) {
 
 void
 tm_frame_rep::set_left_footer (string s) {
-  if (current_place () > 0) tau_footer ("left", s);
+  if (current_place () > 0) call ("tau-footer", object ("left"), object (s));
 }
 
 void
 tm_frame_rep::set_right_footer (string s) {
-  if (current_place () > 0) tau_footer ("right", s);
+  if (current_place () > 0) call ("tau-footer", object ("right"), object (s));
 }
 
 void
@@ -367,8 +353,7 @@ tm_frame_rep::full_screen_mode (bool on, bool edit) {
     show_footer (saved_footer);
   }
   // (the page takes the whole screen, if the browser lets it)
-  void tau_fullscreen (bool on);
-  tau_fullscreen (on);
+  call ("tau-fullscreen", object (on));
   get_current_editor () -> full_screen_mode (on && !edit);
   full_screen = on;
   full_screen_edit = on && edit;

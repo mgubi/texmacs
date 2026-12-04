@@ -53,14 +53,9 @@
 ******************************************************************************/
 
 class editor_rep;
-void tau_chrome (int which, object menu) { (void) which; (void) menu; }
-void tau_footer (string side, string text) { (void) side; (void) text; }
 void tau_refresh (string kind) { (void) kind; }
-void tau_fullscreen (bool on) { (void) on; }
 void tau_view_shown (editor_rep* ed, int place, bool shown) {
   (void) ed; (void) place; (void) shown; }
-bool tau_get_visible (string part) { (void) part; return true; }
-void tau_set_visible (string part, bool flag) { (void) part; (void) flag; }
 void tau_place_deleted (int place) { (void) place; }
 widget make_menu_widget (object wid) { (void) wid; return empty_widget (); }
 bool menu_caching= true;
