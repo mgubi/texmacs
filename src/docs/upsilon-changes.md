@@ -14,6 +14,13 @@ have the details, and the problems go to the
 
 ## 4 December 2026
 
+- **Fewer random crashes with S7** (the builds with S7, among them the
+  browser version): when the C++ code called a Scheme function with
+  arguments, the list of the arguments was built while the collector of
+  S7 could run, and a collection at that moment freed cells of the list
+  which were still in use. The heap was then damaged, and TeXmacs could
+  crash later at a random place, or a list could lose its end. The list is
+  now built with the collector paused (`src/Scheme/S7/s7_tm.cpp`).
 - **The three Schemes measured in the browser**: the
   [features page](https://mgubi.github.io/texmacs/features.html#scheme)
   compares S7, femtolisp and guile_cpp in WebAssembly (pure Scheme, PDF

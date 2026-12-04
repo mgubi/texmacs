@@ -301,6 +301,14 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|4 December 2026>
+
+  <\itemize>
+    <item>Fewer crashes at random places: a call from the program to a
+    function of Scheme could damage the memory of Scheme, which then made
+    <TeXmacs> stop later, or a list lose its end.
+  </itemize>
+
   <paragraph|26 November 2026>
 
   <\itemize>
