@@ -314,6 +314,7 @@ System/Misc/fast_alloc.cpp
 System/Misc/persistent.cpp
 System/Misc/stack_guard.cpp
 System/Misc/sys_utils.cpp
+Texmacs/Data/new_bibliography.cpp
 Texmacs/Data/new_buffer.cpp
 Texmacs/Data/new_project.cpp
 Texmacs/Data/new_view.cpp

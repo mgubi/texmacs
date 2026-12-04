@@ -65,6 +65,14 @@ void   editor_host_rep::show_header (bool flag) { (void) flag; }
 void   editor_host_rep::show_footer (bool flag) { (void) flag; }
 double editor_host_rep::get_default_zoom_factor () { return 1.0; }
 
+void editor_host_rep::broadcast (string msg) { (void) msg; }
+tree editor_host_rep::compile_bibliography (url doc, tree bib_t, string bib,
+                                            string style, string fname,
+                                            string& error, bool& from_bib) {
+  (void) doc; (void) bib_t; (void) bib; (void) style; (void) fname;
+  error= "Could not find bibliography file"; from_bib= false;
+  return tree (); }
+
 static editor_host_rep  the_default_host;
 static editor_host_rep* the_host= &the_default_host;
 

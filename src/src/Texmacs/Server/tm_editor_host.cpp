@@ -19,6 +19,9 @@
 #include "editor_host.hpp"
 #include "canvas_widget.hpp"
 #include "window.hpp"
+#include "new_bibliography.hpp"
+
+void box_broadcast (string msg);  // Texmacs/Window/tm_button.cpp
 
 #ifdef TAUTEXMACS
 // the page of Tau shows the menu, under the pointer (Tau/tau_hooks.cpp)
@@ -131,6 +134,13 @@ public:
     get_server () -> show_footer (flag); }
   double get_default_zoom_factor () {
     return get_server () -> get_default_zoom_factor (); }
+
+  void broadcast (string msg) {
+    box_broadcast (msg); }
+  tree compile_bibliography (url doc, tree bib_t, string bib, string style,
+                             string fname, string& error, bool& from_bib) {
+    return ::compile_bibliography (doc, bib_t, bib, style, fname,
+                                   error, from_bib); }
 };
 
 void

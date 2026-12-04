@@ -402,8 +402,9 @@
           (bibtex-run prefix style auto names)))))
 
 (define (bib-file-of fname)
-  ;; the .bib file of a bibliography, as find_bib_file (edit_process.cpp)
-  ;; finds it: as it is named, or next to the document
+  ;; the .bib file of a bibliography, as find_bib_file
+  ;; (Texmacs/Data/new_bibliography.cpp) finds it: as it is named, or next
+  ;; to the document
   (let* ((name (if (string-ends? fname ".bib") fname
                    (string-append fname ".bib")))
          (u (string->url name))

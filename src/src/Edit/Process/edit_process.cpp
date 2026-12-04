@@ -13,11 +13,8 @@
 #include "analyze.hpp"
 #include "editor_buffer.hpp"
 #include "merge_sort.hpp"
-#include "Bibtex/bibtex.hpp"
-#include "Bibtex/bibtex_functions.hpp"
 #include "Sqlite3/sqlite3.hpp"
 #include "file.hpp"
-#include "convert.hpp"
 #include "scheme.hpp"
 #if __cplusplus >= 201103L
 #  include "Editor/edit_typeset.hpp"
@@ -63,35 +60,6 @@ remove_labels (tree t) {
 * Automatically generate a bibliography
 ******************************************************************************/
 
-void
-copy_bst_file (url base, string style) {
-  string bst= style * ".bst";
-  url u1= url ("$TEXMACS_HOME_PATH/system/bib", bst);
-  url u2= relative (base, bst);
-  if (exists (u2) &&
-      (!exists (u1) || last_modified (u2, false) > last_modified (u1, false)))
-    copy (u2, u1);
-}
-
-url
-find_bib_file (url base, string fname,
-               string suffix= ".bib", bool rooted= false) {
-  if (!ends (fname, suffix)) fname= fname * suffix;
-  url bibf (fname);
-  if (exists (bibf) && (!rooted || is_rooted (bibf)))
-    return bibf;
-  if (exists (relative (base, bibf)))
-    return relative (base, bibf);
-  if (exists (expand (relative (base, url_ancestor () * bibf))))
-    return resolve (expand (relative (base, url_ancestor () * bibf)));
-  return url_none ();
-}
-
-bool
-supports_db () {
-  return get_preference ("database tool") == "on";
-}
-
 bool
 uses_natbib (tree t) {
   if (is_atomic (t)) return false;
@@ -99,21 +67,6 @@ uses_natbib (tree t) {
   for (int i=0; i<N(t); i++)
     if (uses_natbib (t[i])) return true;
   return false;
-}
-
-tree
-arrange_bib (tree t) {
-  if (is_atomic (t))
-    return replace (t->label, "--", "\25");
-  else if (is_func (t, DOCUMENT, 0))
-    return tree (DOCUMENT, "");
-  else {
-    int i, n= N(t);
-    tree r (t, n);
-    for (i=0; i<n; i++)
-      r[i]= arrange_bib (t[i]);
-    return r;
-  }
 }
 
 void
@@ -127,111 +80,18 @@ edit_process_rep::generate_bibliography (
                     << " [" << bib << ", " << style << ", " << fname << "]\n";
   tree bib_t= buf->data->aux[bib];
   if (buf->prj != NULL) bib_t= buf->prj->data->aux[bib];
-  tree t;
-  copy_bst_file (buf->buf->name, style);
-  url bib_file= find_bib_file (buf->buf->name, fname);
-  //cout << fname << " -> " << concretize (bib_file) << "\n";
-  url xbib_file= "$TEXMACS_PATH/misc/bib/texmacs.bib";
-  if (is_none (bib_file)) {
-    url bbl_file= find_bib_file (buf->buf->name, fname, ".bbl");
-    if (is_none (bbl_file)) {
-      if (supports_db ()) {
-        t= as_tree (call (string ("bib-compile"),
-                          bib, style, bib_t, xbib_file));
-        call (string ("bib-attach"), bib, bib_t, xbib_file);
-      }
-      else {
-        for (int i=0; i<N(bib_t); i++)
-          if (!is_atomic (bib_t[i]) || !starts (bib_t[i]->label, "TeXmacs:")) {
-            std_error << "Could not load BibTeX file " << fname << LF;
-            set_message ("Could not find bibliography file",
-                         "compile bibliography");
-	    system_wait ("");
-            return;
-          }
-        t= as_tree (call (string ("bib-compile"),
-                          bib, style, bib_t, xbib_file));        
-      }
-    }
-    else t= bibtex_load_bbl (bib, bbl_file);
-    t= arrange_bib (t);
+  // (BibTeX, the styles of TeXmacs and of CSL, the database: the
+  // application's, Texmacs/Data/new_bibliography.cpp)
+  string error;
+  bool from_bib= false;
+  tree t= HOST->compile_bibliography (buf->buf->name, bib_t, bib, style,
+                                      fname, error, from_bib);
+  if (error != "") {
+    set_message (error, "compile bibliography");
+    system_wait ("");
+    return;
   }
-  else {
-    bool star= false;
-    bool csl= starts (style, "csl-");
-    if (!bibtex_present () || starts (style, "tm-") || csl)
-      if (is_document (bib_t)) {
-        tree new_t (DOCUMENT);
-        for (int i=0; i<N(bib_t); i++)
-          if (bib_t[i] != "*") new_t << bib_t[i];
-          else {
-            string sbib;
-            if (load_string (bib_file, sbib, false))
-              std_error << "Could not load BibTeX file " << fname;
-            tree pt= parse_bib (sbib);
-            if (is_document (pt))
-              for (int j=0; j<N(pt); j++)
-                if (is_compound (pt[j], "bib-entry") && N(pt[j]) >= 2)
-                  new_t << pt[j][1];
-          }
-        bib_t= new_t;
-      }
-    for (int i=0; i<N(bib_t); i++)
-      if (bib_t[i] == "*") star= true;
-    if (!bibtex_present () && !starts (style, "tm-") && !csl) {
-      if (style == "abbrv") style= "tm-abbrv";
-      else if (style == "abstract") style= "tm-abstract";
-      else if (style == "acm") style= "tm-acm";
-      else if (style == "alpha") style= "tm-alpha";
-      else if (style == "elsart-num") style= "tm-elsart-num";
-      else if (style == "ieeetr") style= "tm-ieeetr";
-      else if (style == "siam") style= "tm-siam";
-      else if (style == "unsrt") style= "tm-unsrt";
-      else style= "tm-plain";
-    }
-    if (supports_db () && !is_rooted (bib_file))
-      bib_file= find_bib_file (buf->buf->name, fname, ".bib", true);
-    if (supports_db ()) {
-      //(void) call (string ("bib-import-bibtex"), bib_file);
-      array<object> args;
-      args << object (bib) << object (style)
-           << object (bib_t) << object (bib_file);
-      if (!star) args << object (xbib_file);
-      t= as_tree (call (string ("bib-compile"), args));
-    }
-    else if (starts (style, "tm-")) {
-      string sbib;
-      if (load_string (bib_file, sbib, false))
-        std_error << "Could not load BibTeX file " << fname;
-      string xsbib;
-      if (!load_string (xbib_file, xsbib, false))
-        sbib << "\n" << xsbib;
-      tree te= bib_entries (parse_bib (sbib), bib_t);
-      object ot= tree_to_stree (te);
-      eval ("(use-modules (bibtex " * style (3, N(style)) * "))");
-      t= stree_to_tree (call (string ("bib-process"),
-                              bib, style (3, N(style)), ot));
-    }
-    else if (csl) {
-      // a style of the Citation Style Language, see progs/csl
-      string sbib;
-      if (load_string (bib_file, sbib, false))
-        std_error << "Could not load BibTeX file " << fname;
-      string xsbib;
-      if (!load_string (xbib_file, xsbib, false))
-        sbib << "\n" << xsbib;
-      tree te= bib_entries (parse_bib (sbib), bib_t);
-      eval ("(use-modules (csl csl-bib))");
-      object ot= tree_to_stree (te);
-      object ok= tree_to_stree (bib_t);
-      array<object> args;
-      args << object (bib) << object (style) << ot << ok;
-      t= stree_to_tree (call (string ("csl-bib-process"), args));
-    }
-    else t= bibtex_run (bib, style, bib_file, bib_t);
-    t= arrange_bib (t);
-    if (supports_db ())
-      (void) call (string ("bib-attach"), bib, bib_t, bib_file, xbib_file);
+  if (from_bib) {
     if (uses_natbib (t) && !defined_at_init ("cite-author-year-package")) {
       // (a copy: << appends in place, and change_style would then find the
       // style unchanged and give it to no other view, #535)

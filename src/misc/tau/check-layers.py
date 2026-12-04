@@ -24,6 +24,9 @@
 #   misc/tau/check-layers.py            check
 #   misc/tau/check-layers.py --update   write layers-allow.txt anew
 #   misc/tau/check-layers.py --summary  the violations counted by layers
+#   misc/tau/check-layers.py --sources N  the files of sources.txt in layer N
+#   misc/tau/check-layers.py --trees DIR  the trees of the layers 0-3, from
+#                                         which the native build compiles them
 
 import os, re, sys, warnings
 
@@ -220,7 +223,45 @@ def upward_externs(externs, files):
             out["L%d %s : extern %s (L%d)" % (lv, rel, fun, min(levels))] = builds
     return out
 
+def allowed_lines():
+    if not os.path.isfile(ALLOW): return set()
+    return {l.strip() for l in read_lines(ALLOW) if l.strip() and not l.startswith("#")}
+
+def make_trees(top):
+    """For each layer N of 0-3, the tree top/N: links to the files of src
+    of layer N and lower, and to the headers which layers-allow.txt still
+    lets the files of layer N include. A file of layer N compiled from
+    there finds no other header: misc/tau/native/Makefile does so."""
+    files = []
+    for root, dirs, names in os.walk(SRC):
+        rel_root = os.path.relpath(root, SRC)
+        for nm in names:
+            rel = os.path.normpath(os.path.join(rel_root, nm))
+            lv = layer(rel)
+            if lv is not None and lv <= 3: files.append((rel, lv))
+    extra = {}
+    for line in allowed_lines():
+        m = re.match(r"L(\d) \S+ -> L\d (\S+)$", line)
+        if m: extra.setdefault(int(m.group(1)), set()).add(m.group(2))
+    for n in range(4):
+        want = {rel for rel, lv in files if lv <= n} | extra.get(n, set())
+        base = os.path.join(top, str(n))
+        have = set()
+        for root, dirs, names in os.walk(base):
+            for nm in names:
+                p = os.path.join(root, nm)
+                rel = os.path.relpath(p, base)
+                if rel in want and os.path.islink(p): have.add(rel)
+                else: os.remove(p)
+        for rel in want - have:
+            p = os.path.join(base, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            os.symlink(os.path.join(SRC, rel), p)
+    return 0
+
 def main():
+    if "--trees" in sys.argv:
+        return make_trees(sys.argv[sys.argv.index("--trees") + 1])
     if "--sources" in sys.argv:
         # the files of sources.txt in layer N (--sources N), for the
         # libraries of misc/tau/native/Makefile
@@ -252,9 +293,7 @@ def main():
             for k in sorted(now): f.write(k + "\n")
         print("%s: %d entries" % (os.path.relpath(ALLOW, TM), len(now)))
         return 0
-    allowed = set()
-    if os.path.isfile(ALLOW):
-        allowed = {l.strip() for l in read_lines(ALLOW) if l.strip() and not l.startswith("#")}
+    allowed = allowed_lines()
     new = sorted(now - allowed)
     gone = sorted(allowed - now)
     for k in unknown: print("no layer: " + k)

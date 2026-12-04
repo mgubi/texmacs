@@ -26,6 +26,13 @@
 # proof_typeset is the lower layers alone (L0-L2 of misc/tau/layers.txt, as
 # libraries), without Scheme: proof-check, part of native-check.
 #
+# The files of the layers L0-L3 are compiled from trees of their own
+# (layers/N, made by misc/tau/check-layers.py --trees), which hold only the
+# files of their layer and of the lower ones, and the headers which
+# misc/tau/layers-allow.txt still lets them include (scheme.hpp, for the
+# editor): a file which includes a header of a higher layer does not
+# compile.
+#
 # MuPDF, FreeType and SDL3 are those of the system (PREFIX, Homebrew here).
 
 TM       := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../../..)
@@ -66,6 +73,24 @@ LAYER    = $(patsubst %,$(OBJ)/%.o,$(basename $(shell python3 $(W)/check-layers.
 L0_OBJ   := $(call LAYER,0)
 L1_OBJ   := $(call LAYER,1)
 L2_OBJ   := $(call LAYER,2)
+L3_OBJ   := $(call LAYER,3)
+
+LT       := layers
+LT_MADE  := $(shell python3 $(W)/check-layers.py --trees $(LT))
+LT_FLAGS  = -I$(N) -include $(N)/config.h -I$(LT)/$(1) \
+  $(patsubst %,-I$(LT)/$(1)/%,$(INCLUDE_DIRS)) \
+  -I$(TM)/TeXmacs/include -I$(PREFIX)/include -I$(PREFIX)/include/freetype2
+
+define LAYER_RULES
+$$(L$(1)_OBJ): CPPFLAGS = $$(call LT_FLAGS,$(1))
+$$(filter-out $$(OBJ)/System/Misc/fakedlopen.o,$$(L$(1)_OBJ)): $$(OBJ)/%.o: $$(LT)/$(1)/%.cpp
+	@mkdir -p $$(dir $$@)
+	$$(CXX) $$(CXXFLAGS) $$(CPPFLAGS) $$(DEPFLAGS) -c $$< -o $$@
+endef
+$(foreach n,0 1 2 3,$(eval $(call LAYER_RULES,$(n))))
+$(OBJ)/System/Misc/fakedlopen.o: $(LT)/0/System/Misc/fakedlopen.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
 libtau_l0.a: $(L0_OBJ)
 libtau_l1.a: $(L1_OBJ)
@@ -118,7 +143,7 @@ native-check: tau_core proof-check
 	$(NODE) $(W)/test/native-test.mjs --core tau_core --texmacs $(TM)/TeXmacs
 
 clean:
-	rm -rf $(OBJ) tau_core tau_trial proof_typeset libtau_l*.a
+	rm -rf $(OBJ) $(LT) tau_core tau_trial proof_typeset libtau_l*.a
 
 -include $(OBJECTS:.o=.d)
 .PHONY: all clean native-check proof-check

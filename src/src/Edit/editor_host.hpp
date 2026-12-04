@@ -64,6 +64,12 @@ public:
   virtual void   show_header (bool flag);
   virtual void   show_footer (bool flag);
   virtual double get_default_zoom_factor ();
+  // the work of the application for the editor
+  virtual void broadcast (string msg);              // to the boxes shown
+                                                    // outside the editors
+  virtual tree compile_bibliography (url doc, tree bib_t, string bib,
+                                     string style, string fname,
+                                     string& error, bool& from_bib);
 };
 
 editor_host_rep* editor_host ();

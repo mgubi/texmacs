@@ -2094,6 +2094,23 @@ files are chosen and the questions asked in the page) are gone from
 closed, loaded, renamed and reloaded buffers, two of them on files of the
 same name, are the same before and after.
 
+**The layers enforced (stage I).** The native build compiles each file of
+L0 to L3 from a tree of its own (`layers/N` in the build folder, made by
+`check-layers.py --trees` at each `make`, in about 0.1 s): links to the
+files of its layer and of the lower ones, and to the headers which
+`layers-allow.txt` still lets that layer include. A file which includes a
+header of a higher layer does not compile, also when that header is in its
+own folder (`widget.hpp` beside `gui.hpp`, the application's links in
+`System/Link`); the checker still sees the `#if` of the other builds and
+the functions declared by hand. Before it, the editor gave up what was the
+application's: the bibliographies (BibTeX, the styles of TeXmacs and of
+CSL, the database, `.bbl` files) are made by
+`Texmacs/Data/new_bibliography.cpp`, which the editor asks through its
+host (`compile_bibliography`), as it asks it to tell the boxes shown
+outside the editors (`broadcast`). What remains in `layers-allow.txt` is
+the editor's use of `scheme.hpp` (five files), which itself includes only
+L0 headers (stage J, optional, would move those calls to the services).
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.
@@ -2105,7 +2122,9 @@ and the shell:
   (`editor_host`, no more `SERVER`), the editor not a widget
   (`docs/editor-frontend-separation.md`).
 - H: what the interface decides into Scheme (the footer, the messages of
-  the shortcuts, the bars, the dialogs).
+  the shortcuts, the bars, the names of the buffers).
+- I: the layers enforced by the native build; the bibliographies out of
+  the editor.
 
 ## Order of the work
 

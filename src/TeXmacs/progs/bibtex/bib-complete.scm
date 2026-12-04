@@ -37,7 +37,7 @@
     (ahash-ref parse-results u)))
 
 (define (find-bib-file base fname)
-  ;; Same search as find_bib_file in edit_process.cpp
+  ;; Same search as find_bib_file in Texmacs/Data/new_bibliography.cpp
   (let* ((name (if (string-ends? fname ".bib") fname
                    (string-append fname ".bib")))
          (bibf (string->url name))

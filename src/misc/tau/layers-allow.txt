@@ -2,10 +2,6 @@
 # (misc/tau/check-layers.py --update writes it; it only shrinks)
 L3 Edit/Editor/edit_tagger.cpp -> L4 Scheme/scheme.hpp
 L3 Edit/Interface/edit_graphics.cpp -> L4 Scheme/scheme.hpp
-L3 Edit/Interface/edit_interface.cpp : extern box_broadcast (L4)
 L3 Edit/Modify/edit_text.cpp -> L4 Scheme/scheme.hpp
-L3 Edit/Process/edit_process.cpp -> L4 Data/Convert/convert.hpp
-L3 Edit/Process/edit_process.cpp -> L4 Plugins/Bibtex/bibtex.hpp
-L3 Edit/Process/edit_process.cpp -> L4 Plugins/Bibtex/bibtex_functions.hpp
 L3 Edit/Process/edit_process.cpp -> L4 Scheme/scheme.hpp
 L3 Edit/editor.hpp -> L4 Scheme/scheme.hpp
