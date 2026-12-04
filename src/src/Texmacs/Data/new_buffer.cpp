@@ -72,18 +72,26 @@ insert_buffer (url name) {
   bufs << buf;
 }
 
+// What goes with a buffer (its views, the programs which follow it, the end
+// of TeXmacs with the last buffer) is decided in Scheme (buffer-remove,
+// kernel/texmacs/tm-registry.scm); forget_buffer only takes it away
+
 void
-remove_buffer (tm_buffer buf) {
+remove_buffer (url name) {
+  call ("buffer-remove", object (name));
+}
+
+void
+forget_buffer (url name) {
+  tm_buffer buf= concrete_buffer (name);
+  if (is_nil (buf)) return;
+  // (the views are deleted before, by the rules; any one left goes too)
+  array<tm_view> vws= copy (buf->vws);
+  for (int i=0; i<N(vws); i++)
+    destroy_view (abstract_view (vws[i]));
   int nr, n= N(bufs);
   for (nr=0; nr<n; nr++)
     if (bufs[nr] == buf) {
-      // (the programs which follow the buffer: language servers)
-      call ("notify-buffer-closed", object (as_string (buf->buf->name)));
-      array<tm_view> vws= copy (buf->vws);
-      for (int i=0; i<N(vws); i++)
-        delete_view (abstract_view (vws[i]));
-      if (n == 1 && number_of_servers () == 0)
-        get_server () -> quit ();
       for (int i=nr; i<n-1; i++)
         bufs[i]= bufs[i+1];
       bufs->resize (n-1);
@@ -92,10 +100,9 @@ remove_buffer (tm_buffer buf) {
     }
 }
 
-void
-remove_buffer (url name) {
-  tm_buffer buf= concrete_buffer (name);
-  if (!is_nil (buf)) remove_buffer (buf);
+int
+number_servers () {
+  return number_of_servers ();
 }
 
 int
@@ -154,13 +161,12 @@ path_to_buffer (path p) {
   return url_none ();
 }
 
+// The buffer @name is named @new_name; its views keep their numbers (the
+// rest of a rename: buffer-rename, kernel/texmacs/tm-registry.scm)
 void
-rename_buffer (url name, url new_name) {
-  if (new_name == name || is_nil (concrete_buffer (name))) return;
-  kill_buffer (new_name);
+set_buffer_name (url name, url new_name) {
   tm_buffer buf= concrete_buffer (name);
   if (is_nil (buf)) return;
-  call ("notify-buffer-closed", object (as_string (name)));
   notify_rename_before (name);
   buf->buf->name= new_name;
   buf->buf->master= new_name;
@@ -168,11 +174,6 @@ rename_buffer (url name, url new_name) {
   for (int i=0; i<N(vs); i++)
     view_to_editor (vs[i]) -> notify_change (THE_ENVIRONMENT);
   notify_rename_after (new_name);
-  tree doc= subtree (the_et, buf->rp);
-  string title= propose_title (buf->buf->title, new_name, doc);
-  // (the page shows the names and the titles of the buffers, also when the
-  // title stays the same: kernel/gui/tau-turn.scm)
-  set_title_buffer (new_name, title);
 }
 
 url

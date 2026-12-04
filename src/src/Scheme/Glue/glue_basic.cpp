@@ -11675,21 +11675,6 @@ tmg_buffer_new () {
 }
 
 tmscm
-tmg_buffer_rename (tmscm arg1, tmscm arg2) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "buffer-rename");
-  TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "buffer-rename");
-
-  url in1= tmscm_to_url (arg1);
-  url in2= tmscm_to_url (arg2);
-
-  // TMSCM_DEFER_INTS;
-  rename_buffer (in1, in2);
-  // TMSCM_ALLOW_INTS;
-
-  return TMSCM_UNSPECIFIED;
-}
-
-tmscm
 tmg_buffer_set (tmscm arg1, tmscm arg2) {
   TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "buffer-set");
   TMSCM_ASSERT_CONTENT (arg2, TMSCM_ARG2, "buffer-set");
@@ -12059,19 +12044,6 @@ tmg_buffer_forget_history (tmscm arg1) {
 }
 
 tmscm
-tmg_buffer_embeddedP (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "buffer-embedded?");
-
-  url in1= tmscm_to_url (arg1);
-
-  // TMSCM_DEFER_INTS;
-  bool out= is_embedded_buffer (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return bool_to_tmscm (out);
-}
-
-tmscm
 tmg_buffer_import (tmscm arg1, tmscm arg2, tmscm arg3) {
   TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "buffer-import");
   TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "buffer-import");
@@ -12413,16 +12385,40 @@ tmg_cpp_buffer_insist (tmscm arg1) {
 }
 
 tmscm
-tmg_cpp_buffer_remove (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-buffer-remove");
+tmg_cpp_buffer_forget (tmscm arg1) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-buffer-forget");
 
   url in1= tmscm_to_url (arg1);
 
   // TMSCM_DEFER_INTS;
-  remove_buffer (in1);
+  forget_buffer (in1);
   // TMSCM_ALLOW_INTS;
 
   return TMSCM_UNSPECIFIED;
+}
+
+tmscm
+tmg_cpp_buffer_set_name (tmscm arg1, tmscm arg2) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-buffer-set-name");
+  TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "cpp-buffer-set-name");
+
+  url in1= tmscm_to_url (arg1);
+  url in2= tmscm_to_url (arg2);
+
+  // TMSCM_DEFER_INTS;
+  set_buffer_name (in1, in2);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
+tmg_cpp_servers_number () {
+  // TMSCM_DEFER_INTS;
+  int out= number_servers ();
+  // TMSCM_ALLOW_INTS;
+
+  return int_to_tmscm (out);
 }
 
 tmscm
@@ -12754,19 +12750,6 @@ tmg_alt_window_set_position (tmscm arg1, tmscm arg2, tmscm arg3) {
   // TMSCM_ALLOW_INTS;
 
   return TMSCM_UNSPECIFIED;
-}
-
-tmscm
-tmg_alt_window_search (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "alt-window-search");
-
-  url in1= tmscm_to_url (arg1);
-
-  // TMSCM_DEFER_INTS;
-  path out= window_search (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return path_to_tmscm (out);
 }
 
 tmscm
@@ -13997,7 +13980,6 @@ initialize_glue_basic () {
   tmscm_install_procedure ("current-buffer-url",  tmg_current_buffer_url, 0, 0, 0);
   tmscm_install_procedure ("path-to-buffer",  tmg_path_to_buffer, 1, 0, 0);
   tmscm_install_procedure ("buffer-new",  tmg_buffer_new, 0, 0, 0);
-  tmscm_install_procedure ("buffer-rename",  tmg_buffer_rename, 2, 0, 0);
   tmscm_install_procedure ("buffer-set",  tmg_buffer_set, 2, 0, 0);
   tmscm_install_procedure ("buffer-get",  tmg_buffer_get, 1, 0, 0);
   tmscm_install_procedure ("buffer-set-body",  tmg_buffer_set_body, 2, 0, 0);
@@ -14025,7 +14007,6 @@ initialize_glue_basic () {
   tmscm_install_procedure ("buffer-has-name?",  tmg_buffer_has_nameP, 1, 0, 0);
   tmscm_install_procedure ("buffer-aux?",  tmg_buffer_auxP, 1, 0, 0);
   tmscm_install_procedure ("buffer-forget-history",  tmg_buffer_forget_history, 1, 0, 0);
-  tmscm_install_procedure ("buffer-embedded?",  tmg_buffer_embeddedP, 1, 0, 0);
   tmscm_install_procedure ("buffer-import",  tmg_buffer_import, 3, 0, 0);
   tmscm_install_procedure ("buffer-load",  tmg_buffer_load, 1, 0, 0);
   tmscm_install_procedure ("buffer-export",  tmg_buffer_export, 3, 0, 0);
@@ -14051,7 +14032,9 @@ initialize_glue_basic () {
   tmscm_install_procedure ("cpp-place-new",  tmg_cpp_place_new, 0, 0, 0);
   tmscm_install_procedure ("cpp-place-apply-zoom",  tmg_cpp_place_apply_zoom, 1, 0, 0);
   tmscm_install_procedure ("cpp-buffer-insist",  tmg_cpp_buffer_insist, 1, 0, 0);
-  tmscm_install_procedure ("cpp-buffer-remove",  tmg_cpp_buffer_remove, 1, 0, 0);
+  tmscm_install_procedure ("cpp-buffer-forget",  tmg_cpp_buffer_forget, 1, 0, 0);
+  tmscm_install_procedure ("cpp-buffer-set-name",  tmg_cpp_buffer_set_name, 2, 0, 0);
+  tmscm_install_procedure ("cpp-servers-number",  tmg_cpp_servers_number, 0, 0, 0);
   tmscm_install_procedure ("set-drd",  tmg_set_drd, 1, 0, 0);
   tmscm_install_procedure ("current-place",  tmg_current_place, 0, 0, 0);
   tmscm_install_procedure ("buffer->places",  tmg_buffer_2places, 1, 0, 0);
@@ -14077,7 +14060,6 @@ initialize_glue_basic () {
   tmscm_install_procedure ("alt-window-set-size",  tmg_alt_window_set_size, 3, 0, 0);
   tmscm_install_procedure ("alt-window-get-position",  tmg_alt_window_get_position, 1, 0, 0);
   tmscm_install_procedure ("alt-window-set-position",  tmg_alt_window_set_position, 3, 0, 0);
-  tmscm_install_procedure ("alt-window-search",  tmg_alt_window_search, 1, 0, 0);
   tmscm_install_procedure ("embedded-opening",  tmg_embedded_opening, 0, 0, 0);
   tmscm_install_procedure ("embedded-opening-set",  tmg_embedded_opening_set, 1, 0, 0);
   tmscm_install_procedure ("embedded-tool-opening",  tmg_embedded_tool_opening, 1, 0, 0);

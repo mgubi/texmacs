@@ -52,7 +52,6 @@ double get_doc_zoom_factor (tree doc);
 
 widget texmacs_output_widget (tree doc, tree style);
 widget texmacs_input_widget (tree doc, tree style, url wname);
-bool is_embedded_buffer (url name);
 array<SI> get_texmacs_widget_size (widget wid);
 
 int window_handle ();
@@ -70,7 +69,6 @@ scheme_tree window_get_position (int win);
 void window_set_position (int win, int x, int y);
 void windows_delayed_refresh (int ms);
 void windows_refresh (string kind= "auto");
-path window_search (url name);
 int  embedded_opening ();
 bool embedded_opening_set (int op);
 int  embedded_tool_opening (string tool);

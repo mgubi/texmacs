@@ -45,13 +45,9 @@ get_doc_zoom_factor (tree doc) {
 * A view in a dialog: a document which is edited there (texmacs-input)
 ******************************************************************************/
 
-static hashmap<tree,int>&
-embedded_buffers_table () {
-  static hashmap<tree,int>* t= NULL;
-  if (t == NULL) t= tm_new<hashmap<tree,int> > (0);
-  return *t;
-}
-#define embedded_buffers (embedded_buffers_table ())
+// Which buffers are edited in dialogs, which view a field takes over, and
+// what is done when the dialog goes are kept in Scheme (embedded-open,
+// embedded-view, embedded-close: kernel/texmacs/tm-registry.scm)
 
 class close_embedded_command_rep: public command_rep {
   // The command keeps the name of the buffer and the place of its view,
@@ -66,47 +62,14 @@ public:
     name (n2), place (place2), main_foc (url_none ()) {
       if (vw->ed->mvw != NULL && vw->ed->mvw->place != 0)
         main_foc= place_url (vw->ed->mvw->place);
-      embedded_buffers (name->t)= embedded_buffers [name->t] + 1; }
-  void apply ();
+      call ("embedded-open", object (name)); }
+  void apply () {
+    // (run at a safe point, never during a collection: tau_stubs.cpp)
+    call ("embedded-close", object (name), object (place),
+          object (main_foc)); }
   tm_ostream& print (tm_ostream& out) {
     return out << "<command close_embedded>"; }
 };
-
-void
-close_embedded_command_rep::apply () {
-  // the dialog is gone: the keyboard goes back to the view which opened
-  // it, or to any view which is shown, and the buffer is closed
-  tm_view vw= NULL;
-  array<url> vs= buffer_to_views (name);
-  for (int i=0; i<N(vs); i++) {
-    tm_view v= concrete_view (vs[i]);
-    if (v != NULL && v->place == place) vw= v;
-  }
-  array<url> a= windows_list ();
-  url foc= main_foc;
-  if (is_none (foc) || !contains (foc, a))
-    foc= (N(a) == 0? url_none (): a[0]);
-  if (!is_none (foc) && foc != place_url (place)) window_focus (foc);
-  embedded_buffers (name->t)= embedded_buffers [name->t] - 1;
-  if (embedded_buffers [name->t] <= 0) embedded_buffers->reset (name->t);
-  if (vw != NULL) {
-    detach_view (abstract_view (vw));
-    remove_buffer (name);
-  }
-  delete_place (place);
-}
-
-path
-window_search (url name) {
-  // (for Scheme: not nil when the buffer is edited in a dialog)
-  if (embedded_buffers->contains (name->t)) return path (1);
-  return path ();
-}
-
-bool
-is_embedded_buffer (url name) {
-  return embedded_buffers->contains (name->t);
-}
 
 url
 embedded_name (url name) {
@@ -213,14 +176,7 @@ texmacs_input_widget (tree doc, tree style, url wname) {
   // that its editor keeps its history, as the other ports do (there, the
   // view of an embedded editor is in no window, and get_passive_view gives
   // it); its former place goes with the former widget (close_embedded)
-  url u= url_none ();
-  array<url> vs= buffer_to_views (name);
-  for (int i=0; i<N(vs) && is_none (u); i++) {
-    tm_view v= concrete_view (vs[i]);
-    if (v != NULL && v->place < 0) u= vs[i];
-  }
-  if (is_none (u)) u= get_passive_view (name);
-  else detach_view (u);
+  url u= as_url (call ("embedded-view", object (name)));
   tm_view   vw   = concrete_view (u);
   if (exists) set_embedded_content (vw, name, doc);
   else field_built (as_string (name))= vw->ed->history_version ();

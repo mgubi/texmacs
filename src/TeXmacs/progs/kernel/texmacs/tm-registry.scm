@@ -327,7 +327,7 @@
             (when (not (url-none? prev))
               (place-set-view (place-number->url place) prev #f))))))
     (buffer->views name))
-  (cpp-buffer-remove name))
+  (buffer-remove name))
 
 (define (place-close win)
   ;; the view is kept: at least one is needed for buffer_modified
@@ -358,4 +358,98 @@
                                    (buffer->views name))))))
     (when (> (places-number) 1)
       (kill-place win)
-      (when kill? (cpp-buffer-remove name)))))
+      (when kill? (buffer-remove name)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The life of the buffers
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The C++ keeps the buffers: cpp-buffer-forget takes one away,
+;; cpp-buffer-set-name renames it, its views keeping their numbers.
+
+(tm-define (buffer-remove name)
+  (:synopsis "The buffer @name goes, with its views")
+  (when (buffer-exists? name)
+    ;; (the programs which follow the buffer: language servers)
+    (notify-buffer-closed (url->string name))
+    (for-each view-delete (buffer->views name))
+    ;; TeXmacs ends with its last buffer, unless it serves others
+    (when (and (== (length (buffer-list)) 1) (== (cpp-servers-number) 0))
+      (quit-TeXmacs))
+    (cpp-buffer-forget name)))
+
+(tm-define (buffer-rename name new-name)
+  (:synopsis "The buffer @name is named @new-name")
+  ;; a buffer which had the name @new-name goes
+  (when (and (not (same-url? new-name name)) (buffer-exists? name))
+    (buffer-kill new-name)
+    (when (buffer-exists? name)
+      (notify-buffer-closed (url->string name))
+      (cpp-buffer-set-name name new-name)
+      ;; (the page shows the names and the titles of the buffers, also when
+      ;; the title stays the same: kernel/gui/tau-turn.scm)
+      (buffer-set-title new-name
+                        (buffer-propose-title (buffer-get-title new-name)
+                                              new-name
+                                              (buffer-get-body new-name))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The buffers edited in dialogs (texmacs-input, Texmacs/Window/tm_window.cpp)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; the number of the fields which edit each buffer
+(define embedded-buffers (make-ahash-table))
+
+(define (view-place-number v)
+  ;; the number of the place of @v, also of a place which is no longer
+  (let ((s (url->string (view->place-url v))))
+    (if (not (string-starts? s "tmfs://place/")) 0
+        (or (string->number (substring s 13 (string-length s))) 0))))
+
+(tm-define (embedded-open name)
+  (:synopsis "A field of a dialog edits the buffer @name")
+  (with k (url->string name)
+    (ahash-set! embedded-buffers k (+ (or (ahash-ref embedded-buffers k) 0) 1))))
+
+(tm-define (buffer-embedded? name)
+  (:synopsis "Whether the buffer @name is edited in a dialog")
+  (and (ahash-ref embedded-buffers (url->string name)) #t))
+
+(tm-define (alt-window-search name)
+  (:synopsis "Not empty when the buffer @name is edited in a dialog")
+  (if (buffer-embedded? name) (list 1) (list)))
+
+(tm-define (embedded-view name)
+  (:synopsis "The view of the buffer @name which a new field shows")
+  ;; the view of a field made before with the same name (a texmacs-input
+  ;; made again: an editor in a tool which is refreshed) is taken over, so
+  ;; that its editor keeps its history; its former place goes with the
+  ;; former widget (embedded-close)
+  (with v (first-view (buffer->views name)
+                      (lambda (v) (< (view-place-number v) 0)))
+    (if (url-none? v) (view-passive name)
+        (begin (cpp-view-detach v) v))))
+
+(tm-define (embedded-close name place foc)
+  (:synopsis "The field at @place, which edited the buffer @name, is gone")
+  ;; the keyboard goes back to the place @foc which opened it, or to any
+  ;; place, and the buffer is closed, unless a later field took its view
+  (let* ((v (first-view (buffer->views name)
+                        (lambda (v) (== (view-place-number v) place))))
+         (places (place-list))
+         (foc (if (or (url-none? foc)
+                      (not (list-or (map (lambda (p) (same-url? p foc))
+                                         places))))
+                  (if (null? places) (url-none) (car places))
+                  foc)))
+    (when (and (not (url-none? foc))
+               (not (same-url? foc (place-number->url place))))
+      (place-focus foc))
+    (with k (url->string name)
+      (with n (- (or (ahash-ref embedded-buffers k) 0) 1)
+        (if (<= n 0) (ahash-remove! embedded-buffers k)
+            (ahash-set! embedded-buffers k n))))
+    (when (not (url-none? v))
+      (cpp-view-detach v)
+      (buffer-remove name))
+    (place-delete place)))

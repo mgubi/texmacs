@@ -2140,6 +2140,20 @@ editor and the init files of the buffers (`view-new`), and the C++ callers
 (`get_passive_view`, `delete_view`, `kill_buffer`...) ask Scheme. The same
 probe gives the same before and after.
 
+K3: the life of the buffers and the fields of the dialogs. What goes with a
+buffer (`buffer-remove`: its views, the programs which follow it, the end
+of TeXmacs with the last buffer when it serves no other) and the sequence
+of a rename (`buffer-rename`: the buffer of the new name goes, then the
+title) are rules in Scheme; the C++ takes a buffer away
+(`cpp-buffer-forget`) and renames it, its views keeping their numbers
+(`cpp-buffer-set-name`). The buffers edited in the fields of dialogs
+(`texmacs-input`) are counted in Scheme (`buffer-embedded?`), which chooses
+the view a field made again takes over (`embedded-view`) and what is done
+when the dialog goes (`embedded-close`: the keyboard back to the place
+which opened it, the buffer closed); the C++ keeps the widget and the
+history of the field. The projects stay in C++: they are data of the
+buffer (`buf->prj`), which the typesetter reads, with no rule to move.
+
 The view of a field of a dialog (`texmacs-input`) is closed when its
 widget goes, which Scheme keeps: the collector of S7 may let it go in the
 middle of a collection, where nothing may call Scheme, and closing the
@@ -2175,7 +2189,8 @@ and the shell:
   the editor.
 - K: the registry of the buffers, views and places: the objects in C++,
   what is kept about them and the rules in Scheme (K1: the places and the
-  history of the views; K2: the rules about views and places).
+  history of the views; K2: the rules about views and places; K3: the
+  life of the buffers and the fields of the dialogs).
 
 ## Order of the work
 

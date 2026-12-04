@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1405 routines.
+* 1404 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -1034,7 +1034,6 @@ extern tmscm tmg_buffer_list ();
 extern tmscm tmg_current_buffer_url ();
 extern tmscm tmg_path_to_buffer (tmscm);
 extern tmscm tmg_buffer_new ();
-extern tmscm tmg_buffer_rename (tmscm, tmscm);
 extern tmscm tmg_buffer_set (tmscm, tmscm);
 extern tmscm tmg_buffer_get (tmscm);
 extern tmscm tmg_buffer_set_body (tmscm, tmscm);
@@ -1062,7 +1061,6 @@ extern tmscm tmg_buffer_attach_notifier (tmscm);
 extern tmscm tmg_buffer_has_nameP (tmscm);
 extern tmscm tmg_buffer_auxP (tmscm);
 extern tmscm tmg_buffer_forget_history (tmscm);
-extern tmscm tmg_buffer_embeddedP (tmscm);
 extern tmscm tmg_buffer_import (tmscm, tmscm, tmscm);
 extern tmscm tmg_buffer_load (tmscm);
 extern tmscm tmg_buffer_export (tmscm, tmscm, tmscm);
@@ -1088,7 +1086,9 @@ extern tmscm tmg_cpp_view_copy_cursor (tmscm, tmscm);
 extern tmscm tmg_cpp_place_new ();
 extern tmscm tmg_cpp_place_apply_zoom (tmscm);
 extern tmscm tmg_cpp_buffer_insist (tmscm);
-extern tmscm tmg_cpp_buffer_remove (tmscm);
+extern tmscm tmg_cpp_buffer_forget (tmscm);
+extern tmscm tmg_cpp_buffer_set_name (tmscm, tmscm);
+extern tmscm tmg_cpp_servers_number ();
 extern tmscm tmg_set_drd (tmscm);
 extern tmscm tmg_window_list ();
 extern tmscm tmg_windows_number ();
@@ -1117,7 +1117,6 @@ extern tmscm tmg_alt_window_get_size (tmscm);
 extern tmscm tmg_alt_window_set_size (tmscm, tmscm, tmscm);
 extern tmscm tmg_alt_window_get_position (tmscm);
 extern tmscm tmg_alt_window_set_position (tmscm, tmscm, tmscm);
-extern tmscm tmg_alt_window_search (tmscm);
 extern tmscm tmg_embedded_opening ();
 extern tmscm tmg_embedded_opening_set (tmscm);
 extern tmscm tmg_embedded_tool_opening (tmscm);
@@ -2543,7 +2542,6 @@ TMG_GUARDED_0 ("buffer-list", tmg_buffer_list)
 TMG_GUARDED_0 ("current-buffer-url", tmg_current_buffer_url)
 TMG_GUARDED_1 ("path-to-buffer", tmg_path_to_buffer)
 TMG_GUARDED_0 ("buffer-new", tmg_buffer_new)
-TMG_GUARDED_2 ("buffer-rename", tmg_buffer_rename)
 TMG_GUARDED_2 ("buffer-set", tmg_buffer_set)
 TMG_GUARDED_1 ("buffer-get", tmg_buffer_get)
 TMG_GUARDED_2 ("buffer-set-body", tmg_buffer_set_body)
@@ -2571,7 +2569,6 @@ TMG_GUARDED_1 ("buffer-attach-notifier", tmg_buffer_attach_notifier)
 TMG_GUARDED_1 ("buffer-has-name?", tmg_buffer_has_nameP)
 TMG_GUARDED_1 ("buffer-aux?", tmg_buffer_auxP)
 TMG_GUARDED_1 ("buffer-forget-history", tmg_buffer_forget_history)
-TMG_GUARDED_1 ("buffer-embedded?", tmg_buffer_embeddedP)
 TMG_GUARDED_3 ("buffer-import", tmg_buffer_import)
 TMG_GUARDED_1 ("buffer-load", tmg_buffer_load)
 TMG_GUARDED_3 ("buffer-export", tmg_buffer_export)
@@ -2597,7 +2594,9 @@ TMG_GUARDED_2 ("cpp-view-copy-cursor", tmg_cpp_view_copy_cursor)
 TMG_GUARDED_0 ("cpp-place-new", tmg_cpp_place_new)
 TMG_GUARDED_1 ("cpp-place-apply-zoom", tmg_cpp_place_apply_zoom)
 TMG_GUARDED_1 ("cpp-buffer-insist", tmg_cpp_buffer_insist)
-TMG_GUARDED_1 ("cpp-buffer-remove", tmg_cpp_buffer_remove)
+TMG_GUARDED_1 ("cpp-buffer-forget", tmg_cpp_buffer_forget)
+TMG_GUARDED_2 ("cpp-buffer-set-name", tmg_cpp_buffer_set_name)
+TMG_GUARDED_0 ("cpp-servers-number", tmg_cpp_servers_number)
 TMG_GUARDED_1 ("set-drd", tmg_set_drd)
 TMG_GUARDED_0 ("window-list", tmg_window_list)
 TMG_GUARDED_0 ("windows-number", tmg_windows_number)
@@ -2626,7 +2625,6 @@ TMG_GUARDED_1 ("alt-window-get-size", tmg_alt_window_get_size)
 TMG_GUARDED_3 ("alt-window-set-size", tmg_alt_window_set_size)
 TMG_GUARDED_1 ("alt-window-get-position", tmg_alt_window_get_position)
 TMG_GUARDED_3 ("alt-window-set-position", tmg_alt_window_set_position)
-TMG_GUARDED_1 ("alt-window-search", tmg_alt_window_search)
 TMG_GUARDED_0 ("embedded-opening", tmg_embedded_opening)
 TMG_GUARDED_1 ("embedded-opening-set", tmg_embedded_opening_set)
 TMG_GUARDED_1 ("embedded-tool-opening", tmg_embedded_tool_opening)
@@ -4065,7 +4063,6 @@ static const tmg_entry tmg_entries[]= {
   { "current-buffer-url", 0, (void*) tmgc_tmg_current_buffer_url },
   { "path-to-buffer", 1, (void*) tmgc_tmg_path_to_buffer },
   { "buffer-new", 0, (void*) tmgc_tmg_buffer_new },
-  { "buffer-rename", 2, (void*) tmgc_tmg_buffer_rename },
   { "buffer-set", 2, (void*) tmgc_tmg_buffer_set },
   { "buffer-get", 1, (void*) tmgc_tmg_buffer_get },
   { "buffer-set-body", 2, (void*) tmgc_tmg_buffer_set_body },
@@ -4093,7 +4090,6 @@ static const tmg_entry tmg_entries[]= {
   { "buffer-has-name?", 1, (void*) tmgc_tmg_buffer_has_nameP },
   { "buffer-aux?", 1, (void*) tmgc_tmg_buffer_auxP },
   { "buffer-forget-history", 1, (void*) tmgc_tmg_buffer_forget_history },
-  { "buffer-embedded?", 1, (void*) tmgc_tmg_buffer_embeddedP },
   { "buffer-import", 3, (void*) tmgc_tmg_buffer_import },
   { "buffer-load", 1, (void*) tmgc_tmg_buffer_load },
   { "buffer-export", 3, (void*) tmgc_tmg_buffer_export },
@@ -4119,7 +4115,9 @@ static const tmg_entry tmg_entries[]= {
   { "cpp-place-new", 0, (void*) tmgc_tmg_cpp_place_new },
   { "cpp-place-apply-zoom", 1, (void*) tmgc_tmg_cpp_place_apply_zoom },
   { "cpp-buffer-insist", 1, (void*) tmgc_tmg_cpp_buffer_insist },
-  { "cpp-buffer-remove", 1, (void*) tmgc_tmg_cpp_buffer_remove },
+  { "cpp-buffer-forget", 1, (void*) tmgc_tmg_cpp_buffer_forget },
+  { "cpp-buffer-set-name", 2, (void*) tmgc_tmg_cpp_buffer_set_name },
+  { "cpp-servers-number", 0, (void*) tmgc_tmg_cpp_servers_number },
   { "set-drd", 1, (void*) tmgc_tmg_set_drd },
   { "window-list", 0, (void*) tmgc_tmg_window_list },
   { "windows-number", 0, (void*) tmgc_tmg_windows_number },
@@ -4148,7 +4146,6 @@ static const tmg_entry tmg_entries[]= {
   { "alt-window-set-size", 3, (void*) tmgc_tmg_alt_window_set_size },
   { "alt-window-get-position", 1, (void*) tmgc_tmg_alt_window_get_position },
   { "alt-window-set-position", 3, (void*) tmgc_tmg_alt_window_set_position },
-  { "alt-window-search", 1, (void*) tmgc_tmg_alt_window_search },
   { "embedded-opening", 0, (void*) tmgc_tmg_embedded_opening },
   { "embedded-opening-set", 1, (void*) tmgc_tmg_embedded_opening_set },
   { "embedded-tool-opening", 1, (void*) tmgc_tmg_embedded_tool_opening },
