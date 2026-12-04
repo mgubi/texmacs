@@ -45,6 +45,13 @@ have the details, and the problems go to the
   printed when the menu is really opened (that
   of the error and those of the errors which led to it, in order), with
   the error shown in the Error messages window as before.
+- **Documents opened in the Finder while an agent runs `texmacs --mcp`**
+  ([#891](https://github.com/mgubi/texmacs/issues/891), Cocoa build): the
+  MCP server started by the Claude app is, for macOS, a running TeXmacs,
+  so a document double-clicked in the Finder (or `open -a`) could go to
+  it: it opened the document where nobody could see it, and no window
+  came. The server now hands such documents over to a new TeXmacs with an
+  interface, which shows them (with a line in its `mcp.log`).
 - **The flags of the language menu in the Cocoa build**
   ([#1009](https://github.com/mgubi/texmacs/issues/1009)): the US flag
   of English showed only its blue corner in the Focus toolbar, and the

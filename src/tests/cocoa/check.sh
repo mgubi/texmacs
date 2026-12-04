@@ -27,6 +27,10 @@
 #            set, #656)
 #   headless -headless is parsed by the Cocoa build: (headless?) is true and
 #            TeXmacs quits by itself after the command line
+#   handover without a window (-headless -X): a document given by macOS
+#            (an open event, the reopen of the application) is handed over
+#            to a TeXmacs with an interface, not opened in the headless
+#            process (#891); TEXMACS_NS_HAND_OVER=log, nothing is started
 #   repeats  without a window (-headless -X): an error which comes again and
 #            again prints its report on the terminal once, then one line at
 #            its 10th time, and is shown once in the console (#660)
@@ -132,7 +136,7 @@ expected=''
 
 # TM_COCOA_CASES="<case> <case>...": only those cases are run and counted
 # (the runs and the verdicts of the others are skipped; the -headless
-# cases, colors, headless and repeats, still run, without a window). The names are
+# cases, colors, headless, handover and repeats, still run, without a window). The names are
 # those of the list above, except canvas, which is three cases:
 # canvas-dark, canvas-light and canvas-live. A list which selects no case
 # fails.
@@ -306,6 +310,46 @@ headless_ok () {
   grep -aq '^exit status 0$' "$out/headless.log"
 }
 verdict headless "-headless: TeXmacs runs without a window and quits after the command line" headless_ok
+
+# (handover) a headless TeXmacs (texmacs --mcp of an agent) given a
+# document by macOS (the Apple event of the Finder or open, sent by the
+# process to itself, TEXMACS_NS_OPEN) does not open it: it would be lost
+# in a process without a window. It hands it over to a new TeXmacs with an
+# interface; the same for the reopen of the application (open -a).
+# TEXMACS_NS_HAND_OVER=log: only the line, nothing is started, also with
+# the application of the disk image (#891)
+for what in open reopen; do
+  home="$homes/handover-$what-home"
+  rm -rf "$home"
+  mkdir -p "$home"
+  doc="$home/handed.tm"
+  printf '<TeXmacs|2.1>\n\n<style|generic>\n\n<\\body>\n  Handed over\n</body>\n' > "$doc"
+  target=$doc
+  [ "$what" = reopen ] && target=reopen
+  HOME="$home" CFFIXED_USER_HOME="$home" TEXMACS_HOME_PATH="$home" \
+  TEXMACS_NS_OPEN="$target" TEXMACS_NS_HAND_OVER=log \
+    perl -e 'alarm shift; exec @ARGV' "$timeout" "$bin" -headless -X -x \
+    "(delayed (:pause 5000) (display* \"CHECK buffers \" (map url->system (buffer-list)) \"\\n\") (display \"CHECK alive\\n\") (quit-TeXmacs))" \
+    > "$out/handover-$what.log" 2>&1
+  echo "exit status $?" >> "$out/handover-$what.log"
+done
+# (the log of the verdict: both runs)
+cat "$out/handover-open.log" "$out/handover-reopen.log" > "$out/handover.log"
+handover_ok () {
+  for what in open reopen; do
+    log="$out/handover-$what.log"
+    fail="the $what event was not sent: $(grep -a TEXMACS_NS_OPEN "$log")"
+    grep -aq '^TEXMACS_NS_OPEN sent' "$log" || return 1
+    fail="the headless TeXmacs did not hand over the $what event"
+    grep -aq '^Cocoa: headless, given by macOS, handed over' "$log" || return 1
+    fail="TeXmacs did not reach its quit after the $what event: $(tail -1 "$log")"
+    grep -aq '^CHECK alive' "$log" && grep -aq '^exit status 0$' "$log" || return 1
+  done
+  fail="the headless TeXmacs opened the document: $(grep -a '^CHECK buffers' "$out/handover-open.log")"
+  grep -aq '^CHECK buffers' "$out/handover-open.log" || return 1
+  ! grep -a '^CHECK buffers' "$out/handover-open.log" | grep -aq 'handed.tm'
+}
+verdict handover "-headless: a document given by macOS is handed over, not opened (#891)" handover_ok
 
 # (repeats) the same error 12 times, from 12 commands: the report (with its
 # backtrace) is printed on the terminal the first time only, then one line
