@@ -449,6 +449,89 @@ for its `setjmp`) was measured in Firefox: the LaTeX 28 % faster, the
 typing and the scrolling some 10 %, the pure Scheme slower, a program 15 %
 larger, and no older browser (Safari before 18.4); not kept.
 
+## S7, femtolisp and guile_cpp in the browser (2026-12-03)
+
+The node build (`make ... SCHEME=s7|femtolisp|guile_cpp node`) of
+`upsilon_texmacs` at ae676c2ede, once per Scheme, on an Apple M4: emcc
+6.0.10, `-O2` (the sources of guile_cpp at `-O3`, as the Makefile says), no
+ThorVG, node 26.10. The builds were run in turn, five runs each, each
+with a warm home of its own; the times are those of `texmacs-time` inside
+Scheme, the memory the peak RSS of node (`/usr/bin/time -l`). Medians;
+other work ran on the machine (load 2 to 10), so the absolute values are
+noisy, the comparison fair.
+
+Pure Scheme, [`bench/micro.scm`](bench/micro.scm) (`-x`, the same results
+with the three; ms):
+
+| | fib30 | fib30c | lists | strings | sort | hash tables | total | memory |
+|---|---|---|---|---|---|---|---|---|
+| S7 | **8** | 105 | 376 | **73** | 239 | **49** | 852 | 877 MB |
+| femtolisp | 48 | **64** | **346** | 88 | 284 | 53 | 885 | **446 MB** |
+| guile_cpp | 37 | 69 | 349 | 172 | **44** | 80 | **748** | 591 MB |
+
+- `fib30` is the recursive Fibonacci of 30: S7 recognizes it and runs it
+  with an optimizer of its own; `fib30c`, the same with a counter
+  (`set!`), escapes it and compares the interpreters.
+- lists: 10 times a list of 200000 integers built, mapped, filtered,
+  reversed and appended; strings: 200000 keys made with `number->string`
+  and `string-append`, cut and compared; sort: 200000 numbers; hash
+  tables: 100000 integer and string keys set and read (`ahash-*`). The
+  integers stay small (femtolisp has 30-bit fixnums).
+- guile_cpp sorts 5 times faster (its own merge sort, `sort.cpp`) and is
+  the slowest on strings. Against its build of 1 December, before it kept
+  the Scheme values of the C++ in memory (see `docs/guile_cpp.md`, In the
+  browser): strings +58 %, lists +31 %, sort -61 %, the memory -35 %
+  (591 MB against 908).
+
+The start, until Scheme is ready: 1.18 s with S7, 1.23 s with femtolisp,
+1.26 s with guile_cpp; memory 551, 398 and 457 MB.
+
+Documents to PDF (`convert-file`, the first conversion of the process
+and a second one of the same document in it; ms, memory):
+
+| | welcome page, 21 pages | `glue-auto-doc`, 84 pages | change log, 33 pages |
+|---|---|---|---|
+| S7 | 1963 / 566, 667 MB | 3141 / 2200, 747 MB | 2321 / 597, 637 MB |
+| femtolisp | 1947 / 600, 563 MB | 3317 / 2190, 644 MB | 2340 / 590, 539 MB |
+| guile_cpp | **1836** / 563, 590 MB | **2900** / 2183, 751 MB | **2087** / 589, 648 MB |
+
+The three give the same pages, pixel for pixel (`mutool draw` at 72
+dpi). The typesetting dominates: guile_cpp is 5 to 10 % faster on a first
+conversion (the loading of the converters and of the style), the second
+conversions are the same with the three. femtolisp takes the least
+memory everywhere.
+
+Chez Scheme with its WebAssembly backend (`SCHEME=chez`, see
+[docs/chez/08-browser.md](../chez/08-browser.md)), measured on 4 December
+against S7, femtolisp and guile_cpp built from the same tree
+(`wip_chez_wasm`, from dee98e059c), the same method (five interleaved runs, warm homes,
+medians; load 3.6 to 6.6):
+
+| | fib30 | fib30c | lists | strings | sort | hash tables | total | memory |
+|---|---|---|---|---|---|---|---|---|
+| S7 | 8 | 107 | 349 | 75 | 245 | 45 | 830 | 886 MB |
+| femtolisp | 48 | 65 | 292 | 94 | 281 | 47 | 831 | 449 MB |
+| guile_cpp | 37 | 70 | 344 | 170 | 45 | 77 | 736 | 599 MB |
+| Chez | 9 | 13 | 97 | 213 | 32 | 198 | 563 | 843 MB |
+
+| | start | welcome page | `glue-auto-doc` | change log |
+|---|---|---|---|---|
+| S7 | 1141 ms, 499 MB | 1928 / 572, 653 MB | 3048 / 2177, 759 MB | 2321 / 590, 639 MB |
+| femtolisp | 1199 ms, 398 MB | 1841 / 584, 558 MB | 3240 / 2202, 651 MB | 2292 / 584, 545 MB |
+| guile_cpp | 1246 ms, 467 MB | 1814 / 545, 573 MB | 2858 / 2157, 757 MB | 2062 / 583, 660 MB |
+| Chez | 1922 ms, 828 MB | 2297 / 581, 959 MB | 3288 / 2188, 1028 MB | 2564 / 585, 970 MB |
+
+- Chez compiles the Scheme code ahead of time to WebAssembly: the fastest
+  on pure Scheme but for strings and hash tables (slow on the native Chez
+  build of TeXmacs too), about 2.5 times its native speed.
+- Its start is 0.7 s longer and its memory 300 MB larger (the boot image of
+  18 MB, the machine code of its modules); a first conversion is 250 to
+  400 ms longer, the second ones are the same. The four give the same pages,
+  pixel for pixel.
+- `texmacs.wasm`: 25.95 MB (brotli 6.10 MB), with besides `petite.boot` and
+  `scheme.boot` (5.3 MB), `texmacs.boot` (18.4 MB) and the other modules
+  (41 MB), which the page does not carry yet.
+
 `?debug=bench` prints the steps of the start. After the start, three modules
 are loaded when the user is idle (`math-adjust-en`, `math-adjust-fr`,
 `tmtex-widgets`), about 100 ms each.

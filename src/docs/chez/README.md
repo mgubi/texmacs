@@ -23,6 +23,7 @@ regression suites.
 | [05-progs-changes.md](05-progs-changes.md) | The changes to the code shared by all the Schemes |
 | [06-open-issues.md](06-open-issues.md) | Known differences, fragile spots, what is left |
 | [07-performance.md](07-performance.md) | Start-up, the LaTeX export and the test suites on Chez, s7, femtolisp and Guile |
+| [08-browser.md](08-browser.md) | The browser build with the WebAssembly backend of Chez (experiment) |
 
 ## Summary
 

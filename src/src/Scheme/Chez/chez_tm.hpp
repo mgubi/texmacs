@@ -150,19 +150,23 @@ inline bool tmscm_to_bool (tmscm obj) { return Sboolean_value (obj); }
 // as Guile's scm_to_int, out-of-range rather than truncate an integer which
 // does not fit (the glue shims report the exception, tm-glue-raise gives the
 // key out-of-range)
+// (where fixnums have 30 bits, wasm32, the integers of a C int beyond them
+// are bignums: Stry_integer64_value reads them without raising)
 inline int  tmscm_to_int (tmscm obj)  {
-  if (Sfixnump (obj)) {
-    iptr i= Sfixnum_value (obj);
-    if (i >= -2147483647 - 1 && i <= 2147483647) return (int) i;
-  }
+  Sint64_t i;
+  const char* reason;
+  if (Sfixnump (obj)) i= Sfixnum_value (obj);
+  else if (!Sbignump (obj) || !Stry_integer64_value (obj, &i, &reason)) i= -(1LL << 40);
+  if (i >= -2147483647 - 1 && i <= 2147483647) return (int) i;
   throw string ("Value out of range in ") *
         string (current_glue_proc ? current_glue_proc : "tmscm_to_int");
 }
 inline unsigned int tmscm_to_uint (tmscm obj) {
-  if (Sfixnump (obj)) {
-    iptr i= Sfixnum_value (obj);
-    if (i >= 0 && i <= 4294967295LL) return (unsigned int) i;
-  }
+  Sint64_t i;
+  const char* reason;
+  if (Sfixnump (obj)) i= Sfixnum_value (obj);
+  else if (!Sbignump (obj) || !Stry_integer64_value (obj, &i, &reason)) i= -1;
+  if (i >= 0 && i <= 4294967295LL) return (unsigned int) i;
   throw string ("Value out of range in ") *
         string (current_glue_proc ? current_glue_proc : "tmscm_to_uint");
 }
@@ -217,6 +221,17 @@ int chez_glue_procedure_count ();
 // initialize_glue() (glue.cpp) installs nothing: the routines come from
 // the table of glue_chez.cpp
 #define tmscm_install_procedure(name, func, args, p0, p1) (void) 0
+
+/* A routine of C++ outside the glue (the functions of the page of the
+   browser build, web-files... in src/Plugins/Vue/vue_gui.cpp), which takes
+   `args' Scheme values (0 to 4) and returns one: defined in Scheme as `name'
+   by chez_cache_runtime_procedures, the last form of boot-chez.scm, that is
+   before the modules of texmacs.boot run (at once when it is called later),
+   through one foreign procedure which reports the C++ exceptions as the
+   shims of the glue do.
+   tmscm_install_procedure does nothing, so that the routines of glue.cpp
+   (tree?...), which boot-chez.scm defines, stay those of Scheme. */
+void chez_install_procedure (const char* name, void* func, int args);
 
 void tmscm_wrong_type_arg (tmscm arg, int pos, const char* subr);
 #define TMSCM_ASSERT(_cond, _arg, _pos, _subr) \
