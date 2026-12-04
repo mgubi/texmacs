@@ -150,19 +150,23 @@ inline bool tmscm_to_bool (tmscm obj) { return Sboolean_value (obj); }
 // as Guile's scm_to_int, out-of-range rather than truncate an integer which
 // does not fit (the glue shims report the exception, tm-glue-raise gives the
 // key out-of-range)
+// (where fixnums have 30 bits, wasm32, the integers of a C int beyond them
+// are bignums: Stry_integer64_value reads them without raising)
 inline int  tmscm_to_int (tmscm obj)  {
-  if (Sfixnump (obj)) {
-    iptr i= Sfixnum_value (obj);
-    if (i >= -2147483647 - 1 && i <= 2147483647) return (int) i;
-  }
+  Sint64_t i;
+  const char* reason;
+  if (Sfixnump (obj)) i= Sfixnum_value (obj);
+  else if (!Sbignump (obj) || !Stry_integer64_value (obj, &i, &reason)) i= -1LL << 40;
+  if (i >= -2147483647 - 1 && i <= 2147483647) return (int) i;
   throw string ("Value out of range in ") *
         string (current_glue_proc ? current_glue_proc : "tmscm_to_int");
 }
 inline unsigned int tmscm_to_uint (tmscm obj) {
-  if (Sfixnump (obj)) {
-    iptr i= Sfixnum_value (obj);
-    if (i >= 0 && i <= 4294967295LL) return (unsigned int) i;
-  }
+  Sint64_t i;
+  const char* reason;
+  if (Sfixnump (obj)) i= Sfixnum_value (obj);
+  else if (!Sbignump (obj) || !Stry_integer64_value (obj, &i, &reason)) i= -1;
+  if (i >= 0 && i <= 4294967295LL) return (unsigned int) i;
   throw string ("Value out of range in ") *
         string (current_glue_proc ? current_glue_proc : "tmscm_to_uint");
 }

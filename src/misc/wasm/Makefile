@@ -497,8 +497,10 @@ $(HUNSPELL_OBJECTS): $(OBJ)/hunspell/%.o: $(HUNSPELL)/src/hunspell/%.cxx
 
 $(OBJ)/Plugins/Ispell/ispell_hunspell.o: $(HUNSPELL)/src/hunspell/hunspell.hxx
 
-# the kernel of Chez Scheme, as its wasm/build-kernel.sh compiles it
-# (static: without DYNLINK, by-value structs and varargs in foreign calls)
+# the kernel of Chez Scheme, as its wasm/build-kernel.sh compiles it with
+# DYNLINK=0: a static kernel, whose foreign calls take no structs by value
+# nor variable arguments (the glue of TeXmacs needs neither), and whose
+# foreign symbols are those registered with Sforeign_symbol
 CHEZ_CFLAGS := $(OPT) $(EH) -DWASM_BACKEND -I$(OBJ)/chez -I$(CHEZ_BOOT) \
   -I$(CHEZ)/c -I$(CHEZ)/lz4/lib -I$(MUPDF)/thirdparty/zlib -w
 $(OBJ)/chez/config.h:
