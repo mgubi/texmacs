@@ -449,6 +449,58 @@ for its `setjmp`) was measured in Firefox: the LaTeX 28 % faster, the
 typing and the scrolling some 10 %, the pure Scheme slower, a program 15 %
 larger, and no older browser (Safari before 18.4); not kept.
 
+## S7, femtolisp and guile_cpp in the browser (2026-12-03)
+
+The node build (`make ... SCHEME=s7|femtolisp|guile_cpp node`) of
+`upsilon_texmacs` at ae676c2ede, once per Scheme, on an Apple M4: emcc
+6.0.10, `-O2` (the sources of guile_cpp at `-O3`, as the Makefile says), no
+ThorVG, node 26.10. The builds were run in turn, five runs each, each
+with a warm home of its own; the times are those of `texmacs-time` inside
+Scheme, the memory the peak RSS of node (`/usr/bin/time -l`). Medians;
+other work ran on the machine (load 2 to 10), so the absolute values are
+noisy, the comparison fair.
+
+Pure Scheme, [`bench/micro.scm`](bench/micro.scm) (`-x`, the same results
+with the three; ms):
+
+| | fib30 | fib30c | lists | strings | sort | hash tables | total | memory |
+|---|---|---|---|---|---|---|---|---|
+| S7 | **8** | 105 | 376 | **73** | 239 | **49** | 852 | 877 MB |
+| femtolisp | 48 | **64** | **346** | 88 | 284 | 53 | 885 | **446 MB** |
+| guile_cpp | 37 | 69 | 349 | 172 | **44** | 80 | **748** | 591 MB |
+
+- `fib30` is the recursive Fibonacci of 30: S7 recognizes it and runs it
+  with an optimizer of its own; `fib30c`, the same with a counter
+  (`set!`), escapes it and compares the interpreters.
+- lists: 10 times a list of 200000 integers built, mapped, filtered,
+  reversed and appended; strings: 200000 keys made with `number->string`
+  and `string-append`, cut and compared; sort: 200000 numbers; hash
+  tables: 100000 integer and string keys set and read (`ahash-*`). The
+  integers stay small (femtolisp has 30-bit fixnums).
+- guile_cpp sorts 5 times faster (its own merge sort, `sort.cpp`) and is
+  the slowest on strings. Against its build of 1 December, before it kept
+  the Scheme values of the C++ in memory (see `docs/guile_cpp.md`, In the
+  browser): strings +58 %, lists +31 %, sort -61 %, the memory -35 %
+  (591 MB against 908).
+
+The start, until Scheme is ready: 1.18 s with S7, 1.23 s with femtolisp,
+1.26 s with guile_cpp; memory 551, 398 and 457 MB.
+
+Documents to PDF (`convert-file`, the first conversion of the process
+and a second one of the same document in it; ms, memory):
+
+| | welcome page, 21 pages | `glue-auto-doc`, 84 pages | change log, 33 pages |
+|---|---|---|---|
+| S7 | 1963 / 566, 667 MB | 3141 / 2200, 747 MB | 2321 / 597, 637 MB |
+| femtolisp | 1947 / 600, 563 MB | 3317 / 2190, 644 MB | 2340 / 590, 539 MB |
+| guile_cpp | **1836** / 563, 590 MB | **2900** / 2183, 751 MB | **2087** / 589, 648 MB |
+
+The three give the same pages, pixel for pixel (`mutool draw` at 72
+dpi). The typesetting dominates: guile_cpp is 5 to 10 % faster on a first
+conversion (the loading of the converters and of the style), the second
+conversions are the same with the three. femtolisp takes the least
+memory everywhere.
+
 `?debug=bench` prints the steps of the start. After the start, three modules
 are loaded when the user is idle (`math-adjust-en`, `math-adjust-fr`,
 `tmtex-widgets`), about 100 ms each.

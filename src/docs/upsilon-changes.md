@@ -12,6 +12,15 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 4 December 2026
+
+- **The three Schemes measured in the browser**: the
+  [features page](https://mgubi.github.io/texmacs/features.html#scheme)
+  compares S7, femtolisp and guile_cpp in WebAssembly (pure Scheme, PDF
+  conversions, start and memory); the details are in
+  [`docs/wasm/README.md`](wasm/README.md), with the benchmark
+  (`docs/wasm/bench/micro.scm`).
+
 ## 3 December 2026
 
 - **Sorting under guile_cpp no longer crashes** (desktop application,
