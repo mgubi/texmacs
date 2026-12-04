@@ -14,6 +14,14 @@ have the details, and the problems go to the
 
 ## 4 December 2026
 
+- **The flags of the language menu in the Cocoa build**
+  ([#1009](https://github.com/mgubi/texmacs/issues/1009)): the US flag
+  of English showed only its blue corner in the Focus toolbar, and the
+  flags of Chinese, Croatian, Korean, Portuguese and Taiwanese lost parts
+  or were garbled. The SVG renderer of macOS, which draws the icons of the
+  Cocoa build, mishandles `<use>` elements. The US flag is redrawn with
+  plain shapes, and in the other flags every `<use>` is replaced by a
+  copy of what it refers to; the Qt and Vue builds draw them as before.
 - **Fewer random crashes with S7** (the builds with S7, among them the
   browser version): when the C++ code called a Scheme function with
   arguments, the list of the arguments was built while the collector of
