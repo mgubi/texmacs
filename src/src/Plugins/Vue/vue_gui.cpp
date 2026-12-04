@@ -1914,6 +1914,20 @@ public:
 
   void process_redraw ();
   void process_layout () { vue_sdl_base_window_rep::process_layout (); }
+  // The next frame is presented, whatever it draws. On Wayland, where the
+  // compositor draws no decorations (GNOME), libdecor draws them in
+  // subsurfaces of the window, whose changes take effect only with the next
+  // commit of the window, a frame presented: SDL asks for one by
+  // SDL_EVENT_WINDOW_EXPOSED, and libdecor draws them again when the window
+  // gains or loses the focus. A frame which drew what the last one drew was
+  // not presented, so they could stay as they were first drawn: the shadow
+  // of the borders, a subsurface above the window, without its input region
+  // yet (all of it) nor the height of the title bar. It took the pointer
+  // over the window: the buttons of the question dialog could not be
+  // clicked, the pointer was a resize cursor over them, and the title bar
+  // kept the colour of a window without the focus, until a resize (#376).
+  // The MuPDF windows present every frame they draw.
+  void exposed () { presented= 0; }
   void draw_picture (void *data, picture pic) {
     vue_render_ren_data* d= (vue_render_ren_data*) data;
     d->ren->draw_picture (pic, d->r->x1, d->r->y1); }
@@ -7089,12 +7103,20 @@ process_event (SDL_Event *event) {
         }
       }
       break;
+    case SDL_EVENT_WINDOW_EXPOSED:
+      // a new frame is wanted (the loop draws the windows after any event,
+      // see vue_sdl_gpu_window_rep::exposed)
+      win= get_window_from_ID (event->window.windowID);
+      if (win) win->exposed ();
+      break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
       // tell the focused widget of the window (e.g. the editor, which hides
       // its cursor) whether the window has the keyboard focus
       win= get_window_from_ID (event->window.windowID);
       if (win) notify_window_focus (route_keys (win), event->type == SDL_EVENT_WINDOW_FOCUS_GAINED);
+      // (its decorations are drawn again, see vue_sdl_gpu_window_rep::exposed)
+      if (win) win->exposed ();
       break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:

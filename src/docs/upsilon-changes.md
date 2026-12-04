@@ -23,6 +23,17 @@ have the details, and the problems go to the
   engines are now taken without the spaces and line breaks around them,
   from the wallet, the preferences and the environment, and are stored so
   when they are typed in the preferences.
+- **The buttons of the question dialog on GNOME with Wayland** (Vue,
+  Linux, [#376](https://github.com/mgubi/texmacs/issues/376)): the dialog
+  asking whether to save a document could not be clicked until it was
+  resized, the pointer was a resize cursor over its buttons, and its title
+  bar looked inactive. On GNOME, the borders and the title bar are drawn by
+  libdecor in surfaces of their own, whose changes take effect only with
+  the next frame of the window; the windows drawn by the GPU did not
+  present a frame which drew what the last one drew, so the borders could
+  stay as first drawn, their shadow over the whole dialog catching the
+  pointer. A frame is now presented when SDL asks for one and when the
+  window gains or loses the focus. Not yet tried on GNOME.
 - **The flags of the language menu in the Cocoa build**
   ([#1009](https://github.com/mgubi/texmacs/issues/1009)): the US flag
   of English showed only its blue corner in the Focus toolbar, and the
