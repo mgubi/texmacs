@@ -14,6 +14,26 @@ have the details, and the problems go to the
 
 ## 4 December 2026
 
+- **API keys of the AI sessions with a line break**
+  ([#1007](https://github.com/mgubi/texmacs/issues/1007)): a key ending
+  with a line break or with spaces (as a key pasted or read from a file
+  often does) went as such into the requests, whose Authorization header
+  it broke: ChatGPT then answered "you must provide a model parameter"
+  (Cocoa) or "You didn't provide an API key" (Qt). The keys of all the
+  engines are now taken without the spaces and line breaks around them,
+  from the wallet, the preferences and the environment, and are stored so
+  when they are typed in the preferences.
+- **The buttons of the question dialog on GNOME with Wayland** (Vue,
+  Linux, [#376](https://github.com/mgubi/texmacs/issues/376)): the dialog
+  asking whether to save a document could not be clicked until it was
+  resized, the pointer was a resize cursor over its buttons, and its title
+  bar looked inactive. On GNOME, the borders and the title bar are drawn by
+  libdecor in surfaces of their own, whose changes take effect only with
+  the next frame of the window; the windows drawn by the GPU did not
+  present a frame which drew what the last one drew, so the borders could
+  stay as first drawn, their shadow over the whole dialog catching the
+  pointer. A frame is now presented when SDL asks for one and when the
+  window gains or loses the focus. Not yet tried on GNOME.
 - **The errors of menus scanned by macOS stay off the terminal**
   ([#792](https://github.com/mgubi/texmacs/issues/792), Cocoa build):
   when Spotlight or Apple Intelligence computes the menus without opening

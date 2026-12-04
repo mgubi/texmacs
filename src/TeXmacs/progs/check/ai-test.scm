@@ -493,7 +493,26 @@
   (with-preference "claude api key" "test-key-not-real"
     (lambda () (check= (ai-api-key "claude" "HOME") "test-key-not-real")))
   (with-preference "claude api key" ""
-    (lambda () (check= (ai-api-key "claude" "HOME") (getenv "HOME")))))
+    (lambda () (check= (ai-api-key "claude" "HOME") (getenv "HOME"))))
+  ;; a key without the spaces and line breaks around it, whatever its source
+  ;; (a trailing line break broke the Authorization header, #1007)
+  (with-preference "chatgpt api key" "test-key-not-real\n"
+    (lambda () (check= (ai-api-key "chatgpt" "HOME") "test-key-not-real")))
+  (with-preference "claude api key" " \ttest-key-not-real\r\n"
+    (lambda () (check= (ai-api-key "claude" "HOME") "test-key-not-real")))
+  (with-preference "gemini api key" "\n"
+    (lambda () (check= (ai-api-key "gemini" "HOME") (getenv "HOME"))))
+  (system-setenv "TEXMACS_AI_TEST_KEY" "env-key-not-real\n")
+  (with-preference "gemini api key" ""
+    (lambda ()
+      (check= (ai-api-key "gemini" "TEXMACS_AI_TEST_KEY") "env-key-not-real")))
+  (system-setenv "TEXMACS_AI_TEST_KEY" " \n")
+  (with-preference "gemini api key" ""
+    (lambda () (check= (ai-api-key "gemini" "TEXMACS_AI_TEST_KEY") "")))
+  (check= (ai-clean-key " k\n") "k")
+  (check= (ai-clean-key "\r\n") #f)
+  (system-setenv "TEXMACS_AI_TEST_KEY" "")
+  (check= (ai-clean-key #f) #f))
 
 (tm-define (ai-test-failures)
   (check-suite "ai")
