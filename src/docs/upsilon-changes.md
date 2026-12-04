@@ -14,6 +14,15 @@ have the details, and the problems go to the
 
 ## 4 December 2026
 
+- **API keys of the AI sessions with a line break**
+  ([#1007](https://github.com/mgubi/texmacs/issues/1007)): a key ending
+  with a line break or with spaces (as a key pasted or read from a file
+  often does) went as such into the requests, whose Authorization header
+  it broke: ChatGPT then answered "you must provide a model parameter"
+  (Cocoa) or "You didn't provide an API key" (Qt). The keys of all the
+  engines are now taken without the spaces and line breaks around them,
+  from the wallet, the preferences and the environment, and are stored so
+  when they are typed in the preferences.
 - **The buttons of the question dialog on GNOME with Wayland** (Vue,
   Linux, [#376](https://github.com/mgubi/texmacs/issues/376)): the dialog
   asking whether to save a document could not be clicked until it was
