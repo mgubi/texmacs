@@ -123,6 +123,5 @@ inline bool in_rescue_mode () { return rescue_mode; }
 
 /* low level */
 void create_buffer (url name, tree doc);
-void new_buffer_in_this_window (url name, tree t);
 
 #endif // defined SERVER_H

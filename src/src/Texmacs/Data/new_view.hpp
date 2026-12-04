@@ -35,13 +35,14 @@ url  get_new_view (url name);
 url  get_recent_view (url name);
 url  get_passive_view (url name);
 void delete_view (url u);
+void destroy_view (url u);       // the view goes, nothing else is decided
 void notify_rename_before (url old_name);
 void notify_rename_after (url new_name);
 void window_set_view (url win, url new_u, bool focus);
 void switch_to_buffer (url name);
 void focus_on_editor (editor ed);
-bool focus_on_buffer (url name);
-bool var_focus_on_buffer (url name);
+void take_view_focus (url u);
+void copy_view_cursor (url old_u, url new_u);
 
 // Low level types and routines
 class tm_view_rep;

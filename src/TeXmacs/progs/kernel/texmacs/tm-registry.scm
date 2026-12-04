@@ -139,3 +139,223 @@
                   (and passive? (not (url-none? (view->place-url v)))))
               (loop (cdr l))
               v)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The views of the buffers and the places which show them
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The C++ keeps the views and does what is decided here: cpp-view-attach
+;; shows a view at a place, cpp-view-detach takes it away, cpp-view-delete
+;; destroys it, cpp-view-set-current makes it the current one.
+
+(define (view-exists? v) (not (url-none? (view->buffer v))))
+
+(define (view-place v)
+  ;; the number of the place which shows the view @v, or 0
+  (place-url->number (view->place-url v)))
+
+(define (view-shown? v) (not (url-none? (view->place-url v))))
+
+(define (current-view-of? v) (same-url? (current-view-url) v))
+
+(define (first-view l pred?)
+  (cond ((null? l) (url-none))
+        ((pred? (car l)) (car l))
+        (else (first-view (cdr l) pred?))))
+
+(define (or-view . thunks)
+  ;; the first view which the thunks give, or none
+  (if (null? thunks) (url-none)
+      (let ((v ((car thunks))))
+        (if (url-none? v) (apply or-view (cdr thunks)) v))))
+
+(tm-define (view-passive name)
+  (:synopsis "A view of the buffer @name shown nowhere, made if needed")
+  (if (not (cpp-buffer-insist name)) (url-none)
+      (or-view (lambda () (first-view (buffer->views name)
+                                      (lambda (v) (not (view-shown? v)))))
+               (lambda () (view-new name)))))
+
+(tm-define (view-recent name)
+  (:synopsis "The most recent view of the buffer @name")
+  ;; the current view if it is one, else a view shown at a place
+  (let ((vs (buffer->views name)))
+    (if (null? vs) (view-new name)
+        (or-view (lambda ()
+                   (with u (current-view-url)
+                     (if (same-url? (view->buffer u) name) u (url-none))))
+                 (lambda () (view-recent* name #t #f #t #f))
+                 (lambda () (view-recent* name #t #f #f #f))
+                 (lambda () (car vs))))))
+
+(define (view-replacement u name)
+  ;; what a place shows when its view @u of the buffer @name goes: a view of
+  ;; the same buffer shown nowhere, else a view of another buffer shown
+  ;; nowhere, else a new view of the most recent other buffer
+  (or-view (lambda () (view-recent* name #t #f #f #t))
+           (lambda () (first-view (buffer->views name)
+                                  (lambda (v) (and (not (same-url? v u))
+                                                   (not (view-shown? v))))))
+           (lambda () (view-recent* name #f #t #f #t))
+           (lambda ()
+             (with ob (view->buffer (view-recent* name #f #t #f #f))
+               (if (url-none? ob) ob (view-passive ob))))))
+
+(tm-define (view-delete u)
+  (:synopsis "The view @u goes; the place which showed it shows another view")
+  (when (view-exists? u)
+    (let ((name (view->buffer u))
+          (place (view-place u)))
+      ;; the place of an embedded editor (texmacs-input) goes with its
+      ;; dialog and is deleted with its buffer: it is left alone
+      (when (and (!= place 0) (not (buffer-embedded? name)))
+        (with other (view-replacement u name)
+          (if (url-none? other) (cpp-view-detach u)
+              (place-set-view (place-number->url place) other
+                              (or (current-view-of? u)
+                                  (url-none? (current-view-url)))))))
+      (let ((was-current? (current-view-of? u)))
+        (cpp-view-delete u)
+        (when was-current?
+          (with other (or-view
+                        (lambda () (view-recent* (url-none) #f #f #t #f))
+                        (lambda () (view-recent* (url-none) #f #f #f #f)))
+            (when (not (url-none? other))
+              (cpp-view-set-current other))))))))
+
+(tm-define (place-set-view win u focus?)
+  (:synopsis "The place @win shows the view @u; with @focus?, it is current")
+  (let ((place (place-url->number win)))
+    (when (and (!= place 0) (view-exists? u) (!= (view-place u) place))
+      (when (view-shown? u)
+        (texmacs-error "place-set-view" "view shown at another place"))
+      (let ((old (place->view win)))
+        (when (not (url-none? old)) (cpp-view-detach old))
+        (cpp-view-attach win u)
+        (when (or focus? (same-url? (current-view-url) old))
+          (cpp-view-set-current u))))))
+
+(tm-define (switch-to-buffer name)
+  (:synopsis "The current place shows the buffer @name, at its own zoom")
+  (let ((u (view-passive name)))
+    (when (and (view-exists? u) (!= (place-url->number (current-place)) 0))
+      (place-set-view (current-place) u #t)
+      (cpp-place-apply-zoom (view-place u)))))
+
+(tm-define (place-set-buffer win name)
+  (:synopsis "The place @win shows the buffer @name")
+  (let ((old (place->view win)))
+    (when (and (not (url-none? old))
+               (not (same-url? (view->buffer old) name)))
+      (place-set-view win (view-passive name) #f))))
+
+(tm-define (place-focus win)
+  (:synopsis "The view of the place @win becomes the current view")
+  (when (not (same-url? win (current-place)))
+    (let ((old (place->view win)))
+      (when (not (url-none? old))
+        (cpp-view-set-current old)))))
+
+(define (buffer-view-to-focus name)
+  (or-view (lambda () (view-recent* name #t #f #t #f))
+           (lambda () (view-recent* name #t #f #f #f))
+           (lambda () (with vs (buffer->views name)
+                        (if (null? vs) (url-none) (car vs))))))
+
+(tm-define (buffer-focus name)
+  (:synopsis "The most recent view of the buffer @name becomes current")
+  ;; preferably one shown at a place; #f if the buffer has no view
+  (or (same-url? (view->buffer (current-view-url)) name)
+      (with r (buffer-view-to-focus name)
+        (and (not (url-none? r))
+             (begin (cpp-view-set-current r) #t)))))
+
+(tm-define (buffer-focus* name)
+  (:synopsis "As buffer-focus, and the view gets the keyboard")
+  (or (same-url? (view->buffer (current-view-url)) name)
+      (with r (buffer-view-to-focus name)
+        (and (not (url-none? r))
+             (begin (cpp-view-take-focus r) #t)))))
+
+(tm-define (open-buffer-in-place name doc geom)
+  (:synopsis "A new place, which shows the buffer @name (made from @doc)")
+  ;; the place is made at once, so that the commands which follow find the
+  ;; buffer there, and the page shows it as it wants (@geom is not used)
+  (when (not (buffer-exists? name)) (buffer-set name doc))
+  (let ((win (place-number->url (cpp-place-new))))
+    (place-set-view win (view-passive name) #t)
+    win))
+
+(tm-define (new-buffer)
+  (:synopsis "A new buffer, shown at the current place")
+  (with name (buffer-new)
+    (switch-to-buffer name)
+    name))
+
+(tm-define (open-place-geometry geom)
+  (:synopsis "A new place, which shows a new buffer")
+  (open-buffer-in-place (buffer-new) '(document) geom))
+
+(tm-define (open-place)
+  (:synopsis "A new place, which shows a new buffer")
+  (open-place-geometry ""))
+
+(tm-define (clone-place)
+  (:synopsis "A second place on the current buffer, at its cursor and zoom")
+  (let* ((old (current-view-url))
+         (old-place (place-url->number (current-place)))
+         (place (cpp-place-new))
+         (win (place-number->url place)))
+    (when (!= old-place 0) (place-set-zoom place (place-zoom old-place)))
+    (with u (view-passive (current-buffer-url))
+      (place-set-view win u #t)
+      (cpp-view-copy-cursor old u))))
+
+(tm-define (buffer-kill name)
+  (:synopsis "The buffer @name goes; the places which showed it show another")
+  ;; a view in a dialog (a negative place, texmacs-input) goes with its
+  ;; dialog and is not given another buffer (#775)
+  (for-each
+    (lambda (v)
+      (let ((place (view-place v)))
+        (when (> place 0)
+          (with prev (or-view
+                       (lambda () (view-recent* name #f #t #f #t))
+                       (lambda ()
+                         (with r (view-recent* name #f #t #f #f)
+                           (if (url-none? r) r (view-new (view->buffer r))))))
+            (when (not (url-none? prev))
+              (place-set-view (place-number->url place) prev #f))))))
+    (buffer->views name))
+  (cpp-buffer-remove name))
+
+(define (place-close win)
+  ;; the view is kept: at least one is needed for buffer_modified
+  (let ((place (place-url->number win)))
+    (when (!= place 0)
+      (with v (place->view win)
+        (when (not (url-none? v)) (cpp-view-detach v)))
+      (place-delete place))))
+
+(tm-define (kill-place win)
+  (:synopsis "The place @win goes; another one takes the keyboard")
+  ;; the last place stays: the page has nothing else to show
+  (with v (first-view (view-list)
+                      (lambda (v)
+                        (let ((w (view->place-url v)))
+                          (and (not (url-none? w)) (not (same-url? w win))
+                               (> (place-url->number w) 0)))))
+    (when (not (url-none? v))
+      (cpp-view-set-current v)
+      (place-close win))))
+
+(tm-define (kill-current-place-and-buffer)
+  (:synopsis "The current place goes, and its buffer if shown nowhere else")
+  (let* ((name (current-buffer-url))
+         (win (current-place))
+         (kill? (not (list-or (map (lambda (v)
+                                     (not (same-url? (view->place-url v) win)))
+                                   (buffer->views name))))))
+    (when (> (places-number) 1)
+      (kill-place win)
+      (when kill? (cpp-buffer-remove name)))))

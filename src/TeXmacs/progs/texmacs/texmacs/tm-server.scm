@@ -350,7 +350,7 @@
   (typeset-failure-forget name)
   (buffer-nesting-update name #f)
   (when (shared-files-in-use?) (shared-file-leave name))
-  (cpp-buffer-close name))
+  (buffer-kill name))
 
 (tm-define (buffers-modified?)
   (list-or (map buffer-modified? (buffer-list))))

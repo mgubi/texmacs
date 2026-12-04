@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1412 routines.
+* 1405 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -1073,19 +1073,22 @@ extern tmscm tmg_tree_import (tmscm, tmscm);
 extern tmscm tmg_tree_inclusion (tmscm);
 extern tmscm tmg_tree_export (tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_load_style (tmscm);
-extern tmscm tmg_buffer_focus (tmscm);
-extern tmscm tmg_buffer_focus_dot (tmscm);
 extern tmscm tmg_buffer_2views (tmscm);
 extern tmscm tmg_current_view_url ();
 extern tmscm tmg_window_2view (tmscm);
 extern tmscm tmg_view_2buffer (tmscm);
 extern tmscm tmg_view_2window_url (tmscm);
 extern tmscm tmg_view_new (tmscm);
-extern tmscm tmg_view_passive (tmscm);
-extern tmscm tmg_view_recent (tmscm);
-extern tmscm tmg_view_delete (tmscm);
-extern tmscm tmg_window_set_view (tmscm, tmscm, tmscm);
-extern tmscm tmg_switch_to_buffer (tmscm);
+extern tmscm tmg_cpp_view_delete (tmscm);
+extern tmscm tmg_cpp_view_attach (tmscm, tmscm);
+extern tmscm tmg_cpp_view_detach (tmscm);
+extern tmscm tmg_cpp_view_set_current (tmscm);
+extern tmscm tmg_cpp_view_take_focus (tmscm);
+extern tmscm tmg_cpp_view_copy_cursor (tmscm, tmscm);
+extern tmscm tmg_cpp_place_new ();
+extern tmscm tmg_cpp_place_apply_zoom (tmscm);
+extern tmscm tmg_cpp_buffer_insist (tmscm);
+extern tmscm tmg_cpp_buffer_remove (tmscm);
 extern tmscm tmg_set_drd (tmscm);
 extern tmscm tmg_window_list ();
 extern tmscm tmg_windows_number ();
@@ -1093,17 +1096,7 @@ extern tmscm tmg_current_window ();
 extern tmscm tmg_buffer_2windows (tmscm);
 extern tmscm tmg_window_to_buffer (tmscm);
 extern tmscm tmg_window_2file (tmscm);
-extern tmscm tmg_window_set_buffer (tmscm, tmscm);
-extern tmscm tmg_window_focus (tmscm);
 extern tmscm tmg_switch_to_window (tmscm);
-extern tmscm tmg_new_buffer ();
-extern tmscm tmg_open_buffer_in_window (tmscm, tmscm, tmscm);
-extern tmscm tmg_open_window ();
-extern tmscm tmg_open_window_geometry (tmscm);
-extern tmscm tmg_clone_window ();
-extern tmscm tmg_cpp_buffer_close (tmscm);
-extern tmscm tmg_kill_window (tmscm);
-extern tmscm tmg_kill_current_window_and_buffer ();
 extern tmscm tmg_project_attach (tmscm);
 extern tmscm tmg_project_detach ();
 extern tmscm tmg_project_attachedP ();
@@ -2589,19 +2582,22 @@ TMG_GUARDED_2 ("tree-import", tmg_tree_import)
 TMG_GUARDED_1 ("tree-inclusion", tmg_tree_inclusion)
 TMG_GUARDED_3 ("tree-export", tmg_tree_export)
 TMG_GUARDED_1 ("tree-load-style", tmg_tree_load_style)
-TMG_GUARDED_1 ("buffer-focus", tmg_buffer_focus)
-TMG_GUARDED_1 ("buffer-focus*", tmg_buffer_focus_dot)
 TMG_GUARDED_1 ("buffer->views", tmg_buffer_2views)
 TMG_GUARDED_0 ("current-view-url", tmg_current_view_url)
 TMG_GUARDED_1 ("window->view", tmg_window_2view)
 TMG_GUARDED_1 ("view->buffer", tmg_view_2buffer)
 TMG_GUARDED_1 ("view->window-url", tmg_view_2window_url)
 TMG_GUARDED_1 ("view-new", tmg_view_new)
-TMG_GUARDED_1 ("view-passive", tmg_view_passive)
-TMG_GUARDED_1 ("view-recent", tmg_view_recent)
-TMG_GUARDED_1 ("view-delete", tmg_view_delete)
-TMG_GUARDED_3 ("window-set-view", tmg_window_set_view)
-TMG_GUARDED_1 ("switch-to-buffer", tmg_switch_to_buffer)
+TMG_GUARDED_1 ("cpp-view-delete", tmg_cpp_view_delete)
+TMG_GUARDED_2 ("cpp-view-attach", tmg_cpp_view_attach)
+TMG_GUARDED_1 ("cpp-view-detach", tmg_cpp_view_detach)
+TMG_GUARDED_1 ("cpp-view-set-current", tmg_cpp_view_set_current)
+TMG_GUARDED_1 ("cpp-view-take-focus", tmg_cpp_view_take_focus)
+TMG_GUARDED_2 ("cpp-view-copy-cursor", tmg_cpp_view_copy_cursor)
+TMG_GUARDED_0 ("cpp-place-new", tmg_cpp_place_new)
+TMG_GUARDED_1 ("cpp-place-apply-zoom", tmg_cpp_place_apply_zoom)
+TMG_GUARDED_1 ("cpp-buffer-insist", tmg_cpp_buffer_insist)
+TMG_GUARDED_1 ("cpp-buffer-remove", tmg_cpp_buffer_remove)
 TMG_GUARDED_1 ("set-drd", tmg_set_drd)
 TMG_GUARDED_0 ("window-list", tmg_window_list)
 TMG_GUARDED_0 ("windows-number", tmg_windows_number)
@@ -2609,17 +2605,7 @@ TMG_GUARDED_0 ("current-window", tmg_current_window)
 TMG_GUARDED_1 ("buffer->windows", tmg_buffer_2windows)
 TMG_GUARDED_1 ("window-to-buffer", tmg_window_to_buffer)
 TMG_GUARDED_1 ("window->file", tmg_window_2file)
-TMG_GUARDED_2 ("window-set-buffer", tmg_window_set_buffer)
-TMG_GUARDED_1 ("window-focus", tmg_window_focus)
 TMG_GUARDED_1 ("switch-to-window", tmg_switch_to_window)
-TMG_GUARDED_0 ("new-buffer", tmg_new_buffer)
-TMG_GUARDED_3 ("open-buffer-in-window", tmg_open_buffer_in_window)
-TMG_GUARDED_0 ("open-window", tmg_open_window)
-TMG_GUARDED_1 ("open-window-geometry", tmg_open_window_geometry)
-TMG_GUARDED_0 ("clone-window", tmg_clone_window)
-TMG_GUARDED_1 ("cpp-buffer-close", tmg_cpp_buffer_close)
-TMG_GUARDED_1 ("kill-window", tmg_kill_window)
-TMG_GUARDED_0 ("kill-current-window-and-buffer", tmg_kill_current_window_and_buffer)
 TMG_GUARDED_1 ("project-attach", tmg_project_attach)
 TMG_GUARDED_0 ("project-detach", tmg_project_detach)
 TMG_GUARDED_0 ("project-attached?", tmg_project_attachedP)
@@ -4118,19 +4104,22 @@ static const tmg_entry tmg_entries[]= {
   { "tree-inclusion", 1, (void*) tmgc_tmg_tree_inclusion },
   { "tree-export", 3, (void*) tmgc_tmg_tree_export },
   { "tree-load-style", 1, (void*) tmgc_tmg_tree_load_style },
-  { "buffer-focus", 1, (void*) tmgc_tmg_buffer_focus },
-  { "buffer-focus*", 1, (void*) tmgc_tmg_buffer_focus_dot },
   { "buffer->views", 1, (void*) tmgc_tmg_buffer_2views },
   { "current-view-url", 0, (void*) tmgc_tmg_current_view_url },
   { "window->view", 1, (void*) tmgc_tmg_window_2view },
   { "view->buffer", 1, (void*) tmgc_tmg_view_2buffer },
   { "view->window-url", 1, (void*) tmgc_tmg_view_2window_url },
   { "view-new", 1, (void*) tmgc_tmg_view_new },
-  { "view-passive", 1, (void*) tmgc_tmg_view_passive },
-  { "view-recent", 1, (void*) tmgc_tmg_view_recent },
-  { "view-delete", 1, (void*) tmgc_tmg_view_delete },
-  { "window-set-view", 3, (void*) tmgc_tmg_window_set_view },
-  { "switch-to-buffer", 1, (void*) tmgc_tmg_switch_to_buffer },
+  { "cpp-view-delete", 1, (void*) tmgc_tmg_cpp_view_delete },
+  { "cpp-view-attach", 2, (void*) tmgc_tmg_cpp_view_attach },
+  { "cpp-view-detach", 1, (void*) tmgc_tmg_cpp_view_detach },
+  { "cpp-view-set-current", 1, (void*) tmgc_tmg_cpp_view_set_current },
+  { "cpp-view-take-focus", 1, (void*) tmgc_tmg_cpp_view_take_focus },
+  { "cpp-view-copy-cursor", 2, (void*) tmgc_tmg_cpp_view_copy_cursor },
+  { "cpp-place-new", 0, (void*) tmgc_tmg_cpp_place_new },
+  { "cpp-place-apply-zoom", 1, (void*) tmgc_tmg_cpp_place_apply_zoom },
+  { "cpp-buffer-insist", 1, (void*) tmgc_tmg_cpp_buffer_insist },
+  { "cpp-buffer-remove", 1, (void*) tmgc_tmg_cpp_buffer_remove },
   { "set-drd", 1, (void*) tmgc_tmg_set_drd },
   { "window-list", 0, (void*) tmgc_tmg_window_list },
   { "windows-number", 0, (void*) tmgc_tmg_windows_number },
@@ -4138,17 +4127,7 @@ static const tmg_entry tmg_entries[]= {
   { "buffer->windows", 1, (void*) tmgc_tmg_buffer_2windows },
   { "window-to-buffer", 1, (void*) tmgc_tmg_window_to_buffer },
   { "window->file", 1, (void*) tmgc_tmg_window_2file },
-  { "window-set-buffer", 2, (void*) tmgc_tmg_window_set_buffer },
-  { "window-focus", 1, (void*) tmgc_tmg_window_focus },
   { "switch-to-window", 1, (void*) tmgc_tmg_switch_to_window },
-  { "new-buffer", 0, (void*) tmgc_tmg_new_buffer },
-  { "open-buffer-in-window", 3, (void*) tmgc_tmg_open_buffer_in_window },
-  { "open-window", 0, (void*) tmgc_tmg_open_window },
-  { "open-window-geometry", 1, (void*) tmgc_tmg_open_window_geometry },
-  { "clone-window", 0, (void*) tmgc_tmg_clone_window },
-  { "cpp-buffer-close", 1, (void*) tmgc_tmg_cpp_buffer_close },
-  { "kill-window", 1, (void*) tmgc_tmg_kill_window },
-  { "kill-current-window-and-buffer", 0, (void*) tmgc_tmg_kill_current_window_and_buffer },
   { "project-attach", 1, (void*) tmgc_tmg_project_attach },
   { "project-detach", 0, (void*) tmgc_tmg_project_detach },
   { "project-attached?", 0, (void*) tmgc_tmg_project_attachedP },

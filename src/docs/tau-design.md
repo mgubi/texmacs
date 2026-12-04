@@ -2126,6 +2126,20 @@ closed at two places, a place killed, a rename, a project, a view deleted,
 a buffer opened at a new place and a place killed with its buffer, gives
 the same before and after.
 
+K2: the rules about the views and the places. Which view of a buffer a
+place shows (`view-passive`, `view-recent`), what a place shows when its
+view goes and which view is current after it (`view-delete`), showing a
+buffer or a view at a place (`switch-to-buffer`, with the zoom of the place,
+`place-set-view`, `place-set-buffer`), the focus (`place-focus`,
+`buffer-focus`, `buffer-focus*`), new and cloned places, the buffer killed
+(`buffer-kill`: the places which showed it show another buffer) and the
+places killed. The C++ keeps the primitives which do what is decided
+(`cpp-view-attach`, `cpp-view-detach`, `cpp-view-delete`,
+`cpp-view-set-current`, `cpp-view-take-focus`...), making a view with its
+editor and the init files of the buffers (`view-new`), and the C++ callers
+(`get_passive_view`, `delete_view`, `kill_buffer`...) ask Scheme. The same
+probe gives the same before and after.
+
 The view of a field of a dialog (`texmacs-input`) is closed when its
 widget goes, which Scheme keeps: the collector of S7 may let it go in the
 middle of a collection, where nothing may call Scheme, and closing the
@@ -2161,7 +2175,7 @@ and the shell:
   the editor.
 - K: the registry of the buffers, views and places: the objects in C++,
   what is kept about them and the rules in Scheme (K1: the places and the
-  history of the views).
+  history of the views; K2: the rules about views and places).
 
 ## Order of the work
 

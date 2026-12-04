@@ -656,7 +656,7 @@ public:
   friend void   set_current_drd (url name);
   friend drd_info use_current_drd ();
   friend void   focus_on_editor (editor ed);
-  friend void   delete_view (url u);
+  friend void   destroy_view (url u);
 };
 
 template<> void tm_delete<editor_rep> (editor_rep* ptr);

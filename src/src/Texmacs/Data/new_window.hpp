@@ -20,15 +20,14 @@ int  get_nr_windows ();
 bool has_current_window ();
 url  get_current_window ();
 url  window_to_buffer (url win);
-void window_set_buffer (url win, url name);
 void window_focus (url win);
 void switch_to_window (url win);
 
-url  create_buffer ();
 url  open_window (tree geom= "");
 void clone_window ();
 void kill_buffer (url name);
-void kill_window (url name);
-void kill_current_window_and_buffer ();
+int  new_pane ();
+void apply_place_zoom (int place);
+bool buffer_insist (url name);
 
 #endif // defined NEW_WINDOW_H

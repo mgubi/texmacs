@@ -96,6 +96,18 @@ set_place_zoom (int place, double zoom) {
   call ("place-set-zoom", object (place), object (zoom));
 }
 
+int
+new_pane () {
+  return new_place (false);
+}
+
+// the zoom of the window becomes that of the place (switch-to-buffer)
+void
+apply_place_zoom (int place) {
+  if (place != 0)
+    get_server () -> set_window_zoom_factor (get_place_zoom (place) / retina_zoom);
+}
+
 /******************************************************************************
 * The places as Scheme knows them
 ******************************************************************************/
@@ -144,18 +156,8 @@ window_to_view (url win) {
 }
 
 void
-window_set_buffer (url win, url name) {
-  url old= window_to_view (win);
-  if (is_none (old) || view_to_buffer (old) == name) return;
-  window_set_view (win, get_passive_view (name), false);
-}
-
-void
 window_focus (url win) {
-  if (win == get_current_window ()) return;
-  url old= window_to_view (win);
-  if (is_none (old)) return;
-  set_current_view (old);
+  call ("place-focus", object (win));
 }
 
 void
@@ -187,113 +189,26 @@ create_buffer (url name, tree doc) {
   set_buffer_tree (name, doc);
 }
 
-void
-new_buffer_in_this_window (url name, tree doc) {
-  if (is_nil (concrete_buffer (name)))
-    create_buffer (name, doc);
-  switch_to_buffer (name);
-}
-
-url
-new_buffer_in_new_window (url name, tree doc, tree geom) {
-  // a new place: the core makes it at once, so that the commands which
-  // follow find the buffer there, and the page shows it as it wants
-  (void) geom;
-  if (is_nil (concrete_buffer (name)))
-    create_buffer (name, doc);
-  url win= place_url (new_place ());
-  window_set_view (win, get_passive_view (name), true);
-  return win;
+bool
+buffer_insist (url name) {
+  return !is_nil (concrete_buffer_insist (name));
 }
 
 /******************************************************************************
-* Exported routines
+* The rules, in Scheme (kernel/texmacs/tm-registry.scm)
 ******************************************************************************/
 
 url
-create_buffer () {
-  url name= make_new_buffer ();
-  switch_to_buffer (name);
-  return name;
-}
-
-url
 open_window (tree geom) {
-  url name= make_new_buffer ();
-  return new_buffer_in_new_window (name, tree (DOCUMENT), geom);
+  return as_url (call ("open-place-geometry", object (geom)));
 }
 
 void
 clone_window () {
-  // a second place on the current buffer, at the cursor and zoom of this one
-  tm_view old_vw= concrete_view (get_current_view_safe ());
-  int old_place= current_place ();
-  int place= new_place ();
-  url win= place_url (place);
-  if (old_place != 0) set_place_zoom (place, get_place_zoom (old_place));
-  url u= get_passive_view (get_current_buffer ());
-  window_set_view (win, u, true);
-  tm_view new_vw= concrete_view (u);
-  if (old_vw == NULL || new_vw == NULL) return;
-  new_vw->ed->go_to (old_vw->ed->the_path ());
+  call ("clone-place");
 }
 
 void
 kill_buffer (url name) {
-  array<url> vs= buffer_to_views (name);
-  for (int i=0; i<N(vs); i++)
-    // (a view in no window, as the view of an embedded widget, needs no
-    // other view: one made for it would never be shown nor deleted, #775;
-    // in Tau such a view has a place of its own, of a negative number,
-    // which goes with the widget: it is not given another buffer either)
-    if (!is_none (vs[i]) && !is_none (view_to_window (vs[i])) &&
-        url_place (view_to_window (vs[i])) > 0) {
-      url prev= get_recent_view (name, false, true, false, true);
-      if (is_none (prev)) {
-        prev= get_recent_view (name, false, true, false, false);
-        if (is_none (prev)) continue;
-        prev= get_new_view (view_to_buffer (prev));
-      }
-      window_set_view (view_to_window (vs[i]), prev, false);
-    }
-  remove_buffer (name);
-}
-
-static void
-delete_window (url win) {
-  int place= url_place (win);
-  if (place == 0) return;
-  // (the view is kept: at least one is needed for buffer_modified)
-  tm_view vw= place_view (place);
-  if (vw != NULL) detach_view (abstract_view (vw));
-  delete_place (place);
-}
-
-void
-kill_window (url wname) {
-  // the place is given up; another one takes the keyboard. The last place
-  // stays: the page has nothing else to show
-  array<url> vs= get_all_views ();
-  for (int i=0; i<N(vs); i++) {
-    url win= view_to_window (vs[i]);
-    if (!is_none (win) && win != wname && url_place (win) > 0) {
-      set_current_view (vs[i]);
-      delete_window (wname);
-      return;
-    }
-  }
-}
-
-void
-kill_current_window_and_buffer () {
-  url name= get_current_buffer ();
-  array<url> vs= buffer_to_views (get_current_buffer ());
-  url win= get_current_window ();
-  bool kill= true;
-  for (int i=0; i<N(vs); i++)
-    if (view_to_window (vs[i]) != win)
-      kill= false;
-  if (get_nr_windows () <= 1) return;
-  kill_window (win);
-  if (kill) remove_buffer (name);
+  call ("buffer-kill", object (name));
 }

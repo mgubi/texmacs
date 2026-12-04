@@ -12222,32 +12222,6 @@ tmg_tree_load_style (tmscm arg1) {
 }
 
 tmscm
-tmg_buffer_focus (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "buffer-focus");
-
-  url in1= tmscm_to_url (arg1);
-
-  // TMSCM_DEFER_INTS;
-  bool out= focus_on_buffer (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return bool_to_tmscm (out);
-}
-
-tmscm
-tmg_buffer_focus_dot (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "buffer-focus*");
-
-  url in1= tmscm_to_url (arg1);
-
-  // TMSCM_DEFER_INTS;
-  bool out= var_focus_on_buffer (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return bool_to_tmscm (out);
-}
-
-tmscm
 tmg_buffer_2views (tmscm arg1) {
   TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "buffer->views");
 
@@ -12322,69 +12296,130 @@ tmg_view_new (tmscm arg1) {
 }
 
 tmscm
-tmg_view_passive (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "view-passive");
+tmg_cpp_view_delete (tmscm arg1) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-view-delete");
 
   url in1= tmscm_to_url (arg1);
 
   // TMSCM_DEFER_INTS;
-  url out= get_passive_view (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return url_to_tmscm (out);
-}
-
-tmscm
-tmg_view_recent (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "view-recent");
-
-  url in1= tmscm_to_url (arg1);
-
-  // TMSCM_DEFER_INTS;
-  url out= get_recent_view (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return url_to_tmscm (out);
-}
-
-tmscm
-tmg_view_delete (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "view-delete");
-
-  url in1= tmscm_to_url (arg1);
-
-  // TMSCM_DEFER_INTS;
-  delete_view (in1);
+  destroy_view (in1);
   // TMSCM_ALLOW_INTS;
 
   return TMSCM_UNSPECIFIED;
 }
 
 tmscm
-tmg_place_set_view (tmscm arg1, tmscm arg2, tmscm arg3) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "place-set-view");
-  TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "place-set-view");
-  TMSCM_ASSERT_BOOL (arg3, TMSCM_ARG3, "place-set-view");
+tmg_cpp_view_attach (tmscm arg1, tmscm arg2) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-view-attach");
+  TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "cpp-view-attach");
 
   url in1= tmscm_to_url (arg1);
   url in2= tmscm_to_url (arg2);
-  bool in3= tmscm_to_bool (arg3);
 
   // TMSCM_DEFER_INTS;
-  window_set_view (in1, in2, in3);
+  attach_view (in1, in2);
   // TMSCM_ALLOW_INTS;
 
   return TMSCM_UNSPECIFIED;
 }
 
 tmscm
-tmg_switch_to_buffer (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "switch-to-buffer");
+tmg_cpp_view_detach (tmscm arg1) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-view-detach");
 
   url in1= tmscm_to_url (arg1);
 
   // TMSCM_DEFER_INTS;
-  switch_to_buffer (in1);
+  detach_view (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
+tmg_cpp_view_set_current (tmscm arg1) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-view-set-current");
+
+  url in1= tmscm_to_url (arg1);
+
+  // TMSCM_DEFER_INTS;
+  set_current_view (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
+tmg_cpp_view_take_focus (tmscm arg1) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-view-take-focus");
+
+  url in1= tmscm_to_url (arg1);
+
+  // TMSCM_DEFER_INTS;
+  take_view_focus (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
+tmg_cpp_view_copy_cursor (tmscm arg1, tmscm arg2) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-view-copy-cursor");
+  TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "cpp-view-copy-cursor");
+
+  url in1= tmscm_to_url (arg1);
+  url in2= tmscm_to_url (arg2);
+
+  // TMSCM_DEFER_INTS;
+  copy_view_cursor (in1, in2);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
+tmg_cpp_place_new () {
+  // TMSCM_DEFER_INTS;
+  int out= new_pane ();
+  // TMSCM_ALLOW_INTS;
+
+  return int_to_tmscm (out);
+}
+
+tmscm
+tmg_cpp_place_apply_zoom (tmscm arg1) {
+  TMSCM_ASSERT_INT (arg1, TMSCM_ARG1, "cpp-place-apply-zoom");
+
+  int in1= tmscm_to_int (arg1);
+
+  // TMSCM_DEFER_INTS;
+  apply_place_zoom (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
+tmg_cpp_buffer_insist (tmscm arg1) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-buffer-insist");
+
+  url in1= tmscm_to_url (arg1);
+
+  // TMSCM_DEFER_INTS;
+  bool out= buffer_insist (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
+tmg_cpp_buffer_remove (tmscm arg1) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-buffer-remove");
+
+  url in1= tmscm_to_url (arg1);
+
+  // TMSCM_DEFER_INTS;
+  remove_buffer (in1);
   // TMSCM_ALLOW_INTS;
 
   return TMSCM_UNSPECIFIED;
@@ -12439,34 +12474,6 @@ tmg_place_to_buffer (tmscm arg1) {
 }
 
 tmscm
-tmg_place_set_buffer (tmscm arg1, tmscm arg2) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "place-set-buffer");
-  TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "place-set-buffer");
-
-  url in1= tmscm_to_url (arg1);
-  url in2= tmscm_to_url (arg2);
-
-  // TMSCM_DEFER_INTS;
-  window_set_buffer (in1, in2);
-  // TMSCM_ALLOW_INTS;
-
-  return TMSCM_UNSPECIFIED;
-}
-
-tmscm
-tmg_place_focus (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "place-focus");
-
-  url in1= tmscm_to_url (arg1);
-
-  // TMSCM_DEFER_INTS;
-  window_focus (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return TMSCM_UNSPECIFIED;
-}
-
-tmscm
 tmg_switch_to_place (tmscm arg1) {
   TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "switch-to-place");
 
@@ -12474,98 +12481,6 @@ tmg_switch_to_place (tmscm arg1) {
 
   // TMSCM_DEFER_INTS;
   switch_to_window (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return TMSCM_UNSPECIFIED;
-}
-
-tmscm
-tmg_new_buffer () {
-  // TMSCM_DEFER_INTS;
-  url out= create_buffer ();
-  // TMSCM_ALLOW_INTS;
-
-  return url_to_tmscm (out);
-}
-
-tmscm
-tmg_open_buffer_in_place (tmscm arg1, tmscm arg2, tmscm arg3) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "open-buffer-in-place");
-  TMSCM_ASSERT_CONTENT (arg2, TMSCM_ARG2, "open-buffer-in-place");
-  TMSCM_ASSERT_CONTENT (arg3, TMSCM_ARG3, "open-buffer-in-place");
-
-  url in1= tmscm_to_url (arg1);
-  content in2= tmscm_to_content (arg2);
-  content in3= tmscm_to_content (arg3);
-
-  // TMSCM_DEFER_INTS;
-  url out= new_buffer_in_new_window (in1, in2, in3);
-  // TMSCM_ALLOW_INTS;
-
-  return url_to_tmscm (out);
-}
-
-tmscm
-tmg_open_place () {
-  // TMSCM_DEFER_INTS;
-  url out= open_window ();
-  // TMSCM_ALLOW_INTS;
-
-  return url_to_tmscm (out);
-}
-
-tmscm
-tmg_open_place_geometry (tmscm arg1) {
-  TMSCM_ASSERT_CONTENT (arg1, TMSCM_ARG1, "open-place-geometry");
-
-  content in1= tmscm_to_content (arg1);
-
-  // TMSCM_DEFER_INTS;
-  url out= open_window (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return url_to_tmscm (out);
-}
-
-tmscm
-tmg_clone_place () {
-  // TMSCM_DEFER_INTS;
-  clone_window ();
-  // TMSCM_ALLOW_INTS;
-
-  return TMSCM_UNSPECIFIED;
-}
-
-tmscm
-tmg_cpp_buffer_close (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "cpp-buffer-close");
-
-  url in1= tmscm_to_url (arg1);
-
-  // TMSCM_DEFER_INTS;
-  kill_buffer (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return TMSCM_UNSPECIFIED;
-}
-
-tmscm
-tmg_kill_place (tmscm arg1) {
-  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "kill-place");
-
-  url in1= tmscm_to_url (arg1);
-
-  // TMSCM_DEFER_INTS;
-  kill_window (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return TMSCM_UNSPECIFIED;
-}
-
-tmscm
-tmg_kill_current_place_and_buffer () {
-  // TMSCM_DEFER_INTS;
-  kill_current_window_and_buffer ();
   // TMSCM_ALLOW_INTS;
 
   return TMSCM_UNSPECIFIED;
@@ -14121,34 +14036,27 @@ initialize_glue_basic () {
   tmscm_install_procedure ("tree-inclusion",  tmg_tree_inclusion, 1, 0, 0);
   tmscm_install_procedure ("tree-export",  tmg_tree_export, 3, 0, 0);
   tmscm_install_procedure ("tree-load-style",  tmg_tree_load_style, 1, 0, 0);
-  tmscm_install_procedure ("buffer-focus",  tmg_buffer_focus, 1, 0, 0);
-  tmscm_install_procedure ("buffer-focus*",  tmg_buffer_focus_dot, 1, 0, 0);
   tmscm_install_procedure ("buffer->views",  tmg_buffer_2views, 1, 0, 0);
   tmscm_install_procedure ("current-view-url",  tmg_current_view_url, 0, 0, 0);
   tmscm_install_procedure ("place->view",  tmg_place_2view, 1, 0, 0);
   tmscm_install_procedure ("view->buffer",  tmg_view_2buffer, 1, 0, 0);
   tmscm_install_procedure ("view->place-url",  tmg_view_2place_url, 1, 0, 0);
   tmscm_install_procedure ("view-new",  tmg_view_new, 1, 0, 0);
-  tmscm_install_procedure ("view-passive",  tmg_view_passive, 1, 0, 0);
-  tmscm_install_procedure ("view-recent",  tmg_view_recent, 1, 0, 0);
-  tmscm_install_procedure ("view-delete",  tmg_view_delete, 1, 0, 0);
-  tmscm_install_procedure ("place-set-view",  tmg_place_set_view, 3, 0, 0);
-  tmscm_install_procedure ("switch-to-buffer",  tmg_switch_to_buffer, 1, 0, 0);
+  tmscm_install_procedure ("cpp-view-delete",  tmg_cpp_view_delete, 1, 0, 0);
+  tmscm_install_procedure ("cpp-view-attach",  tmg_cpp_view_attach, 2, 0, 0);
+  tmscm_install_procedure ("cpp-view-detach",  tmg_cpp_view_detach, 1, 0, 0);
+  tmscm_install_procedure ("cpp-view-set-current",  tmg_cpp_view_set_current, 1, 0, 0);
+  tmscm_install_procedure ("cpp-view-take-focus",  tmg_cpp_view_take_focus, 1, 0, 0);
+  tmscm_install_procedure ("cpp-view-copy-cursor",  tmg_cpp_view_copy_cursor, 2, 0, 0);
+  tmscm_install_procedure ("cpp-place-new",  tmg_cpp_place_new, 0, 0, 0);
+  tmscm_install_procedure ("cpp-place-apply-zoom",  tmg_cpp_place_apply_zoom, 1, 0, 0);
+  tmscm_install_procedure ("cpp-buffer-insist",  tmg_cpp_buffer_insist, 1, 0, 0);
+  tmscm_install_procedure ("cpp-buffer-remove",  tmg_cpp_buffer_remove, 1, 0, 0);
   tmscm_install_procedure ("set-drd",  tmg_set_drd, 1, 0, 0);
   tmscm_install_procedure ("current-place",  tmg_current_place, 0, 0, 0);
   tmscm_install_procedure ("buffer->places",  tmg_buffer_2places, 1, 0, 0);
   tmscm_install_procedure ("place-to-buffer",  tmg_place_to_buffer, 1, 0, 0);
-  tmscm_install_procedure ("place-set-buffer",  tmg_place_set_buffer, 2, 0, 0);
-  tmscm_install_procedure ("place-focus",  tmg_place_focus, 1, 0, 0);
   tmscm_install_procedure ("switch-to-place",  tmg_switch_to_place, 1, 0, 0);
-  tmscm_install_procedure ("new-buffer",  tmg_new_buffer, 0, 0, 0);
-  tmscm_install_procedure ("open-buffer-in-place",  tmg_open_buffer_in_place, 3, 0, 0);
-  tmscm_install_procedure ("open-place",  tmg_open_place, 0, 0, 0);
-  tmscm_install_procedure ("open-place-geometry",  tmg_open_place_geometry, 1, 0, 0);
-  tmscm_install_procedure ("clone-place",  tmg_clone_place, 0, 0, 0);
-  tmscm_install_procedure ("cpp-buffer-close",  tmg_cpp_buffer_close, 1, 0, 0);
-  tmscm_install_procedure ("kill-place",  tmg_kill_place, 1, 0, 0);
-  tmscm_install_procedure ("kill-current-place-and-buffer",  tmg_kill_current_place_and_buffer, 0, 0, 0);
   tmscm_install_procedure ("project-attach",  tmg_project_attach, 1, 0, 0);
   tmscm_install_procedure ("project-detach",  tmg_project_detach, 0, 0, 0);
   tmscm_install_procedure ("project-attached?",  tmg_project_attachedP, 0, 0, 0);

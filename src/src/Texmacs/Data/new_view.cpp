@@ -310,16 +310,8 @@ get_new_view (url name) {
 
 url
 get_passive_view (url name) {
-  // Get a view on a buffer, but not one which is attached to a window
-  // Create a new view if no such view exists
-  tm_buffer buf= concrete_buffer_insist (name);
-  if (is_nil (buf)) return url_none ();
-  array<url> vs= buffer_to_views (name);
-  for (int i=0; i<N(vs); i++) {
-    url win= view_to_window (vs[i]);
-    if (is_none (win)) return vs[i];
-  }
-  return get_new_view (buf->buf->name);
+  // a view on the buffer shown at no place, made if needed
+  return as_url (call ("view-passive", object (name)));
 }
 
 // The font inspector and the font report ask the editor for its typeset
@@ -357,51 +349,27 @@ font_debug_report () {
 
 url
 get_recent_view (url name) {
-  // Get (most) recent view on a buffer, with a preference for
-  // the current buffer or another view attached to a window
-  array<url> vs= buffer_to_views (name);
-  if (N(vs) == 0) return get_new_view (name);
-  url u= get_current_view ();
-  if (view_to_buffer (u) == name) return u;
-  url r= get_recent_view (name, true, false, true, false);
-  if (!is_none (r)) return r;
-  r= get_recent_view (name, true, false, false, false);
-  if (!is_none (r)) return r;
-  return vs[0];
+  // the most recent view on the buffer, the current one or one shown first
+  return as_url (call ("view-recent", object (name)));
 }
 
 /******************************************************************************
 * Destroying a view
 ******************************************************************************/
 
-void detach_view (url u);
-void window_set_view (url win_u, url new_u, bool focus);
+// What takes the place of the view, and the new current view, are decided
+// in Scheme (view-delete, kernel/texmacs/tm-registry.scm); here the view
+// only goes
 
 void
 delete_view (url u) {
+  call ("view-delete", object (u));
+}
+
+void
+destroy_view (url u) {
   tm_view vw= concrete_view (u);
   if (vw == NULL) return;
-  // a place which shows the view, and the current view, must not keep it:
-  // the place shows another view, of the same buffer if possible. The
-  // place of an embedded editor (texmacs-input) goes with its dialog and
-  // is deleted with its buffer: it is left alone
-  bool is_embedded_buffer (url name);
-  if (vw->place != 0 && !is_embedded_buffer (vw->buf->buf->name)) {
-    url name= vw->buf->buf->name;
-    url other= get_recent_view (name, true, false, false, true);
-    for (int k=0; is_none (other) && k<N(vw->buf->vws); k++)
-      if (vw->buf->vws[k] != vw && vw->buf->vws[k]->place == 0)
-        other= abstract_view (vw->buf->vws[k]);
-    if (is_none (other)) other= get_recent_view (name, false, true, false, true);
-    if (is_none (other)) {
-      // a new view of the most recent other buffer, as kill_buffer does
-      url ob= view_to_buffer (get_recent_view (name, false, true, false, false));
-      if (!is_none (ob)) other= get_passive_view (ob);
-    }
-    if (is_none (other)) detach_view (u);
-    else window_set_view (place_url (vw->place), other,
-                          the_view == vw || the_view == NULL);
-  }
   tm_buffer buf= vw->buf;
   int i, j, n= N(buf->vws);
   for (i=0; i<n; i++)
@@ -414,13 +382,7 @@ delete_view (url u) {
       break; // buf->vws is now shorter: do not read past its end
     }
   notify_delete_view (u);
-  if (the_view == vw) {
-    the_view= NULL;
-    url other= get_recent_view (url_none (), false, false, true, false);
-    if (is_none (other))
-      other= get_recent_view (url_none (), false, false, false, false);
-    if (!is_none (other)) set_current_view (other);
-  }
+  if (the_view == vw) the_view= NULL;
   vw->ed->buf= NULL;
   tm_delete (vw);
 }
@@ -477,29 +439,16 @@ detach_view (url u) {
 * Switching views
 ******************************************************************************/
 
+// (the rules: place-set-view and switch-to-buffer, tm-registry.scm)
+
 void
 window_set_view (url win_u, url new_u, bool focus) {
-  int place= url_place (win_u);
-  if (place == 0) return;
-  tm_view new_vw= concrete_view (new_u);
-  if (new_vw == NULL || new_vw->place == place) return;
-  ASSERT (new_vw->place == 0, "view shown at another place");
-  url old_u= window_to_view (win_u);
-  if (!is_none (old_u)) detach_view (old_u);
-  attach_view (win_u, new_u);
-  if (focus || get_current_view () == old_u)
-    set_current_view (new_u);
+  call ("place-set-view", object (win_u), object (new_u), object (focus));
 }
 
 void
 switch_to_buffer (url name) {
-  url u= get_passive_view (name);
-  tm_view vw= concrete_view (u);
-  if (vw == NULL || !has_current_window ()) return;
-  window_set_view (get_current_window (), u, true);
-  // (the zoom factor is the one of the place)
-  if (vw->place != 0)
-    get_server () -> set_window_zoom_factor (get_place_zoom (vw->place) / retina_zoom);
+  call ("switch-to-buffer", object (name));
 }
 
 // the drd of the current view, for what is computed for it; the one which
@@ -547,36 +496,23 @@ focus_on_editor (editor ed) {
   //FAILED ("invalid situation");
 }
 
-bool
-focus_on_buffer (url name) {
-  // Focus on the most recent view on a buffer, preferably active in a window
-  // Return false if no view exists for the buffer
-  if (the_view != NULL && the_view->buf->buf->name == name) return true;
-  url r= get_recent_view (name, true, false, true, false);
-  if (is_none (r)) r= get_recent_view (name, true, false, false, false);
-  if (is_none (r)) {
-    array<url> vws= buffer_to_views (name);
-    if (N(vws) > 0) r= vws[0];
-  }
-  if (is_none (r)) return false;
-  set_current_view (r);
-  return true;
-}
-
-bool
-var_focus_on_buffer (url name) {
-  if (the_view != NULL && the_view->buf->buf->name == name) return true;
-  url r= get_recent_view (name, true, false, true, false);
-  if (is_none (r)) r= get_recent_view (name, true, false, false, false);
-  if (is_none (r)) {
-    array<url> vws= buffer_to_views (name);
-    if (N(vws) > 0) r= vws[0];
-  }
-  if (is_none (r)) return false;
-  the_view->ed->suspend ();
-  set_current_view (r);
-  tm_view new_vw = concrete_view (r);
+// The keyboard goes to the view @u, which becomes the current one (the view
+// is chosen by buffer-focus*, tm-registry.scm)
+void
+take_view_focus (url u) {
+  tm_view new_vw= concrete_view (u);
+  if (new_vw == NULL) return;
+  if (the_view != NULL) the_view->ed->suspend ();
+  set_current_view (u);
   new_vw->ed->resume ();
   send_keyboard_focus (new_vw->cv);
-  return true;
+}
+
+// The view @new_u goes to the cursor of the view @old_u (clone-place)
+void
+copy_view_cursor (url old_u, url new_u) {
+  tm_view old_vw= concrete_view (old_u);
+  tm_view new_vw= concrete_view (new_u);
+  if (old_vw == NULL || new_vw == NULL) return;
+  new_vw->ed->go_to (old_vw->ed->the_path ());
 }
