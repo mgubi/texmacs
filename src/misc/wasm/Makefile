@@ -390,6 +390,29 @@ PACKAGE_EXTRA := $(GCPP_DATA):boot/guile_cpp
 NODE_DEPS     := guile-cpp-data
 endif
 
+# with Chez, the Scheme code is compiled ahead of time, as on the desktop
+# (docs/chez/01-build.md), by the program for node itself: the heap images
+# of Chez in TeXmacs/boot, then the modules of TeXmacs/progs compiled to
+# wasm32 (-compile-modules: those which changed), then the boot image
+# texmacs.boot, by the command line Scheme of the wasm32 kernel of CHEZ
+# (its wasm/build-kernel.sh), which make-boot.scm needs
+ifeq ($(SCHEME),chez)
+NODE_DEPS     := chez-modules
+endif
+CHEZ_HOME := $(CURDIR)/chez-compile-home
+CHEZ_SCHEME ?= $(CHEZ)/bin/wasm32/scheme
+
+chez-modules: $(OUT)/node/texmacs.js $(TM)/TeXmacs/SVNREV plugins-sync
+	@mkdir -p $(TM)/TeXmacs/boot $(CHEZ_HOME)
+	cp $(CHEZ_BOOT)/petite.boot $(CHEZ_BOOT)/scheme.boot $(TM)/TeXmacs/boot/
+	cd $(TM) && HOME=$(CHEZ_HOME) TEXMACS_HOME_PATH=$(CHEZ_HOME) \
+	  TEXMACS_PATH=$(TM)/TeXmacs TEXMACS_BOOT_PATH=$(TM)/TeXmacs/boot \
+	  $(NODE) $(CURDIR)/$(OUT)/node/texmacs.js -headless -compile-modules \
+	  > $(CHEZ_HOME)/compile.log 2>&1 || { tail -30 $(CHEZ_HOME)/compile.log; exit 1; }
+	@grep -A3 'Built target' $(CHEZ_HOME)/compile.log || true
+	cd $(TM) && $(CHEZ_SCHEME) --script src/Scheme/Chez/make-boot.scm \
+	  TeXmacs/boot/ TeXmacs/boot/texmacs.boot
+
 guile-cpp-data: FORCE
 	@mkdir -p $(TM)/TeXmacs/boot/guile_cpp
 	@for d in ice-9 oop srfi; do \
@@ -547,4 +570,4 @@ $(OBJECTS): $(FLAGS_FILE)
 clean:
 	rm -rf $(OBJ) $(OUT)
 
-.PHONY: all web node clean licenses tikzjax asymptote python r artwork plugins-sync femtolisp-cache guile-cpp-data
+.PHONY: all web node clean licenses tikzjax asymptote python r artwork plugins-sync femtolisp-cache guile-cpp-data chez-modules
