@@ -1,5 +1,19 @@
 # Separating the editor from the GUI
 
+**Done in Tau** (branch `wip_tau`, December 2026; `docs/tau-design.md`,
+stages E, F and G). The editor has its own part of the buffer
+(`Edit/editor_buffer.hpp`), reaches the window layer only through its
+host (`Edit/editor_host.hpp`, no more `SERVER` nor `get_server ()` in
+`Edit/`), and is not a widget: it implements `canvas_client_rep`
+(`Edit/canvas.hpp`), and the widget of a view implements
+`canvas_host_rep` (`canvas_widget_rep`, `Graphics/Gui/canvas_widget.hpp`),
+which takes the scrolling.
+`editor.hpp` includes no GUI header. Tau has one front end, so the
+branches for the other GUIs were removed rather than put behind the
+interfaces; the build checks that `Edit/` includes nothing above it
+(`misc/tau/layers.txt`), except `scheme.hpp` (stage J). What follows is
+the design as it was written, before that work.
+
 A design for future work, not implemented. It says how far the editor
 (`Edit/`) depends on the GUI and on the window layer (`Texmacs/`), and how
 to cut those dependencies in stages. Draft headers for the proposed
