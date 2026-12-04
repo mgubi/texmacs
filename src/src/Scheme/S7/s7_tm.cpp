@@ -146,11 +146,18 @@ struct arg_list { int  n; tmscm* a; };
 
 static tmscm
 TeXmacs_call_scm (arg_list *args) {
-  int i;
-  tmscm l= s7_nil (tm_s7);
-  for (i=args->n; i>=1; i--)
-    l= s7_cons (tm_s7, args->a[i], l);
-  return s7_call (tm_s7, catch_call, s7_list (tm_s7, 2, args->a[0], l));
+  // the list of the arguments is built without a collection: a cons may
+  // collect, and the list being built, which only this function knows, would
+  // lose its cells (s7_tm.hpp, tmscm_builder); the call itself may collect
+  tmscm call_args;
+  {
+    tmscm_builder building;
+    tmscm l= s7_nil (tm_s7);
+    for (int i=args->n; i>=1; i--)
+      l= s7_cons (tm_s7, args->a[i], l);
+    call_args= s7_list (tm_s7, 2, args->a[0], l);
+  }
+  return s7_call (tm_s7, catch_call, call_args);
 }
 
 tmscm
