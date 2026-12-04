@@ -2081,6 +2081,19 @@ described and shown, after loading documents, going into math and tables,
 switching documents and showing or hiding bars) are the same before and
 after.
 
+**The names in Scheme (stage H4).** The registry of the buffers
+(`new_buffer.cpp`) keeps the buffers; which name a new buffer gets
+(`new-buffer-name`, the first free `no_name_N.tm`) and which title a
+buffer shows (`buffer-propose-title`: "No name [N]", the name of its file,
+the title given by its file system for `tmfs`, with " (2)", " (3)"... when
+another buffer has it) are said by `kernel/texmacs/tm-names.scm`. A window
+of the core is a place, a number, and has no name to choose. The dialogs
+of the old interface (a window of fields, which the core never opens: the
+files are chosen and the questions asked in the page) are gone from
+`tm_dialogue.cpp`, with `dialogue-end`. The names and titles of new,
+closed, loaded, renamed and reloaded buffers, two of them on files of the
+same name, are the same before and after.
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.

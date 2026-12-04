@@ -1031,7 +1031,6 @@
 "set-place-zoom-factor"
 "get-place-zoom-factor"
 "shell"
-"dialogue-end"
 "cpp-choose-file"
 "tm-interactive"
 "cpp-style-clear-cache"

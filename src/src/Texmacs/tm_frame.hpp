@@ -20,8 +20,6 @@ protected:
   bool full_screen_edit;   // full screen edit mode
   bool saved_header;       // header visibility before full screen mode
   bool saved_footer;       // footer visibility before full screen mode
-  widget dialogue_win;     // dialogue window
-  widget dialogue_wid;     // dialogue widget
 
 public:
   tm_frame_rep ();
@@ -73,9 +71,6 @@ public:
   void set_right_footer (string s);
   void set_message (tree left, tree right, bool temp= false);
   void recall_message ();
-  void dialogue_start (string name, widget wid);
-  void dialogue_inquire (int i, string& arg);
-  void dialogue_end ();
   void choose_file (object fun, string title, string type,
 		    string prompt, url name);
   void interactive (object fun, scheme_tree p);

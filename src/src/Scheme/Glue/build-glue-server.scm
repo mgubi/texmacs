@@ -44,7 +44,6 @@
   (get-place-zoom-factor get_window_zoom_factor (double))
 
   (shell shell (void string))
-  (dialogue-end dialogue_end (void))
   (cpp-choose-file choose_file (void object string string string url))
   (tm-interactive interactive (void object scheme_tree))
   

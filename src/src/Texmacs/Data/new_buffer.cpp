@@ -177,15 +177,10 @@ rename_buffer (url name, url new_name) {
 
 url
 make_new_buffer () {
-  int i=1;
-  while (true) {
-    url name= url_scratch ("no_name_", ".tm", i);
-    if (is_nil (concrete_buffer (name))) {
-      set_buffer_tree (name, tree (DOCUMENT));
-      return name;
-    }
-    else i++;
-  }
+  // (the name: kernel/texmacs/tm-names.scm)
+  url name= as_url (call ("new-buffer-name"));
+  set_buffer_tree (name, tree (DOCUMENT));
+  return name;
 }
 
 bool
@@ -199,31 +194,9 @@ buffer_has_name (url name) {
 
 string
 propose_title (string old_title, url u, tree doc) {
-  string name= as_string (tail (u));
-  if (starts (name, "no_name_") && ends (name, ".tm")) {
-    string no_name= translate ("No name");
-    for (int i=0; i<N(no_name); i++)
-      if (((unsigned char) (no_name[i])) >= (unsigned char) 128)
-        { no_name= "No name"; break; }
-    name= no_name * " [" * name (8, N(name) - 3) * "]";
-  }
-  if ((name == "") || (name == "."))
-    name= as_string (tail (u * url_parent ()));
-  if ((name == "") || (name == "."))
-    name= as_string (u);
-  if (is_rooted_tmfs (u))
-    name= as_string (call ("tmfs-title", as_string (u), object (doc)));
-
-  int i, j;
-  for (j=1; true; j++) {
-    bool flag= true;
-    string ret (name);
-    if (j>1) ret= name * " (" * as_string (j) * ")";
-    if (ret == old_title) return ret;
-    for (i=0; i<N(bufs); i++)
-      if (bufs[i]->buf->title == ret) flag= false;
-    if (flag) return ret;
-  }
+  // (the title, which no other buffer has: kernel/texmacs/tm-names.scm)
+  return as_string (call ("buffer-propose-title", object (old_title),
+                          object (u), object (doc)));
 }
 
 string

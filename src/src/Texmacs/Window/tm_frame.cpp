@@ -21,7 +21,7 @@
 
 tm_frame_rep::tm_frame_rep ():
   full_screen (false), full_screen_edit (false),
-  saved_header (true), saved_footer (true), dialogue_win () {}
+  saved_header (true), saved_footer (true) {}
 tm_frame_rep::~tm_frame_rep () {}
 
 /******************************************************************************

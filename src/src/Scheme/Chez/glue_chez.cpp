@@ -1509,7 +1509,6 @@ extern tmscm tmg_full_screen_editP ();
 extern tmscm tmg_set_window_zoom_factor (tmscm);
 extern tmscm tmg_get_window_zoom_factor ();
 extern tmscm tmg_shell (tmscm);
-extern tmscm tmg_dialogue_end ();
 extern tmscm tmg_cpp_choose_file (tmscm, tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tm_interactive (tmscm, tmscm);
 extern tmscm tmg_cpp_style_clear_cache ();
@@ -3027,7 +3026,6 @@ TMG_GUARDED_0 ("full-screen-edit?", tmg_full_screen_editP)
 TMG_GUARDED_1 ("set-window-zoom-factor", tmg_set_window_zoom_factor)
 TMG_GUARDED_0 ("get-window-zoom-factor", tmg_get_window_zoom_factor)
 TMG_GUARDED_1 ("shell", tmg_shell)
-TMG_GUARDED_0 ("dialogue-end", tmg_dialogue_end)
 TMG_GUARDED_5 ("cpp-choose-file", tmg_cpp_choose_file)
 TMG_GUARDED_2 ("tm-interactive", tmg_tm_interactive)
 TMG_GUARDED_0 ("cpp-style-clear-cache", tmg_cpp_style_clear_cache)
@@ -4558,7 +4556,6 @@ static const tmg_entry tmg_entries[]= {
   { "set-window-zoom-factor", 1, (void*) tmgc_tmg_set_window_zoom_factor },
   { "get-window-zoom-factor", 0, (void*) tmgc_tmg_get_window_zoom_factor },
   { "shell", 1, (void*) tmgc_tmg_shell },
-  { "dialogue-end", 0, (void*) tmgc_tmg_dialogue_end },
   { "cpp-choose-file", 5, (void*) tmgc_tmg_cpp_choose_file },
   { "tm-interactive", 2, (void*) tmgc_tmg_tm_interactive },
   { "cpp-style-clear-cache", 0, (void*) tmgc_tmg_cpp_style_clear_cache },
