@@ -38,6 +38,12 @@ as it is). On Linux it is the launcher `texmacs` of an installation (an AppImage
 cannot be used: `AppRun` closes the standard input). Nothing is typed on the terminal: the app starts the process and talks
 to it over its standard input and output. `env` is optional.
 
+On macOS the server is, for LaunchServices, a running instance of the application
+(without an icon in the Dock or a window), so a document double-clicked in the Finder
+may be given to it rather than to a TeXmacs with an interface. The server does not
+open it: it starts a new TeXmacs with an interface which opens it, and writes a line in
+`mcp.log` (#891; see "Headless and LaunchServices" in `ns-port.md`).
+
 To work on a file together with a person who has it open in TeXmacs, the preference
 `share-open-files` must be on in both (TeXmacs and the home the server uses): it is on
 by default since 5 November 2026 (Edit > Preferences > Other > "Share files open in

@@ -205,6 +205,23 @@ keys typed meanwhile go to TeXmacs, and the real mouse also reaches it.
   `tests/cocoa`, `tests/gui`) set it for their runs with a window.
   Under `-headless` there is no pasteboard at all, as in Qt (#708): the
   selections stay in TeXmacs, and no image is put on the clipboard;
+* `TEXMACS_NS_OPEN=<file>|reopen`: after two seconds, the process sends
+  itself the Apple event of an open of the file (the Finder, `open`) or of
+  the reopen of the application (`open -a`), which reach the delegate
+  (`TMNSAppDelegate`) as from macOS; `TEXMACS_NS_HAND_OVER=log`: a
+  headless process only says what it would hand over (below), without
+  starting anything (the case `handover` of `tests/cocoa/check.sh`).
+  **Headless and LaunchServices (#891).** A headless process run from the
+  executable of the bundle (`texmacs --mcp` started by the Claude app) is
+  a running instance of the application for LaunchServices (type
+  `BackgroundOnly` in `lsappinfo`), which may give it the documents
+  opened in the Finder and the reopen, even while a TeXmacs with an
+  interface runs. It does not open them (nobody would see them): it hands
+  them over to a new instance with an interface (`NSWorkspace`,
+  `createsNewApplicationInstance`; not the running one, which
+  LaunchServices does not let us choose, and an Apple event to another
+  process needs the permission to control it); out of a bundle they are
+  refused, with a line on the terminal (`mcp.log` for the MCP server);
 * `TEXMACS_NS_THEME=light|dark`: the appearance, instead of the preference
   `gui theme`;
 * `TEXMACS_NS_GLYPHS=bitmap`: all the glyphs from the bitmaps of

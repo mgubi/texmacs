@@ -1451,6 +1451,45 @@ canvas_frame () {
 }
 @end
 
+// NOTE: when the environment variable TEXMACS_NS_OPEN is set, TeXmacs
+// sends itself after two seconds the Apple event by which macOS gives it a
+// document (the Finder, open): an open of the file TEXMACS_NS_OPEN, or the
+// reopen of the application for "reopen" (an event to the own process
+// needs no permission); for the tests of a headless TeXmacs (#891)
+
+@interface TMOpenHelper : NSObject
+- (void) open: (NSTimer*) timer;
+@end
+
+@implementation TMOpenHelper
+- (void) open: (NSTimer*) timer
+{
+  NS_ENTRY_BEGIN
+  (void) timer;
+  const char* what= getenv ("TEXMACS_NS_OPEN");
+  NSAppleEventDescriptor* me= [NSAppleEventDescriptor currentProcessDescriptor];
+  bool reopen= strcmp (what, "reopen") == 0;
+  NSAppleEventDescriptor* ev= [NSAppleEventDescriptor
+    appleEventWithEventClass: kCoreEventClass
+                     eventID: reopen? kAEReopenApplication: kAEOpenDocuments
+            targetDescriptor: me returnID: kAutoGenerateReturnID
+               transactionID: kAnyTransactionID];
+  if (!reopen) {
+    NSURL* u= [NSURL fileURLWithPath: [NSString stringWithUTF8String: what]];
+    NSAppleEventDescriptor* list= [NSAppleEventDescriptor listDescriptor];
+    [list insertDescriptor: [NSAppleEventDescriptor descriptorWithFileURL: u]
+                   atIndex: 0];
+    [ev setParamDescriptor: list forKeyword: keyDirectObject];
+  }
+  // (the handler runs at once, in this call; AppKit suspends the event
+  // for its reply, which only times out: no reply is asked for)
+  NSError* err= nil;
+  [ev sendEventWithOptions: NSAppleEventSendNoReply timeout: 5 error: &err];
+  fprintf (stderr, "TEXMACS_NS_OPEN sent\n");
+  NS_ENTRY_END ("the open test (TEXMACS_NS_OPEN)")
+}
+@end
+
 // NOTE: when the environment variable TEXMACS_NS_PRESS is set, its steps
 // (separated by ";") are done after four seconds, one per second: a label
 // presses the button, the tab or the segment with this label
@@ -1635,6 +1674,13 @@ ns_gui_rep::event_loop () {
                                       userInfo: nil repeats: NO];
     [[NSRunLoop currentRunLoop] addTimer: t forMode: NSRunLoopCommonModes];
   }
+  if (get_env ("TEXMACS_NS_OPEN") != "") {
+    TMOpenHelper* h= [[TMOpenHelper alloc] init];
+    NSTimer* t= [NSTimer timerWithTimeInterval: 2.0 target: h
+                                      selector: @selector(open:)
+                                      userInfo: nil repeats: NO];
+    [[NSRunLoop currentRunLoop] addTimer: t forMode: NSRunLoopCommonModes];
+  }
   if (get_env ("TEXMACS_NS_PRESS") != "") {
     // NOTE: also in modal dialogs
     TMPressHelper* h= [[TMPressHelper alloc] init];
@@ -1751,10 +1797,85 @@ static NSAutoreleasePool *pool = nil;
 }
 @end
 
+/* A headless TeXmacs (-headless, texmacs --mcp started by an agent such as
+ the Claude app) made from the executable of the bundle is a running
+ instance of the application for LaunchServices, although it has no icon
+ in the Dock and no window (NSApplicationActivationPolicyProhibited, the
+ type "BackgroundOnly" of lsappinfo). LaunchServices may then give it the
+ documents opened in the Finder, the Dock or by open, and the reopen of the
+ application (open -a), even while a TeXmacs with an interface runs: the
+ documents were opened in the headless process, where nobody saw them
+ (#891). Such a process does not open them: it hands them over to a new
+ instance of the application, with an interface (a new instance, and not
+ the instance which runs: LaunchServices would choose the headless process
+ again, and an Apple event to another process needs the permission of the
+ user to control it). Out of a bundle (texmacs.bin of a build), or when
+ the launch fails, the documents are refused, with a line on the terminal
+ (the log of the MCP server). The process cannot leave LaunchServices: the
+ application (NSApp) checks in when it is made, and the spell service and
+ the images make it before gui_open. TEXMACS_NS_HAND_OVER=log: for the
+ tests, the line only, no launch. */
+
+static string
+ns_url_names (NSArray<NSURL*>* urls) {
+  string r;
+  for (NSURL* u in urls) {
+    if (N(r) > 0) r << ", ";
+    r << from_nsstring_utf8 ([u isFileURL]? [u path]: [u absoluteString]);
+  }
+  return N(r) == 0? string ("(none, a reopen)"): r;
+}
+
+static void
+ns_hand_over (NSArray<NSURL*>* urls) {
+  NSBundle* b= [NSBundle mainBundle];
+  NSURL* app= [b bundleURL];
+  string names= ns_url_names (urls);
+  bool bundled= [b bundleIdentifier] != nil && app != nil &&
+                [[[app pathExtension] lowercaseString] isEqualToString: @"app"];
+  if (get_env ("TEXMACS_NS_HAND_OVER") == "log") {
+    cout << "Cocoa: headless, given by macOS, handed over"
+         << (bundled? " to a new instance": " to nobody (no bundle)")
+         << " (TEXMACS_NS_HAND_OVER=log: not done): " << names << LF;
+    return;
+  }
+  if (!bundled) {
+    cout << "Cocoa: headless, the documents given by macOS are not opened "
+         << "(no application bundle to hand them over to): " << names << LF;
+    return;
+  }
+  if (@available (macOS 10.15, *)) {
+    cout << "Cocoa: headless, the documents given by macOS are handed over "
+         << "to a new instance of " << from_nsstring_utf8 ([app path])
+         << ": " << names << LF;
+    NSWorkspaceOpenConfiguration* c=
+      [NSWorkspaceOpenConfiguration configuration];
+    [c setCreatesNewApplicationInstance: YES];
+    [c setActivates: YES];
+    void (^done)(NSRunningApplication*, NSError*)=
+      ^(NSRunningApplication* r, NSError* e) {
+        (void) r;
+        // (on a queue of NSWorkspace, not the main thread: stderr only)
+        if (e) fprintf (stderr, "Cocoa: headless, the new instance of "
+                        "TeXmacs could not be started: %s\n",
+                        [[e localizedDescription] UTF8String]); };
+    NSWorkspace* ws= [NSWorkspace sharedWorkspace];
+    if ([urls count] == 0)
+      [ws openApplicationAtURL: app configuration: c completionHandler: done];
+    else
+      [ws openURLs: urls withApplicationAtURL: app configuration: c
+         completionHandler: done];
+  }
+  else
+    cout << "Cocoa: headless, the documents given by macOS are not opened "
+         << "(macOS 10.15 is needed to hand them over): " << names << LF;
+}
+
 /*! The delegate of the application: the files and URLs given by macOS
  (Finder, the Dock, open, the links tmfs://), and the requests to quit from
  outside of TeXmacs (the Dock, logout), which TeXmacs handles itself, with
- its questions about the unsaved documents (see QTMGuiHelper::eventFilter) */
+ its questions about the unsaved documents (see QTMGuiHelper::eventFilter).
+ A headless TeXmacs hands the files over (see ns_hand_over) */
 @interface TMNSAppDelegate : NSObject <NSApplicationDelegate>
 @end
 
@@ -1763,6 +1884,7 @@ static NSAutoreleasePool *pool = nil;
 {
   (void) app;
   NS_ENTRY_BEGIN
+  if (is_headless ()) { ns_hand_over (urls); return; }
   // as in Qt: the untitled, unmodified buffer of the start is replaced by
   // the first file, the others (and any file opened later) get new windows;
   // load-buffer-from-system chooses when the command runs (#739)
@@ -1777,6 +1899,18 @@ static NSAutoreleasePool *pool = nil;
   }
   if (the_gui) the_gui->need_update ();
   NS_ENTRY_END ("application:openURLs:")
+}
+
+- (BOOL) applicationShouldHandleReopen: (NSApplication*) app
+                    hasVisibleWindows: (BOOL) visible
+{
+  // (open -a, a click in the Dock, while this instance runs; with an
+  // interface: what AppKit does, which is nothing without a window)
+  (void) app; (void) visible;
+  NS_ENTRY_BEGIN
+  if (is_headless ()) { ns_hand_over (@[]); return NO; }
+  NS_ENTRY_END ("applicationShouldHandleReopen:hasVisibleWindows:")
+  return YES;
 }
 
 - (NSApplicationTerminateReply) applicationShouldTerminate: (NSApplication*) app
