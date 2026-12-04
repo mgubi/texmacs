@@ -42,7 +42,8 @@ On macOS the server is, for LaunchServices, a running instance of the applicatio
 (without an icon in the Dock or a window), so a document double-clicked in the Finder
 may be given to it rather than to a TeXmacs with an interface. The server does not
 open it: it starts a new TeXmacs with an interface which opens it, and writes a line in
-`mcp.log` (#891; see "Headless and LaunchServices" in `ns-port.md`).
+`mcp.log` (#891; see the section "Headless and LaunchServices" of
+[`ns-port.md`](ns-port.md#headless-and-launchservices)).
 
 To work on a file together with a person who has it open in TeXmacs, the preference
 `share-open-files` must be on in both (TeXmacs and the home the server uses): it is on
