@@ -156,7 +156,7 @@ inline int  tmscm_to_int (tmscm obj)  {
   Sint64_t i;
   const char* reason;
   if (Sfixnump (obj)) i= Sfixnum_value (obj);
-  else if (!Sbignump (obj) || !Stry_integer64_value (obj, &i, &reason)) i= -1LL << 40;
+  else if (!Sbignump (obj) || !Stry_integer64_value (obj, &i, &reason)) i= -(1LL << 40);
   if (i >= -2147483647 - 1 && i <= 2147483647) return (int) i;
   throw string ("Value out of range in ") *
         string (current_glue_proc ? current_glue_proc : "tmscm_to_int");
@@ -225,8 +225,10 @@ int chez_glue_procedure_count ();
 /* A routine of C++ outside the glue (the functions of the page of the
    browser build, web-files... in src/Plugins/Vue/vue_gui.cpp), which takes
    `args' Scheme values (0 to 4) and returns one: defined in Scheme as `name'
-   once the heap is built (at once when it is), through one foreign
-   procedure which catches the C++ exceptions as the shims of the glue do.
+   by chez_cache_runtime_procedures, the last form of boot-chez.scm, that is
+   before the modules of texmacs.boot run (at once when it is called later),
+   through one foreign procedure which reports the C++ exceptions as the
+   shims of the glue do.
    tmscm_install_procedure does nothing, so that the routines of glue.cpp
    (tree?...), which boot-chez.scm defines, stay those of Scheme. */
 void chez_install_procedure (const char* name, void* func, int args);

@@ -462,13 +462,20 @@ struct chez_installed_procedure {
 
 static array<chez_installed_procedure> chez_installed;
 static int  chez_installed_defined= 0; // those of chez_installed defined
-static bool chez_heap_ready= false;    // set by initialize_scheme
+static bool chez_heap_ready= false;    // set by chez_cache_runtime_procedures
 
+// (tm-glue-error message), as the shims of glue_chez.cpp make it; a wrong
+// argument (TMSCM_ASSERT, tmscm_to_int) is an ordinary Scheme error, not
+// reported on stderr
 static tmscm
-chez_installed_error (const char* name, const char* msg, iptr n, bool report) {
-  if (report) fprintf (stderr, "[GLUE EXCEPTION in %s]: %s\n", name, msg);
+chez_installed_error (const char* name, const char* msg, iptr n) {
+  string m (msg, (int) n);
+  if (!starts (m, "Wrong type argument") && !starts (m, "Value out of range") &&
+      !starts (m, "Wrong number of arguments"))
+    fprintf (stderr, "[GLUE EXCEPTION in %s]: %s\n", name, msg);
   return Scons (Sstring_to_symbol ("tm-glue-error"),
-                Scons (chez_bytes_to_string (msg, n), Snil));
+                Scons (chez_bytes_to_string (msg, n),
+                       (tm_null != NULL) ? tm_null : Snil));
 }
 
 /* the routine i applied to the list of arguments l; its errors are returned
@@ -486,9 +493,10 @@ chez_call_installed (int i, tmscm l) {
   int n= 0;
   for (; n < 4 && Spairp (l); n++, l= Scdr (l)) a[n]= Scar (l);
   if (n != p.args || Spairp (l)) {
+    // (tm-glue-raise gives the key wrong-number-of-args)
     string msg= string ("Wrong number of arguments to ") * p.name;
     c_string m (msg);
-    return chez_installed_error (p.name, m, N (msg), false);
+    return chez_installed_error (p.name, m, N (msg));
   }
   current_glue_proc= p.name;
   try {
@@ -502,26 +510,31 @@ chez_call_installed (int i, tmscm l) {
   }
   catch (const string& e) {
     c_string m (e);
-    return chez_installed_error (p.name, m, N (e),
-                                 !starts (e, "Wrong type argument"));
+    return chez_installed_error (p.name, m, N (e));
+  }
+  catch (const std::string& e) {
+    return chez_installed_error (p.name, e.c_str (), (iptr) e.size ());
   }
   catch (const std::exception& e) {
-    return chez_installed_error (p.name, e.what (), strlen (e.what ()), true);
+    return chez_installed_error (p.name, e.what (), strlen (e.what ()));
   }
   catch (...) {
-    return chez_installed_error (p.name, "<exception>", 11, true);
+    return chez_installed_error (p.name, "<exception>", 11);
   }
 }
 
+// each routine queued by chez_install_procedure defined by
+// tm-define-installed! (boot-chez.scm), not by eval: while texmacs.boot is
+// loaded, an eval (which compiles) broke the bindings of the modules loaded
+// after it
 static void
 chez_define_installed () {
+  if (!chez_heap_ready) return;
+  tmscm def= Stop_level_value (Sstring_to_symbol ("tm-define-installed!"));
+  if (!Sprocedurep (def)) return;
   for (; chez_installed_defined < N (chez_installed); chez_installed_defined++) {
     int i= chez_installed_defined;
-    string cmd= string ("(define-top-level-value '") * chez_installed[i].name *
-      " (let ((f (foreign-procedure \"chez_call_installed\" (int scheme-object)"
-      " scheme-object))) (lambda args (tm-glue-check (f " * as_string (i) *
-      " args)))))";
-    eval_scheme (cmd);
+    Scall2 (def, Sstring_to_symbol (chez_installed[i].name), Sfixnum (i));
   }
 }
 
@@ -581,13 +594,20 @@ custom_init (void) {
 #endif
 
 // The heap images of Chez (petite.boot, scheme.boot): those of
-// SCHEMEHEAPDIRS, else those of TeXmacs/boot, which make CHEZ_MODULES copies
-// there and which the packages carry, else those of the installation of Chez
-// which texmacs.bin was linked with
+// SCHEMEHEAPDIRS, else those of TEXMACS_BOOT_PATH when it has them (the
+// browser build keeps its wasm32 images and modules there, apart from those
+// of a native build of the same tree), else those of TeXmacs/boot, which
+// make CHEZ_MODULES copies there and which the packages carry, else those of
+// the installation of Chez which texmacs.bin was linked with
 static string
 boot_dir () {
   const char* env= getenv ("SCHEMEHEAPDIRS");
   if (env != NULL && env[0] != '\0') return env;
+  const char* bp= getenv ("TEXMACS_BOOT_PATH");
+  if (bp != NULL && bp[0] != '\0' &&
+      exists (url_system (string (bp) * "/petite.boot")) &&
+      exists (url_system (string (bp) * "/scheme.boot")))
+    return bp;
   string tm_path= get_env ("TEXMACS_PATH");
   if (N (tm_path) > 0 &&
       exists (url_system (tm_path * "/boot/petite.boot")) &&
@@ -612,9 +632,15 @@ scheme_init_file () {
   // texmacs.boot (TEXMACS_NO_BOOT=1), the compiled modules are loaded one
   // by one by init-texmacs-chez.scm
   if (s_compile_modules) return "$TEXMACS_PATH/progs/init-chez-compile.scm";
-  if (s_has_texmacs_boot)
-    return as_string (url ("$TEXMACS_BOOT_PATH:$TEXMACS_PATH/boot") *
-                      "init-texmacs-boot-file.so");
+  if (s_has_texmacs_boot) {
+    // the file itself: the string of the url with the alternatives
+    // ({a:b}/init-texmacs-boot-file.so) is not read back as one by the
+    // caller, which then did not find it whenever TEXMACS_BOOT_PATH was set
+    url u= resolve (url ("$TEXMACS_BOOT_PATH:$TEXMACS_PATH/boot") *
+                    "init-texmacs-boot-file.so");
+    if (!is_none (u)) return as_string (u);
+    return as_string (url ("$TEXMACS_PATH/boot/init-texmacs-boot-file.so"));
+  }
   return "$TEXMACS_PATH/progs/init-texmacs-chez.scm";
 }
 
@@ -750,6 +776,12 @@ chez_cache_runtime_procedures () {
   Slock_object (object_stack);
   if (chez_root_stack_vec == 0)
     chez_root_stack_grow ();
+  // the routines of C++ outside the glue (the page: web-files...), queued
+  // by gui_open before the heap was built: defined now, before the modules
+  // of texmacs.boot run, whose top-level forms may ask for them
+  // (tm-server.scm: (defined? 'web-javascript))
+  chez_heap_ready= true;
+  chez_define_installed ();
 }
 
 void
@@ -780,7 +812,7 @@ initialize_scheme () {
            chez_glue_procedure_count ());
   fflush (stderr);
 
-  // the routines of C++ installed before the heap was built (gui_open)
-  chez_heap_ready= true;
+  // (the routines of C++ outside the glue: done by
+  // chez_cache_runtime_procedures above, a no-op here)
   chez_define_installed ();
 }
