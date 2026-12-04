@@ -41,7 +41,9 @@ extern int ns_menu_stats[4]; // begin, end, willOpen, didClose
   promise_rep<widget> *pm;
   string failure;         //!< the error of the last computation, if any
   string failure_report;  //!< and its report (see menuWillOpen:)
-  BOOL failure_unprinted; //!< the report of tm_throw is not on the terminal yet
+  array<string> failure_msgs;    //!< the throws kept off the terminal
+  array<string> failure_reports; //!< (see quiet_throws_begin), printed
+  int failure_dropped;           //!< by reportFailure
   BOOL opened;            //!< between menuWillOpen: and menuDidClose:
 }
 - (void)setPromise:(promise_rep<widget> *)p;

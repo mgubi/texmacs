@@ -145,11 +145,22 @@ void tm_failure (const char* msg);
 #ifdef USE_EXCEPTIONS
 extern string the_exception;
 void tm_throw (const char* msg);
-// while > 0, tm_throw prints nothing on the terminal: the catcher prints
-// the report kept in the_report with print_throw_report (a menu computed
-// by macOS without being opened, #792)
-extern int tm_throw_quiet;
+// Quiet throws (a menu computed by macOS without being opened, #792):
+// between quiet_throws_begin () and quiet_throws_end (), tm_throw prints
+// nothing on the terminal but keeps its error and its report, all those
+// of the scope in order (at most quiet_throws_max: the first ones and the
+// last; the others are only counted in dropped). The caller decides when
+// to print them, with print_throw_reports (as tm_throw would have done).
+// The scopes nest: an inner one keeps only its own throws.
+template<class T> class array;
+extern int tm_throw_quiet; // the depth of the quiet scopes
+extern const int quiet_throws_max;
+void quiet_throws_begin ();
+void quiet_throws_end (array<string>& msgs, array<string>& reports,
+                       int& dropped);
 void print_throw_report (string msg, string report);
+void print_throw_reports (array<string> msgs, array<string> reports,
+                          int dropped);
 void handle_exceptions ();
 #define ASSERT(cond,msg) { if (!(cond)) tm_throw (msg); }
 #define FAILED(msg) { tm_throw (msg); }

@@ -283,6 +283,51 @@ throw_count (string key) {
 }
 
 int tm_throw_quiet= 0;
+const int quiet_throws_max= 6;
+// (the throws kept by the open quiet scopes, one after the other; for each
+// scope, where its throws begin and how many of them were not kept)
+static array<string> quiet_msgs, quiet_reports;
+static array<int> quiet_starts, quiet_dropped;
+
+void
+quiet_throws_begin () {
+  quiet_starts << N (quiet_msgs);
+  quiet_dropped << 0;
+  tm_throw_quiet++;
+}
+
+void
+quiet_throws_end (array<string>& msgs, array<string>& reports,
+                  int& dropped) {
+  msgs= array<string> (); reports= array<string> (); dropped= 0;
+  int k= N (quiet_starts) - 1;
+  if (k < 0) return;
+  int start= quiet_starts[k];
+  msgs   = range (quiet_msgs, start, N (quiet_msgs));
+  reports= range (quiet_reports, start, N (quiet_reports));
+  dropped= quiet_dropped[k];
+  quiet_msgs   = range (quiet_msgs, 0, start);
+  quiet_reports= range (quiet_reports, 0, start);
+  quiet_starts = range (quiet_starts, 0, k);
+  quiet_dropped= range (quiet_dropped, 0, k);
+  tm_throw_quiet--;
+}
+
+static void
+quiet_throws_keep (string msg, string report) {
+  // the first quiet_throws_max - 1 throws of the scope, and the last one
+  int k= N (quiet_starts) - 1;
+  if (N (quiet_msgs) - quiet_starts[k] < quiet_throws_max) {
+    quiet_msgs << msg;
+    quiet_reports << report;
+  }
+  else {
+    // (the last one kept so far is replaced: it was not the last)
+    quiet_dropped[k]++;
+    quiet_msgs[N (quiet_msgs) - 1]= msg;
+    quiet_reports[N (quiet_reports) - 1]= report;
+  }
+}
 
 void
 print_throw_report (string msg, string report) {
@@ -305,12 +350,26 @@ print_throw_report (string msg, string report) {
 }
 
 void
+print_throw_reports (array<string> msgs, array<string> reports,
+                     int dropped) {
+  // the reports kept by a quiet scope, in the order of the throws
+  for (int i= 0; i < N (msgs); i++) {
+    if (dropped > 0 && i == N (msgs) - 1 && N (msgs) > 1)
+      cout << "(" << dropped << " more errors thrown before the next one, "
+           << "their reports were not kept)" << LF;
+    print_throw_report (msgs[i], reports[i]);
+  }
+}
+
+void
 tm_throw (const char* msg) {
   the_exception= msg;
   the_report   = get_crash_report (msg);
-  // (while tm_throw_quiet is set, the report is only kept in the_report:
-  // the catcher prints it with print_throw_report if it is shown, #792)
-  if (tm_throw_quiet <= 0) print_throw_report (string (msg), the_report);
+  // (in a quiet scope, the report is only kept: the scope prints it with
+  // print_throw_reports if it is shown, #792)
+  if (tm_throw_quiet > 0 && N (quiet_starts) > 0)
+    quiet_throws_keep (string (msg), the_report);
+  else print_throw_report (string (msg), the_report);
   throw string (msg);
 }
 

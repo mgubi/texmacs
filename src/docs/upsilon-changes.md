@@ -20,7 +20,8 @@ have the details, and the problems go to the
   them, an error of a menu (Debug > Miscellaneous > Provoke menu error)
   printed its whole report on the terminal, some 40 lines with the
   backtrace, before the one line which says that it was caught. That line
-  is now all; the report is printed when the menu is really opened, with
+  is now all; the reports are printed when the menu is really opened (that
+  of the error and those of the errors which led to it, in order), with
   the error shown in the Error messages window as before.
 - **The flags of the language menu in the Cocoa build**
   ([#1009](https://github.com/mgubi/texmacs/issues/1009)): the US flag
