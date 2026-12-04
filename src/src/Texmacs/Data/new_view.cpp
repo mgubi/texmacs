@@ -243,31 +243,16 @@ view_to_editor (url u) {
 * Viewing history
 ******************************************************************************/
 
-array<url> view_history;
+// (kept in Scheme, the last one first: kernel/texmacs/tm-registry.scm)
 
 void
 notify_set_view (url u) {
-  int i;
-  for (i=0; i<N(view_history); i++)
-    if (view_history[i] == u) break;
-  if (i >= N(view_history))
-    view_history= append (u, view_history);
-  else {
-    int j;
-    for (j=i; j>0; j--)
-      view_history[j]= view_history[j-1];
-    view_history[j]= u;
-  }
+  call ("view-history-add", object (u));
 }
 
 void
 notify_delete_view (url u) {
-  for (int i=0; i<N(view_history); i++)
-    if (view_history[i] == u) {
-      view_history= append (range (view_history, 0, i),
-			    range (view_history, i+1, N(view_history)));
-      return;
-    }
+  call ("view-history-remove", object (u));
 }
 
 url
@@ -277,23 +262,18 @@ get_recent_view (url name, bool same, bool other, bool active, bool passive) {
   //   If other, then the name of the buffer much be other than name
   //   If active, then the buffer must be active
   //   If passive, then the buffer must be passive
-  int i;
-  for (i= 0; i < N(view_history); i++) {
-    tm_view vw= concrete_view (view_history[i]);
-    if (vw != NULL) {
-      if (same && vw->buf->buf->name != name) continue;
-      if (other && vw->buf->buf->name == name) continue;
-      if (active && vw->place == 0) continue;
-      if (passive && vw->place != 0) continue;
-      return view_history[i];
-    }
-  }
-  return url_none ();
+  array<object> args;
+  args << object (name) << object (same) << object (other)
+       << object (active) << object (passive);
+  return as_url (call ("view-recent*", args));
 }
 
 array<url>
 get_all_views () {
-  return view_history;
+  array<url> r;
+  array<object> a= as_array_object (call ("view-list"));
+  for (int i=0; i<N(a); i++) r << as_url (a[i]);
+  return r;
 }
 
 /******************************************************************************

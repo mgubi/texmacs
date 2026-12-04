@@ -413,11 +413,19 @@ cpu_idle_time () {
   return get_server () -> cpu_idle_time ();
 }
 
+#ifdef TAUTEXMACS
+void tau_run_deferred_quits ();  // Tau/tau_stubs.cpp
+#endif
+
 void
 delete_deferred_widgets () {
   // the widgets which the GUI deletes once its event loop runs again
 #if defined(QTTEXMACS) && !defined(QTWKTEXMACS)
   qt_delete_deferred ();
+#endif
+#ifdef TAUTEXMACS
+  // (what the widgets which Scheme let go leave to be done)
+  tau_run_deferred_quits ();
 #endif
 }
 

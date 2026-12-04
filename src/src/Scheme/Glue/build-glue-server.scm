@@ -25,8 +25,6 @@
   (set-font-rules set_font_rules (void scheme_tree))
 
   (place-get-serial get_window_serial (int))
-  (place-set-property set_window_property (void scheme_tree scheme_tree))
-  (place-get-property get_window_property (scheme_tree scheme_tree))
   (show-header show_header (void bool))
   (show-icon-bar show_icon_bar (void int bool))
   (show-side-tools show_side_tools (void int bool))

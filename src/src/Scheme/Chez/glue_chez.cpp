@@ -1075,7 +1075,6 @@ extern tmscm tmg_tree_export (tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_load_style (tmscm);
 extern tmscm tmg_buffer_focus (tmscm);
 extern tmscm tmg_buffer_focus_dot (tmscm);
-extern tmscm tmg_view_list ();
 extern tmscm tmg_buffer_2views (tmscm);
 extern tmscm tmg_current_view_url ();
 extern tmscm tmg_window_2view (tmscm);
@@ -2592,7 +2591,6 @@ TMG_GUARDED_3 ("tree-export", tmg_tree_export)
 TMG_GUARDED_1 ("tree-load-style", tmg_tree_load_style)
 TMG_GUARDED_1 ("buffer-focus", tmg_buffer_focus)
 TMG_GUARDED_1 ("buffer-focus*", tmg_buffer_focus_dot)
-TMG_GUARDED_0 ("view-list", tmg_view_list)
 TMG_GUARDED_1 ("buffer->views", tmg_buffer_2views)
 TMG_GUARDED_0 ("current-view-url", tmg_current_view_url)
 TMG_GUARDED_1 ("window->view", tmg_window_2view)
@@ -4122,7 +4120,6 @@ static const tmg_entry tmg_entries[]= {
   { "tree-load-style", 1, (void*) tmgc_tmg_tree_load_style },
   { "buffer-focus", 1, (void*) tmgc_tmg_buffer_focus },
   { "buffer-focus*", 1, (void*) tmgc_tmg_buffer_focus_dot },
-  { "view-list", 0, (void*) tmgc_tmg_view_list },
   { "buffer->views", 1, (void*) tmgc_tmg_buffer_2views },
   { "current-view-url", 0, (void*) tmgc_tmg_current_view_url },
   { "window->view", 1, (void*) tmgc_tmg_window_2view },

@@ -120,6 +120,8 @@ tau_turn () {
   }
 }
 
+void tau_run_deferred_quits ();  // tau_stubs.cpp
+
 static void
 tau_turn_now () {
   // (TEXMACS_EDIT_PROFILE, ?profile in the page: where a turn spends its time)
@@ -128,6 +130,8 @@ tau_turn_now () {
   double draw_ms= 0, draw_px= 0;
   tau_follow_fonts ();
   tau_follow_glyphs ();
+  // (the dialogs which went since the last turn: their views are closed)
+  tau_run_deferred_quits ();
   array<simple_widget_rep*> views;
   iterator<pointer> it= iterate (simple_widget_rep::all_widgets);
   while (it->busy ()) views << (simple_widget_rep*) it->next ();

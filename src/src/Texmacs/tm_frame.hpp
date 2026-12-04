@@ -27,14 +27,6 @@ public:
 
   /* properties */
   int get_window_serial ();
-  void set_window_property (scheme_tree what, scheme_tree val);
-  void set_bool_window_property (string what, bool val);
-  void set_int_window_property (string what, int val);
-  void set_string_window_property (string what, string val);
-  scheme_tree get_window_property (scheme_tree what);
-  bool get_bool_window_property (string what);
-  int get_int_window_property (string what);
-  string get_string_window_property (string what);
 
   /* menus */
   void show_header (bool flag);

@@ -12248,15 +12248,6 @@ tmg_buffer_focus_dot (tmscm arg1) {
 }
 
 tmscm
-tmg_view_list () {
-  // TMSCM_DEFER_INTS;
-  array_url out= get_all_views ();
-  // TMSCM_ALLOW_INTS;
-
-  return array_url_to_tmscm (out);
-}
-
-tmscm
 tmg_buffer_2views (tmscm arg1) {
   TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "buffer->views");
 
@@ -12410,24 +12401,6 @@ tmg_set_drd (tmscm arg1) {
   // TMSCM_ALLOW_INTS;
 
   return TMSCM_UNSPECIFIED;
-}
-
-tmscm
-tmg_place_list () {
-  // TMSCM_DEFER_INTS;
-  array_url out= windows_list ();
-  // TMSCM_ALLOW_INTS;
-
-  return array_url_to_tmscm (out);
-}
-
-tmscm
-tmg_places_number () {
-  // TMSCM_DEFER_INTS;
-  int out= get_nr_windows ();
-  // TMSCM_ALLOW_INTS;
-
-  return int_to_tmscm (out);
 }
 
 tmscm
@@ -14150,7 +14123,6 @@ initialize_glue_basic () {
   tmscm_install_procedure ("tree-load-style",  tmg_tree_load_style, 1, 0, 0);
   tmscm_install_procedure ("buffer-focus",  tmg_buffer_focus, 1, 0, 0);
   tmscm_install_procedure ("buffer-focus*",  tmg_buffer_focus_dot, 1, 0, 0);
-  tmscm_install_procedure ("view-list",  tmg_view_list, 0, 0, 0);
   tmscm_install_procedure ("buffer->views",  tmg_buffer_2views, 1, 0, 0);
   tmscm_install_procedure ("current-view-url",  tmg_current_view_url, 0, 0, 0);
   tmscm_install_procedure ("place->view",  tmg_place_2view, 1, 0, 0);
@@ -14163,8 +14135,6 @@ initialize_glue_basic () {
   tmscm_install_procedure ("place-set-view",  tmg_place_set_view, 3, 0, 0);
   tmscm_install_procedure ("switch-to-buffer",  tmg_switch_to_buffer, 1, 0, 0);
   tmscm_install_procedure ("set-drd",  tmg_set_drd, 1, 0, 0);
-  tmscm_install_procedure ("place-list",  tmg_place_list, 0, 0, 0);
-  tmscm_install_procedure ("places-number",  tmg_places_number, 0, 0, 0);
   tmscm_install_procedure ("current-place",  tmg_current_place, 0, 0, 0);
   tmscm_install_procedure ("buffer->places",  tmg_buffer_2places, 1, 0, 0);
   tmscm_install_procedure ("place-to-buffer",  tmg_place_to_buffer, 1, 0, 0);

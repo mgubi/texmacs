@@ -329,14 +329,29 @@ widget vsplit_widget (widget a1, widget a2) {
   return no_widget (); }
 
 // a widget with what is done when nobody keeps it any more: the window of
-// a view in a dialog, whose buffer is closed then
+// a view in a dialog, whose buffer is closed then. Scheme keeps the widget,
+// and its collector may let it go in the middle of a collection, where
+// nothing may call Scheme: what is done is queued, and done at the next
+// safe point (tau_run_deferred_quits: each turn, delete-deferred-widgets)
+static array<command> deferred_quits;
+
 class wrapped_widget_rep: public no_widget_rep {
 public:
   widget  w;
   command quit;
   wrapped_widget_rep (widget w2, command q): w (w2), quit (q) {}
-  ~wrapped_widget_rep () { if (!is_nil (quit)) quit (); }
+  ~wrapped_widget_rep () { if (!is_nil (quit)) deferred_quits << quit; }
 };
+
+void
+tau_run_deferred_quits () {
+  // (a command may let other widgets go, which queue theirs)
+  while (N(deferred_quits) > 0) {
+    array<command> a= deferred_quits;
+    deferred_quits= array<command> ();
+    for (int i=0; i<N(a); i++) a[i] ();
+  }
+}
 
 widget wrapped_widget (widget a1, command a2) {
   return widget (tm_new<wrapped_widget_rep> (a1, a2)); }

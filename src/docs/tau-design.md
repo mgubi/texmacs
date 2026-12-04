@@ -2111,6 +2111,40 @@ outside the editors (`broadcast`). What remains in `layers-allow.txt` is
 the editor's use of `scheme.hpp` (five files), which itself includes only
 L0 headers (stage J, optional, would move those calls to the services).
 
+**The registry in Scheme (stage K).** The registry of the buffers and their
+views (`Texmacs/Data`) keeps the objects (the buffers, the views with their
+editors) and finds them from their names, in C++, as fast as the editor
+needs; what is kept about them and the rules are in
+`kernel/texmacs/tm-registry.scm`. K1: the places (their numbers, the list
+of the panes, the zoom factor of each, the properties of a place) and the
+history of the views, with the choice of the most recent view of a kind
+(`view-recent*`). The view shown at a place is found from the views of the
+buffers, in C++. A probe which records the buffers, their views and their
+places, the current view, the places and their zoom and the history of the
+views, after new buffers, loads, new and cloned places, switches, a buffer
+closed at two places, a place killed, a rename, a project, a view deleted,
+a buffer opened at a new place and a place killed with its buffer, gives
+the same before and after.
+
+The view of a field of a dialog (`texmacs-input`) is closed when its
+widget goes, which Scheme keeps: the collector of S7 may let it go in the
+middle of a collection, where nothing may call Scheme, and closing the
+view now asks Scheme for its place. What a widget leaves to be done is
+therefore queued (`tau_run_deferred_quits`, `Tau/tau_stubs.cpp`) and done
+at the next safe point: at each turn, and in `delete-deferred-widgets`,
+which the suites call after each group. (Before, the closing could already
+call Scheme, to say that the buffer was closed.)
+
+The calls from C++ which K1 adds made a fault of the bridge to S7 show:
+the list of the arguments of a call from C++ was built while the
+collector could run, and a collection at that moment freed its cells
+while they were in use (`TeXmacs_call_scm`, `s7_tm.cpp`). The heap was
+then damaged and the suites stopped at random places, out of the 4 GB of
+WebAssembly or with the marking of the collector overflowing the stack:
+4 runs of 4 with K1, about 1 in 5 before. The list is now built with the
+collector paused (`tmscm_builder`); 3 runs of 3 pass. Upsilon has the same
+bridge and the same fix.
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.
@@ -2125,6 +2159,9 @@ and the shell:
   the shortcuts, the bars, the names of the buffers).
 - I: the layers enforced by the native build; the bibliographies out of
   the editor.
+- K: the registry of the buffers, views and places: the objects in C++,
+  what is kept about them and the rules in Scheme (K1: the places and the
+  history of the views).
 
 ## Order of the work
 

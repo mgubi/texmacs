@@ -31,12 +31,6 @@ tau_view_shown (editor_rep* ed, int place, bool shown) {
   if (place > 0) tau_host_view (v->id, place, shown? "shown": "hidden");
 }
 
-void
-tau_place_deleted (int place) {
-  // (the page learns it from the state of the buffers and the places)
-  (void) place;
-}
-
 // the context menu of a view: a part as the others, which the page shows
 // under the pointer
 void

@@ -1010,7 +1010,6 @@
   (buffer-focus focus_on_buffer (bool url))
   (buffer-focus* var_focus_on_buffer (bool url))
 
-  (view-list get_all_views (array_url))
   (buffer->views buffer_to_views (array_url url))
   (current-view-url get_current_view_safe (url))
   (place->view window_to_view (url url))
@@ -1024,8 +1023,6 @@
   (switch-to-buffer switch_to_buffer (void url))
   (set-drd set_current_drd (void url))
 
-  (place-list windows_list (array_url))
-  (places-number get_nr_windows (int))
   (current-place get_current_window (url))
   (buffer->places buffer_to_windows (array_url url))
   (place-to-buffer window_to_buffer (url url))

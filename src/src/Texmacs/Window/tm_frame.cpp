@@ -41,7 +41,7 @@ icon_bar_name (int which) {
 *******************************************************************************
 * The core has no windows (tm_window.hpp): what was asked of the window of
 * the current view is asked of the view itself (its size, where it
-* scrolls), kept for its place (the zoom factor, properties) or said to the
+* scrolls), kept for its place (the zoom factor, in Scheme) or said to the
 * page (the bars, the tools and the footer, of which the page has one set,
 * for the view which has the keyboard: kernel/gui/tau-turn.scm decides).
 ******************************************************************************/
@@ -56,71 +56,14 @@ set_visible_part (string part, bool flag) {
   call ("tau-set-visible", object (part), object (flag));
 }
 
-// (made when first asked: the trees and the objects of Scheme are not
-// there yet when the program starts)
-static hashmap<tree,tree>&
-place_properties_table () {
-  static hashmap<tree,tree>* t= NULL;
-  if (t == NULL) t= tm_new<hashmap<tree,tree> > (tree (UNINIT));
-  return *t;
-}
-#define place_properties (place_properties_table ())
-
-static tree
-property_key (scheme_tree what) {
-  return tuple (as_string (current_place ()), what);
-}
-
 int
 tm_frame_rep::get_window_serial () {
   // (a number which tells the places apart, for the history of the cursor)
   return max (0, current_place ());
 }
 
-void
-tm_frame_rep::set_window_property (scheme_tree what, scheme_tree val) {
-  if (!has_current_window ()) return;
-  place_properties (property_key (what))= val;
-}
-
-void
-tm_frame_rep::set_bool_window_property (string what, bool val) {
-  set_window_property (what, val? string ("true"): string ("false"));
-}
-
-void
-tm_frame_rep::set_int_window_property (string what, int val) {
-  set_window_property (what, as_tree (val));
-}
-
-void
-tm_frame_rep::set_string_window_property (string what, string val) {
-  set_window_property (what, val);
-}
-
-scheme_tree
-tm_frame_rep::get_window_property (scheme_tree what) {
-  if (!has_current_window ()) return scheme_tree ();
-  return place_properties [property_key (what)];
-}
-
-bool
-tm_frame_rep::get_bool_window_property (string what) {
-  if (!has_current_window ()) return false;
-  return as_bool (get_window_property (what));
-}
-
-int
-tm_frame_rep::get_int_window_property (string what) {
-  if (!has_current_window ()) return 0;
-  return as_int (get_window_property (what));
-}
-
-string
-tm_frame_rep::get_string_window_property (string what) {
-  if (!has_current_window ()) return "";
-  return as_string (get_window_property (what));
-}
+// (the properties of a place are kept in Scheme: place-set-property,
+// kernel/texmacs/tm-registry.scm)
 
 /******************************************************************************
 * The menus, the icon bars and the tools

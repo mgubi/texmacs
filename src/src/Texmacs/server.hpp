@@ -42,14 +42,6 @@ public:
 
   /* TeXmacs frames */
   virtual int  get_window_serial () = 0;
-  virtual void set_window_property (scheme_tree what, scheme_tree val) = 0;
-  virtual void set_bool_window_property (string what, bool val) = 0;
-  virtual void set_int_window_property (string what, int val) = 0;
-  virtual void set_string_window_property (string what, string val) = 0;
-  virtual scheme_tree get_window_property (scheme_tree what) = 0;
-  virtual bool get_bool_window_property (string what) = 0;
-  virtual int get_int_window_property (string what) = 0;
-  virtual string get_string_window_property (string what) = 0;
 
   virtual void show_header (bool flag) = 0;
   virtual void show_icon_bar (int which, bool flag) = 0;

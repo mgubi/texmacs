@@ -56,7 +56,6 @@ class editor_rep;
 void tau_refresh (string kind) { (void) kind; }
 void tau_view_shown (editor_rep* ed, int place, bool shown) {
   (void) ed; (void) place; (void) shown; }
-void tau_place_deleted (int place) { (void) place; }
 widget make_menu_widget (object wid) { (void) wid; return empty_widget (); }
 bool menu_caching= true;
 void notify_window_move (string name, SI x, SI y) {

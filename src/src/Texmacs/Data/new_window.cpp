@@ -25,38 +25,33 @@
 * The core has no windows: a view is shown at a place, which is a number
 * (tm_window.hpp). The places of the panes of the page are listed, for the
 * commands which go through them; those of the views in dialogs are not
-* (their numbers are negative). What is kept for a place is its zoom
-* factor, which stays when another buffer is shown there.
+* (their numbers are negative). The list of the places and the zoom factor
+* of each, which stays when another buffer is shown there, are kept in
+* Scheme (kernel/texmacs/tm-registry.scm).
 ******************************************************************************/
 
-static int last_place= 1;
-static int last_embedded_place= -1;
-static array<int> all_places;
-static hashmap<int,double> place_zoom (1.0);
-
-void tau_place_deleted (int place);  // Tau/tau_hooks.cpp
+static array<url>
+as_urls (object l) {
+  array<url> r;
+  array<object> a= as_array_object (l);
+  for (int i=0; i<N(a); i++) r << as_url (a[i]);
+  return r;
+}
 
 int
 new_place (bool embedded) {
-  int place= embedded? last_embedded_place--: last_place++;
-  if (!embedded) all_places << place;
-  place_zoom (place)= retina_zoom * get_server () -> get_default_zoom_factor ();
-  return place;
+  double zoom= retina_zoom * get_server () -> get_default_zoom_factor ();
+  return as_int (call ("place-new", object (embedded), object (zoom)));
 }
 
 void
 delete_place (int place) {
-  array<int> r;
-  for (int i=0; i<N(all_places); i++)
-    if (all_places[i] != place) r << all_places[i];
-  all_places= r;
-  place_zoom->reset (place);
-  if (place > 0) tau_place_deleted (place);
+  call ("place-delete", object (place));
 }
 
 bool
 is_place (int place) {
-  return place != 0 && place_zoom->contains (place);
+  return place != 0 && as_bool (call ("place?", object (place)));
 }
 
 url
@@ -79,11 +74,9 @@ url_place (url u) {
 tm_view
 place_view (int place) {
   if (place == 0) return NULL;
-  array<url> vs= get_all_views ();
-  for (int i=0; i<N(vs); i++) {
-    tm_view vw= concrete_view (vs[i]);
-    if (vw != NULL && vw->place == place) return vw;
-  }
+  for (int i=0; i<N(bufs); i++)
+    for (int j=0; j<N(bufs[i]->vws); j++)
+      if (bufs[i]->vws[j]->place == place) return bufs[i]->vws[j];
   return NULL;
 }
 
@@ -95,12 +88,12 @@ current_place () {
 
 double
 get_place_zoom (int place) {
-  return place_zoom [place];
+  return as_double (call ("place-zoom", object (place)));
 }
 
 void
 set_place_zoom (int place, double zoom) {
-  if (is_place (place)) place_zoom (place)= zoom;
+  call ("place-set-zoom", object (place), object (zoom));
 }
 
 /******************************************************************************
@@ -109,14 +102,12 @@ set_place_zoom (int place, double zoom) {
 
 array<url>
 windows_list () {
-  array<url> r;
-  for (int i=0; i<N(all_places); i++) r << place_url (all_places[i]);
-  return r;
+  return as_urls (call ("place-list"));
 }
 
 int
 get_nr_windows () {
-  return N(all_places);
+  return as_int (call ("places-number"));
 }
 
 bool

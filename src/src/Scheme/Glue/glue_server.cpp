@@ -111,34 +111,6 @@ tmg_place_get_serial () {
 }
 
 tmscm
-tmg_place_set_property (tmscm arg1, tmscm arg2) {
-  TMSCM_ASSERT_SCHEME_TREE (arg1, TMSCM_ARG1, "place-set-property");
-  TMSCM_ASSERT_SCHEME_TREE (arg2, TMSCM_ARG2, "place-set-property");
-
-  scheme_tree in1= tmscm_to_scheme_tree (arg1);
-  scheme_tree in2= tmscm_to_scheme_tree (arg2);
-
-  // TMSCM_DEFER_INTS;
-  get_server()->set_window_property (in1, in2);
-  // TMSCM_ALLOW_INTS;
-
-  return TMSCM_UNSPECIFIED;
-}
-
-tmscm
-tmg_place_get_property (tmscm arg1) {
-  TMSCM_ASSERT_SCHEME_TREE (arg1, TMSCM_ARG1, "place-get-property");
-
-  scheme_tree in1= tmscm_to_scheme_tree (arg1);
-
-  // TMSCM_DEFER_INTS;
-  scheme_tree out= get_server()->get_window_property (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return scheme_tree_to_tmscm (out);
-}
-
-tmscm
 tmg_show_header (tmscm arg1) {
   TMSCM_ASSERT_BOOL (arg1, TMSCM_ARG1, "show-header");
 
@@ -574,8 +546,6 @@ initialize_glue_server () {
   tmscm_install_procedure ("kbd-system-rewrite",  tmg_kbd_system_rewrite, 1, 0, 0);
   tmscm_install_procedure ("set-font-rules",  tmg_set_font_rules, 1, 0, 0);
   tmscm_install_procedure ("place-get-serial",  tmg_place_get_serial, 0, 0, 0);
-  tmscm_install_procedure ("place-set-property",  tmg_place_set_property, 2, 0, 0);
-  tmscm_install_procedure ("place-get-property",  tmg_place_get_property, 1, 0, 0);
   tmscm_install_procedure ("show-header",  tmg_show_header, 1, 0, 0);
   tmscm_install_procedure ("show-icon-bar",  tmg_show_icon_bar, 2, 0, 0);
   tmscm_install_procedure ("show-side-tools",  tmg_show_side_tools, 2, 0, 0);
