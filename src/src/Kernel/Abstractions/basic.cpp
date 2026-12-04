@@ -282,17 +282,17 @@ throw_count (string key) {
   return nr;
 }
 
+int tm_throw_quiet= 0;
+
 void
-tm_throw (const char* msg) {
-  the_exception= msg;
-  the_report   = get_crash_report (msg);
+print_throw_report (string msg, string report) {
   int frames;
-  string key= crash_report_key (string (msg), the_report, frames);
+  string key= crash_report_key (msg, report, frames);
   int nr= (frames == 0? 1: throw_count (key));
   if (nr == 1) {
     cout << "Throwing " << msg << LF;
     cout << "-------------------------------------------------\n";
-    cout << the_report << LF;
+    cout << report << LF;
     cout << "-------------------------------------------------\n";
   }
   else {
@@ -302,6 +302,15 @@ tm_throw (const char* msg) {
       cout << "Throwing " << msg << " again (" << nr
            << " times, see the report above)" << LF;
   }
+}
+
+void
+tm_throw (const char* msg) {
+  the_exception= msg;
+  the_report   = get_crash_report (msg);
+  // (while tm_throw_quiet is set, the report is only kept in the_report:
+  // the catcher prints it with print_throw_report if it is shown, #792)
+  if (tm_throw_quiet <= 0) print_throw_report (string (msg), the_report);
   throw string (msg);
 }
 

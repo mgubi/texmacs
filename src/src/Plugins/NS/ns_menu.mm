@@ -137,11 +137,18 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
   // computes the menus without opening them (-[NSMenu _simulateOpening:]),
   // and the errors would fill the window of the error messages while one
   // does nothing with the menus (#720, #792). It is kept, logged, and
-  // shown if the menu is really opened (see menuWillOpen:).
+  // shown if the menu is really opened (see menuWillOpen:). The report of
+  // tm_throw (a backtrace of some 40 lines) is not printed on the terminal
+  // either, only one line: it is printed when the error is shown (#792).
   bool failed= false;
-  failure= ""; failure_report= "";
+  failure= ""; failure_report= ""; failure_unprinted= NO;
+  // (an object, so that the flag is restored however the computation ends)
+  struct quiet_throws {
+    quiet_throws () { tm_throw_quiet++; }
+    ~quiet_throws () { tm_throw_quiet--; } };
   try {
     @try {
+      quiet_throws quiet;
       widget w = pm->eval();
       menu2 = to_nsmenu (w);
     }
@@ -155,7 +162,8 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
       failed= true; }
   }
   catch (string& s) {
-    failure= s; failure_report= the_report; failed= true; }
+    failure= s; failure_report= the_report; failed= true;
+    failure_unprinted= (N (the_report) > 0); }
   catch (std::exception& x) {
     failure= string (x.what ()); failed= true; }
   catch (...) {
@@ -252,7 +260,8 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
 {
   if (N (failure) == 0) return;
   string what= failure, report= failure_report;
-  failure= ""; failure_report= "";
+  if (failure_unprinted) print_throw_report (what, report);
+  failure= ""; failure_report= ""; failure_unprinted= NO;
   the_exception= what; the_report= report;
   ns_report_exception ("a menu", what);
 }

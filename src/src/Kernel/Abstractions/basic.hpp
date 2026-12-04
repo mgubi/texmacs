@@ -145,6 +145,11 @@ void tm_failure (const char* msg);
 #ifdef USE_EXCEPTIONS
 extern string the_exception;
 void tm_throw (const char* msg);
+// while > 0, tm_throw prints nothing on the terminal: the catcher prints
+// the report kept in the_report with print_throw_report (a menu computed
+// by macOS without being opened, #792)
+extern int tm_throw_quiet;
+void print_throw_report (string msg, string report);
 void handle_exceptions ();
 #define ASSERT(cond,msg) { if (!(cond)) tm_throw (msg); }
 #define FAILED(msg) { tm_throw (msg); }
