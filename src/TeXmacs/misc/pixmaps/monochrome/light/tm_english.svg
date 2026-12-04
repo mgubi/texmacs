@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
  <desc>Flag of the United States, in a 16x10 band of the 16x16 icon as the other flags</desc>
- <g transform="translate(0,3) scale(0.01295547,0.01538462)">
+ <g transform="translate(0,3) scale(0.01295547,0.01538462)" opacity="0.75">
  <rect width="1235" height="650" fill="#fff"/>
  <path d="M0,0h1235v50h-1235z M0,100h1235v50h-1235z M0,200h1235v50h-1235z M0,300h1235v50h-1235z M0,400h1235v50h-1235z M0,500h1235v50h-1235z M0,600h1235v50h-1235z" fill="#b22234"/>
  <rect width="494" height="350" fill="#3c3b6e"/>
