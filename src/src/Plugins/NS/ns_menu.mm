@@ -246,8 +246,10 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
   // search of the Help menu) still shows the error, as with #761: on
   // macOS 15 such a scan never sends menuDidClose:, so the menu counts as
   // open (ns_report_again damps the repeats). The one known real opening
-  // whose error would only reach stdout is the remote tracking of AppKit
-  // (beginRemoteTrackingWithEvent:), if it runs in another mode.
+  // whose error is not shown is the remote tracking of AppKit
+  // (beginRemoteTrackingWithEvent:), if it runs in another mode: only the
+  // line "caught while a menu was computed" reaches stdout, its reports are
+  // kept for a later opening (reportFailure).
   (void) menu;
   ns_menu_stats[2]++;
   opened= YES;

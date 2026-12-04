@@ -19,8 +19,10 @@ have the details, and the problems go to the
   when Spotlight or Apple Intelligence computes the menus without opening
   them, an error of a menu (Debug > Miscellaneous > Provoke menu error)
   printed its whole report on the terminal, some 40 lines with the
-  backtrace, before the one line which says that it was caught. That line
-  is now all; the reports are printed when the menu is really opened (that
+  backtrace, before the one line which says that it was caught. That
+  report is no longer printed at a scan (the one-line message of Scheme,
+  `Guile error: ...` or s7's `Error: ...`, still is); the reports are
+  printed when the menu is really opened (that
   of the error and those of the errors which led to it, in order), with
   the error shown in the Error messages window as before.
 - **The flags of the language menu in the Cocoa build**
