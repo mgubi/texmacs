@@ -1798,12 +1798,28 @@ static NSAutoreleasePool *pool = nil;
 }
 @end
 
+@interface TMMainMenu : NSMenu
+@end
+
+@implementation TMMainMenu
+- (BOOL)performKeyEquivalent:(NSEvent *)event
+{
+  // only the application menu (Quit, Hide) uses native key equivalents;
+  // TeXmacs menus keep shortcut labels while all keys reach the editor
+  if ([self numberOfItems] > 0) {
+    NSMenu* app= [[self itemAtIndex: 0] submenu];
+    if (app) return [app performKeyEquivalent: event];
+  }
+  return NO;
+}
+@end
+
 static void
 make_main_menu () {
   // The main menu (there is no nib); the menus of TeXmacs are added after
   // the application menu (see TMMenuHelper)
   static TMQuitHelper* quit_helper= [[TMQuitHelper alloc] init];
-  NSMenu* main= [[[NSMenu alloc] initWithTitle: @"MainMenu"] autorelease];
+  NSMenu* main= [[[TMMainMenu alloc] initWithTitle: @"MainMenu"] autorelease];
   NSMenuItem* app_item= [[[NSMenuItem alloc] initWithTitle: @"TeXmacs"
                                                     action: NULL
                                              keyEquivalent: @""] autorelease];
