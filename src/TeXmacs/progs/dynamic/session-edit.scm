@@ -51,7 +51,9 @@
   (:synopsis "Set API key to remote plug-in")
   (:argument k "Key name")
   (:argument v "password" "Key value")
-  (set-preference (string-append k " api key") v)
+  ;; (without the spaces and line breaks around it, #1007)
+  (set-preference (string-append k " api key")
+                  (if (string? v) (tm-string-trim-both v) v))
   (reinit-plugin-cache))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
