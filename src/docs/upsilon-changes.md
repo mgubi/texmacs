@@ -34,6 +34,17 @@ have the details, and the problems go to the
   stay as first drawn, their shadow over the whole dialog catching the
   pointer. A frame is now presented when SDL asks for one and when the
   window gains or loses the focus. Not yet tried on GNOME.
+- **The errors of menus scanned by macOS stay off the terminal**
+  ([#792](https://github.com/mgubi/texmacs/issues/792), Cocoa build):
+  when Spotlight or Apple Intelligence computes the menus without opening
+  them, an error of a menu (Debug > Miscellaneous > Provoke menu error)
+  printed its whole report on the terminal, some 40 lines with the
+  backtrace, before the one line which says that it was caught. That
+  report is no longer printed at a scan (the one-line message of Scheme,
+  `Guile error: ...` or s7's `Error: ...`, still is); the reports are
+  printed when the menu is really opened (that
+  of the error and those of the errors which led to it, in order), with
+  the error shown in the Error messages window as before.
 - **The flags of the language menu in the Cocoa build**
   ([#1009](https://github.com/mgubi/texmacs/issues/1009)): the US flag
   of English showed only its blue corner in the Focus toolbar, and the

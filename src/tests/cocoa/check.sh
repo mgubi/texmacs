@@ -64,7 +64,8 @@
 #            their errors (Debug > Miscellaneous > Provoke menu error), and
 #            that menu, really opened (a tracking), shows its error in the
 #            console, as one error, not one for each line of its backtrace
-#            (#720, #792)
+#            (#720, #792); the report of the error (its backtrace) is
+#            printed on the terminal for that opening, not for the scans
 #   console  the console opens at its end (a race before the fix: the end
 #            waited for an editor with the keyboard focus, so that this one
 #            failed now and then only) (#661)
@@ -527,7 +528,14 @@ menus_ok () {
   ! grep -aq 'failed-error, .*get_crash_report' "$out/menus.log" || return 1
   n=$(grep -ac 'caught while a menu was computed' "$out/menus.log")
   fail="a scan logs without bound: $n lines"
-  [ "$n" -le 6 ]
+  [ "$n" -le 6 ] || return 1
+  # (the report of tm_throw, some 40 lines, is printed on the terminal for
+  # the menu opened, not for the scans, which log one line, #792)
+  scans=$(sed -n '/^NSTEST step track:/q;p' "$out/menus.log" | grep -ac '^Throwing ')
+  fail="the scans printed the report of the error on the terminal: $scans times"
+  [ "$scans" = 0 ] || return 1
+  fail="the menu opened did not print the report of its error on the terminal"
+  sed -n '/^NSTEST step track:/,$p' "$out/menus.log" | grep -aq '^Throwing widget expected$'
 }
 expected='Throwing |caught while a menu was computed|caught in a menu|widget expected'
 verdict menus "the errors of menus computed by macOS are not shown, those of menus opened are, as one error (#720, #792)" menus_ok

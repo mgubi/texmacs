@@ -137,11 +137,30 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
   // computes the menus without opening them (-[NSMenu _simulateOpening:]),
   // and the errors would fill the window of the error messages while one
   // does nothing with the menus (#720, #792). It is kept, logged, and
-  // shown if the menu is really opened (see menuWillOpen:).
+  // shown if the menu is really opened (see menuWillOpen:). The reports of
+  // tm_throw (a backtrace of some 40 lines each) are not printed on the
+  // terminal either, only one line: all the throws of the computation are
+  // kept (the root cause, e.g. an ASSERT in a glue function, as well as
+  // the "widget expected" of the promise which it made fail) and printed
+  // in order when the error is shown (#792). If the computation succeeds,
+  // the errors thrown and caught inside it are printed at once, as
+  // tm_throw did: they are not the error of the menu, which would never be
+  // shown, and their repeats are damped by print_throw_report.
   bool failed= false;
   failure= ""; failure_report= "";
+  array<string> msgs, reports;
+  int dropped= 0;
+  // (so that a report from before cannot pass for the one of this error)
+  the_exception= ""; the_report= "";
+  // (an object, so that the scope ends however the computation ends)
+  struct quiet_throws {
+    array<string>& msgs; array<string>& reports; int& dropped;
+    quiet_throws (array<string>& m, array<string>& r, int& d):
+      msgs (m), reports (r), dropped (d) { quiet_throws_begin (); }
+    ~quiet_throws () { quiet_throws_end (msgs, reports, dropped); } };
   try {
     @try {
+      quiet_throws quiet (msgs, reports, dropped);
       widget w = pm->eval();
       menu2 = to_nsmenu (w);
     }
@@ -155,11 +174,23 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
       failed= true; }
   }
   catch (string& s) {
-    failure= s; failure_report= the_report; failed= true; }
+    failure= s; failed= true;
+    // (the report of this error: that of the last throw if it is this
+    // one; the Chez glue throws a string without tm_throw)
+    if (N (msgs) > 0 && msgs[N (msgs) - 1] == s)
+      failure_report= reports[N (reports) - 1]; }
   catch (std::exception& x) {
     failure= string (x.what ()); failed= true; }
   catch (...) {
     failure= "an unknown C++ exception"; failed= true; }
+  if (failed) {
+    failure_msgs= msgs; failure_reports= reports; failure_dropped= dropped;
+  }
+  else {
+    failure_msgs= array<string> (); failure_reports= array<string> ();
+    failure_dropped= 0;
+    print_throw_reports (msgs, reports, dropped);
+  }
   if (failed) {
     if (N (failure) == 0) failure= "an error";
     // (tm_throw has set these for its error; the report is ours)
@@ -215,8 +246,10 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
   // search of the Help menu) still shows the error, as with #761: on
   // macOS 15 such a scan never sends menuDidClose:, so the menu counts as
   // open (ns_report_again damps the repeats). The one known real opening
-  // whose error would only reach stdout is the remote tracking of AppKit
-  // (beginRemoteTrackingWithEvent:), if it runs in another mode.
+  // whose error is not shown is the remote tracking of AppKit
+  // (beginRemoteTrackingWithEvent:), if it runs in another mode: only the
+  // line "caught while a menu was computed" reaches stdout, its reports are
+  // kept for a later opening (reportFailure).
   (void) menu;
   ns_menu_stats[2]++;
   opened= YES;
@@ -252,7 +285,12 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
 {
   if (N (failure) == 0) return;
   string what= failure, report= failure_report;
+  array<string> msgs= failure_msgs, reports= failure_reports;
+  int dropped= failure_dropped;
   failure= ""; failure_report= "";
+  failure_msgs= array<string> (); failure_reports= array<string> ();
+  failure_dropped= 0;
+  print_throw_reports (msgs, reports, dropped);
   the_exception= what; the_report= report;
   ns_report_exception ("a menu", what);
 }
