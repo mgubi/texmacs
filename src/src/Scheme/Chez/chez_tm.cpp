@@ -20,6 +20,7 @@
 #include <string.h>
 #include <cstdio>
 #include <cstdlib>  /* getenv, _fullpath/_MAX_PATH on Windows */
+#include <exception>
 
 /* ------------------------------------------------------------------------
  * Global engine state
@@ -450,6 +451,88 @@ chez_call_scheme_1 (tmscm fun, tmscm a1) {
 }
 
 /* ------------------------------------------------------------------------
+ * Routines of C++ outside the glue (chez_install_procedure, chez_tm.hpp)
+ * ---------------------------------------------------------------------- */
+
+struct chez_installed_procedure {
+  const char* name;
+  void*       func;
+  int         args;
+};
+
+static array<chez_installed_procedure> chez_installed;
+static int  chez_installed_defined= 0; // those of chez_installed defined
+static bool chez_heap_ready= false;    // set by initialize_scheme
+
+static tmscm
+chez_installed_error (const char* name, const char* msg, iptr n, bool report) {
+  if (report) fprintf (stderr, "[GLUE EXCEPTION in %s]: %s\n", name, msg);
+  return Scons (Sstring_to_symbol ("tm-glue-error"),
+                Scons (chez_bytes_to_string (msg, n), Snil));
+}
+
+/* the routine i applied to the list of arguments l; its errors are returned
+   as (tm-glue-error message), which tm-glue-check raises */
+extern "C" tmscm
+chez_call_installed (int i, tmscm l) {
+  typedef tmscm (*f0) ();
+  typedef tmscm (*f1) (tmscm);
+  typedef tmscm (*f2) (tmscm, tmscm);
+  typedef tmscm (*f3) (tmscm, tmscm, tmscm);
+  typedef tmscm (*f4) (tmscm, tmscm, tmscm, tmscm);
+  if (i < 0 || i >= N (chez_installed)) return Svoid;
+  const chez_installed_procedure& p= chez_installed[i];
+  tmscm a[4];
+  int n= 0;
+  for (; n < 4 && Spairp (l); n++, l= Scdr (l)) a[n]= Scar (l);
+  if (n != p.args || Spairp (l)) {
+    string msg= string ("Wrong number of arguments to ") * p.name;
+    c_string m (msg);
+    return chez_installed_error (p.name, m, N (msg), false);
+  }
+  current_glue_proc= p.name;
+  try {
+    switch (p.args) {
+    case 0: return ((f0) p.func) ();
+    case 1: return ((f1) p.func) (a[0]);
+    case 2: return ((f2) p.func) (a[0], a[1]);
+    case 3: return ((f3) p.func) (a[0], a[1], a[2]);
+    default: return ((f4) p.func) (a[0], a[1], a[2], a[3]);
+    }
+  }
+  catch (const string& e) {
+    c_string m (e);
+    return chez_installed_error (p.name, m, N (e),
+                                 !starts (e, "Wrong type argument"));
+  }
+  catch (const std::exception& e) {
+    return chez_installed_error (p.name, e.what (), strlen (e.what ()), true);
+  }
+  catch (...) {
+    return chez_installed_error (p.name, "<exception>", 11, true);
+  }
+}
+
+static void
+chez_define_installed () {
+  for (; chez_installed_defined < N (chez_installed); chez_installed_defined++) {
+    int i= chez_installed_defined;
+    string cmd= string ("(define-top-level-value '") * chez_installed[i].name *
+      " (let ((f (foreign-procedure \"chez_call_installed\" (int scheme-object)"
+      " scheme-object))) (lambda args (tm-glue-check (f " * as_string (i) *
+      " args)))))";
+    eval_scheme (cmd);
+  }
+}
+
+void
+chez_install_procedure (const char* name, void* func, int args) {
+  chez_installed_procedure p= { name, func, args };
+  chez_installed << p;
+  if (chez_heap_ready) chez_define_installed ();
+}
+
+/* ------------------------------------------------------------------------
  * Dialect and initialization
  * ---------------------------------------------------------------------- */
 
@@ -477,6 +560,7 @@ register_foreign_symbols () {
   Sforeign_symbol ("chez_root_stack_depth", (void*) chez_root_stack_depth);
   Sforeign_symbol ("chez_root_stack_capacity", (void*) chez_root_stack_capacity);
   Sforeign_symbol ("chez_call_scheme_1", (void*) chez_call_scheme_1);
+  Sforeign_symbol ("chez_call_installed", (void*) chez_call_installed);
 }
 
 static void
@@ -695,4 +779,8 @@ initialize_scheme () {
   fprintf (stderr, "Chez Scheme: %d native glue procedures registered\n",
            chez_glue_procedure_count ());
   fflush (stderr);
+
+  // the routines of C++ installed before the heap was built (gui_open)
+  chez_heap_ready= true;
+  chez_define_installed ();
 }

@@ -218,6 +218,15 @@ int chez_glue_procedure_count ();
 // the table of glue_chez.cpp
 #define tmscm_install_procedure(name, func, args, p0, p1) (void) 0
 
+/* A routine of C++ outside the glue (the functions of the page of the
+   browser build, web-files... in src/Plugins/Vue/vue_gui.cpp), which takes
+   `args' Scheme values (0 to 4) and returns one: defined in Scheme as `name'
+   once the heap is built (at once when it is), through one foreign
+   procedure which catches the C++ exceptions as the shims of the glue do.
+   tmscm_install_procedure does nothing, so that the routines of glue.cpp
+   (tree?...), which boot-chez.scm defines, stay those of Scheme. */
+void chez_install_procedure (const char* name, void* func, int args);
+
 void tmscm_wrong_type_arg (tmscm arg, int pos, const char* subr);
 #define TMSCM_ASSERT(_cond, _arg, _pos, _subr) \
   do { if (!(_cond)) tmscm_wrong_type_arg ((_arg), (_pos), (_subr)); } while (0)

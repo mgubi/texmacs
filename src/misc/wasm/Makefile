@@ -40,6 +40,10 @@ ifeq ($(SCHEME),guile_cpp)
 OBJ      := obj-guile_cpp
 OUT      := out-guile_cpp
 endif
+ifeq ($(SCHEME),chez)
+OBJ      := obj-chez
+OUT      := out-chez
+endif
 
 SOURCES  := $(shell cat $(W)/sources.txt)
 # the Scheme interpreter: S7 (the default) or femtolisp (SCHEME=femtolisp,
@@ -59,6 +63,28 @@ ifeq ($(SCHEME),guile_cpp)
 SOURCES  := $(filter-out Scheme/S7/%,$(SOURCES)) \
   $(patsubst $(S)/%,%,$(wildcard $(S)/$(GCPP)/src/*.cpp)) \
   Scheme/guile_cpp/guile_cpp_tm.cpp
+endif
+# Chez Scheme (SCHEME=chez, src/docs/chez, docs/chez/08-browser.md) with its
+# native WebAssembly backend (machine type wasm32): CHEZ is a checkout of
+# the branch wasm-backend of the fork of Chez, whose boot files were made
+# with "make bootquick XM=wasm32" (boot/wasm32: scheme.h, equates.h,
+# petite.boot, scheme.boot); its C kernel is compiled here, into
+# $(OBJ)/chez, with its JavaScript (c/wasm.c, wasm/glue/library_chez_js.js)
+CHEZ     ?= $(CURDIR)/ChezScheme
+CHEZ_BOOT := $(CHEZ)/boot/wasm32
+CHEZ_KERNEL := statics segment alloc symbol intern expeditor gcwrapper \
+  gc-011 gc-par gc-ocd gc-oce number schsig io new-io print fasl vfasl stats \
+  foreign prim prim5 flushcache schlib thread scheme compress-io random ffi \
+  self-exe wasm
+CHEZ_LZ4 := lz4 lz4frame lz4hc xxhash
+# (the gzip files of the zlib of MuPDF, which libmupdf-third leaves out)
+CHEZ_GZ  := gzlib gzread gzwrite gzclose
+CHEZ_OBJECTS := $(patsubst %,$(OBJ)/chez/%.o,$(CHEZ_KERNEL)) \
+  $(patsubst %,$(OBJ)/chez/lz4-%.o,$(CHEZ_LZ4)) \
+  $(patsubst %,$(OBJ)/chez/zlib-%.o,$(CHEZ_GZ))
+ifeq ($(SCHEME),chez)
+SOURCES  := $(filter-out Scheme/S7/%,$(SOURCES)) \
+  Scheme/Chez/chez_tm.cpp Scheme/Chez/glue_chez.cpp
 endif
 # node, as the shell finds it: make looks the command up itself, and takes
 # the first "node" on the PATH even when it is a directory, as the one of
@@ -100,6 +126,9 @@ endif
 ifeq ($(SCHEME),guile_cpp)
 CPPFLAGS += -DUSE_GUILE_CPP
 endif
+ifeq ($(SCHEME),chez)
+CPPFLAGS += -DUSE_CHEZ -I$(CHEZ_BOOT)
+endif
 
 # the GPU renderer of the Vue port (src/Plugins/Vue/vue_gpu.cpp), which the
 # page uses unless ?gpu=0 or the browser has no WebGL2: ThorVG, by default
@@ -135,6 +164,14 @@ LDFLAGS  += -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 --use-port=emdawnwebgpu
 endif
 # a new MuPDF (build-mupdf.sh, its patches) links the program again
 LIBDEPS  := $(MUPDF_LIB)/libmupdf.a $(MUPDF_LIB)/libmupdf-third.a $(THORVG_LIB)
+# Chez: its kernel, the JavaScript it needs (its EM_JS functions instantiate
+# the modules of the compiled Scheme code in the table of functions, which
+# grows), the zlib of MuPDF (libmupdf-third)
+ifeq ($(SCHEME),chez)
+OBJECTS  += $(CHEZ_OBJECTS)
+LDFLAGS  += -sALLOW_TABLE_GROWTH=1 --js-library $(CHEZ)/wasm/glue/library_chez_js.js
+LIBDEPS  += $(CHEZ)/wasm/glue/library_chez_js.js
+endif
 
 all: $(OUT)/texmacs.js
 
@@ -436,6 +473,22 @@ $(HUNSPELL_OBJECTS): $(OBJ)/hunspell/%.o: $(HUNSPELL)/src/hunspell/%.cxx
 	em++ $(CXXFLAGS) -DHUNSPELL_STATIC -c $< -o $@
 
 $(OBJ)/Plugins/Ispell/ispell_hunspell.o: $(HUNSPELL)/src/hunspell/hunspell.hxx
+
+# the kernel of Chez Scheme, as its wasm/build-kernel.sh compiles it
+# (static: without DYNLINK, by-value structs and varargs in foreign calls)
+CHEZ_CFLAGS := $(OPT) $(EH) -DWASM_BACKEND -I$(OBJ)/chez -I$(CHEZ_BOOT) \
+  -I$(CHEZ)/c -I$(CHEZ)/lz4/lib -I$(MUPDF)/thirdparty/zlib -w
+$(OBJ)/chez/config.h:
+	@mkdir -p $(dir $@)
+	printf '#define DISABLE_CURSES\n#define DEFAULT_HEAP_PATH "%%x/../../boot/%%m"\n' > $@
+$(OBJ)/chez/%.o: $(CHEZ)/c/%.c $(OBJ)/chez/config.h $(CHEZ_BOOT)/equates.h
+	emcc $(CHEZ_CFLAGS) -c $< -o $@
+$(OBJ)/chez/lz4-%.o: $(CHEZ)/lz4/lib/%.c
+	@mkdir -p $(dir $@)
+	emcc $(OPT) $(EH) -w -c $< -o $@
+$(OBJ)/chez/zlib-%.o: $(MUPDF)/thirdparty/zlib/%.c
+	@mkdir -p $(dir $@)
+	emcc $(OPT) $(EH) -w -DHAVE_UNISTD_H -I$(MUPDF)/thirdparty/zlib -c $< -o $@
 
 # guile_cpp: its headers are seen by its own objects and the binding only,
 # and -O3 as on the desktop (src/makefile.in); before the rule of all
