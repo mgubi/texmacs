@@ -171,6 +171,11 @@ set_current_view (url u) {
   }
 }
 
+// The view of each editor, for focus_on_editor, which each call of the
+// editor's host makes (Texmacs/Server/tm_editor_host.cpp): kept when a view
+// is made and when it goes
+static hashmap<pointer,pointer> editor_view (NULL);
+
 url
 get_current_view () {
   ASSERT (the_view != NULL, "no active view");
@@ -292,6 +297,7 @@ get_new_view (url name) {
   editor    ed = new_editor (buf);
   tm_view   vw = tm_new<tm_view_rep> (buf, ed);
   buf->vws << vw;
+  editor_view ((pointer) ed.operator-> ())= (pointer) vw;
   ed->set_data (buf->data);
 
   url temp= get_current_view_safe ();
@@ -383,6 +389,7 @@ destroy_view (url u) {
     }
   notify_delete_view (u);
   if (the_view == vw) the_view= NULL;
+  editor_view->reset ((pointer) vw->ed.operator-> ());
   vw->ed->buf= NULL;
   tm_delete (vw);
 }
@@ -470,30 +477,17 @@ set_current_drd (url name) {
 
 void
 focus_on_editor (editor ed) {
-  array<url> bufs= get_all_buffers ();
-  for (int i=0; i<N(bufs); i++) {
-    array<url> vs= buffer_to_views (bufs[i]);
-    for (int j=0; j<N(vs); j++)
-      if (concrete_view (vs[j]) != NULL && view_to_editor (vs[j]) == ed) {
-        set_current_view (vs[j]);
-        return;
-      }
+  pointer p= (pointer) ed.operator-> ();
+  if (editor_view->contains (p)) {
+    // (as set_current_view, without a name to find the view from)
+    tm_view vw= (tm_view) editor_view [p];
+    the_view= vw;
+    the_drd = vw->ed->drd;
+    vw->buf->buf->last_visit= texmacs_time ();
+    return;
   }
-
-  /* FIXME: directly using get_all_views produces synchronization error
-  array<url> vs= get_all_views ();
-  for (int i=0; i<N(vs); i++)
-    if (view_to_editor (vs[i]) == ed) {
-      cout << "Focus on " << vs[i] << "\n";
-      set_current_view (vs[i]);
-      return;
-    }
-  */
-
   std_warning << "Warning: editor no longer exists, "
               << "may indicate synchronization error\n";
-  //failed_error << "Name of buffer: " << ed->buf->buf->name << "\n";
-  //FAILED ("invalid situation");
 }
 
 // The keyboard goes to the view @u, which becomes the current one (the view
