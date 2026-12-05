@@ -155,10 +155,21 @@ QTMWidget::resizeEventBis () {
 void
 QTMWidget::surfacePaintEvent (QPaintEvent *event, QWidget *surfaceWidget) {
   (void) surfaceWidget;
-  if (checkDprChange()) return;
-  QPainter p (surface());
-  qreal pixel_ratio= lastPixelRatio;
+  // The surface paints all of itself (WA_OpaquePaintEvent): what it leaves
+  // is undefined, black on Windows. The backing store is repainted by the
+  // update of TeXmacs, after the paint events of a resize: until then the
+  // part of the window it does not cover yet is filled as the resize fills
+  // it (repaint_invalid_regions), not left black (#985)
   QRegion reg= event->region();
+  QPainter p (surface());
+  if (checkDprChange()) {
+    for (const QRect& r : reg) p.fillRect (r, Qt::gray);
+    return;
+  }
+  qreal pixel_ratio= lastPixelRatio;
+  QSize bsz= tm_widget()->backingPixmap->size();
+  QRegion covered (QRect (0, 0, (int) (bsz.width() / pixel_ratio),
+                                (int) (bsz.height() / pixel_ratio)));
   QRegion::const_iterator it;
   QRectF qr;
   for (it= reg.begin (); it != reg.end (); ++it) {
@@ -169,6 +180,7 @@ QTMWidget::surfacePaintEvent (QPaintEvent *event, QWidget *surfaceWidget) {
 			  pixel_ratio * qr.width(),
 			  pixel_ratio * qr.height()));
   }
+  for (const QRect& r : reg.subtracted (covered)) p.fillRect (r, Qt::gray);
 }
 
 bool

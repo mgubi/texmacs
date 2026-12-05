@@ -73,6 +73,7 @@ qt_simple_widget_rep::as_qwidget (QWidget* parent_widget) {
   if (canvas()) backing_pos = canvas()->origin ();
   else backing_pos = QPoint();
   backing_valid = false;
+  backing_ratio = 0.0;
   return qwid;
 }
 
@@ -581,9 +582,13 @@ qt_simple_widget_rep::repaint_invalid_regions () {
   double pixel_ratio= retina_factor;
 #endif    
 #if QT_VERSION >= 0x060000
-  // complete redrawing whenever the pixel ratio changes
+  // complete redrawing whenever the pixel ratio changes. (Not at each
+  // change of the size of the window, which the resize below follows: the
+  // whole backing store was dropped and repainted at every step of a
+  // resize, a repaint which the next step interrupts, #985.)
   QSize canvas_physical_size (pixel_ratio * canvas()->surface()->size());
-  if (canvas_physical_size != backingPixmap->size() || backing_valid==false) {
+  if (pixel_ratio != backing_ratio || backing_valid==false) {
+    backing_ratio= pixel_ratio;
     // cout << "repaint_invalid_regions after change of dpr" << LF;
     QPixmap newBackingPixmap (0, 0);
     long h= backingPixmap->height();
