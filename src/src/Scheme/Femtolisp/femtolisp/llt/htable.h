@@ -3,9 +3,15 @@
 
 #define HT_N_INLINE 32
 
+// TeXmacs: kind and epoch are used by the tables of femtolisp (table.c): an
+// equal table, or an eq table (hashq-ref...) with the count of collections
+// when its keys were hashed; they are before _space, which a table that
+// outgrew it does not keep
 typedef struct {
     size_t size;
     void **table;
+    uint32_t kind;
+    uint32_t epoch;
     void *_space[HT_N_INLINE];
 } htable_t;
 

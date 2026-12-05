@@ -18,7 +18,7 @@
   (noop))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Hash tables (Guile), on the tables of femtolisp (equal? keys)
+;; Hash tables (Guile), on the tables of femtolisp (equal? keys, or eq? keys)
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-public (make-hash-table . size) (table))
@@ -46,10 +46,15 @@
   (table.foldl (lambda (k v acc) (if (pred k v) (+ acc 1) acc)) 0 h))
 (define-public (hash-clear! h)
   (for-each (lambda (k) (del! h k)) (table.keys h)))
-(define-public hashq-ref hash-ref)
-(define-public hashq-set! hash-set!)
-(define-public hashq-remove! hash-remove!)
-(define-public hashq-get-handle hash-get-handle)
+;; hashq: the first use of an empty table makes it an eq table, whose keys
+;; (lists, vectors, functions) are compared with eq? (the equal tables hashed
+;; and compared deep keys whole: hours for a memo of the HTML export, #921)
+(define-public (hashq-ref h key . default)
+  (%table-eq! h)
+  (if (null? default) (%table-ref h key) (get h key (car default))))
+(define-public (hashq-set! h key value) (%table-eq! h) (put! h key value) value)
+(define-public (hashq-remove! h key) (%table-eq! h) (hash-remove! h key))
+(define-public (hashq-get-handle h key) (%table-eq! h) (hash-get-handle h key))
 (define-public hashv-ref hash-ref)
 (define-public hashv-set! hash-set!)
 (define-public hashv-remove! hash-remove!)
