@@ -901,7 +901,8 @@
 ;; (misc/web/css, web/css), next to TEXMACS_PATH.
 (define (css-rules s)
   ;; the rules of the CSS @s, as pairs of the upcased selectors (without
-  ;; spaces) and the upcased declarations, without the comments
+  ;; spaces) and the upcased declarations, without the comments (and
+  ;; without the CR of a checkout with CR LF, as on Windows)
   (let* ((no-comments
           (let loop ((s s))
             (with i (string-search-forwards "/*" 0 s)
@@ -919,7 +920,9 @@
              (list (cons (upcase-all
                           (string-replace
                            (string-replace
-                            (string-replace (substring b 0 i) "\n" "") " " "")
+                            (string-replace
+                             (string-replace (substring b 0 i) "\r" "")
+                             "\n" "") " " "")
                            "\t" ""))
                          (upcase-all (substring b (+ i 1)
                                                 (string-length b))))))))
