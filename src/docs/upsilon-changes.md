@@ -30,6 +30,18 @@ have the details, and the problems go to the
   is now kept while the size changes (only a change of the scale of the
   display redraws it all), and what is not drawn yet is grey, as the new
   parts of an enlarged window already were.
+- **Mirrors and comments kept in sync**
+  ([#915](https://github.com/mgubi/texmacs/issues/915)): the copies of a
+  mirror (and the comments, which share their body the same way) are
+  updated by a treatment run when the editor is idle, scheduled by the
+  first change after the previous one. A treatment which failed on one
+  copy (a change which no longer applied to it) left its changes behind,
+  and no treatment was ever scheduled again: the mirrors silently stopped
+  following each other until TeXmacs was restarted. The changes are now
+  taken before they are treated, an error on one copy only makes that copy
+  synchronized again, and a treatment which never ran no longer blocks the
+  next ones. The same for a file included in a document and shown in its
+  part view.
 - **The dotted operators of Fortran** ([#979](https://github.com/mgubi/texmacs/issues/979)):
   in the Fortran programs, the relational operators `.eq.`, `.ne.`,
   `.lt.`, `.le.`, `.gt.`, `.ge.` were not coloured, nor the logical
