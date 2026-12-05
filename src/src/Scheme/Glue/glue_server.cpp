@@ -76,19 +76,6 @@ tmg_kbd_post_rewrite (tmscm arg1, tmscm arg2) {
 }
 
 tmscm
-tmg_kbd_system_rewrite (tmscm arg1) {
-  TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "kbd-system-rewrite");
-
-  string in1= tmscm_to_string (arg1);
-
-  // TMSCM_DEFER_INTS;
-  tree out= get_server()->kbd_system_rewrite (in1);
-  // TMSCM_ALLOW_INTS;
-
-  return tree_to_tmscm (out);
-}
-
-tmscm
 tmg_set_font_rules (tmscm arg1) {
   TMSCM_ASSERT_SCHEME_TREE (arg1, TMSCM_ARG1, "set-font-rules");
 
@@ -543,7 +530,6 @@ initialize_glue_server () {
   tmscm_install_procedure ("set-variant-keys",  tmg_set_variant_keys, 2, 0, 0);
   tmscm_install_procedure ("kbd-pre-rewrite",  tmg_kbd_pre_rewrite, 1, 0, 0);
   tmscm_install_procedure ("kbd-post-rewrite",  tmg_kbd_post_rewrite, 2, 0, 0);
-  tmscm_install_procedure ("kbd-system-rewrite",  tmg_kbd_system_rewrite, 1, 0, 0);
   tmscm_install_procedure ("set-font-rules",  tmg_set_font_rules, 1, 0, 0);
   tmscm_install_procedure ("place-get-serial",  tmg_place_get_serial, 0, 0, 0);
   tmscm_install_procedure ("show-header",  tmg_show_header, 1, 0, 0);

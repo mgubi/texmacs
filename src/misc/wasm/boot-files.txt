@@ -189,6 +189,7 @@
 /texmacs/progs/kernel/gui/menu-define.scm
 /texmacs/progs/kernel/gui/menu-widget.scm
 /texmacs/progs/kernel/gui/kbd-define.scm
+/texmacs/progs/kernel/gui/kbd-render.scm
 /texmacs/progs/kernel/gui/speech-define.scm
 /texmacs/progs/kernel/gui/kbd-handlers.scm
 /texmacs/progs/kernel/gui/menu-test.scm

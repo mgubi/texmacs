@@ -197,6 +197,33 @@ tmg_os_macosP () {
 }
 
 tmscm
+tmg_os_browserP () {
+  // TMSCM_DEFER_INTS;
+  bool out= os_browser ();
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
+tmg_use_macos_keysP () {
+  // TMSCM_DEFER_INTS;
+  bool out= use_macos_keys ();
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
+tmg_use_macos_fontsP () {
+  // TMSCM_DEFER_INTS;
+  bool out= use_macos_fonts ();
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
 tmg_os_androidP () {
   // TMSCM_DEFER_INTS;
   bool out= os_android ();
@@ -13138,6 +13165,9 @@ initialize_glue_basic () {
   tmscm_install_procedure ("os-mingw?",  tmg_os_mingwP, 0, 0, 0);
   tmscm_install_procedure ("os-mingw64?",  tmg_os_mingw64P, 0, 0, 0);
   tmscm_install_procedure ("os-macos?",  tmg_os_macosP, 0, 0, 0);
+  tmscm_install_procedure ("os-browser?",  tmg_os_browserP, 0, 0, 0);
+  tmscm_install_procedure ("use-macos-keys?",  tmg_use_macos_keysP, 0, 0, 0);
+  tmscm_install_procedure ("use-macos-fonts?",  tmg_use_macos_fontsP, 0, 0, 0);
   tmscm_install_procedure ("os-android?",  tmg_os_androidP, 0, 0, 0);
   tmscm_install_procedure ("has-printing-cmd?",  tmg_has_printing_cmdP, 0, 0, 0);
   tmscm_install_procedure ("x-gui?",  tmg_x_guiP, 0, 0, 0);

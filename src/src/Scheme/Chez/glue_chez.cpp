@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1404 routines.
+* 1406 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -194,6 +194,9 @@ extern tmscm tmg_os_win32P ();
 extern tmscm tmg_os_mingwP ();
 extern tmscm tmg_os_mingw64P ();
 extern tmscm tmg_os_macosP ();
+extern tmscm tmg_os_browserP ();
+extern tmscm tmg_use_macos_keysP ();
+extern tmscm tmg_use_macos_fontsP ();
 extern tmscm tmg_os_androidP ();
 extern tmscm tmg_has_printing_cmdP ();
 extern tmscm tmg_x_guiP ();
@@ -1479,7 +1482,6 @@ extern tmscm tmg_insert_kbd_wildcard (tmscm, tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_set_variant_keys (tmscm, tmscm);
 extern tmscm tmg_kbd_pre_rewrite (tmscm);
 extern tmscm tmg_kbd_post_rewrite (tmscm, tmscm);
-extern tmscm tmg_kbd_system_rewrite (tmscm);
 extern tmscm tmg_set_font_rules (tmscm);
 extern tmscm tmg_window_get_serial ();
 extern tmscm tmg_window_set_property (tmscm, tmscm);
@@ -1702,6 +1704,9 @@ TMG_GUARDED_0 ("os-win32?", tmg_os_win32P)
 TMG_GUARDED_0 ("os-mingw?", tmg_os_mingwP)
 TMG_GUARDED_0 ("os-mingw64?", tmg_os_mingw64P)
 TMG_GUARDED_0 ("os-macos?", tmg_os_macosP)
+TMG_GUARDED_0 ("os-browser?", tmg_os_browserP)
+TMG_GUARDED_0 ("use-macos-keys?", tmg_use_macos_keysP)
+TMG_GUARDED_0 ("use-macos-fonts?", tmg_use_macos_fontsP)
 TMG_GUARDED_0 ("os-android?", tmg_os_androidP)
 TMG_GUARDED_0 ("has-printing-cmd?", tmg_has_printing_cmdP)
 TMG_GUARDED_0 ("x-gui?", tmg_x_guiP)
@@ -2987,7 +2992,6 @@ TMG_GUARDED_5 ("insert-kbd-wildcard", tmg_insert_kbd_wildcard)
 TMG_GUARDED_2 ("set-variant-keys", tmg_set_variant_keys)
 TMG_GUARDED_1 ("kbd-pre-rewrite", tmg_kbd_pre_rewrite)
 TMG_GUARDED_2 ("kbd-post-rewrite", tmg_kbd_post_rewrite)
-TMG_GUARDED_1 ("kbd-system-rewrite", tmg_kbd_system_rewrite)
 TMG_GUARDED_1 ("set-font-rules", tmg_set_font_rules)
 TMG_GUARDED_0 ("window-get-serial", tmg_window_get_serial)
 TMG_GUARDED_2 ("window-set-property", tmg_window_set_property)
@@ -3223,6 +3227,9 @@ static const tmg_entry tmg_entries[]= {
   { "os-mingw?", 0, (void*) tmgc_tmg_os_mingwP },
   { "os-mingw64?", 0, (void*) tmgc_tmg_os_mingw64P },
   { "os-macos?", 0, (void*) tmgc_tmg_os_macosP },
+  { "os-browser?", 0, (void*) tmgc_tmg_os_browserP },
+  { "use-macos-keys?", 0, (void*) tmgc_tmg_use_macos_keysP },
+  { "use-macos-fonts?", 0, (void*) tmgc_tmg_use_macos_fontsP },
   { "os-android?", 0, (void*) tmgc_tmg_os_androidP },
   { "has-printing-cmd?", 0, (void*) tmgc_tmg_has_printing_cmdP },
   { "x-gui?", 0, (void*) tmgc_tmg_x_guiP },
@@ -4508,7 +4515,6 @@ static const tmg_entry tmg_entries[]= {
   { "set-variant-keys", 2, (void*) tmgc_tmg_set_variant_keys },
   { "kbd-pre-rewrite", 1, (void*) tmgc_tmg_kbd_pre_rewrite },
   { "kbd-post-rewrite", 2, (void*) tmgc_tmg_kbd_post_rewrite },
-  { "kbd-system-rewrite", 1, (void*) tmgc_tmg_kbd_system_rewrite },
   { "set-font-rules", 1, (void*) tmgc_tmg_set_font_rules },
   { "window-get-serial", 0, (void*) tmgc_tmg_window_get_serial },
   { "window-set-property", 2, (void*) tmgc_tmg_window_set_property },

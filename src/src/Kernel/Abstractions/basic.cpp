@@ -442,6 +442,15 @@ os_macos () {
 #endif
 }
 
+bool
+os_browser () {
+#ifdef __EMSCRIPTEN__
+  return true;
+#else
+  return false;
+#endif
+}
+
 bool os_android () {
 #if defined (OS_ANDROID)
   return true;

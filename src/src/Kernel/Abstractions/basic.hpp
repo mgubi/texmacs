@@ -222,6 +222,7 @@ bool os_mingw ();
 bool os_mingw64 ();
 bool os_macos ();
 bool os_android ();
+bool os_browser ();    // in a page of a browser (WebAssembly)
 bool use_macos_keys ();
 const char* default_look_and_feel ();
 void gui_set_next_window_as_popup ();

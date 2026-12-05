@@ -2173,6 +2173,21 @@ WebAssembly or with the marking of the collector overflowing the stack:
 collector paused (`tmscm_builder`); 3 runs of 3 pass. Upsilon has the same
 bridge and the same fix.
 
+**More of the interface in Scheme (stage M).** What `Texmacs/` still
+decided about the interface goes to Scheme. M1: how a shortcut is shown
+(`kbd-system-rewrite`, `kernel/gui/kbd-render.scm`, was in
+`tm_config.cpp`): the keys as the system writes them (the signs of the
+Mac, the names to translate, or as typed), upper case unless the
+shortcuts are case sensitive, Alt and a character as escape on a Mac, each
+key in a `render-key` with the fonts of the Mac or of the browser.
+Memoised on the shortcut and what it depends on; it now follows a change
+of the look and feel, which the table of the C++, made at the first call,
+did not. The C++ asks it through the server (`kbd_system_rewrite`), and
+Scheme asks `use-macos-keys?`, `use-macos-fonts?` and `os-browser?`.
+Finding the binding of a key stays in C++ (each key press). A probe of
+690 shortcuts, for the look of the Mac, of Windows and of GNOME, with the
+case sensitivity off and on, gives the same before and after.
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.
@@ -2191,6 +2206,7 @@ and the shell:
   what is kept about them and the rules in Scheme (K1: the places and the
   history of the views; K2: the rules about views and places; K3: the
   life of the buffers and the fields of the dialogs).
+- M: more of the interface in Scheme (M1: how the shortcuts are shown).
 
 ## Order of the work
 

@@ -52,7 +52,7 @@
                  (kernel texmacs tm-states))
 (inherit-modules (kernel gui gui-markup)
                  (kernel gui menu-define) (kernel gui menu-widget)
-                 (kernel gui kbd-define)
+                 (kernel gui kbd-define) (kernel gui kbd-render)
                  (kernel gui speech-define)
                  (kernel gui kbd-handlers)
                  (kernel gui menu-test)
