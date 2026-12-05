@@ -966,7 +966,9 @@ QTMWidget::dropEvent (QDropEvent *event) {
         if (N(name) >=2 && is_alpha (name[0]) && name[1] == ':')
           name= "/" * locase_all (name (0, 1)) * name (2, N(name));
 #endif
-        string extension = suffix (name);
+        // the suffix of the literal name too: suffix (string) parses it, so
+        // a:b.png or a*b.png had no suffix and was dropped as text (#905)
+        string extension = suffix (url_system_literal (orig_name));
         if ((extension == "eps") || (extension == "ps")   ||
 #if (QT_VERSION >= 0x050000)
             (extension == "svg") ||

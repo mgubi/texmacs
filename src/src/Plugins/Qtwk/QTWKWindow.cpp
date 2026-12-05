@@ -795,7 +795,9 @@ QTWKWindow::dropEvent (QDropEvent *event)
 #else
       name= from_qstring (l[i].toLocalFile ());
 #endif
-      string extension = suffix (name);
+      // the suffix of the literal name too: suffix (string) parses it, so
+      // a:b.png or a*b.png had no suffix and was dropped as text (#905)
+      string extension = suffix (url_system_literal (name));
       if ((extension == "eps") || (extension == "ps")   ||
           (extension == "pdf") || (extension == "png")  ||
           (extension == "jpg") || (extension == "jpeg")) {
