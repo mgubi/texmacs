@@ -78,6 +78,14 @@
 (define (treatment-done name)
   (ahash-remove! treatment-queued name))
 
+(define (with-treatment-error what thunk . opt-failed)
+  ;; run @thunk; an error is reported (on the standard error) and does not
+  ;; stop the treatment of the other copies; then @opt-failed runs
+  (catch #t thunk
+    (lambda args
+      (display-err* "TeXmacs] error in the treatment of " what ": " args "\n")
+      (when (nnull? opt-failed) ((car opt-failed))))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Inserting new mirrors
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -199,23 +207,28 @@
     (with-author mirror-author
       (with-global mirror-idle? #f
         (for (key-im pending)
-          (when (not (ahash-ref mirror-black-list (car key-im)))
-            (let* ((l (id->trees (car key-im)))
-                   (ok? (== (length l) 1))
-                   (t (and (nnull? l) (car l))))
-              (catch #t
-                (lambda ()
-                  (for (mod (reverse (cdr key-im)))
-                    (when ok?
-                      (if (modification-applicable? t mod)
-                          (begin
-                            ;;(display* "Applying " (modification->scheme mod)
-                            ;;" to " (tm->stree t) "\n")
-                            (modification-apply! t mod))
-                          (set! ok? #f)))))
-                (lambda args (set! ok? #f)))
-              (when (and t (not ok?))
-                (mirror-invalidate t)))))))))
+          (with-treatment-error "a mirror"
+            (lambda () (mirror-treat-copy key-im))))))))
+
+(define (mirror-treat-copy key-im)
+  ;; the changes of a copy (or the copy synchronized when they fail)
+  (when (not (ahash-ref mirror-black-list (car key-im)))
+    (let* ((l (id->trees (car key-im)))
+           (ok? (== (length l) 1))
+           (t (and (nnull? l) (car l))))
+      (with-treatment-error "a mirror"
+        (lambda ()
+          (for (mod (reverse (cdr key-im)))
+            (when ok?
+              (if (modification-applicable? t mod)
+                  (begin
+                    ;;(display* "Applying " (modification->scheme mod)
+                    ;;" to " (tm->stree t) "\n")
+                    (modification-apply! t mod))
+                  (set! ok? #f)))))
+        (lambda () (set! ok? #f)))
+      (when (and t (not ok?))
+        (mirror-invalidate t)))))
 
 (define (mirror-list-notify l mod)
   (for (m l)
@@ -338,23 +351,25 @@
     (with-author mirror-author
       (with-global mirror-idle? #f
         (for (key-im pending)
-          (let* ((id (car key-im))
-                 (ok? (not (ahash-ref buffer-black-list id)))
-                 (t #f))
-            (catch #t
-              (lambda ()
-                (set! t (buffer-get-body (unix->url id)))
-                (for (mod (reverse (cdr key-im)))
-                  (when ok?
-                    (if (modification-applicable? t mod)
-                        (begin
-                          ;;(display* "Applying " (modification->scheme mod)
-                          ;;" to " (tm->stree t) "\n")
-                          (modification-apply! t mod))
-                        (set! ok? #f)))))
-              (lambda args (set! ok? #f)))
-            (when (and t (not ok?))
-              (buffer-restore id))))))))
+          (with-treatment-error "a shared buffer"
+            (lambda ()
+              (let* ((id (car key-im))
+                     (ok? (not (ahash-ref buffer-black-list id)))
+                     (t #f))
+                (with-treatment-error "a shared buffer"
+                  (lambda ()
+                    (set! t (buffer-get-body (unix->url id)))
+                    (for (mod (reverse (cdr key-im)))
+                      (when ok?
+                        (if (modification-applicable? t mod)
+                            (begin
+                              ;;(display* "Applying " (modification->scheme mod)
+                              ;;" to " (tm->stree t) "\n")
+                              (modification-apply! t mod))
+                            (set! ok? #f)))))
+                  (lambda () (set! ok? #f)))
+                (when (and t (not ok?))
+                  (buffer-restore id))))))))))
 
 ;; Saving a part view: the pending changes are applied first, and the
 ;; body of a buffer which was not synchronized is replaced by the copy.
