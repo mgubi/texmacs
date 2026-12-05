@@ -12,6 +12,18 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 5 December 2026
+
+- **The label of a dropped web link** (desktop applications,
+  [#928](https://github.com/mgubi/texmacs/issues/928)): a link dragged
+  from a browser or another application is inserted with the first line
+  of the text of the drag as its label. That line was cut at a line feed
+  only, so a text with Windows line endings (CR LF) left a stray "‚" at
+  the end of the label, and a tab showed as "¯". The line now also ends
+  at a carriage return or another line break, tabs become spaces, the
+  spaces around it go, and a blank first line leaves the address as the
+  label (Qt and Cocoa).
+
 ## 4 December 2026
 
 - **API keys of the AI sessions with a line break**

@@ -99,8 +99,9 @@ ns_dropped_document (NSPasteboard* pb) {
         string label= link;
         NSString* txt= [pb stringForType: NSPasteboardTypeString];
         if (txt) {
-          NSString* first= [[txt componentsSeparatedByString: @"\n"] firstObject];
-          if ([first length] > 0) label= from_nsstring (first);
+          // the first line, if it is not blank, cut at a CR LF as well (#928)
+          string first= dropped_link_label (from_nsstring_utf8 (txt));
+          if (N(first) > 0) label= first;
         }
         doc << tree (HLINK, label, link);
       }
