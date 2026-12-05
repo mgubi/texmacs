@@ -8706,7 +8706,8 @@ vue_chooser_widget_rep::perform_dialog (vue_window win) {
       sdl_type == SDL_FILEDIALOG_SAVEFILE && file_type == "texmacs")
     proposed= "untitled.tm";
   if (N(proposed) > 0 && sdl_type == SDL_FILEDIALOG_SAVEFILE)
-    location= as_string (url_system (directory) * url_system (proposed));
+    location= as_string (url_system_literal (directory) *
+                         url_system_literal (proposed)); // (#922)
   // A dialog given a folder starts inside it: SDL (zenity's --filename, the
   // current_folder and current_name of the desktop portal) cuts the location
   // at its last slash, so that /home/user opened /home with "user"

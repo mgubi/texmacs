@@ -7881,7 +7881,9 @@ vue_chooser_widget_rep::send (slot s, blackbox val) {
       break;
     case SLOT_DIRECTORY:
       directory= check_open<string> (val, s);
-      directory= as_string (url_pwd () * url_system (directory));
+      // the folder of a file, sent by the editor (tm_dialogue.cpp): a
+      // folder x:y or a*b is not a list of paths nor a pattern (#922)
+      directory= as_string (url_pwd () * url_system_literal (directory));
       break;
       
     default:
