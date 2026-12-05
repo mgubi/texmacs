@@ -1705,8 +1705,10 @@
   (for (pr (list-filter (or (sf-get sf 'proposals) '())
                         (lambda (x) (and (not (list? x)) (proposal-pending? x)))))
     (let ((t (proposal-tree sf pr)))
-      (when t (proposals-forget-undone! pr t))
       (when (and t (== (tree-note t) (proposal-note pr)))
+        ;; (only in its own block: a pointer left on a neighbouring block
+        ;; must not make the undone choices go)
+        (proposals-forget-undone! pr t)
         (let* ((entries (or (prop-get pr 'vnodes) '()))
                (nodes (map (lambda (u) (cons u (tm->stree u))) (version-nodes t)))
                (used '())
@@ -1718,7 +1720,9 @@
               (if (not e) (set! others (cons x others))
                   (begin
                     (set! used (cons e used))
-                    (unless (member (cdr x) (vector-ref e 1))
+                    ;; (the newest content first: the usual case)
+                    (unless (or (equal? (cdr x) (car (last-pair (vector-ref e 1))))
+                                (member (cdr x) (vector-ref e 1)))
                       (vector-set! e 1 (with l (append (vector-ref e 1) (list (cdr x)))
                                          ;; (the first content, then the newest)
                                          (if (<= (length l) vnode-contents-max) l
@@ -1752,24 +1756,28 @@
     (let ((t (proposal-tree sf pr)))
       (when t
         (let ((counts (choices-count pr t)))
-          ;; (a redo: the newest undone choices first)
-          (for (c (reverse (or (prop-get pr 'undone) '())))
+          ;; (a redo: the newest undone choices first, at the head, since
+          ;; each undo puts its choices in front)
+          (for (c (or (prop-get pr 'undone) '()))
             (let* ((cs (or (prop-get pr 'retained) '()))
                    (n (counts (caddr c) cs)))
               (when (< (+ (cadr n) (caddr n)) (car n))
                 (prop-put! pr 'retained (cons c cs))
                 (prop-put! pr 'undone (list-filter (prop-get pr 'undone)
                                                    (lambda (d) (not (eq? d c))))))))
-          ;; (an undo: the newest choices first)
-          (let loop ()
+          ;; (an undo: the newest choices first; those set aside by one
+          ;; undo go in front of the undone ones, in their order)
+          (let loop ((dropped '()))
             (let* ((cs (or (prop-get pr 'retained) '()))
                    (c (list-find cs (lambda (c)
                                       (with n (counts (caddr c) cs)
                                         (> (+ (cadr n) (caddr n)) (car n)))))))
-              (when c
-                (prop-put! pr 'retained (list-filter cs (lambda (d) (not (eq? d c)))))
-                (prop-put! pr 'undone (cons c (or (prop-get pr 'undone) '())))
-                (loop)))))))))
+              (if c
+                  (begin
+                    (prop-put! pr 'retained (list-filter cs (lambda (d) (not (eq? d c)))))
+                    (loop (cons c dropped)))
+                  (prop-put! pr 'undone (append (reverse dropped)
+                                                (or (prop-get pr 'undone) '())))))))))))
 
 (define (proposals-forget-undone! pr t)
   ;; the differences of the undone choices that went away by an edit, not by

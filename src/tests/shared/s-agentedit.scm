@@ -27,6 +27,10 @@
   (cond ((tree-atomic? t) #f)
         ((version-context? t) t)
         (else (list-or (map first-version (tree-children t))))))
+(define (versions t)
+  (cond ((tree-atomic? t) '())
+        ((version-context? t) (list t))
+        (else (apply append (map versions (tree-children t))))))
 (define (first-leaf t)
   (cond ((tree-atomic? t) t)
         ((> (tree-arity t) 0) (first-leaf (tree-ref t 0)))
@@ -64,6 +68,9 @@
   (let* ((i (index-of id))
          (vt (and i (>= i 0) (first-version (para i)))))
     (and vt (person-step! (lambda () (tree-assign vt s))))))
+
+(define (step-redo!)
+  (person-step! (lambda () (redo 0))))
 
 (define (step-undo!)
   ;; an undo as the event loop makes it: a step of its own
@@ -158,6 +165,32 @@
                                                            (string-ends? st "THREE.")))
                                          (map version-normalize (cdr (body-stree))))))
          (sync-set! (sync-n 3 "a"))))
+   ;; 4. two equal differences (teh -> the); Keep New on the first, Keep
+   ;; Old on the second, two undos, one redo (the Keep New again), Accept:
+   ;; accepted, the choice redone is the newest one undone
+   (person! 4 (lambda () (tree-assign (para (find-para "Second paragraph.")) "a teh b teh c.")))
+   (list
+    (wait-sync (sync-n 4 "b"))
+    (step "p5" (== (status-of "p5") "pending"))
+    (act "two 4" (check "p5: two equal differences"
+                        (with l (map tm->stree (versions (para (index-of "p5"))))
+                          (and (== (length l) 2) (== (car l) (cadr l))))))
+    (act "keep 4" (check "p5: Keep New on the first" (keep-step! "p5" 1)))
+    (timed-wait 300)
+    (act "keep 4b" (check "p5: Keep Old on the second" (keep-step! "p5" 0)))
+    (timed-wait 300)
+    (act "undo 4" (step-undo!))
+    (timed-wait 300)
+    (act "undo 4b" (step-undo!))
+    (timed-wait 300)
+    (act "redo 4" (step-redo!))
+    (timed-wait 600)
+    (act "check 4" (check "p5: pending, one difference left" (holds-markup? "p5"))
+         (check "p5: Accept" (shared-proposal-resolve! (the-name) (prop-id "p5") 'new)))
+    (step "settled 4" (not (version-in-doc?)))
+    (act "check 4b" (check "p5: accepted" (== (status-of "p5") "accepted"))
+         (check "the text" (find-para "a the b the c."))
+         (sync-set! (sync-n 4 "a"))))
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -204,6 +237,8 @@
    (agent-hears 2 "p2" "rejected")
    (list (wait-sync (sync-n 3 "p")) (step "3 there" (find-para "one two three.")))
    (round 3 (lambda () (tree-assign (para (find-para "one two three.")) "ONE two THREE.")) "p4" "resolved")
+   (list (wait-sync (sync-n 4 "p")) (step "4 there" (find-para "a teh b teh c.")))
+   (round 4 (lambda () (tree-assign (para (find-para "a teh b teh c.")) "a the b the c.")) "p5" "accepted")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))

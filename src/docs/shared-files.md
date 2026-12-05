@@ -485,7 +485,9 @@ process hosts, or only headless ones), the agent edits directly, as before.
   the resolution does not make it pending again (its markup is then plain
   version markup and the status stays); the contents of a difference edited
   by hand are those seen at the polls (every 20 ms) and at a Keep or an
-  Accept; a redo of the Keep of a difference edited by hand
+  Accept, at most 50 for a difference: the first one and the 49 newest (an
+  undo back to a content dropped in between finds markup that is not the
+  proposal's); a redo of the Keep of a difference edited by hand
   gives `resolved` (its block is not the new version recorded); the redo of a Keep that rebuilt
   the body gives the proposals resolved inside their blocks `resolved`
   rather than their outcome (only block-level proposals get their note
