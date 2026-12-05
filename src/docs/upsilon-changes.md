@@ -22,6 +22,14 @@ have the details, and the problems go to the
   was not read. The interface now takes it, rounded to an integer as the
   Qt interface does (1.5 gives 2), and multiplied by the interface
   scaling of the preferences; the same on Linux with X11 (`Xft.dpi`).
+- **A black window while it is resized** (Qt,
+  [#985](https://github.com/mgubi/texmacs/issues/985)): with Qt 6 (the
+  Windows packages, and macOS and Linux), each step of a resize dropped
+  the whole picture of the document and drew it again, and the part of the
+  window not drawn yet was left undefined, black on Windows. The picture
+  is now kept while the size changes (only a change of the scale of the
+  display redraws it all), and what is not drawn yet is grey, as the new
+  parts of an enlarged window already were.
 - **The dotted operators of Fortran** ([#979](https://github.com/mgubi/texmacs/issues/979)):
   in the Fortran programs, the relational operators `.eq.`, `.ne.`,
   `.lt.`, `.le.`, `.gt.`, `.ge.` were not coloured, nor the logical
