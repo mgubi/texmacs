@@ -73,6 +73,25 @@
   (:synopsis "Set the zoom of the place @place")
   (when (place? place) (ahash-set! place-zooms place zoom)))
 
+(define (normal-zoom zoom)
+  ;; the zoom whose inverse is a whole number of 320ths (normal_zoom,
+  ;; Graphics/Renderer/renderer.cpp), so that the shrinking is exact
+  (/ 320.0 (ceiling (- (/ 320.0 zoom) 0.01))))
+
+(tm-define (place-zoom-bounded zoom old far)
+  (:synopsis "The zoom @zoom as it can be applied to a view")
+  ;; between 0.04 and 25, rounded; @old: the zoom of the view, @far: its
+  ;; farthest extent (0 when not known). The coordinates of a view are those
+  ;; of the document times the magnification, in 32 bits: in a long document
+  ;; (a full manual) a large zoom made them overflow far from its start, and
+  ;; the view, the scrolls and the drawing went wrong. The extents grow as
+  ;; the zoom: they stay below 2^30 (half of the limit, for the sums of two
+  ;; coordinates)
+  (let ((z (normal-zoom (max 0.04 (min 25.0 zoom)))))
+    (if (and (> old 0.0) (> far 0.0))
+        (min z (/ (* old 1073741824.0) far))
+        z)))
+
 (tm-define (place-numbers)
   (:synopsis "The numbers of the panes, in the order of their creation")
   places)

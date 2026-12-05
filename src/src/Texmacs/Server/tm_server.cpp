@@ -305,10 +305,9 @@ tm_server_rep::set_printer_dpi (string dpi) {
 
 void
 tm_server_rep::set_default_zoom_factor (double zoom) {
-  if (zoom >= 25.0 ) zoom= 25.0;
-  if (zoom <=  0.04) zoom=  0.04;
-  zoom= normal_zoom (zoom);
-  def_zoomf= zoom;
+  // (the bounds: place-zoom-bounded, kernel/texmacs/tm-registry.scm)
+  def_zoomf= as_double (call ("place-zoom-bounded", object (zoom),
+                              object (0.0), object (0.0)));
 }
 
 double

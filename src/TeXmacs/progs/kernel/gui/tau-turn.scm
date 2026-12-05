@@ -55,6 +55,28 @@
   (:synopsis "The page in full screen or not")
   (tau-post "fullscreen" "" `((on . ,(== on? #t)))))
 
+;; Presentation mode hides the header (the menu) and the footer, which come
+;; back as they were when it is left. The bars and the full screen are of
+;; the page, which has one set of them for all the places: what was shown
+;; is kept for the page, so leaving at another place than the one where the
+;; mode was entered restores the bars as they were.
+(define bars-before-presentation (cons #t #t)) ; (header . footer)
+
+(tm-define (tau-full-screen on? edit? presenting?)
+  (:synopsis "Enter or leave full screen (@edit?) or presentation mode")
+  ;; @presenting?: whether presentation mode was on (tm_frame.cpp keeps it)
+  (cond ((and on? (not edit?))
+         (when (not presenting?)
+           (set! bars-before-presentation
+                 (cons (tau-get-visible "menu") (tau-get-visible "footer"))))
+         (tau-set-visible "menu" #f)
+         (tau-set-visible "footer" #f))
+        (presenting?
+         (tau-set-visible "menu" (car bars-before-presentation))
+         (tau-set-visible "footer" (cdr bars-before-presentation))))
+  ;; (the page takes the whole screen, if the browser lets it)
+  (tau-fullscreen on?))
+
 (tm-define (tau-part-name which)
   (:synopsis "The part of the interface of number @which (tm_frame.cpp)")
   ;; -1 for the menu bar, 0 to 3 for the icon bars, 10 and more for the

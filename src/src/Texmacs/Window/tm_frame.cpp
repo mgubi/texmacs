@@ -20,8 +20,7 @@
 ******************************************************************************/
 
 tm_frame_rep::tm_frame_rep ():
-  full_screen (false), full_screen_edit (false),
-  saved_header (true), saved_footer (true) {}
+  full_screen (false), full_screen_edit (false) {}
 tm_frame_rep::~tm_frame_rep () {}
 
 /******************************************************************************
@@ -191,15 +190,8 @@ tm_frame_rep::set_window_zoom_factor (double zoom) {
   // the zoom factor is of the place: it stays when another buffer is
   // shown there
   if (!has_current_window ()) return;
-  if (zoom >= 25.0 ) zoom= 25.0;
-  if (zoom <=  0.04) zoom=  0.04;
-  zoom= normal_zoom (zoom);
-  // The coordinates of a view are those of the document times the
-  // magnification, in 32 bits: in a long document (a full manual), a
-  // large zoom made them overflow far from its start, and the view, the
-  // scrolls and the drawing went wrong. The extents of the view grow as
-  // the zoom: they stay below 2^30 (half of the limit, for the sums of
-  // two coordinates)
+  // (the bounds of the zoom: place-zoom-bounded, tm-registry.scm, given
+  // the farthest extent of the view)
   double old_zoom= get_window_zoom_factor ();
   SI x1, y1, x2, y2;
   ::get_extents (editor_widget (get_current_editor ()), x1, y1, x2, y2);
@@ -209,10 +201,8 @@ tm_frame_rep::set_window_zoom_factor (double zoom) {
     double d= ext[i] < 0? -((double) ext[i]): (double) ext[i];
     if (d > far) far= d;
   }
-  if (old_zoom > 0.0 && far > 0.0) {
-    double most= old_zoom * 1073741824.0 / far;
-    if (zoom > most) zoom= most;
-  }
+  zoom= as_double (call ("place-zoom-bounded", object (zoom),
+                         object (old_zoom), object (far)));
   set_place_zoom (current_place (), retina_zoom * zoom);
   ::set_zoom_factor (editor_widget (get_current_editor ()), retina_zoom * zoom);
 }
@@ -278,25 +268,11 @@ tm_frame_rep::recall_message () {
 
 void
 tm_frame_rep::full_screen_mode (bool on, bool edit) {
+  // (which bars are hidden and shown again: tau-full-screen,
+  // kernel/gui/tau-turn.scm; the flags stay here, for the typesetter)
   if (!has_current_window ()) return;
-  bool hidden= full_screen && !full_screen_edit;
-  if (on && !edit) {
-    if (!hidden) {
-      // NOTE: like full_screen, the saved visibilities are stored per
-      // server, not per place; leaving presentation mode at another place
-      // than the one where it was entered restores this state there
-      saved_header= visible_header ();
-      saved_footer= visible_footer ();
-    }
-    show_header (false);
-    show_footer (false);
-  }
-  else if (hidden) {
-    show_header (saved_header);
-    show_footer (saved_footer);
-  }
-  // (the page takes the whole screen, if the browser lets it)
-  call ("tau-fullscreen", object (on));
+  bool presenting= full_screen && !full_screen_edit;
+  call ("tau-full-screen", object (on), object (edit), object (presenting));
   get_current_editor () -> full_screen_mode (on && !edit);
   full_screen = on;
   full_screen_edit = on && edit;
