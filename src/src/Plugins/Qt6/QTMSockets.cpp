@@ -831,6 +831,8 @@ socket_server_rep::connection (int s) {
 #ifndef OS_MINGW
   if (fcntl (client, F_SETFL, O_NONBLOCK) == -1) {
     SERRNO_LOGE ("cannot set socket as non blocking");
+    CLOSE(client);
+    address_from_id->reset (client);
     return;
   }
 #else
@@ -839,6 +841,8 @@ socket_server_rep::connection (int s) {
     u_long flags = 1;
     if (ioctlsocket (client, FIONBIO, &flags) == SOCKET_ERROR) {
       SERRNO_LOGE ("cannot set socket as non blocking");
+      CLOSE(client);
+      address_from_id->reset (client);
       return;
     }
   }
@@ -863,6 +867,7 @@ socket_server_rep::connection (int s) {
     SLOGE ("contact creation failed from " * string_from_socket_address (&cltadd)
         * " at socket " * as_string (client));
     CLOSE(client);
+    address_from_id->reset (client);
     if (!gnutls_present() && is_tls_server) {
     SLOGW ("tls-server preference is on but GnuTLS is missing, either disable"
         " tls-server preference or use a TeXmacs version with GnuTLS");
@@ -877,6 +882,7 @@ socket_server_rep::connection (int s) {
       * " at socket " * as_string (client));
     ::stop (contact);
     CLOSE(client);
+    address_from_id->reset (client);
     return;
   } 
 
@@ -890,7 +896,9 @@ socket_server_rep::connection (int s) {
       * string_from_socket_address (&cltadd)
       * " at socket " * as_string (client) * ": " * st);
     clt->stop ();
-    clt->deleteLater ();
+    clt->deleteLater ();  // its destructor closes the socket
+    address_from_id->reset (client);
+    return;
   }
   socket_ptr_from_id (clt->get_socket_id ())= (pointer) clt;
   connections->insert ((pointer) clt);
