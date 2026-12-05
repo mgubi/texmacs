@@ -12,6 +12,17 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 5 December 2026
+
+- **Centred paragraphs in the HTML of the documentation styles**
+  ([#934](https://github.com/mgubi/texmacs/issues/934)): with the
+  stylesheets `tmdoc.css` and `mmxdoc.css` (the export of the styles
+  tmdoc and mmxdoc), a centred or right-aligned paragraph, or one in a
+  cell with an alignment, was shown justified (a single centred line at
+  the left), as these stylesheets justified every `p` itself. The
+  justification now comes from the page, as with the stylesheet that the
+  export writes, and such paragraphs follow their alignment.
+
 ## 4 December 2026
 
 - **API keys of the AI sessions with a line break**

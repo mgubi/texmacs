@@ -891,6 +891,63 @@
       (check= (map (cut string-occurs? <> s) (list (cadr p) "ctr" "align="))
               (list #t #t #f)))))
 
+;; The stylesheets of the documentation (tmdoc.css, mmxdoc.css) justified
+;; with a rule P { TEXT-ALIGN: justify }: a rule on the element beats the
+;; alignment it inherits, so a paragraph in a <center>, in a cell with an
+;; alignment or in a <div style="text-align: right"> was justified, and a
+;; centred line of text shown at the left (#934). The paragraphs now
+;; inherit the justification of BODY (and .tmdoc-body), as with the CSS
+;; header of the export. The stylesheets are those of the sources
+;; (misc/web/css, web/css), next to TEXMACS_PATH.
+(define (css-rules s)
+  ;; the rules of the CSS @s, as pairs of the upcased selectors (without
+  ;; spaces) and the upcased declarations, without the comments
+  (let* ((no-comments
+          (let loop ((s s))
+            (with i (string-search-forwards "/*" 0 s)
+              (if (< i 0) s
+                  (with e (string-search-forwards "*/" i s)
+                    (if (< e 0) (substring s 0 i)
+                        (loop (string-append (substring s 0 i)
+                                             (substring s (+ e 2)
+                                                        (string-length s))))))))))
+         (blocks (string-tokenize-by-char no-comments #\})))
+    (append-map
+     (lambda (b)
+       (with i (string-search-forwards "{" 0 b)
+         (if (< i 0) '()
+             (list (cons (upcase-all
+                          (string-replace
+                           (string-replace
+                            (string-replace (substring b 0 i) "\n" "") " " "")
+                           "\t" ""))
+                         (upcase-all (substring b (+ i 1)
+                                                (string-length b))))))))
+     blocks)))
+
+(define (test-html-doc-stylesheets)
+  (check-group "html export: the justification of the doc stylesheets")
+  (for (f '("misc/web/css/tmdoc.css" "misc/web/css/mmxdoc.css"
+            "web/css/tmdoc.css"))
+    (let* ((u (url-append (url-append (system->url "$TEXMACS_PATH") "../..")
+                          f))
+           (rules (if (url-exists? u) (css-rules (string-load u)) '()))
+           (aligned (lambda (sel)
+                      (list-filter
+                       rules
+                       (lambda (r)
+                         (and (in? sel (string-tokenize-by-char (car r) #\,))
+                              (string-occurs? "TEXT-ALIGN" (cdr r))))))))
+      (check= (list f (url-exists? u)) (list f #t))
+      ;; no TEXT-ALIGN on P itself, which would beat a <center> around it
+      (check= (list f (map car (aligned "P"))) (list f '()))
+      ;; the justification is inherited from BODY and .tmdoc-body
+      (check= (list f (map (lambda (r) (string-occurs? "TEXT-ALIGN:JUSTIFY"
+                                                       (string-replace
+                                                        (cdr r) " " "")))
+                           (append (aligned "BODY") (aligned ".TMDOC-BODY"))))
+              (list f '(#t #t))))))
+
 (define (p-contents s)
   ;; the contents of the <p> of the HTML @s (they are not nested)
   (let loop ((pos 0) (r '()))
@@ -4258,6 +4315,7 @@
                   test-html-nested-documents test-html-margins-of-nested-paragraphs
                   test-html-nested-blocks
                   test-html-css-lengths test-html-paragraph-alignment
+                  test-html-doc-stylesheets
                   test-html-tables-in-lines test-output-after-error
                   test-latex-linear
                   test-mathml-import
