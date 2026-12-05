@@ -734,6 +734,33 @@ utf8_to_cork (string input) {
   return output;
 }
 
+// The label of a web link dropped with the plain text 'text' (UTF-8) of
+// the drag: its first line, in Cork. The line ends at a CR LF, a CR or an
+// LF, or at the other line breaks of Unicode (form feed, vertical tab,
+// U+0085, U+2028, U+2029, as [NSCharacterSet newlineCharacterSet]). A tab
+// or another control character, which would be a glyph in Cork (a CR is
+// U+201A, a tab a macron), becomes a space, and the spaces at both ends go:
+// a blank first line gives "", and the caller keeps the URL as the label.
+string
+dropped_link_label (string text) {
+  int i, n= N(text);
+  string line;
+  for (i=0; i<n; i++) {
+    unsigned char c= (unsigned char) text[i];
+    if (c == '\n' || c == '\r' || c == '\f' || c == '\v') break;
+    if (c == 0xC2 && i+1 < n && ((unsigned char) text[i+1]) == 0x85) break;
+    if (c == 0xE2 && i+2 < n && ((unsigned char) text[i+1]) == 0x80 &&
+        (((unsigned char) text[i+2]) == 0xA8 ||
+         ((unsigned char) text[i+2]) == 0xA9)) break;
+    if (c < 0x20 || c == 0x7F) line << ' ';
+    else line << text[i];
+  }
+  int start= 0, end= N(line);
+  while (start < end && line[start] == ' ') start++;
+  while (end > start && line[end-1] == ' ') end--;
+  return utf8_to_cork (line (start, end));
+}
+
 string
 var_utf8_to_cork (string input) {
   converter conv= load_converter ("UTF-8", "Cork");

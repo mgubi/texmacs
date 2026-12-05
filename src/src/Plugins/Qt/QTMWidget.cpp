@@ -969,10 +969,11 @@ QTMWidget::dropEvent (QDropEvent *event) {
         // not a local file, drop an slink to the document
         string label= url;
         if (md->hasText ()) {
-          // retrieve a meaningful string for the label if available
-          // and only the first line as it can be multiline
-          buf= md->text ().toUtf8 ().split('\n')[0];
-          label= utf8_to_cork (string (buf.constData (), buf.size ()));
+          // the first line of the text, if it is not blank, cut at a CR LF
+          // as well (#928)
+          buf= md->text ().toUtf8 ();
+          string first= dropped_link_label (string (buf.constData (), buf.size ()));
+          if (N(first) > 0) label= first;
         }
         tree ln (HLINK, label, url);
         doc << ln;
