@@ -269,14 +269,6 @@ box_widget (scheme_tree p, string s, color col, bool trans, bool ink) {
 
 tree enrich_embedded_document (tree body, tree style);
 
-static bool
-is_transparent (tree init) {
-  for (int i=0; i<N(init); i++)
-    if (is_func (init[i], ASSOCIATE, 2) && init[i][0] == BG_COLOR)
-      return false;
-  return true;
-}
-
 widget
 texmacs_output_widget (tree doc, tree style) {
   doc= enrich_embedded_document (doc, style);
@@ -307,16 +299,13 @@ texmacs_output_widget (tree doc, tree style) {
   //SI dw2= env->get_length (PAGE_SCREEN_RIGHT);
   //SI dh1= env->get_length (PAGE_SCREEN_BOT);
   //SI dh2= env->get_length (PAGE_SCREEN_TOP);
+  // (a white document takes the background of the fields of the page:
+  // output-box-background, kernel/texmacs/tm-fields.scm)
   color col= env->get_color (BG_COLOR);
-  if (env->get_string (BG_COLOR) == "white" &&
-      is_transparent (extract (doc, "body")))
-#if defined (QTTEXMACS) || defined (AQUATEXMACS)
-    col= rgb_color (236, 236, 236);
-#elif (defined(VUETEXMACS) || defined(TAUTEXMACS))
-    col= rgb_color (250, 250, 250); // the "field" background of the Vue widgets
-#else
-    col= light_grey;
-#endif
+  string bg= as_string (call ("output-box-background",
+                              object (env->get_string (BG_COLOR)),
+                              object (extract (doc, "body"))));
+  if (bg != "") col= named_color (bg);
 #if QT_VERSION >= 0x060000 || defined (AQUATEXMACS)
   double zoom= 1.0;
 #else

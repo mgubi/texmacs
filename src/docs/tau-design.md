@@ -2206,6 +2206,30 @@ error, `-q`, `-c`, a missing file, an upgrade, a first install) gives the
 same calls, in the same order, and the same buffers and places, before
 and after.
 
+M3: the policies of the window (`tm_frame.cpp`). The bounds of the zoom
+(0.04 to 25, a whole number of 320ths in its inverse, and at most 2^30
+over the farthest extent of the view) are `place-zoom-bounded`
+(`kernel/texmacs/tm-registry.scm`), given the extents, which the C++
+measures; the default zoom takes the same bounds. Presentation mode hides
+the header and the footer and gives them back as they were when it is
+left (`tau-full-screen`, `kernel/gui/tau-turn.scm`); the C++ keeps only
+the two flags of the modes, which the typesetter asks. The bars and the
+full screen are of the page, which has one set of them for all the
+places, so what was shown is kept once, for the page. A probe of 16
+zooms out of bounds and 15 states of the bars, in and out of both modes
+in every order, gives the same before and after.
+
+M4: the documents of the fields and of the boxes of dialogs
+(`kernel/texmacs/tm-fields.scm`). The document around the content of a
+field (`texmacs-input`) or a box (`texmacs-output`): the margins of the
+page on the screen, the variables of a `with` around the content, the
+dpi, the zoom, `no-zoom` and the project (`embedded-document`); the zoom
+of the place of a field (`embedded-document-zoom`); the background of a
+box, the color of the fields of the page when the document is white and
+its body sets none (`output-box-background`). The C++ makes the editor
+and typesets the box. A probe of 7 contents gives the same documents and
+zooms before and after.
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.
@@ -2225,7 +2249,8 @@ and the shell:
   history of the views; K2: the rules about views and places; K3: the
   life of the buffers and the fields of the dialogs).
 - M: more of the interface in Scheme (M1: how the shortcuts are shown;
-  M2: the start of a session).
+  M2: the start of a session; M3: the zoom and presentation mode; M4: the
+  documents of the fields and boxes of dialogs).
 
 ## Order of the work
 

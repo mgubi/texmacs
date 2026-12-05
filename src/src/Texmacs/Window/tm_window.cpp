@@ -29,16 +29,8 @@ int geometry_x= 0  , geometry_y= 0;
 
 double
 get_doc_zoom_factor (tree doc) {
-  if (is_compound (doc))
-    for (int i=0; i<N(doc); i++) {
-      if (is_compound (doc[i], "initial") || is_func (doc[i], COLLECTION))
-        return get_doc_zoom_factor (doc[i]);
-      else {
-	if (is_func (doc[i], ASSOCIATE, 2) && doc[i][0] == ZOOM_FACTOR)
-	  return as_double (doc[i][1]);
-      }
-    }
-  return -1.0;
+  // (embedded-document-zoom, kernel/texmacs/tm-fields.scm)
+  return as_double (call ("embedded-document-zoom", object (doc)));
 }
 
 /******************************************************************************
@@ -81,36 +73,10 @@ embedded_name (url name) {
 
 tree
 enrich_embedded_document (tree body, tree style) {
-  tree orig= body;
-  if (is_func (body, WITH)) body= body[N(body)-1];
-  if (!is_func (body, DOCUMENT)) body= tree (DOCUMENT, body);
-  hashmap<string,tree> initial (UNINIT);
-  initial (PAGE_MEDIUM)= "automatic";
-  initial (PAGE_SCREEN_LEFT)= "4px";
-  initial (PAGE_SCREEN_RIGHT)= "4px";
-  initial (PAGE_SCREEN_TOP)= "2px";
-  initial (PAGE_SCREEN_BOT)= "2px";
-  
-  if (is_func (orig, WITH))
-    for (int i=0; i+2<N(orig); i+=2)
-      if (is_atomic (orig[i])) {
-        //cout << "Set " << orig[i] << " = " << orig[i+1] << LF;
-        initial (orig[i]->label)= orig[i+1];
-      }
-  //initial (DPI)= "720";
-  //initial (ZOOM_FACTOR)= (retina_zoom==1? "1.2": "1.8");
-  initial (DPI)= "600";
-  initial (ZOOM_FACTOR)= (retina_zoom==2? "1.0": "1.2");
-  // TODO: to be carefully checked for all operating systems
-  initial ("no-zoom")= "true";
-  tree doc (DOCUMENT);
-  doc << compound ("TeXmacs", TEXMACS_VERSION);
-  doc << style; //compound ("style", style);
-  doc << compound ("body", body);
-  doc << compound ("initial", make_collection (initial));
-  if (initial->contains ("project"))
-    doc << compound ("project", initial ["project"]);
-  return doc;
+  // the document around the content of a field or of a box of a dialog
+  // (embedded-document, kernel/texmacs/tm-fields.scm)
+  return as_tree (call ("embedded-document", object (body), object (style),
+                        object (retina_zoom)));
 }
 
 // the history version of the editor of a field after its last build, or -1
