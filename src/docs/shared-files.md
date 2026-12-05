@@ -454,13 +454,19 @@ process hosts, or only headless ones), the agent edits directly, as before.
   keys in the block are observed after each change of the history and at
   each poll (`proposal-observe!`): a key that appears by the history was
   undone, and its choice is set aside; one that goes by the history was
-  redone, and its choice is made again; one that goes by an edit (typed
+  redone, and its newest undone choice is made again (not right for a
+  redo of another branch, Edit > Redo > Branch, which replays an older
+  choice of the same difference: it still counts the newest); one that goes by an edit (typed
   over, kept again, its block made again) makes its undone choice
   forgotten. An outcome counts the choices made and the differences
   present, so one typed over makes it `resolved` (#957). A change of the
   history is looked at by a delayed command queued by the first change of
   the step, so before the next step (a repeated Undo key is faster than
-  the polls). After a change of the history (`busy-versioning?`: undo, redo, a
+  the polls). Not when the interface handles several keys in one pass (Qt
+  takes up to 40 queued keys after the delayed commands, on a busy
+  document): an Undo and a typing over the difference it puts back are
+  then seen together, as a change of the history which leaves the key
+  absent, and the choice still counts (as before #957). After a change of the history (`busy-versioning?`: undo, redo, a
   cancellation), at that moment, or at the next poll, Keep, Tools > Agents or withdrawal:
   - a pending proposal goes to the block with its note (the undo of a Keep
     that made the body again puts back the other pending proposals), when
