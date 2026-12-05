@@ -728,7 +728,7 @@
               (exec-delayed-pause
                (lambda ()
                  (sf-put! sf 'prop-history-queued #f)
-                 (when (ahash-ref sf-table (sf-key sf))
+                 (when (eq? (ahash-ref sf-table (sf-key sf)) sf)
                    (catch #t
                      (lambda () (proposals-after-history! sf))
                      (lambda args (display* "shared file error: " args "\n"))))
@@ -1696,20 +1696,40 @@
   (let ((l (map tm->stree (version-nodes t)))
         (entries (or (prop-get pr 'vnodes) '())))
     (and (pair? l) (<= (length l) (length entries))
-         ;; (a matching of the differences with the entries, by augmenting
-         ;; paths: the contents of two entries may overlap)
-         (let ((owner (make-ahash-table)))   ; entry -> the content it took
-           (define (place st seen)
-             (list-or
-              (map (lambda (e)
-                     (and (member st (vector-ref e 1)) (not (memq e (car seen)))
-                          (begin
-                            (set-car! seen (cons e (car seen)))
-                            (with o (ahash-ref owner e)
-                              (and (or (not o) (place o seen))
-                                   (begin (ahash-set! owner e st) #t))))))
-                   entries)))
-           (list-and (map (lambda (st) (place st (list '()))) l))))))
+         (with m (contents-matching l entries)
+           (not (memq #f m))))))
+
+(define (contents-matching sts entries)
+  ;; a maximum matching of the contents @sts with the @entries (vectors
+  ;; #(node contents)) that have them, each entry for one content at most,
+  ;; by augmenting paths (equal differences have equal contents): for each
+  ;; content, the entry it gets, or #f
+  (let* ((cv (list->vector sts))
+         (ev (list->vector entries))
+         (n (vector-length ev))
+         (owner (make-vector n #f)))   ; entry index -> content index
+    (define (place i seen)
+      (let loop ((j 0))
+        (cond ((>= j n) #f)
+              ((and (not (vector-ref seen j))
+                    (member (vector-ref cv i) (vector-ref (vector-ref ev j) 1)))
+               (vector-set! seen j #t)
+               (let ((o (vector-ref owner j)))
+                 (if (or (not o) (place o seen))
+                     (begin (vector-set! owner j i) #t)
+                     (loop (+ j 1)))))
+              (else (loop (+ j 1))))))
+    (let loop ((i 0))
+      (when (< i (vector-length cv))
+        (place i (make-vector n #f))
+        (loop (+ i 1))))
+    (let loop ((i 0) (acc '()))
+      (if (>= i (vector-length cv)) (reverse acc)
+          (let find ((j 0))
+            (cond ((>= j n) (loop (+ i 1) (cons #f acc)))
+                  ((== (vector-ref owner j) i)
+                   (loop (+ i 1) (cons (vector-ref ev j) acc)))
+                  (else (find (+ j 1)))))))))
 
 ;; The differences of a proposal ('vnodes) are recorded when it is made: for
 ;; each, its node and the contents it had. A difference edited by the person
@@ -1717,7 +1737,9 @@
 ;; with another content, which becomes one of its own (#963): an undo or a
 ;; redo that brings it back (as a copy, another node) still finds the block
 ;; of the proposal. Markup of another proposal copied or moved into the block
-;; is another node, whose content is none of these: it never becomes its own.
+;; is another node: it is taken as the proposal's only when its content is
+;; one that a difference of the proposal had and no difference present has
+;; taken (a difference of the proposal itself pasted back after it went).
 
 (define vnode-contents-max 50)   ; the contents kept for a difference
 
@@ -1750,11 +1772,10 @@
                                          (if (<= (length l) vnode-contents-max) l
                                              (cons (car l) (cddr l))))))))))
           ;; a copy (put back by the history, or the block made again)
-          (for (x (reverse others))
-            (with e (list-find entries (lambda (e) (and (free e) (member (cdr x) (vector-ref e 1)))))
-              (when e
-                (set! used (cons e used))
-                (vector-set! e 0 (car x))))))))))
+          (let ((xs (reverse others)))
+            (for-each (lambda (x e) (when e (vector-set! e 0 (car x))))
+                      xs
+                      (contents-matching (map cdr xs) (list-filter entries free)))))))))
 
 ;; The choices of the Version tools for the differences of a proposal
 ;; ('retained: (node version key), the newest first) are followed through

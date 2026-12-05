@@ -239,6 +239,45 @@
     (act "check 6b" (check "p7: accepted" (== (status-of "p7") "accepted"))
          (check "the text" (find-para "g the h the i."))
          (sync-set! (sync-n 6 "a"))))
+   ;; 7. two equal differences, Accept in Tools > Agents (its block is
+   ;; replaced), undo: pending again, the block found with both differences
+   (person! 7 (lambda () (tree-assign (para (find-para "g the h the i.")) "j teh k teh l.")))
+   (list
+    (wait-sync (sync-n 7 "b"))
+    (step "p8" (== (status-of "p8") "pending"))
+    (act "two 7" (check "p8: two equal differences"
+                        (with l (map tm->stree (versions (para (index-of "p8"))))
+                          (and (== (length l) 2) (== (car l) (cadr l))))))
+    (act "accept 7" (with-buffer (the-name) (archive-state))
+         (check "p8: Accept" (shared-proposal-resolve! (the-name) (prop-id "p8") 'new)))
+    (step "settled 7" (not (version-in-doc?)))
+    (act "check 7" (check "p8: accepted" (== (status-of "p8") "accepted")))
+    (act "undo 7" (step-undo!))
+    (timed-wait 600)
+    (act "check 7b" (check "p8: pending again after the undo of its Accept" (holds-markup? "p8")))
+    (act "clean 7" (with-buffer (the-name) (archive-state) (start-editing) (version-retain-all 1) (end-editing)))
+    (step "settled 7b" (not (version-in-doc?)))
+    (act "check 7c" (check "p8: accepted again" (== (status-of "p8") "accepted"))
+         (sync-set! (sync-n 7 "a"))))
+   ;; 8. two equal differences (p9) and an insertion (p10); Keep New on the
+   ;; insertion (the body is made again), undo: both pending in their blocks
+   (person! 8 (lambda () (tree-assign (para (find-para "j the k the l.")) "m teh n teh o.")))
+   (list
+    (wait-sync (sync-n 8 "b"))
+    (step "p9 p10" (and (== (status-of "p9") "pending") (== (status-of "p10") "pending")))
+    (act "keep 8" (check "p10: Keep New" (keep-step! "p10" 1)))
+    (step "settled 8" (== (status-of "p10") "accepted"))
+    (timed-wait 300)
+    (act "check 8" (check "p9: pending after the Keep" (holds-markup? "p9")))
+    (act "undo 8" (step-undo!))
+    (timed-wait 600)
+    (act "check 8b" (check "p9: still pending after undo, in its block" (holds-markup? "p9"))
+         (check "p10: pending again after undo" (holds-markup? "p10")))
+    (act "clean 8" (with-buffer (the-name) (archive-state) (start-editing) (version-retain-all 1) (end-editing)))
+    (step "settled 8b" (not (version-in-doc?)))
+    (act "check 8c" (check "p9: accepted" (== (status-of "p9") "accepted"))
+         (check "p10: accepted" (== (status-of "p10") "accepted"))
+         (sync-set! (sync-n 8 "a"))))
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -291,6 +330,12 @@
    (round 5 (lambda () (tree-assign (para (find-para "d teh e teh f.")) "d the e the f.")) "p6" "resolved")
    (list (wait-sync (sync-n 6 "p")) (step "6 there" (find-para "g teh h teh i.")))
    (round 6 (lambda () (tree-assign (para (find-para "g teh h teh i.")) "g the h the i.")) "p7" "accepted")
+   (list (wait-sync (sync-n 7 "p")) (step "7 there" (find-para "j teh k teh l.")))
+   (round 7 (lambda () (tree-assign (para (find-para "j teh k teh l.")) "j the k the l.")) "p8" "accepted")
+   (list (wait-sync (sync-n 8 "p")) (step "8 there" (find-para "m teh n teh o.")))
+   (propose-and-wait* 8 (lambda () (tree-assign (para (find-para "m teh n teh o.")) "m the n the o."))
+                      (lambda () (insert-block! (para-count) "Inserted again.")))
+   (agent-hears 8 "p10" "accepted")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))
