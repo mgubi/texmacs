@@ -446,13 +446,22 @@ process hosts, or only headless ones), the agent edits directly, as before.
   pending (a typo fixed inside it) is the same node with another content: at
   each poll, and before a Keep or an Accept, that content becomes one of its
   own (`proposals-refresh-markup!`, #963), so that an undo bringing back a
-  copy of it still finds the block. A choice of the Version tools records
-  the content of its difference: after a change of the history, a choice
-  whose difference is back in the block was undone and is set aside at once
-  (`proposals-prune-choices!`), comes back when a redo makes that
-  difference go again, and is forgotten when the difference goes by an edit
-  (typed over), so that this gives `resolved` (#957). After a change of the history (`busy-versioning?`: undo, redo, a
-  cancellation), at the next poll, Keep, Tools > Agents or withdrawal:
+  copy of it still finds the block. A choice of the Version tools is
+  followed by the identity of its difference, not by its content (equal
+  differences are common): when it is made, the node of the difference gets
+  a note, its key (`agent-choice <n>`, or the note of the proposal's block
+  for a block of markup), which the copy put back by an undo has too. The
+  keys in the block are observed after each change of the history and at
+  each poll (`proposal-observe!`): a key that appears by the history was
+  undone, and its choice is set aside; one that goes by the history was
+  redone, and its choice is made again; one that goes by an edit (typed
+  over, kept again, its block made again) makes its undone choice
+  forgotten. An outcome counts the choices made and the differences
+  present, so one typed over makes it `resolved` (#957). A change of the
+  history is looked at by a delayed command queued by the first change of
+  the step, so before the next step (a repeated Undo key is faster than
+  the polls). After a change of the history (`busy-versioning?`: undo, redo, a
+  cancellation), at that moment, or at the next poll, Keep, Tools > Agents or withdrawal:
   - a pending proposal goes to the block with its note (the undo of a Keep
     that made the body again puts back the other pending proposals), when
     that block has its own markup or none; with other markup it is lost

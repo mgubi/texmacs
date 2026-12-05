@@ -36,13 +36,15 @@
         ((> (tree-arity t) 0) (first-leaf (tree-ref t 0)))
         (else #f)))
 
-(define (keep-step! id which)
-  ;; the Review bar, as a step of its own: the cursor in the first difference
-  ;; of the block of @id, Keep Old (0) or New (1)
+(define (keep-step! id which . opt-nth)
+  ;; the Review bar, as a step of its own: the cursor in the first (or the
+  ;; @opt-nth) difference of the block of @id, Keep Old (0) or New (1)
   (with-buffer (the-name)
     (archive-state)
     (let* ((i (index-of id))
-           (vt (and i (>= i 0) (first-version (para i)))))
+           (l (if (and i (>= i 0)) (versions (para i)) '()))
+           (n (if (pair? opt-nth) (car opt-nth) 0))
+           (vt (and (> (length l) n) (list-ref l n))))
       (and vt
            (begin
              (tree-go-to vt (if (tree-is? vt 'version-old) 0 1) :end)
@@ -191,6 +193,52 @@
     (act "check 4b" (check "p5: accepted" (== (status-of "p5") "accepted"))
          (check "the text" (find-para "a the b the c."))
          (sync-set! (sync-n 4 "a"))))
+   ;; 5. two equal differences; Keep New on the first, undo, the first typed
+   ;; over, an unrelated edit undone, Accept: resolved (the undone choice
+   ;; is not made again by an undo that does not concern it)
+   (person! 5 (lambda () (tree-assign (para (find-para "Hello Xbig world.")) "d teh e teh f.")))
+   (list
+    (wait-sync (sync-n 5 "b"))
+    (step "p6" (== (status-of "p6") "pending"))
+    (act "keep 5" (check "p6: Keep New on the first" (keep-step! "p6" 1)))
+    (timed-wait 300)
+    (act "undo 5" (step-undo!))
+    (timed-wait 600)
+    (act "check 5" (check "p6: pending, both back" (holds-markup? "p6")))
+    (act "type 5" (check "p6: the first typed over" (type-over-difference! "p6" "uno")))
+    (timed-wait 300)
+    (act "other 5" (person-step! (lambda () (insert-text! (find-para "a the b the c.") 0 "Z"))))
+    (timed-wait 300)
+    (act "undo 5b" (step-undo!))
+    (timed-wait 600)
+    (act "accept 5" (check "p6: Accept" (shared-proposal-resolve! (the-name) (prop-id "p6") 'new)))
+    (step "settled 5" (not (version-in-doc?)))
+    (act "check 5b" (check "p6: resolved (a difference typed over)" (== (status-of "p6") "resolved"))
+         (sync-set! (sync-n 5 "a"))))
+   ;; 6. two equal differences; Keep New on the second, then on the first:
+   ;; accepted; undo: pending; the first typed over, that typing undone (the
+   ;; difference is back, without its choice), Accept: accepted (the choice
+   ;; of the second is still made)
+   (person! 6 (lambda () (tree-assign (para (find-para "a the b the c.")) "g teh h teh i.")))
+   (list
+    (wait-sync (sync-n 6 "b"))
+    (step "p7" (== (status-of "p7") "pending"))
+    (act "keep 6" (check "p7: Keep New on the second" (keep-step! "p7" 1 1)))
+    (timed-wait 300)
+    (act "keep 6b" (check "p7: Keep New on the first" (keep-step! "p7" 1)))
+    (step "settled 6" (== (status-of "p7") "accepted"))
+    (act "undo 6" (step-undo!))
+    (timed-wait 600)
+    (act "check 6" (check "p7: pending again" (holds-markup? "p7")))
+    (act "type 6" (check "p7: the first typed over" (type-over-difference! "p7" "uno")))
+    (timed-wait 300)
+    (act "undo 6b" (step-undo!))
+    (timed-wait 600)
+    (act "accept 6" (check "p7: Accept" (shared-proposal-resolve! (the-name) (prop-id "p7") 'new)))
+    (step "settled 6b" (not (version-in-doc?)))
+    (act "check 6b" (check "p7: accepted" (== (status-of "p7") "accepted"))
+         (check "the text" (find-para "g the h the i."))
+         (sync-set! (sync-n 6 "a"))))
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -239,6 +287,10 @@
    (round 3 (lambda () (tree-assign (para (find-para "one two three.")) "ONE two THREE.")) "p4" "resolved")
    (list (wait-sync (sync-n 4 "p")) (step "4 there" (find-para "a teh b teh c.")))
    (round 4 (lambda () (tree-assign (para (find-para "a teh b teh c.")) "a the b the c.")) "p5" "accepted")
+   (list (wait-sync (sync-n 5 "p")) (step "5 there" (find-para "d teh e teh f.")))
+   (round 5 (lambda () (tree-assign (para (find-para "d teh e teh f.")) "d the e the f.")) "p6" "resolved")
+   (list (wait-sync (sync-n 6 "p")) (step "6 there" (find-para "g teh h teh i.")))
+   (round 6 (lambda () (tree-assign (para (find-para "g teh h teh i.")) "g the h the i.")) "p7" "accepted")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))
