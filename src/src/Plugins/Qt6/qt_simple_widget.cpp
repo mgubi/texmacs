@@ -586,14 +586,13 @@ qt_simple_widget_rep::repaint_invalid_regions () {
   // change of the size of the window, which the resize below follows: the
   // whole backing store was dropped and repainted at every step of a
   // resize, a repaint which the next step interrupts, #985.)
-  QSize canvas_physical_size (pixel_ratio * canvas()->surface()->size());
   if (pixel_ratio != backing_ratio || backing_valid==false) {
     backing_ratio= pixel_ratio;
     // cout << "repaint_invalid_regions after change of dpr" << LF;
     QPixmap newBackingPixmap (0, 0);
-    long h= backingPixmap->height();
-    backing_pos = h == 0 ? QPoint (0, 0)
-      : (backing_pos * pixel_ratio * canvas_physical_size.height()) / h;
+    // (the store is repainted in full at the present origin, in logical
+    // coordinates as backing_pos: no part of it is shifted)
+    backing_pos = canvas()->origin();
     *backingPixmap= newBackingPixmap;
   }
 #endif
@@ -609,6 +608,9 @@ qt_simple_widget_rep::repaint_invalid_regions () {
     backing_pos = origin;
 
     QPixmap newBackingPixmap (backingPixmap->size());
+    // (grey as the new strips of a resize: what a repaint interrupted by
+    // the next event leaves of the strips is not undefined, black, #985)
+    newBackingPixmap.fill (Qt::gray);
     QPainter p (&newBackingPixmap);
     //p.fillRect(0, 0, backingPixmap->size().width(),
     //           backingPixmap->size().height(),Qt::red);

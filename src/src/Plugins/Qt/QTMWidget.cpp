@@ -10,6 +10,7 @@
 ******************************************************************************/
 
 #include "QTMWidget.hpp"
+#include <QtMath> // qCeil
 #include "qt_gui.hpp"
 #include "tm_window.hpp"
 #include "qt_utilities.hpp"
@@ -171,8 +172,10 @@ QTMWidget::surfacePaintEvent (QPaintEvent *event, QWidget *surfaceWidget) {
   }
   qreal pixel_ratio= lastPixelRatio;
   QSize bsz= tm_widget()->backingPixmap->size();
-  QRegion covered (QRect (0, 0, (int) (bsz.width() / pixel_ratio),
-                                (int) (bsz.height() / pixel_ratio)));
+  // (rounded up: at 125% the last column of the surface is mostly in the
+  // store, which drawPixmap clips; only what is past it is filled)
+  QRegion covered (QRect (0, 0, qCeil (bsz.width() / pixel_ratio),
+                                qCeil (bsz.height() / pixel_ratio)));
   QRegion::const_iterator it;
   QRectF qr;
   for (it= reg.begin (); it != reg.end (); ++it) {
