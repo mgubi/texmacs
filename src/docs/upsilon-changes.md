@@ -42,6 +42,18 @@ have the details, and the problems go to the
   synchronized again, and a treatment which never ran no longer blocks the
   next ones. The same for a file included in a document and shown in its
   part view.
+- **femtolisp: the HTML export of deep documents no longer hangs**
+  (builds with `--with-scheme=femtolisp`,
+  [#921](https://github.com/mgubi/texmacs/issues/921),
+  [#1003](https://github.com/mgubi/texmacs/issues/1003)): `hashq-ref` and
+  `hashq-set!` used the tables of femtolisp, which hash and compare their
+  keys with `equal?`, so the memo of the HTML export, keyed by the nodes of
+  the tree, compared deep subtrees whole at each insertion: a `<with>`
+  nested 3000 deep took hours. These tables now compare lists, vectors and
+  functions by identity, as in Guile and s7, and the export takes a third
+  of a second. `symbol->string` of something which is not a symbol is an
+  error, as in the other Schemes (it wrote the value), so that a malformed
+  HTML tree is reported by the serializer.
 - **The dotted operators of Fortran** ([#979](https://github.com/mgubi/texmacs/issues/979)):
   in the Fortran programs, the relational operators `.eq.`, `.ne.`,
   `.lt.`, `.le.`, `.gt.`, `.ge.` were not coloured, nor the logical

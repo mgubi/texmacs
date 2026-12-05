@@ -727,12 +727,18 @@ static value_t memory_exception_value;
 void (*fl_gc_extra_roots)(value_t (*reloc)(value_t)) = NULL;
 void (*fl_out_of_memory_hook)(void) = NULL;
 
+// TeXmacs: the number of collections, after which the eq tables, which hash
+// addresses, are hashed again (table.c)
+uint32_t fl_gc_count = 0;
+
 void gc(int mustgrow)
 {
     static int grew = 0;
     void *temp;
     uint32_t i, f, top;
     fl_readstate_t *rs;
+
+    fl_gc_count++;
 
     curheap = tospace;
     if (grew)

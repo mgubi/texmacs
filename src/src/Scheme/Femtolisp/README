@@ -129,6 +129,12 @@ The patches
       and its fields relocated later, from the list of pending objects of
       0037; a hash table is forwarded before its keys and values are
       relocated (a table which contained itself was copied without end)
+0040  eq tables: a table made by (table) is an equal table at its first
+      put!, an eq table after (%table-eq! t) (hashq-ref, hashq-set!...),
+      whose lists, vectors, closures and tables are keys by identity;
+      they hash addresses and are hashed again at their first use after a
+      collection (a memo keyed by the nodes of a deep tree took hours in
+      an equal table, which compares deep keys whole)
 
 fl_core.c also binds vector-ref, vector-set!, vector-length, char->integer
 and integer->char as constants to the builtins aref, aset!, length, fixnum

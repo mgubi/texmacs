@@ -4,5 +4,6 @@
 #include "htableh.inc"
 
 HTPROT(equalhash)
+HTPROT(eqidhash)
 
 #endif
