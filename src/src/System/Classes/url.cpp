@@ -907,12 +907,13 @@ reroot (url u, string protocol) {
 
 url
 url_entry (string name) {
-  // The url of an entry of a directory. A name with a star is a plain name
-  // here, not the wildcard which url (string) makes of it: a file a*b.scm
-  // would match the pattern a*.scm, and complete again and again with
-  // itself as pattern, until the stack overflows (#790).
-  if (occurs ("*", name)) return as_url (tree (name));
-  return url (name);
+  // The url of an entry of a directory: a plain name, never parsed as
+  // url (string) does. A star is not a wildcard (a file a*b.scm would match
+  // the pattern a*.scm, and complete again and again with itself as
+  // pattern, until the stack overflows: #790), a colon does not separate a
+  // list of paths (a:b.tm gave the entries a and b.tm: #922), and a name ~
+  // or $x is not expanded.
+  return as_url (tree (name));
 }
 
 static url
