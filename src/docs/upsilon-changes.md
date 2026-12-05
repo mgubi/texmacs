@@ -33,6 +33,14 @@ have the details, and the problems go to the
   at a carriage return or another line break, tabs become spaces, the
   spaces around it go, and a blank first line leaves the address as the
   label (Qt and Cocoa).
+- **Centred paragraphs in the HTML of the documentation styles**
+  ([#934](https://github.com/mgubi/texmacs/issues/934)): with the
+  stylesheets `tmdoc.css` and `mmxdoc.css` (the export of the styles
+  tmdoc and mmxdoc), a centred or right-aligned paragraph, or one in a
+  cell with an alignment, was shown justified (a single centred line at
+  the left), as these stylesheets justified every `p` itself. The
+  justification now comes from the page, as with the stylesheet that the
+  export writes, and such paragraphs follow their alignment.
 
 ## 4 December 2026
 
