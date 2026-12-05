@@ -54,6 +54,31 @@
         (else (list))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Scheduling the delayed treatments
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The changes of the mirrors, of the comments and of the shared buffers are
+;; treated in delayed commands, one at a time: a change schedules a treatment
+;; when none is queued. A queued treatment which did not start after a few
+;; seconds is taken as lost (a delayed command which was dropped), and the
+;; next change schedules another: one lost treatment no longer stops the
+;; synchronization for the rest of the session (#915). Each treatment says
+;; when it starts (treatment-done), and one which runs when there is nothing
+;; left to treat does nothing.
+
+(define treatment-queued (make-ahash-table)) ;; name -> time when queued
+(define treatment-lost-after 5000)           ;; milliseconds
+
+(define (treatment-queue name cmd)
+  (with since (ahash-ref treatment-queued name)
+    (when (or (not since) (> (- (texmacs-time) since) treatment-lost-after))
+      (ahash-set! treatment-queued name (texmacs-time))
+      (delayed (:idle 1) (cmd)))))
+
+(define (treatment-done name)
+  (ahash-remove! treatment-queued name))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Inserting new mirrors
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -88,14 +113,14 @@
   ;;(display* "Invalidate " (mirror-id t) ", " (mirror-unique-id t)
   ;;", " (tm->stree t) "\n")
   (when (and (tree->path t) (mirror-body? t) (mirror-unique-id t))
-    ;; the first invalidation since the last synchronization schedules one
-    (when (== (ahash-size mirror-black-list) 0)
-      (delayed
-        (:idle 1)
-        (mirror-separate)
-        (delayed
-          (:idle 1)
-          (mirror-synchronize))))
+    ;; an invalidation schedules a synchronization when none is queued
+    (treatment-queue 'mirror-synchronize
+      (lambda ()
+        ;; (the synchronization also follows a separation which failed)
+        (dynamic-wind
+          (lambda () (noop))
+          (lambda () (mirror-separate))
+          (lambda () (delayed (:idle 1) (mirror-synchronize))))))
     (ahash-set! mirror-black-list (mirror-unique-id t) #t)))
 
 (define (mirror-separate)
@@ -113,6 +138,16 @@
                   (ahash-set! mirror-black-list nid #t))))))))))
 
 (define (mirror-synchronize)
+  ;; the black list is emptied and the next invalidation schedules a
+  ;; synchronization also after an error
+  (dynamic-wind
+    (lambda () (noop))
+    mirror-synchronize-sub
+    (lambda ()
+      (set! mirror-black-list (make-ahash-table))
+      (treatment-done 'mirror-synchronize))))
+
+(define (mirror-synchronize-sub)
   (with-author mirror-author
     (with-global mirror-idle? #f
       (with failed (make-ahash-table)
@@ -129,8 +164,7 @@
           (with l (id->trees id)
             (when (>= (length l) 2)
               (for (t (cdr l))
-                (tree-set! t (tree-copy (car l))))))))
-      (set! mirror-black-list (make-ahash-table)))))
+                (tree-set! t (tree-copy (car l)))))))))))
 
 (tm-define (mirror-initialize t)
   (:secure #t)
@@ -154,34 +188,40 @@
 (define mirror-announced (make-ahash-table)) ;; unique id -> #t, until done
 
 (define (mirror-treat-pending)
-  ;; (a change whose end was not seen does not hide the next ones, as in
-  ;; live-treat-pending)
-  (set! mirror-announced (make-ahash-table))
-  (with-author mirror-author
-    (with-global mirror-idle? #f
-      (for (key-im (ahash-table->list mirror-pending))
-        (when (not (ahash-ref mirror-black-list (car key-im)))
-          (let* ((l (id->trees (car key-im)))
-                 (ok? (== (length l) 1))
-                 (t (and (nnull? l) (car l))))
-            (for (mod (reverse (cdr key-im)))
-              (when ok?
-                (if (modification-applicable? t mod)
-                    (begin
-                      ;;(display* "Applying " (modification->scheme mod)
-                      ;;" to " (tm->stree t) "\n")
-                      (modification-apply! t mod))
-                    (set! ok? #f))))
-            (when (and t (not ok?))
-              (mirror-invalidate t)))))
-      (set! mirror-pending (make-ahash-table)))))
+  ;; the changes are taken first, as in live-treat-pending: an error in the
+  ;; treatment of one copy neither leaves them in the table nor stops the
+  ;; treatment of the next changes (#915); the copy is then synchronized
+  ;; (and a change whose end was not seen does not hide the next ones)
+  (let ((pending (ahash-table->list mirror-pending)))
+    (set! mirror-pending (make-ahash-table))
+    (set! mirror-announced (make-ahash-table))
+    (treatment-done 'mirror-treat-pending)
+    (with-author mirror-author
+      (with-global mirror-idle? #f
+        (for (key-im pending)
+          (when (not (ahash-ref mirror-black-list (car key-im)))
+            (let* ((l (id->trees (car key-im)))
+                   (ok? (== (length l) 1))
+                   (t (and (nnull? l) (car l))))
+              (catch #t
+                (lambda ()
+                  (for (mod (reverse (cdr key-im)))
+                    (when ok?
+                      (if (modification-applicable? t mod)
+                          (begin
+                            ;;(display* "Applying " (modification->scheme mod)
+                            ;;" to " (tm->stree t) "\n")
+                            (modification-apply! t mod))
+                          (set! ok? #f)))))
+                (lambda args (set! ok? #f)))
+              (when (and t (not ok?))
+                (mirror-invalidate t)))))))))
 
 (define (mirror-list-notify l mod)
   (for (m l)
     (with uid (mirror-unique-id m)
       (when uid
-        (when (== (ahash-size mirror-pending) 0)
-          (delayed (:idle 1) (mirror-treat-pending)))
+        (treatment-queue 'mirror-treat-pending mirror-treat-pending)
         (with old (or (ahash-ref mirror-pending uid) (list))
           (ahash-set! mirror-pending uid
                       (cons (modification-copy mod) old)))))))
@@ -291,23 +331,30 @@
         (ahash-remove! buffer-black-list id)))))
 
 (define (buffer-treat-pending)
-  (with-author mirror-author
-    (with-global mirror-idle? #f
-      (for (key-im (ahash-table->list buffer-pending))
-        (let* ((id (car key-im))
-               (ok? (not (ahash-ref buffer-black-list id)))
-               (t (buffer-get-body (unix->url id))))
-          (for (mod (reverse (cdr key-im)))
-            (when ok?
-              (if (modification-applicable? t mod)
-                  (begin
-                    ;;(display* "Applying " (modification->scheme mod)
-                    ;;" to " (tm->stree t) "\n")
-                    (modification-apply! t mod))
-                  (set! ok? #f))))
-          (when (and t (not ok?))
-            (buffer-restore id))))
-      (set! buffer-pending (make-ahash-table)))))
+  ;; (the changes are taken first, as in mirror-treat-pending, #915)
+  (let ((pending (ahash-table->list buffer-pending)))
+    (set! buffer-pending (make-ahash-table))
+    (treatment-done 'buffer-treat-pending)
+    (with-author mirror-author
+      (with-global mirror-idle? #f
+        (for (key-im pending)
+          (let* ((id (car key-im))
+                 (ok? (not (ahash-ref buffer-black-list id)))
+                 (t #f))
+            (catch #t
+              (lambda ()
+                (set! t (buffer-get-body (unix->url id)))
+                (for (mod (reverse (cdr key-im)))
+                  (when ok?
+                    (if (modification-applicable? t mod)
+                        (begin
+                          ;;(display* "Applying " (modification->scheme mod)
+                          ;;" to " (tm->stree t) "\n")
+                          (modification-apply! t mod))
+                        (set! ok? #f)))))
+              (lambda args (set! ok? #f)))
+            (when (and t (not ok?))
+              (buffer-restore id))))))))
 
 ;; Saving a part view: the pending changes are applied first, and the
 ;; body of a buffer which was not synchronized is replaced by the copy.
@@ -328,8 +375,7 @@
 
 (tm-define (buffer-notify-shared id mod)
   (when (ahash-ref buffer-shared-list id)
-    (when (== (ahash-size buffer-pending) 0)
-      (delayed (:idle 1) (buffer-treat-pending)))
+    (treatment-queue 'buffer-treat-pending buffer-treat-pending)
     (with old (or (ahash-ref buffer-pending id) (list))
       (ahash-set! buffer-pending id
                   (cons (modification-copy mod) old)))))

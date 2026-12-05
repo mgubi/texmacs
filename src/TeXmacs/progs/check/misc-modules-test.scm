@@ -2604,7 +2604,8 @@
 ;; view back: the windows, their views and the views of the buffers are the
 ;; same after the group as before. A failure of the setup (no view, no
 ;; window) is a failed check, not an error which would stop the suite.
-(define mirror-tables '(mirror-black-list mirror-pending mirror-announced))
+(define mirror-tables
+  '(mirror-black-list mirror-pending mirror-announced treatment-queued))
 
 (define (window-layout)
   (list (current-window)
@@ -2614,6 +2615,13 @@
 
 (define (test-mirror-views)
   (check-group "mirrors in a buffer with two views")
+  (with-mirror-views
+   '(document (mirror "mv-u" "mv-c" (document "abc"))
+              (mirror "mv-v" "mv-c" (document "abc")))
+   test-mirror-views-edit))
+
+(define (with-mirror-views doc edit)
+  ;; (edit u treat table) in a buffer holding @doc, shown in two views
   (let* ((u (string->url "tmfs://aux/misc-mirror-views"))
          (old (current-buffer))
          (old-win (current-window))
@@ -2632,9 +2640,7 @@
       (lambda ()
         (buffer-set u `(document (TeXmacs ,(texmacs-version))
                                  (style (tuple "generic" "relate"))
-                                 (body (document
-                                        (mirror "mv-u" "mv-c" (document "abc"))
-                                        (mirror "mv-v" "mv-c" (document "abc"))))))
+                                 (body ,doc)))
         (switch-to-buffer u)
         (update-forced)
         (check= (length (buffer->views u)) 1)
@@ -2644,7 +2650,7 @@
           (when win
             (window-set-view win (view-new u) #t)
             (update-forced)
-            (test-mirror-views-edit u treat table))))
+            (edit u treat table))))
       (lambda ()
         ;; what the group added goes, what was set aside comes back
         (for (s saved)
@@ -2681,6 +2687,72 @@
       (treat))
     (check= (body) '(document (mirror "mv-u" "mv-c" (document "abcx"))
                               (mirror "mv-v" "mv-c" (document "abcx"))))))
+
+;; The changes of a mirror are treated in a delayed command, scheduled by
+;; the first change after a treatment (part-shared.scm). A treatment which
+;; raised an error, or which was dropped, left its changes in the table, and
+;; no treatment was ever scheduled again: the mirrors were no longer synced
+;; for the rest of the session (#915). Now the changes are taken before
+;; they are treated, an error in one copy is caught (the copy is then
+;; synchronized), and a treatment queued for too long counts as lost.
+(define (test-mirror-lost)
+  (check-group "mirrors: a lost treatment")
+  (with-mirror-views
+   '(document (mirror "mv-u" "mv-c" (document "abc"))
+              (mirror "mv-v" "mv-c" (document "abc"))
+              (mirror "mv-w" "mv-d" (document "z")))
+   test-mirror-lost-edit))
+
+(define (test-mirror-lost-edit u treat table)
+  (let* ((body (lambda () (tree->stree (buffer-get-body u))))
+         (m (resolve-module '(part part-shared)))
+         (lost-after (eval 'treatment-lost-after m))
+         (cmds '())
+         (type (lambda (s col)
+                 (go-to (append (tree->path (buffer-get-body u))
+                                (list 0 2 0 col)))
+                 (insert s)))
+         ;; (the scheduled commands wait for the editor to be idle, which
+         ;; it never is headless: they are counted, and the treatments are
+         ;; called here)
+         (sync (lambda ()
+                 ((eval 'mirror-separate m))
+                 ((eval 'mirror-synchronize m)))))
+    (with-global exec-delayed-pause (lambda (c) (set! cmds (cons c cmds)))
+      ;; a treatment which fails on one copy: the error is caught, the
+      ;; changes are taken, the copy is to synchronize
+      (ahash-set! (table 'mirror-pending) "mv-w" (list 'not-a-modification))
+      (check= (catch #t (lambda () (treat) "ok") (lambda args "error")) "ok")
+      (check= (ahash-table->list (table 'mirror-pending)) '())
+      (check-true (ahash-ref (table 'mirror-black-list) "mv-w"))
+      ;; (its synchronization is scheduled)
+      (check= (length cmds) 1)
+      ;; the next change is scheduled and treated
+      (type "x" 3)
+      (check= (length cmds) 2)
+      (set! cmds '())
+      (sync)
+      (treat)
+      (check= (ahash-table->list (table 'mirror-black-list)) '())
+      (check= (ahash-table->list (table 'mirror-pending)) '())
+      (check= (list-head (cdr (body)) 2)
+              '((mirror "mv-u" "mv-c" (document "abcx"))
+                (mirror "mv-v" "mv-c" (document "abcx"))))
+      ;; a treatment which is dropped: the next changes wait for it, until
+      ;; it counts as lost
+      (type "y" 4)
+      (check= (length cmds) 1)
+      (set! cmds '())
+      (type "z" 5)
+      (check= (length cmds) 0)
+      (eval '(set! treatment-lost-after -1) m)
+      (type "t" 6)
+      (eval `(set! treatment-lost-after ,lost-after) m)
+      (check= (length cmds) 1)
+      (treat)
+      (check= (list-head (cdr (body)) 2)
+              '((mirror "mv-u" "mv-c" (document "abcxyzt"))
+                (mirror "mv-v" "mv-c" (document "abcxyzt")))))))
 
 (define (test-comments)
   (check-group "comments")
@@ -3086,7 +3158,7 @@
                   test-language-names test-translations test-hyphenation
                   test-spelling
                   test-edu-contexts test-edu-macros test-edu-modes test-mc
-                  test-mirrors test-mirror-views test-comments test-posters-themes test-spell-edit
+                  test-mirrors test-mirror-views test-mirror-lost test-comments test-posters-themes test-spell-edit
                   test-ai-serialize test-handwriting))
   (clear-misc-dir)
   (check-end))
