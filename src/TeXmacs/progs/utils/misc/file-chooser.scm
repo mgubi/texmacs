@@ -99,8 +99,8 @@
 
 (define-public (file-chooser-path dir name)
   ;; the path of @name (an entry of a list, or a name typed in File) in
-  ;; @dir; a name typed may be absolute, relative or start with ~/
-  (let* ((home? (string-starts? name "~/"))
+  ;; @dir; a name typed may be absolute, relative, ~ or start with ~/
+  (let* ((home? (or (== name "~") (string-starts? name "~/")))
          (name* (if home? (string-append (file-chooser-home) (string-drop name 1))
                     name)))
     (url->system (url-append (file-chooser-url dir) (file-chooser-url name*)))))

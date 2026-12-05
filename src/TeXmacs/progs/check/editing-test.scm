@@ -2455,6 +2455,7 @@
     (check= (file-chooser-path "/" "x.tm") "/x.tm")
     (check= (file-chooser-path dir "~/x.tm")
             (string-append (or (getenv "HOME") "") "/x.tm"))
+    (check= (file-chooser-path dir "~") (or (getenv "HOME") ""))
     (check= (string-load (system-literal->url (file-chooser-path dir "ch-a:b.tm")))
             "ch-a:b.tm")
     ;; a folder clicked is entered

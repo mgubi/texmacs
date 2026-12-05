@@ -8463,7 +8463,9 @@ file_dialog_callback (void* userdata, const char* const* filelist,
 
 // The answer of the file chooser of TeXmacs (progs/utils/misc/file-
 // chooser.scm), given to the chooser widget as that of a dialog of SDL:
-// the system path chosen, or anything else when it was cancelled
+// the system path chosen, or anything else when it was cancelled. The
+// path names one file, as that of a dialog of the system: it is taken as
+// it is, not as a pattern or a list of paths (a*b.tm, a:b.tm, #922)
 class vue_chooser_answer_rep: public command_rep {
   widget wid;
 public:
@@ -8474,12 +8476,12 @@ public:
     if (w == NULL) return;
     if (is_string (args)) {
       c_string name (as_string (args));
-      w->callback ((char*) name);
+      w->callback ((char*) name, true);
     }
     else if (is_list (args) && !is_null (args) && is_string (car (args))) {
       // an image with the width, height and position typed: as Widkit's
       // chooser gives it, (list url "w" "h" "x" "y")
-      string r= "(list (system->url " * scm_quote (as_string (car (args))) * ")";
+      string r= "(list (system-literal->url " * scm_quote (as_string (car (args))) * ")";
       for (object l= cdr (args); is_list (l) && !is_null (l); l= cdr (l))
         r << " " << scm_quote (is_string (car (l)) ? as_string (car (l)) : string (""));
       w->file= r * ")";

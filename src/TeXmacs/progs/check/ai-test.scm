@@ -390,8 +390,9 @@
     (check= (ai-dropped-files `(concat ,png " " ,pdf)) (list png pdf))
     (check= (ai-dropped-files `(concat ,png " " "not a file")) #f)
     ;; a file whose name has a colon or a star is one file, not the list
-    ;; of a and b.png or a pattern (#922)
-    (for (n '("c:d.png" "c*d.png"))
+    ;; of a and b.png or a pattern (#922); Windows forbids these names (and
+    ;; c:d.png names a stream of the file c there)
+    (for (n (if (or (os-mingw?) (os-win32?)) '() '("c:d.png" "c*d.png")))
       (with f (string-append (url->system attach-dir) "/" n)
         (string-save "x" (system-literal->url f))
         (check= (ai-dropped-files f) (list f))
