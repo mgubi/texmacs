@@ -48,13 +48,38 @@ fortran_dotted_word (string s, int pos, string& type) {
 }
 
 static int
-fortran_digits_before_dotted (string s, int pos) {
-  // in 1.eq.2 the number is 1, not 1.e
-  int i= pos;
-  while (i < N(s) && is_digit (s[i])) i++;
+fortran_number (string s, int pos) {
+  // the end of the number at pos, or pos if there is none: digits, at most
+  // one '.' (not one which starts a dotted word: 1.eq.2 is 1 .eq. 2, and
+  // 1.e5.and.x is 1.e5 .and. x), digits, an exponent [eEdDqQ][+-]digits
+  // and a kind suffix (1.0_dp, 10_int64)
+  int i= pos, n= N(s);
   string type;
-  if (i > pos && fortran_dotted_word (s, i, type) > i) return i;
-  return pos;
+  while (i < n && is_digit (s[i])) i++;
+  bool digits= (i > pos);
+  if (i < n && s[i] == '.' && fortran_dotted_word (s, i, type) == i) {
+    int j= i + 1;
+    while (j < n && is_digit (s[j])) j++;
+    if (digits || j > i + 1) {
+      digits= true;
+      i= j;
+    }
+  }
+  if (!digits) return pos;
+  if (i < n && (s[i] == 'e' || s[i] == 'E' || s[i] == 'd' || s[i] == 'D' ||
+                s[i] == 'q' || s[i] == 'Q')) {
+    int j= i + 1;
+    if (j < n && (s[j] == '+' || s[j] == '-')) j++;
+    int k= j;
+    while (k < n && is_digit (s[k])) k++;
+    if (k > j) i= k;
+  }
+  if (i + 1 < n && s[i] == '_' &&
+      (is_alpha (s[i+1]) || is_digit (s[i+1]))) {
+    i++;
+    while (i < n && (is_alpha (s[i]) || is_digit (s[i]) || s[i] == '_')) i++;
+  }
+  return i;
 }
 
 fortran_language_rep::fortran_language_rep (string name):
@@ -73,16 +98,15 @@ fortran_language_rep::advance (tree t, int& pos) {
 
   if (blanks_parser.parse (s, pos))
     return &tp_space_rep;
-  // 1.eq.2: the tokens 1, .eq. and 2, not 1.e or .2
+  // 1.eq.2: the tokens 1, .eq. and 2, not 1.e or .2; 1.e5.and.x: the
+  // tokens 1.e5, .and. and x
   string type;
   int end= fortran_dotted_word (s, pos, type);
-  if (end == pos) end= fortran_digits_before_dotted (s, pos);
+  if (end == pos) end= fortran_number (s, pos);
   if (end > pos) {
     pos= end;
     return &tp_normal_rep;
   }
-  if (number_parser.parse (s, pos))
-    return &tp_normal_rep;
   if (identifier_parser.parse (s, pos))
     return &tp_normal_rep;
 
@@ -581,8 +605,8 @@ fortran_language_rep::get_color (tree t, int start, int end) {
         if (opos < pos) {
           break;
         }
-        pos= fortran_digits_before_dotted (s, pos);
-        if (opos < pos || number_parser.parse (s, pos)) {
+        pos= fortran_number (s, pos);
+        if (opos < pos) {
           type= "constant_number";
           break;
         }

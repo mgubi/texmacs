@@ -873,6 +873,25 @@
            `(("c" ,black) ("=" ,op) ("a" ,black) (".cross." ,black)
              ("b" ,black) (".ge." ,op) ("c" ,black) (".le." ,op) ("d" ,black)
              (".gt." ,op) ("e" ,black) (".lt." ,op) ("f" ,black)))
+          ;; the numbers next to a dotted word: at most one '.', never the
+          ;; one of a dotted word; the exponents e, d, q with a sign; the
+          ;; kind suffixes (#979)
+          ("  l = x.lt.1.5.and.y .or. 2.0.eq.x .or. 1.e5.and.x"
+           `(("l" ,black) ("=" ,op) ("x" ,black) (".lt." ,op) ("1.5" ,number)
+             (".and." ,op) ("y" ,black) (".or." ,op) ("2.0" ,number)
+             (".eq." ,op) ("x" ,black) (".or." ,op) ("1.e5" ,number)
+             (".and." ,op) ("x" ,black)))
+          ("  l = 1.d0.lt.2 .or. .5.and.x .or. 1.eq.2"
+           `(("l" ,black) ("=" ,op) ("1.d0" ,number) (".lt." ,op)
+             ("2" ,number) (".or." ,op) (".5" ,number) (".and." ,op)
+             ("x" ,black) (".or." ,op) ("1" ,number) (".eq." ,op)
+             ("2" ,number)))
+          ("  x = 3.14e+2 * 1.0_dp + 1.e5 - 1. + y"
+           `(("x" ,black) ("=" ,op) ("3.14e+2" ,number) ("*" ,op)
+             ("1.0_dp" ,number) ("+" ,op) ("1.e5" ,number) ("-" ,op)
+             ("1." ,number) ("+" ,op) ("y" ,black)))
+          ("  x = 1."
+           `(("x" ,black) ("=" ,op) ("1." ,number)))
           ("    print *, 'hi', 1.5e3"
            `(("print" ,cfun) ("*" ,op) ("," ,black) ("'hi'" ,str)
              ("," ,black) ("1.5e3" ,number)))

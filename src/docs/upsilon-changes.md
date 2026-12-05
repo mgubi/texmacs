@@ -21,6 +21,9 @@ have the details, and the problems go to the
   `.neqv.` only when written in lower case. They are now coloured as the
   operators and the constants, in any case (`.EQ.`, `.And.`), also without
   spaces around them (`1.eq.2`, whose `1.e` was taken for a number).
+  The numbers are read as in Fortran: `1.5.and.x` is `1.5` `.and.` `x`,
+  and the exponents `1.d0`, `3.14e+2` and the kind suffixes `1.0_dp` are
+  coloured as a whole.
 
 ## 4 December 2026
 
