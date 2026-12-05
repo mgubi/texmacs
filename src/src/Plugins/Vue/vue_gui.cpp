@@ -93,9 +93,37 @@ extern "C" int  vue_clay_capacity_report (char* buf, int n); // clay.c
 // "default", or a factor by which the whole interface is larger or smaller.
 // It does what QT_SCALE_FACTOR does for the Qt interface (texmacs.cpp),
 // which reads it at the start only; here a change is followed at once
-// (vue_follow_interface_scale). TEXMACS_VUE_SCALE overrides it (tests).
+// (vue_follow_interface_scale). TEXMACS_VUE_SCALE overrides it (tests),
+// and then the scaling of the system below does not count.
 static float interface_scale= 0.0f; // 0: not read yet
 static int   primary_factor= 1; // the rounded density of the primary display
+
+// The scaling of the system where SDL counts the windows in pixels and
+// gives them a pixel density of 1 (Windows, X11): 150% or 200% on a 4K
+// monitor is only in the content scale of the display, which nothing read,
+// so the interface was drawn at 100%, tiny (#984). As Qt does there (its
+// device pixel ratio, rounded by the policy "Round" of texmacs.cpp), the
+// content scale of the primary display, rounded to an integer, multiplies
+// the interface scaling: 1.25 stays 1, 1.5 and 1.75 give 2. It is read at
+// each iteration of the loop with the preference, so that a change of the
+// scaling of the system is followed too. (On macOS and Wayland the scaling
+// of the system is the pixel density of the windows, see points_factor;
+// the content scale there is 1.)
+static float
+system_interface_scale () {
+#if defined(__EMSCRIPTEN__) || defined(__APPLE__)
+  return 1.0f;
+#else
+  if (!SDL_WasInit (SDL_INIT_VIDEO)) return 1.0f;
+  const char* driver= SDL_GetCurrentVideoDriver ();
+  if (driver == NULL ||
+      (strcmp (driver, "windows") != 0 && strcmp (driver, "x11") != 0))
+    return 1.0f;
+  float c= SDL_GetDisplayContentScale (SDL_GetPrimaryDisplay ());
+  if (!(c > 0.0f)) return 1.0f;
+  return (float) max (1, (int) (c + 0.5f));
+#endif
+}
 
 static float
 read_interface_scale () {
@@ -103,7 +131,9 @@ read_interface_scale () {
   string v= forced;
   if (N(v) == 0) v= get_user_preference ("gui scaling", "default");
   double x= is_double (v) ? as_double (v) : 1.0;
-  return (x > 0.0) ? (float) x : 1.0f;
+  if (!(x > 0.0)) x= 1.0;
+  if (N(forced) == 0) x *= system_interface_scale ();
+  return (float) x;
 }
 
 static float
