@@ -14,6 +14,15 @@ have the details, and the problems go to the
 
 ## 5 December 2026
 
+- **Files with a star or a colon in the file chooser of TeXmacs**
+  ([#922](https://github.com/mgubi/texmacs/issues/922)): the chooser
+  which TeXmacs makes when the system has no dialog (Vue on Linux without
+  the desktop portal and zenity) listed a file `a:b.tm` as `a` and
+  `b.tm`, and a click on such a file, or on `a*b.tm`, gave a list of
+  paths or a pattern, so that it did not open, or another file did. Its
+  names are now taken as they are, a name typed in it too (`~/` still
+  means the home folder). The same for the files attached to a question
+  of an AI session, also dropped ones.
 - **The size of the interface on Windows with a scaled display** (Vue,
   [#984](https://github.com/mgubi/texmacs/issues/984)): on a 4K monitor
   at 150% or 200%, the menus, the icons and the documents were drawn at

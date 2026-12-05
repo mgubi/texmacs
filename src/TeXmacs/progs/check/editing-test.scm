@@ -48,7 +48,7 @@
 ;; ones, never "primary", which is the clipboard of the system.
 
 (texmacs-module (check editing-test)
-  (:use (check check-lib) (utils library cursor)))
+  (:use (check check-lib) (utils library cursor) (utils misc file-chooser)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helpers
@@ -2422,6 +2422,52 @@
       (when (nin? x before) (buffer-close x)))
     (check-restore-buffer old)))
 
+;; The file chooser of TeXmacs (utils/misc/file-chooser.scm: Vue without a
+;; dialog of the system) lists the names of a folder and makes paths of
+;; them as they are (#922): a:b.tm was listed as a, and a click on it gave
+;; the list of a and b.tm; a*b.tm was a pattern. Windows forbids these
+;; names: the group is left out there.
+(define (test-file-chooser-literal)
+  (check-group "the file chooser: names with a star or a colon")
+  (unless (or (os-mingw?) (os-win32?))
+    (test-file-chooser-literal*)))
+
+(define (test-file-chooser-literal*)
+  (let* ((dir (string-append editing-dir "/chooser"))
+         (lit (lambda (name)
+                (system-literal->url (string-append dir "/" name))))
+         (files '("ch-a" "ch-a*b.tm" "ch-a-x-b.tm" "ch-a:b.tm")))
+    (system-mkdir (system-literal->url editing-dir))
+    (system-mkdir (lit ""))
+    (system-mkdir (lit "ch-c:d"))
+    (for (f files) (string-save f (lit f)))
+    ;; the entries of the folder, by their names
+    (check= (file-chooser-entries dir '() #f) (cons '(".." "ch-c:d") files))
+    (check= (map (lambda (x) (url->system (url-tail x)))
+                 (url-read-directory (lit "") "ch-a:*"))
+            '("ch-a:b.tm"))
+    ;; the path of a name clicked or typed
+    (check= (file-chooser-path dir "ch-a:b.tm")
+            (string-append dir "/ch-a:b.tm"))
+    (check= (file-chooser-path dir "ch-a*b.tm")
+            (string-append dir "/ch-a*b.tm"))
+    (check= (file-chooser-path dir "/abs/x.tm") "/abs/x.tm")
+    (check= (file-chooser-path "/" "x.tm") "/x.tm")
+    (check= (file-chooser-path dir "~/x.tm")
+            (string-append (or (getenv "HOME") "") "/x.tm"))
+    (check= (string-load (system-literal->url (file-chooser-path dir "ch-a:b.tm")))
+            "ch-a:b.tm")
+    ;; a folder clicked is entered
+    (check= (file-chooser-directory (file-chooser-path dir "ch-c:d") dir)
+            (string-append dir "/ch-c:d"))
+    (check= (file-chooser-directory "ch-c:d" dir)
+            (string-append dir "/ch-c:d"))
+    (check= (file-chooser-entries (string-append dir "/ch-c:d") '() #f)
+            '(("..")))
+    (for (f files) (system-remove (lit f)))
+    (system-rmdir (lit "ch-c:d"))
+    (system-rmdir (lit ""))))
+
 ;; The initial environment belongs to the buffer (#528): a change made in
 ;; one view of it (init-env, init-default) is in its other views, in
 ;; buffer-get and in the saved file, and in a view made after it; the
@@ -2729,6 +2775,7 @@
   (test-disk-change)
   (test-open-from-system)
   (test-open-from-system-literal)
+  (test-file-chooser-literal)
   (test-views-init)
   (test-views-style)
   (test-export)
