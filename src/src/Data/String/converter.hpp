@@ -101,6 +101,7 @@ string utf8_to_cork (string input);
 string cork_to_utf8 (string input); 
 string cork_text_to_utf8 (string input);
 string var_utf8_to_cork (string input); 
+string dropped_link_label (string text);
 string strict_cork_to_utf8 (string input); 
 string cork_to_sourcecode (string input);
 string cork_text_to_sourcecode (string input);

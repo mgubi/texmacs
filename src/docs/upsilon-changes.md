@@ -24,6 +24,15 @@ have the details, and the problems go to the
   The numbers are read as in Fortran: `1.5.and.x` is `1.5` `.and.` `x`,
   and the exponents `1.d0`, `3.14e+2` and the kind suffixes `1.0_dp` are
   coloured as a whole.
+- **The label of a dropped web link** (desktop applications,
+  [#928](https://github.com/mgubi/texmacs/issues/928)): a link dragged
+  from a browser or another application is inserted with the first line
+  of the text of the drag as its label. That line was cut at a line feed
+  only, so a text with Windows line endings (CR LF) left a stray "‚" at
+  the end of the label, and a tab showed as "¯". The line now also ends
+  at a carriage return or another line break, tabs become spaces, the
+  spaces around it go, and a blank first line leaves the address as the
+  label (Qt and Cocoa).
 
 ## 4 December 2026
 
