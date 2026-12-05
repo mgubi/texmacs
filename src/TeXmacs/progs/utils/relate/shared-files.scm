@@ -1677,18 +1677,108 @@
             (tree-set-note b "")))))))
 
 (define (proposal-own-markup? pr t)
-  ;; is the version markup in the block @t that of @pr? Its differences are
-  ;; among those made with it (by their content), at most as many
+  ;; is the version markup in the block @t that of @pr? Each of its
+  ;; differences is one of those of @pr (by its content), each at most once
   (let ((l (map tm->stree (version-nodes t))))
     (and (pair? l)
-         (<= (length l) (length (or (prop-get pr 'vnodes) '())))
          (let loop ((l l) (rest (or (prop-get pr 'vnodes) '())))
            (cond ((null? l) #t)
-                 ((member (car l) rest)
-                  (loop (cdr l) (let del ((r rest))
-                                  (if (equal? (car r) (car l)) (cdr r)
-                                      (cons (car r) (del (cdr r)))))))
+                 ((list-find rest (lambda (e) (member (car l) (vector-ref e 1))))
+                  => (lambda (e) (loop (cdr l) (list-filter rest (lambda (x) (not (eq? x e)))))))
                  (else #f))))))
+
+;; The differences of a proposal ('vnodes) are recorded when it is made: for
+;; each, its node and the contents it had. A difference edited by the person
+;; while the proposal is pending (a typo fixed inside it) is the same node
+;; with another content, which becomes one of its own (#963): an undo or a
+;; redo that brings it back (as a copy, another node) still finds the block
+;; of the proposal. Markup of another proposal copied or moved into the block
+;; is another node, whose content is none of these: it never becomes its own.
+
+(define vnode-contents-max 50)   ; the contents kept for a difference
+
+(define (vnodes-make t)
+  (map (lambda (u) (vector u (list (tm->stree u)))) (version-nodes t)))
+
+(define (proposals-refresh-markup! sf)
+  ;; the differences of the pending proposals in their noted blocks
+  (for (pr (list-filter (or (sf-get sf 'proposals) '())
+                        (lambda (x) (and (not (list? x)) (proposal-pending? x)))))
+    (let ((t (proposal-tree sf pr)))
+      (when t (proposals-forget-undone! pr t))
+      (when (and t (== (tree-note t) (proposal-note pr)))
+        (let* ((entries (or (prop-get pr 'vnodes) '()))
+               (nodes (map (lambda (u) (cons u (tm->stree u))) (version-nodes t)))
+               (used '())
+               (free (lambda (e) (not (memq e used))))
+               (others '()))
+          ;; the same node, maybe edited
+          (for (x nodes)
+            (with e (list-find entries (lambda (e) (and (free e) (tree-eq? (vector-ref e 0) (car x)))))
+              (if (not e) (set! others (cons x others))
+                  (begin
+                    (set! used (cons e used))
+                    (unless (member (cdr x) (vector-ref e 1))
+                      (vector-set! e 1 (with l (append (vector-ref e 1) (list (cdr x)))
+                                         ;; (the first content, then the newest)
+                                         (if (<= (length l) vnode-contents-max) l
+                                             (cons (car l) (cddr l))))))))))
+          ;; a copy (put back by the history, or the block made again)
+          (for (x (reverse others))
+            (with e (list-find entries (lambda (e) (and (free e) (member (cdr x) (vector-ref e 1)))))
+              (when e
+                (set! used (cons e used))
+                (vector-set! e 0 (car x))))))))))
+
+(define (choices-count pr t)
+  ;; for a content, how many differences of @pr had it, how many are in its
+  ;; block @t, how many have a choice (in @cs)
+  (let ((present (map tm->stree (version-nodes t)))
+        (entries (or (prop-get pr 'vnodes) '()))
+        (count (lambda (l ok?) (length (list-filter l ok?)))))
+    (lambda (st cs)
+      (list (count entries (lambda (e) (member st (vector-ref e 1))))
+            (count present (lambda (x) (equal? x st)))
+            (count cs (lambda (d) (equal? (caddr d) st)))))))
+
+(define (proposals-prune-choices! sf)
+  ;; after a change of the history: a choice of the Version tools whose
+  ;; difference is back in the block of its proposal was undone (#957); it
+  ;; is set aside at once ('undone), before the person types over that
+  ;; difference, and comes back when a redo makes the difference go again.
+  ;; A content counts as many times as differences of the proposal had it
+  (for (pr (list-filter (or (sf-get sf 'proposals) '())
+                        (lambda (x) (and (not (list? x)) (proposal-pending? x)))))
+    (let ((t (proposal-tree sf pr)))
+      (when t
+        (let ((counts (choices-count pr t)))
+          ;; (a redo: the newest undone choices first)
+          (for (c (reverse (or (prop-get pr 'undone) '())))
+            (let* ((cs (or (prop-get pr 'retained) '()))
+                   (n (counts (caddr c) cs)))
+              (when (< (+ (cadr n) (caddr n)) (car n))
+                (prop-put! pr 'retained (cons c cs))
+                (prop-put! pr 'undone (list-filter (prop-get pr 'undone)
+                                                   (lambda (d) (not (eq? d c))))))))
+          ;; (an undo: the newest choices first)
+          (let loop ()
+            (let* ((cs (or (prop-get pr 'retained) '()))
+                   (c (list-find cs (lambda (c)
+                                      (with n (counts (caddr c) cs)
+                                        (> (+ (cadr n) (caddr n)) (car n)))))))
+              (when c
+                (prop-put! pr 'retained (list-filter cs (lambda (d) (not (eq? d c)))))
+                (prop-put! pr 'undone (cons c (or (prop-get pr 'undone) '())))
+                (loop)))))))))
+
+(define (proposals-forget-undone! pr t)
+  ;; the differences of the undone choices that went away by an edit, not by
+  ;; the history (typed over): those choices are no longer made
+  (when (pair? (or (prop-get pr 'undone) '()))
+    (let ((counts (choices-count pr t)))
+      (prop-put! pr 'undone
+                 (list-filter (prop-get pr 'undone)
+                              (lambda (c) (> (cadr (counts (caddr c) '())) 0)))))))
 
 (define (proposal-note pr)
   ;; the note of the block of @pr (tree-note), which the copies kept by the
@@ -1733,6 +1823,7 @@
             (parent (tree-up t)) (i (tree-index t)))
         (prop-put! pr 'index i)
         (prop-put! pr 'retained '())
+        (prop-put! pr 'undone '())
         (with-buffer (sf-buffer sf)
           (start-editing)
           (cond ((null? blocks) (tree-remove parent i 1))
@@ -1762,14 +1853,14 @@
   (:synopsis "The person on @name: accept (which = new) or reject (old) the proposal @id")
   (and-with sf (sf-by-name name)
     (and (sf-host? sf)
-         (begin (proposals-after-history! sf) #t)
+         (begin (proposals-after-history! sf) (proposals-refresh-markup! sf) #t)
          (with pr (proposal-find sf id)
            (and pr (proposal-pending? pr)
                 ;; (not a proposal whose block is lost: nothing to resolve)
                 (proposal-tree sf pr)
                 (let* ((k (if (== which 'new) 1 0))
                        (present (length (version-nodes (proposal-tree sf pr))))
-                       (ks (map cdr (choices-still-made pr (or (prop-get pr 'retained) '()) present)))
+                       (ks (map cadr (choices-still-made pr (or (prop-get pr 'retained) '()) present)))
                        (n (+ (length ks) present)))
                   ;; (after a choice of the Version tools for some differences)
                   (proposal-resolve! sf pr which
@@ -1904,12 +1995,14 @@
                          (all (version-nodes t))
                          (hit (if (== nodes #t) all
                                   (list-filter all (lambda (u) (node-in? u nodes)))))
-                         (choices (map (lambda (u) (cons u (retain-choice u which))) hit))
+                         ;; (node version content): the content, to know
+                         ;; the choice again when an undo brings it back
+                         (choices (map (lambda (u) (list u (retain-choice u which) (tm->stree u))) hit))
                          (whole? (and (= (length hit) (length all)) (pair? hit)))
                          ;; the blocks that a whole block of markup becomes
                          (block? (and whole? (null? (cdr hit)) (tree-eq? (car hit) t)))
                          (delta (if block?
-                                    (- (length (prop-get pr (if (== (cdar choices) 1) 'new 'old))) 1)
+                                    (- (length (prop-get pr (if (== (cadar choices) 1) 'new 'old))) 1)
                                     0)))
                     (and (nnull? hit) (list pr (length all) choices whole? (caddr x) delta block?))))
                 pend)
@@ -1924,7 +2017,7 @@
              (done (append hit (choices-still-made pr old (cadr e)))))
         (if (not (cadddr e))
             (prop-put! pr 'retained done)
-            (let ((ks (map cdr done)))
+            (let ((ks (map cadr done)))
               ;; (kept: an undo may bring differences back, see
               ;; proposals-after-history!; choices-still-made keeps those
               ;; still made)
@@ -2024,13 +2117,14 @@
               (proposal-attach! sf pr t)
               (prop-put! pr 'status "pending")
               (sf-put! sf 'prop-changed #t))))
+        (proposals-prune-choices! sf)
         (sf-put! sf 'prop-history-seen #t)))))
 
 (define (retain-sf)
   ;; the shared file of the current buffer when it hosts pending proposals
   (and-with sf (sf-by-name (current-buffer))
     (and (sf-host? sf)
-         (begin (proposals-after-history! sf) #t)
+         (begin (proposals-after-history! sf) (proposals-refresh-markup! sf) #t)
          (list-or (map proposal-pending? (or (sf-get sf 'proposals) '())))
          sf)))
 
@@ -2056,6 +2150,7 @@
   (let ((state (live-current-state (sf-key sf))))
     (unless (and (sf-get sf 'prop-polled) (equal? state (sf-get sf 'prop-polled)))
       (sf-put! sf 'prop-polled state)
+      (proposals-refresh-markup! sf)
       (let* ((pending (list-filter (or (sf-get sf 'proposals) '()) proposal-pending?))
              (trees (map (lambda (pr)
                            (let* ((t (proposal-tree sf pr)) (st (and t (tm->stree t))))
@@ -2176,7 +2271,7 @@
     (prop-put! pr 'old old-sts)
     (prop-put! pr 'new new-sts)
     (prop-put! pr 'ndiffs (stree-version-count markup))
-    (prop-put! pr 'vnodes (map tm->stree (version-nodes (tree-ref body p))))
+    (prop-put! pr 'vnodes (vnodes-make (tree-ref body p)))
     (tree-set-note (tree-ref body p) (proposal-note pr))
     (let ((l (cons pr (or (sf-get sf 'proposals) '()))))
       ;; (the resolved ones are kept for a while, so that the agent hears of them)

@@ -1,0 +1,211 @@
+;; The person (the host A, interactive) edits the markup of a pending proposal
+;; of an agent (B) by hand before resolving it, then undoes (#963, #957):
+;; a difference edited inside (a typo fixed in its new version) is still the
+;; proposal's own markup, so that the undo of its Keep makes it pending again
+;; in its block, and the undo of another proposal's Keep that made the body
+;; again leaves it pending in its block; a choice of the Version tools that an
+;; undo took back is forgotten at once, so that typing over that difference
+;; afterwards makes the outcome "resolved", not "accepted".
+(load (string-append (getenv "SH_DIR") "/lib.scm"))
+
+(define (has-version? st)
+  (and (pair? st)
+       (or (and (memq (car st) '(version-both version-old version-new)) #t)
+           (list-or (map has-version? (cdr st))))))
+(define (version-in-doc?) (has-version? (body-stree)))
+(define (sync-n n s) (string-append "r" (number->string n) "-" s))
+(define (insert-block! i st)
+  (tree-var-insert (body) i (stree->tree (list 'document st))))
+
+(define (entry-of id)
+  (with l (list-filter (or (shared-proposals (the-name)) '()) (lambda (e) (== (short-id (car e)) id)))
+    (and (nnull? l) (car l))))
+(define (index-of id) (and-with e (entry-of id) (caddr e)))
+(define (status-of id) (and-with e (entry-of id) (cadr e)))
+
+(define (first-version t)
+  (cond ((tree-atomic? t) #f)
+        ((version-context? t) t)
+        (else (list-or (map first-version (tree-children t))))))
+(define (first-leaf t)
+  (cond ((tree-atomic? t) t)
+        ((> (tree-arity t) 0) (first-leaf (tree-ref t 0)))
+        (else #f)))
+
+(define (keep-step! id which)
+  ;; the Review bar, as a step of its own: the cursor in the first difference
+  ;; of the block of @id, Keep Old (0) or New (1)
+  (with-buffer (the-name)
+    (archive-state)
+    (let* ((i (index-of id))
+           (vt (and i (>= i 0) (first-version (para i)))))
+      (and vt
+           (begin
+             (tree-go-to vt (if (tree-is? vt 'version-old) 0 1) :end)
+             (and (inside-version?)
+                  (begin (start-editing) (version-retain which) (end-editing) #t)))))))
+
+(define (person-step! edit!)
+  ;; an edit of the person, a step of its own
+  (with-buffer (the-name) (archive-state) (start-editing) (edit!) (end-editing))
+  #t)
+
+(define (edit-in-difference! id)
+  ;; the person fixes a typo inside the new version of the first difference
+  ;; of @id (the same node, another content)
+  (let* ((i (index-of id))
+         (vt (and i (>= i 0) (first-version (para i))))
+         (side (and vt (if (tree-is? vt 'version-both) (tree-ref vt 1) (tree-ref vt 0))))
+         (leaf (and side (first-leaf side))))
+    (and leaf (person-step! (lambda () (tree-insert leaf 0 "X"))))))
+
+(define (type-over-difference! id s)
+  ;; the person types @s over the first difference of @id (no choice)
+  (let* ((i (index-of id))
+         (vt (and i (>= i 0) (first-version (para i)))))
+    (and vt (person-step! (lambda () (tree-assign vt s))))))
+
+(define (step-undo!)
+  ;; an undo as the event loop makes it: a step of its own
+  (person-step! (lambda () (undo 0))))
+
+(define (find-para s)
+  (let loop ((i 0))
+    (cond ((>= i (para-count)) #f)
+          ((== (version-normalize (para-text i)) s) i)
+          (else (loop (+ i 1))))))
+(define (holds-markup? id)
+  ;; the proposal @id is pending in a block with version markup
+  (and (== (status-of id) "pending")
+       (with i (index-of id)
+         (and i (>= i 0) (has-version? (para-text i))))))
+
+(define (person! n edit!)
+  ;; an edit of the person, then the agent may go on
+  (list (act (sync-n n "person") (with-buffer (the-name) (edit!)) (sync-set! (sync-n n "p")))))
+
+(define (A-steps)
+  (append
+   (list
+    (act "interactive" (shared-set-interactive! #t))
+    (act "load" (load-buffer FILE))
+    (act "host" (check "A hosts" (== (role-of) 'host)))
+    (act "go" (switch-to-buffer (the-name)) (sync-set! "a-loaded"))
+    (wait-sync "b-joined")
+    (step "agent listed" (= (length (shared-file-agents (the-name))) 1)))
+   ;; 1. a word inserted, pending; the person fixes a typo in it, Keep New:
+   ;; accepted; undo: pending again in its block (#963); Keep New: accepted
+   (list
+    (wait-sync (sync-n 1 "b"))
+    (step "p1" (== (status-of "p1") "pending"))
+    (act "edit 1" (check "p1: a typo fixed inside" (edit-in-difference! "p1")))
+    (timed-wait 300)
+    (act "check 1" (check "p1: still pending after the edit, in its block" (holds-markup? "p1")))
+    (act "keep 1" (check "p1: Keep New" (keep-step! "p1" 1)))
+    (step "settled 1" (== (status-of "p1") "accepted"))
+    (act "undo 1" (step-undo!))
+    (timed-wait 600)
+    (act "check 1b" (check "p1: pending again after undo, in its block" (holds-markup? "p1")))
+    (act "keep 1b" (check "p1: Keep New again" (keep-step! "p1" 1)))
+    (step "settled 1b" (and (not (version-in-doc?)) (!= (status-of "p1") "pending")))
+    (act "check 1c" (check "p1: accepted" (== (status-of "p1") "accepted"))
+         (check "p1: the text, with the fix" (find-para "Hello Xbig world."))
+         (sync-set! (sync-n 1 "a"))))
+   ;; 2. a word change and an insertion pending; the person fixes a typo in
+   ;; the word change, Keep New on the insertion (the body is made again),
+   ;; undo: both pending in their blocks (#963); Keep Old on both: rejected
+   (list
+    (wait-sync (sync-n 2 "b"))
+    (step "p2 p3" (and (== (status-of "p2") "pending") (== (status-of "p3") "pending")))
+    (act "edit 2" (check "p2: a typo fixed inside" (edit-in-difference! "p2")))
+    (timed-wait 300)
+    (act "keep 2" (check "p3: Keep New" (keep-step! "p3" 1)))
+    (step "settled 2" (== (status-of "p3") "accepted"))
+    (timed-wait 300)
+    (act "check 2" (check "p2: still pending after the Keep, in its block" (holds-markup? "p2")))
+    (act "undo 2" (step-undo!))
+    (timed-wait 600)
+    (act "check 2b" (check "p2: still pending after undo, in its block" (holds-markup? "p2"))
+         (check "p3: pending again after undo, in its block" (holds-markup? "p3"))
+         (check "p3: after p2" (> (index-of "p3") (index-of "p2"))))
+    (act "keep 2b" (check "p2: Keep Old" (keep-step! "p2" 0)))
+    (step "settled 2b" (!= (status-of "p2") "pending"))
+    (act "keep 2c" (check "p3: Keep Old" (keep-step! "p3" 0)))
+    (step "settled 2c" (and (not (version-in-doc?)) (!= (status-of "p3") "pending")))
+    (act "check 2c" (check "p2: rejected" (== (status-of "p2") "rejected"))
+         (check "p3: rejected" (== (status-of "p3") "rejected"))
+         (check "the text" (find-para "Second paragraph."))
+         (check "no insertion" (not (find-para "Inserted.")))
+         (sync-set! (sync-n 2 "a"))))
+   ;; 3. two differences; Keep New on the first, undo (the choice is taken
+   ;; back), the person types over that difference, Keep New on the second:
+   ;; resolved, not accepted (#957)
+   (person! 3 (lambda () (tree-assign (para (find-para "Third one.")) "one two three.")))
+   (list
+    (wait-sync (sync-n 3 "b"))
+    (step "p4" (== (status-of "p4") "pending"))
+    (act "keep 3" (check "p4: Keep New on the first" (keep-step! "p4" 1)))
+    (timed-wait 300)
+    (act "undo 3" (step-undo!))
+    (timed-wait 600)
+    (act "check 3" (check "p4: pending, both differences back" (holds-markup? "p4")))
+    (act "type 3" (check "p4: the first difference typed over" (type-over-difference! "p4" "uno")))
+    (timed-wait 300)
+    (act "keep 3b" (check "p4: Keep New on the second" (keep-step! "p4" 1)))
+    (step "settled 3" (and (not (version-in-doc?)) (!= (status-of "p4") "pending")))
+    (act "check 3b" (check "p4: resolved (a difference typed over)" (== (status-of "p4") "resolved"))
+         (check "the text" (list-or (map (lambda (st) (and (string? st) (string-starts? st "uno")
+                                                           (string-ends? st "THREE.")))
+                                         (map version-normalize (cdr (body-stree))))))
+         (sync-set! (sync-n 3 "a"))))
+   (list
+    (wait-sync "b-done")
+    (act "A out" (publish-body!) (sync-set! "a-done")))))
+
+(define (verdict-kind) (let ((v (shared-file-verdict (the-name)))) (and v (car v))))
+(define rb0 0)
+
+(define (propose-and-wait n edit!)
+  ;; edit, wait for the host's verdict (proposed: the edit is taken back) and
+  ;; for the markup
+  (list (act (sync-n n "edit") (set! rb0 (shared-stat 'rolled-back)) (edit!))
+        (step (sync-n n "verdict") (and (> (shared-stat 'rolled-back) rb0) (eq? (verdict-kind) 'proposed)))
+        (step (sync-n n "markup") (version-in-doc?))
+        (act (sync-n n "b") (sync-set! (sync-n n "b")))))
+
+(define (propose-and-wait* n edit1! edit2!)
+  ;; two proposals pending at once
+  (list (act (sync-n n "edit1") (set! rb0 (shared-stat 'rolled-back)) (edit1!))
+        (step (sync-n n "verdict1") (and (> (shared-stat 'rolled-back) rb0) (eq? (verdict-kind) 'proposed)))
+        (step (sync-n n "markup1") (version-in-doc?))
+        (act (sync-n n "edit2") (set! rb0 (shared-stat 'rolled-back)) (edit2!))
+        (step (sync-n n "verdict2") (and (> (shared-stat 'rolled-back) rb0) (eq? (verdict-kind) 'proposed)))
+        (act (sync-n n "b") (sync-set! (sync-n n "b")))))
+
+(define (agent-hears n id status)
+  (list (wait-sync (sync-n n "a"))
+        (step (sync-n n "hear") (== (status-of id) status))
+        (act (sync-n n "heard") (check (string-append "the agent hears: " id " " status) #t))))
+
+(define (round n edit! id status)
+  (append (propose-and-wait n edit!) (agent-hears n id status)))
+
+(define (B-steps)
+  (append
+   (list
+    (wait-sync "a-loaded")
+    (act "agent" (shared-set-agent! #t))
+    (act "load" (load-buffer FILE))
+    (act "participant" (check "B participates" (== (role-of) 'participant)))
+    (step "mode" (eq? (shared-agent-mode (the-name)) 'propose))
+    (act "sig" (sync-set! "b-joined")))
+   (round 1 (lambda () (insert-text! 1 6 "big ")) "p1" "accepted")
+   (propose-and-wait* 2 (lambda () (insert-text! 2 7 "new ")) (lambda () (insert-block! 3 "Inserted.")))
+   (agent-hears 2 "p2" "rejected")
+   (list (wait-sync (sync-n 3 "p")) (step "3 there" (find-para "one two three.")))
+   (round 3 (lambda () (tree-assign (para (find-para "one two three.")) "ONE two THREE.")) "p4" "resolved")
+   (list
+    (act "out" (publish-body!) (sync-set! "b-done"))
+    (wait-sync "a-done"))))
+
+(run-steps (if (== ROLE "A") (A-steps) (B-steps)))
