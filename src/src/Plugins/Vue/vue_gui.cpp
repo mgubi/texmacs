@@ -106,7 +106,8 @@ static int   primary_factor= 1; // the rounded density of the primary display
 // content scale of the primary display, rounded to an integer, multiplies
 // the interface scaling: 1.25 stays 1, 1.5 and 1.75 give 2. It is read at
 // each iteration of the loop with the preference, so that a change of the
-// scaling of the system is followed too. (On macOS and Wayland the scaling
+// scaling of the system is followed on Windows (on X11 SDL reads Xft.dpi
+// once: a change there takes a restart). (On macOS and Wayland the scaling
 // of the system is the pixel density of the windows, see points_factor;
 // the content scale there is 1.)
 static float
