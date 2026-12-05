@@ -58,7 +58,6 @@ extern bool   char_clip;
 
 extern url    tm_init_file;
 extern url    tm_init_buffer_file;
-extern string my_init_cmds;
 extern string original_path;
 
 extern int geometry_w, geometry_h;
@@ -73,7 +72,10 @@ bool headless_mode= false;
 bool open_mode= false;
 string open_mode_url;
 bool tls_no_verify= false;
-string extra_init_cmd;
+// the command line as data, for session-start (kernel/texmacs/tm-session.scm):
+// the files and the commands in their order, the manual or suite to make
+static array<tree> start_items;
+static array<tree> start_tasks;
 #ifdef USE_CHEZ
 // -compile-modules: compile TeXmacs/progs to Chez modules, then quit
 static bool compile_modules_mode= false;
@@ -366,7 +368,6 @@ TeXmacs_init_paths (int& argc, char** argv) {
 ******************************************************************************/
 
 string the_default_font;
-string where= "";
 
 void 
 set_global_options  (int argc, char** argv)  {
@@ -509,20 +510,13 @@ set_global_options  (int argc, char** argv)  {
         if (i<argc) {
           url in  ("$PWD", argv[i-1]);
           url out ("$PWD", argv[ i ]);
-          // a file which could not be loaded (no converter from its
-          // format, or a converter which failed, or no file) is not
-          // converted: the current buffer would be exported in its place;
-          // the next commands still run
-          my_init_cmds= my_init_cmds * " " *
-            "(when (not (convert-file " * scm_quote (as_string (in)) * " " *
-            scm_quote (as_string (out)) * ")) " *
-            "(display* \"TeXmacs] could not load \" " *
-            scm_quote (as_string (in)) * " \"\\n\"))";
+          start_items << tree (TUPLE, "convert", as_string (in),
+                               as_string (out));
         }
       }
       else if ((s == "-x") || (s == "-execute")) {
         i++;
-        if (i<argc) my_init_cmds= (my_init_cmds * " ") * argv[i];
+        if (i<argc) start_items << tree (TUPLE, "code", string (argv[i]));
       }
       else if ((s == "-X")) {
         exec_exit= false;
@@ -531,7 +525,7 @@ set_global_options  (int argc, char** argv)  {
         // a headless TeXmacs which serves MCP on its standard input and
         // output (progs/agents/mcp-server.scm); it ends with its input
         exec_exit= false;
-        my_init_cmds= my_init_cmds * " (mcp-server-start)";
+        start_items << tree (TUPLE, "mcp");
       }
       else if (s == "-server") set_server ();
       else if (s == "-port") {
@@ -551,13 +545,11 @@ set_global_options  (int argc, char** argv)  {
 	       s == "-U" || s == "-update-website") {
         i+=2;
         if (i<argc) {
-	  string cmd= "tmweb-convert-dir";
-	  if (s == "-U" || s == "-update-website") cmd = "tmweb-update-dir";
+	  string kind= "build-website";
+	  if (s == "-U" || s == "-update-website") kind= "update-website";
           url in  ("$PWD", argv[i-1]);
           url out ("$PWD", argv[ i ]);
-          my_init_cmds= my_init_cmds * " " *
-            "(" * cmd * " " * scm_quote (as_string (in)) *
-            " " * scm_quote (as_string (out)) * ")";
+          start_items << tree (TUPLE, kind, as_string (in), as_string (out));
         }
       }
       else if (s == "-log-file") i++;
@@ -579,20 +571,17 @@ set_global_options  (int argc, char** argv)  {
         // the manual and the test suites quit when they are done
         if (i+1<argc) exec_exit= false;
         if ((++i)<argc)
-          extra_init_cmd << "(build-manual "
-                         << scm_quote (argv[i]) << " delayed-quit)";
+          start_tasks << tree (TUPLE, "build-manual", string (argv[i]));
       }
       else if (s == "-reference-suite") {
         if (i+1<argc) exec_exit= false;
         if ((++i)<argc)
-          extra_init_cmd << "(build-ref-suite "
-                         << scm_quote (argv[i]) << " delayed-quit)";
+          start_tasks << tree (TUPLE, "reference-suite", string (argv[i]));
       }
       else if (s == "-test-suite") {
         if (i+1<argc) exec_exit= false;
         if ((++i)<argc)
-          extra_init_cmd << "(run-test-suite "
-                         << scm_quote (argv[i]) << " delayed-quit)";
+          start_tasks << tree (TUPLE, "test-suite", string (argv[i]));
       }
       else if (starts (s, "-psn"));
       else {
@@ -631,7 +620,7 @@ set_global_options  (int argc, char** argv)  {
       if (DEBUG_STD) debug_boot << "Loading " << s << "...\n";
       url u= url_system (s);
       if (!is_rooted (u)) u= resolve (url_pwd (), "") * u;
-      string b= scm_quote (as_string (u));
+      tree item (TUPLE, "file", as_string (u));
       // an existing file is named as it is: a*b.tm or a:b.tm is not a
       // pattern nor a list of paths (#905); other arguments are parsed
       // (a url, a file still to be made)
@@ -650,12 +639,10 @@ set_global_options  (int argc, char** argv)  {
       }
       url lit= url_system_literal (path);
       if (u != lit && is_rooted (lit, "default") && is_regular (lit))
-        b= "(system-literal->url " * scm_quote (as_system_string (lit)) * ")";
+        item= tree (TUPLE, "literal", as_system_string (lit));
 #endif
-      string cmd= "(load-buffer " * b * " " * where * ")";
-      where= " :new-window";
       // with the commands of -x and -c, in the order of the command line
-      my_init_cmds= my_init_cmds * " " * cmd;
+      start_items << item;
     }
   } // for (int i...)
   if (flag) debug (DEBUG_FLAG_AUTO, true);
@@ -753,35 +740,13 @@ TeXmacs_main (int argc, char** argv) {
     }
 #endif
   
-    // append commands to open standard welcome messages if needed
-#ifdef TAUTEXMACS
-    // Tau: the home directory is new at each visit, until the page keeps
-    // it: no welcome message over a document which was asked for
-    if (argc > 1) install_status= 0;
-#endif
-    if (quit_at_end); // no messages before quitting
-    else if (install_status == 1) {
-      if (DEBUG_STD) debug_boot << "Loading welcome message...\n";
-      string cmd= "(load-help-article \"about/welcome/new-welcome\")";
-      // FIXME: force to load welcome message into new window
-      extra_init_cmd << cmd;
-    }
-    else if (install_status == 2) {
-      if (DEBUG_STD) debug_boot << "Loading upgrade message...\n";
-      url u= "tmfs://help/plain/tm/doc/about/changes/changes-recent.en.tm";
-      string b= scm_quote (as_string (u));
-      string cmd= "(load-buffer " * b * " " * where * ")";
-      where= " :new-window";
-      extra_init_cmd << cmd;
-    }
-  
-    if (number_buffers () == 0) {
-      //FIMXE: the above test is always true since there is no window open yet
-      // maybe just remove the test
-      if (DEBUG_STD) debug_boot << "Creating 'no name' buffer...\n";
-      open_window ();
-    }
-    extra_init_cmd << "(delayed (:idle 500) (keyboard-focus-on \"canvas\"))"; 
+    // what the session does at its start: the files and the commands of
+    // the command line, the first window, the welcome message, the manual
+    // or the suites asked for, quitting at the end
+    tree line (TUPLE, tree (TUPLE, start_items), tree (TUPLE, start_tasks));
+    string code= as_string (call ("session-code", line));
+    if (code != "") exec_delayed (scheme_cmd (code));
+    call ("session-start", line, install_status, argc > 1, quit_at_end);
     bench_print ();
     bench_reset ("initialize texmacs");
     bench_reset ("initialize plugins");
@@ -806,10 +771,6 @@ TeXmacs_main (int argc, char** argv) {
     }
     release_boot_lock ();
     
-    // inject scheme commands 
-    if (N(extra_init_cmd) > 0) exec_delayed (scheme_cmd (extra_init_cmd));
-    // quit after the commands and the files of the command line
-    if (quit_at_end) exec_delayed (scheme_cmd ("(quit-TeXmacs)"));
     gui_start_loop ();
   
     if (DEBUG_STD) debug_boot << "Stopping server...\n";

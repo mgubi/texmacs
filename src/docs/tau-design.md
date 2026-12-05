@@ -2188,6 +2188,24 @@ Finding the binding of a key stays in C++ (each key press). A probe of
 690 shortcuts, for the look of the Mac, of Windows and of GNOME, with the
 case sensitivity off and on, gives the same before and after.
 
+M2: the start of a session (`session-start`, `kernel/texmacs/tm-session.scm`,
+was written as Scheme code in strings by `texmacs.cpp`). The C++ gives the
+command line as data: the files (an existing file with an odd name, #905,
+by its literal name), the code of `-x`, the conversions and the websites
+of `-c`, `-W` and `-U`, `--mcp`, in their order; the manual or the suites
+asked for; whether TeXmacs was just installed or upgraded; whether to quit
+at the end. Scheme decides the rest: the first file in the first place and
+the others in new places, the first window, the welcome page or the recent
+changes (none before quitting, none in Tau when arguments are given), the
+focus on the canvas, the order of all of it. The code of `-x` is still the
+user's: Scheme writes the command line as one body (`session-code`),
+which the C++ queues and evaluates as before, so that a definition of a
+`-x` is seen by the next and an error stops the rest. A probe of 13
+command lines (none, one or two files, odd names, code between files, an
+error, `-q`, `-c`, a missing file, an upgrade, a first install) gives the
+same calls, in the same order, and the same buffers and places, before
+and after.
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.
@@ -2206,7 +2224,8 @@ and the shell:
   what is kept about them and the rules in Scheme (K1: the places and the
   history of the views; K2: the rules about views and places; K3: the
   life of the buffers and the fields of the dialogs).
-- M: more of the interface in Scheme (M1: how the shortcuts are shown).
+- M: more of the interface in Scheme (M1: how the shortcuts are shown;
+  M2: the start of a session).
 
 ## Order of the work
 

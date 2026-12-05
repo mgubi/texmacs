@@ -31,7 +31,6 @@
 server* the_server= NULL;
 url tm_init_file= url_none ();
 url my_init_file= url_none ();
-string my_init_cmds= "";
 
 /******************************************************************************
 * Execution of commands
@@ -168,10 +167,6 @@ tm_server_rep::tm_server_rep ()
     }
   }
 #endif
-  if (my_init_cmds != "") {
-    my_init_cmds= "(begin" * my_init_cmds * ")";
-    exec_delayed (scheme_cmd (my_init_cmds));
-  }
 #ifdef OS_GNU_LINUX
   return; // in order to avoid segmentation faults
 #elif defined OS_POWERPC_GNU_LINUX
