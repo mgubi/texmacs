@@ -78,7 +78,17 @@ differences behind the first two are in 6.2.
   its numbers, characters and strings (which are boxed) by `equal?`
   (patch 0040). An eq table hashes addresses, which the collector
   changes: it is hashed again at its first use after a collection.
-  `hashv` is `hash`.
+  `hashv` is `hash`. The kind is decided once, for good, by the first use
+  of the table, a lookup as well as an insertion (a `hashq-ref` on a fresh
+  table makes it an eq table); afterwards `hash-ref`, `hash-set!` and
+  `ahash-ref` on an eq table compare by identity too. Unlike in Guile,
+  `hashq-*` and `hash-*` on one table do not each keep their own
+  semantics: a table must be used with one family only (the users of
+  `hashq`, the memo of `tmhtml.scm`, `regexp-match.scm` and
+  `markdownin.scm`, never mix them).
+- An equal table keyed by a table misses that key after a collection:
+  the key is hashed by the bytes of the table (`memhash`), which change
+  when it is copied (this was so before patch 0040).
 - An internal `define` does not shadow a macro of the same name in the
   body which follows (the macros are expanded first).
 - Printing a builtin gives `#.car`.

@@ -213,8 +213,9 @@
                                 (tm-equal? (car l) fpat)
                                 (k (cdr l))))))))))))
 
-;; Tables by identity, in Guile (hashq) and in S7; those of femtolisp compare
-;; with equal?, which does no harm: equal patterns compile to the same thing.
+;; Tables by identity, in Guile (hashq), in S7 and in femtolisp (a table
+;; whose first use is a hashq function is an eq table there): a pattern
+;; made again at each call has an entry of its own (the bound below).
 (define match-hashq? (defined? 'hashq-ref))
 
 (define (match-new-table)

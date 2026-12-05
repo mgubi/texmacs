@@ -46,9 +46,11 @@
   (table.foldl (lambda (k v acc) (if (pred k v) (+ acc 1) acc)) 0 h))
 (define-public (hash-clear! h)
   (for-each (lambda (k) (del! h k)) (table.keys h)))
-;; hashq: the first use of an empty table makes it an eq table, whose keys
-;; (lists, vectors, functions) are compared with eq? (the equal tables hashed
-;; and compared deep keys whole: hours for a memo of the HTML export, #921)
+;; hashq: the first use of a fresh table (a lookup too) makes it an eq table
+;; for good, whose keys (lists, vectors, functions) are compared with eq?,
+;; also by hash-ref and the like: do not mix hashq and hash on one table
+;; (the equal tables hashed and compared deep keys whole: hours for a memo of
+;; the HTML export, #921)
 (define-public (hashq-ref h key . default)
   (%table-eq! h)
   (if (null? default) (%table-ref h key) (get h key (car default))))
