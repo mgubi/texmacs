@@ -781,7 +781,7 @@
      `(("integer" ,f-type) ("::" ,f-operator) ("i" ,black) ("=" ,f-operator)
        ("10" ,f-number)))
     ("  if (i .eq. 1) then"
-     `(("if" ,f-keyword) ("(" ,f-operator) ("i" ,black) (".eq." ,black)
+     `(("if" ,f-keyword) ("(" ,f-operator) ("i" ,black) (".eq." ,f-operator)
        ("1" ,f-number) (")" ,f-operator) ("then" ,f-keyword)))
     ("    print *, 'hi', 1.5e3"
      `(("print" ,f-function) ("*" ,f-operator) ("," ,black) ("'hi'" ,f-string)
@@ -844,6 +844,7 @@
             (kcond (fortran-class-color "keyword_conditional"))
             (op (fortran-class-color "operator"))
             (special (fortran-class-color "operator_special"))
+            (constant (fortran-class-color "constant"))
             (openclose (fortran-class-color "operator_openclose")))
         (check-lines "fortran"
           ("program p ! c"
@@ -853,8 +854,25 @@
            `(("integer" ,vtype) ("::" ,special) ("i" ,black) ("=" ,op)
              ("10" ,number)))
           ("  if (i .eq. 1) then"
-           `(("if" ,kcond) ("(" ,openclose) ("i" ,black) (".eq." ,black)
+           `(("if" ,kcond) ("(" ,openclose) ("i" ,black) (".eq." ,op)
              ("1" ,number) (")" ,openclose) ("then" ,kcond)))
+          ;; the dotted operators and logical constants, in any case, also
+          ;; without spaces (1.eq.2 is 1 .eq. 2, not the number 1.e); a
+          ;; dotted name which is none of them (a user operator) stays black
+          ;; (#979)
+          ("  l = (a .AND. .not. b) .Or. x.ne.y .eqv. .TRUE."
+           `(("l" ,black) ("=" ,op) ("(" ,openclose) ("a" ,black)
+             (".AND." ,op) (".not." ,op) ("b" ,black) (")" ,openclose)
+             (".Or." ,op) ("x" ,black) (".ne." ,op) ("y" ,black)
+             (".eqv." ,op) (".TRUE." ,constant)))
+          ("  l = 1.eq.2 .neqv. .false. .and. 1.5 .Lt. 2.e3"
+           `(("l" ,black) ("=" ,op) ("1" ,number) (".eq." ,op) ("2" ,number)
+             (".neqv." ,op) (".false." ,constant) (".and." ,op)
+             ("1.5" ,number) (".Lt." ,op) ("2.e3" ,number)))
+          ("  c = a .cross. b .ge. c .le. d .gt. e .lt. f"
+           `(("c" ,black) ("=" ,op) ("a" ,black) (".cross." ,black)
+             ("b" ,black) (".ge." ,op) ("c" ,black) (".le." ,op) ("d" ,black)
+             (".gt." ,op) ("e" ,black) (".lt." ,op) ("f" ,black)))
           ("    print *, 'hi', 1.5e3"
            `(("print" ,cfun) ("*" ,op) ("," ,black) ("'hi'" ,str)
              ("," ,black) ("1.5e3" ,number)))
