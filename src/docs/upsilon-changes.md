@@ -14,6 +14,22 @@ have the details, and the problems go to the
 
 ## 5 December 2026
 
+- **The size of the interface on Windows with a scaled display** (Vue,
+  [#984](https://github.com/mgubi/texmacs/issues/984)): on a 4K monitor
+  at 150% or 200%, the menus, the icons and the documents were drawn at
+  100%, tiny. SDL counts the windows in pixels there and reports the
+  scaling of the system only as the content scale of the display, which
+  was not read. The interface now takes it, rounded to an integer as the
+  Qt interface does (1.5 gives 2), and multiplied by the interface
+  scaling of the preferences; the same on Linux with X11 (`Xft.dpi`).
+- **A black window while it is resized** (Qt,
+  [#985](https://github.com/mgubi/texmacs/issues/985)): with Qt 6 (the
+  Windows packages, and macOS and Linux), each step of a resize dropped
+  the whole picture of the document and drew it again, and the part of the
+  window not drawn yet was left undefined, black on Windows. The picture
+  is now kept while the size changes (only a change of the scale of the
+  display redraws it all), and what is not drawn yet is grey, as the new
+  parts of an enlarged window already were.
 - **Mirrors and comments kept in sync**
   ([#915](https://github.com/mgubi/texmacs/issues/915)): the copies of a
   mirror (and the comments, which share their body the same way) are
