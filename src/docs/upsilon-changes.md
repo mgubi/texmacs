@@ -92,6 +92,17 @@ have the details, and the problems go to the
   the left), as these stylesheets justified every `p` itself. The
   justification now comes from the page, as with the stylesheet that the
   export writes, and such paragraphs follow their alignment.
+- **Files of the system with an accent, a colon or a star**
+  ([#905](https://github.com/mgubi/texmacs/issues/905)): a document
+  whose name has an accent, opened from the Finder, the Dock or `open`
+  in the Vue version, opened as an empty document under a garbled name;
+  it now opens. A dropped image named `a:b.png` (shown as `a/b.png` by
+  the Finder) or `a*b.png` was inserted as its name, as text, and an
+  image named so in a document showed another file (`a` for `a:b.png`):
+  it is now inserted and shown as the image (Vue, Cocoa, Qt). The file
+  dialogs of the system start in the folder of the document also when
+  this folder has a colon or a star in its name (Cocoa, Qt), and the
+  title bar of macOS shows the file of such a document (Vue).
 
 ## 4 December 2026
 

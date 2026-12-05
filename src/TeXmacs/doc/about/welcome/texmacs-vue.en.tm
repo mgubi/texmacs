@@ -301,6 +301,15 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|5 December 2026>
+
+  <\itemize>
+    <item>A file of the panel of files whose name has an accent, a colon or
+    a star (<verbatim|a:b.tm>, <verbatim|a*b.tm>) opens as itself; an
+    image dropped with such a name is inserted as an image, not as its
+    name.
+  </itemize>
+
   <paragraph|4 December 2026>
 
   <\itemize>

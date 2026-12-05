@@ -80,14 +80,16 @@ ns_dropped_document (NSPasteboard* pb) {
         // (from_qstring): it is a string of the document, and the images
         // are read with cork_to_utf8 of their names (see mac_images.mm);
         // the UTF-8 bytes would give an empty image for a name like "é.png"
+        // It names one file: a*b.png or a:b.png is not a pattern nor a
+        // list of paths, which inserted it as text (#905)
         string name= from_nsstring ([u path]);
-        string ext= locase_all (suffix (url_system (name)));
+        string ext= locase_all (suffix (url_system_literal (name)));
         if (ext == "eps" || ext == "ps" || ext == "svg" || ext == "pdf" ||
             ext == "png" || ext == "jpg" || ext == "jpeg") {
           string w= "", h= "";
           int ww, hh;
           if (ext != "pdf" && ext != "ps" && ext != "eps" &&
-              mac_image_size (url_system (name), ww, hh))
+              mac_image_size (url_system_literal (name), ww, hh))
             ns_pretty_image_size (ww, hh, w, h);
           doc << tree (IMAGE, name, w, h, "", "");
         }

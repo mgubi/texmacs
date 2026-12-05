@@ -109,7 +109,11 @@ ns_chooser_widget_rep::send (slot s, blackbox val) {
     case SLOT_DIRECTORY:
       check_type<string> (val, s);
       directory= open_box<string> (val);
-      directory= as_string (url_pwd () * url_system (directory));
+      // (the folder of a buffer, made by TeXmacs: a folder a:b is not a
+      // list of paths, a*b not a pattern, #905; "." is the current one)
+      directory= as_string (url_pwd () * (starts (directory, "/")?
+                                          url_system_literal (directory):
+                                          url_system (directory)));
       break;
     default:
       ns_widget_rep::send (s, val);
@@ -219,7 +223,7 @@ ns_chooser_widget_rep::perform_dialog () {
   if (directory != "")
     [panel setDirectoryURL: [NSURL fileURLWithPath: to_nsstring (directory)]];
   if (file != "" && save)
-    [panel setNameFieldStringValue: to_nsstring (as_string (tail (url_system (file))))];
+    [panel setNameFieldStringValue: to_nsstring (as_string (tail (url_system_literal (file))))];
 
   // the filters: the file type or all files (as in the Qt interface)
   TMChooserFilter* filter= nil;

@@ -3946,6 +3946,78 @@
     (check-false (cadr paper)))
   (overflow-clear-dir))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Images whose name has a colon or a star (#905)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A dropped file a:b.png (shown as a/b.png by the Finder) or a*b.png is
+;; inserted as (image "/dir/a:b.png" ...). The name of an image was parsed
+;; (env.cpp, image_file): the colon made a list of paths, which gave the
+;; file "a" next to it, the star a pattern, which may match another file.
+;; The file of that very name is the image. The two pictures differ in size
+;; (64 and 32 pixels), so that the width says which file was taken.
+(define images-dir
+  (string-append (url->system (url-temp-dir)) "/typeset-images"))
+
+(define (images-file name)
+  (system-literal->url (string-append images-dir "/" name)))
+
+(define images-names
+  (list "doc.tm" "big.png" "a:b.png" "a*b.png" "small.png" "a" "a-x-b.png"))
+
+(define (images-clear-dir)
+  ;; (the files by their names: a listing of the folder may cut a:b.png)
+  (with d (system->url images-dir)
+    (when (url-exists? d)
+      (for (n images-names)
+        (with u (images-file n)
+          (when (url-exists? u) (system-remove u))))
+      (system-rmdir d))))
+
+(define (image-width name)
+  ;; the width of the image @name (a path, relative to the current buffer)
+  (width `(image ,name "" "" "" "")))
+
+(define (test-image-names)
+  (check-group "images named with a colon or a star")
+  (when (not (or (os-mingw?) (os-win32?)))
+    (images-clear-dir)
+    (system-mkdir (system->url images-dir))
+    (let ((big (system->url "$TEXMACS_PATH/misc/images/texmacs-vue-64.png"))
+          (small (system->url "$TEXMACS_PATH/misc/images/fancy-c.png"))
+          (old (current-buffer))
+          (doc (images-file "doc.tm")))
+      (for (n (list "big.png" "a:b.png" "a*b.png"))
+        (system-copy big (images-file n)))
+      ;; the file that a:b.png named, and another file that a*b.png matches
+      (for (n (list "small.png" "a" "a-x-b.png"))
+        (system-copy small (images-file n)))
+      (let ((wbig (image-width (string-append images-dir "/big.png")))
+            (wsmall (image-width (string-append images-dir "/small.png"))))
+        (check-true (> wbig wsmall))
+        (check= (image-width (string-append images-dir "/a:b.png")) wbig)
+        (check= (image-width (string-append images-dir "/a*b.png")) wbig)
+        ;; a pattern which names no file is still a pattern
+        (check= (image-width (string-append images-dir "/big*.png")) wbig)
+        ;; names relative to the document
+        (tree-export (stree->tree '(document (TeXmacs "2.1")
+                                             (body (document "x"))))
+                     doc "texmacs")
+        (load-buffer doc)
+        (switch-to-buffer* doc)
+        (with r (check-run
+                 (lambda ()
+                   (check= (image-width "a:b.png") wbig)
+                   (check= (image-width "a*b.png") wbig)
+                   (check= (image-width "small.png") wsmall)))
+          (when (and (pair? r) (== (car r) 'error))
+            (check-report #f "the group" (object->string r))))
+        (when (buffer-exists? doc)
+          (buffer-pretend-saved doc)
+          (buffer-close doc))
+        (check-restore-buffer old)))
+    (images-clear-dir)))
+
 (tm-define (typeset-test-failures)
   (:synopsis "Run the tests of the typesetter and return the number of failures")
   (check-suite "typeset")
@@ -4005,5 +4077,6 @@
   (test-runaway-macro-recursion)
   (test-deep-nesting)
   (test-beamer-overflow)
+  (test-image-names)
   (test-deep-scheme-lists)
   (check-end))

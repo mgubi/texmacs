@@ -971,7 +971,8 @@ QTMWidget::dropEvent (QDropEvent *event) {
             (extension == "pdf") || (extension == "png")  ||
             (extension == "jpg") || (extension == "jpeg")) {
           string w, h;
-          qt_pretty_image_size (url_system (orig_name), w, h);
+          // (a*b.png or a:b.png is one file, not a pattern nor a list, #905)
+          qt_pretty_image_size (url_system_literal (orig_name), w, h);
           tree im (IMAGE, name, w, h, "", "");
           doc << im;
         } else {
