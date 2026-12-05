@@ -14,6 +14,14 @@ have the details, and the problems go to the
 
 ## 5 December 2026
 
+- **The size of the interface on Windows with a scaled display** (Vue,
+  [#984](https://github.com/mgubi/texmacs/issues/984)): on a 4K monitor
+  at 150% or 200%, the menus, the icons and the documents were drawn at
+  100%, tiny. SDL counts the windows in pixels there and reports the
+  scaling of the system only as the content scale of the display, which
+  was not read. The interface now takes it, rounded to an integer as the
+  Qt interface does (1.5 gives 2), and multiplied by the interface
+  scaling of the preferences; the same on Linux with X11 (`Xft.dpi`).
 - **A black window while it is resized** (Qt,
   [#985](https://github.com/mgubi/texmacs/issues/985)): with Qt 6 (the
   Windows packages, and macOS and Linux), each step of a resize dropped
