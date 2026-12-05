@@ -118,6 +118,7 @@ protected:
   QPixmap*     backingPixmap;  
   QPoint       backing_pos;
   bool         backing_valid;
+  double       backing_ratio; //!< the pixel ratio of the backing store (Qt 6)
 
   void invalidate_rect (int x1, int y1, int x2, int y2);
   void invalidate_all ();
