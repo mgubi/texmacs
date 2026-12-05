@@ -164,7 +164,8 @@ BEGIN_SLOT
   yps->setText ("");
 
   string localname= from_qstring_utf8 (file);
-  url image_url= url_system (localname);
+  // (a*b.png or a:b.png is one file, not a pattern nor a list, #905)
+  url image_url= url_system_literal (localname);
   if (DEBUG_CONVERT) debug_convert<<"image preview :["<<image_url<<"]"<<LF;
   if (!(as_string(image_url)=="") && !is_directory(image_url) && exists(image_url) ){
     url temp= url_temp (".png");

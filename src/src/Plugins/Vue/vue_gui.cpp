@@ -1120,7 +1120,8 @@ static string
 represented_path (string file, bool& pending) {
   pending= false;
   if (file == "") return "";
-  url u= url_system (file);
+  // (the name of a buffer: a:b.tm or a*b.tm is not a list or a pattern)
+  url u= starts (file, "/")? url_system_literal (file): url_system (file);
   if (!is_rooted (u, "default") || is_scratch (u)) return "";
   if (!is_regular (u)) { pending= true; return ""; }
   return as_string (u);
@@ -6569,13 +6570,17 @@ under_tooltip (vue_window win, float& x, float& y) {
 // a file of a drop: images are inserted as such, everything else by name
 static void
 drop_add_file (string item) {
-  url u= url_system (item);
+  // item: a path of the system, in Cork as the names in a document. It
+  // names one file: a*b.png or a:b.png is not a pattern nor a list of
+  // paths, which inserted it as text (#905); the picture is measured by
+  // its name on the disk, in UTF-8
+  url u= url_system_literal (item);
   string ext= locase_all (suffix (u));
   if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "gif" ||
       ext == "tif" || ext == "tiff" || ext == "bmp" || ext == "svg" ||
       ext == "pdf" || ext == "ps" || ext == "eps") {
     string iw, ih;
-    vue_pretty_image_size (u, iw, ih);
+    vue_pretty_image_size (url_system_literal (cork_to_utf8 (item)), iw, ih);
     drop_doc << tree (IMAGE, as_string (u), iw, ih, "", "");
   }
   else drop_doc << as_string (u);
@@ -6785,7 +6790,12 @@ vue_web_scheme_eval (const char* cmd) {
 // a new one (a new window of TeXmacs)
 extern "C" EMSCRIPTEN_KEEPALIVE void
 vue_web_open_document (const char* path) {
-  url u= url_system (utf8_to_cork (string (path)));
+  // (a path of the page's files is taken as it is: a*b.tm or a:b.tm is
+  // not a pattern nor a list of paths, #905)
+  // (in UTF-8, the encoding of the names of files, as the files given by
+  // the system, system_files_deliver)
+  string p (path);
+  url u= starts (p, "/")? url_system_literal (p): url_system (p);
   try {
     array<url> ws= buffer_to_windows (u);
     for (int i= 0; i < N(ws); i++) {
@@ -6795,8 +6805,8 @@ vue_web_open_document (const char* path) {
     }
   }
   catch (string msg) { handle_exceptions (); } // (see loop_iteration)
-  exec_delayed (scheme_cmd ("(load-buffer-in-new-window " *
-                            scm_quote (as_string (u)) * ")"));
+  exec_delayed (scheme_cmd (list_object (symbol_object ("load-buffer-in-new-window"),
+                                         object (u))));
   gui_needs_update= true;
 }
 
@@ -7392,7 +7402,9 @@ process_event (SDL_Event *event) {
       if (event->drop.data == NULL) break;
       string raw (event->drop.data, (int) strlen (event->drop.data));
       if (event->drop.windowID == 0) {
-        system_files << utf8_to_cork (system_file_path (raw));
+        // (the path stays UTF-8, the encoding of the names of files: in
+        // Cork, a document named with an accent opened empty, #905)
+        system_files << system_file_path (raw);
         break;
       }
       if (event->type == SDL_EVENT_DROP_TEXT)
