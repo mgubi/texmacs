@@ -187,12 +187,14 @@
          (hilight "")       ; the file clicked last
          (refresh
           (lambda ()
-            (set! hilight "")
             (refresh-now "file-chooser-directory")
             (refresh-now "file-chooser-lists")))
          (go
           (lambda (d)
             (and-with d* (file-chooser-directory d dir)
+              ;; the file clicked last is forgotten only in another folder:
+              ;; a click on the file ~ stays a click after Suffixes or Return
+              (when (!= d* dir) (set! hilight ""))
               (set! dir d*)
               (refresh))))
          (up
