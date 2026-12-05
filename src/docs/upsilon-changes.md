@@ -54,6 +54,17 @@ have the details, and the problems go to the
   of a second. `symbol->string` of something which is not a symbol is an
   error, as in the other Schemes (it wrote the value), so that a malformed
   HTML tree is reported by the serializer.
+- **The proposals of an agent edited by hand, then undone**
+  ([#963](https://github.com/mgubi/texmacs/issues/963),
+  [#957](https://github.com/mgubi/texmacs/issues/957)): in the propose
+  mode, a difference of a pending proposal that the person corrected by
+  hand (a typo fixed in the new version) was no longer taken as the
+  proposal's own markup: undoing its Keep, or the Keep of another proposal
+  that made the document again, left it `accepted` or `resolved` instead of
+  pending again in its block. The corrected content now counts as the
+  proposal's own. And a Keep of a difference undone, then that difference
+  typed over by hand, no longer makes the proposal read `accepted`: the
+  undone choice is set aside at the undo (and comes back with a redo).
 - **The dotted operators of Fortran** ([#979](https://github.com/mgubi/texmacs/issues/979)):
   in the Fortran programs, the relational operators `.eq.`, `.ne.`,
   `.lt.`, `.le.`, `.gt.`, `.ge.` were not coloured, nor the logical
