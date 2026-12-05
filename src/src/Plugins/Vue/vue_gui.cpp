@@ -8256,10 +8256,14 @@ bool check_event (int type) {
     return status;
   case DRAG_EVENT:
     {
+      // SDL_PeepEvents returns the number of events, or -1 on failure (as
+      // under -headless, where SDL is not set up): only an event which was
+      // really peeked may be read (a nonzero test read an uninitialised
+      // event, a drag then never reached mouse_drag, #939)
       status= false;
       SDL_Event event;
       if (SDL_PeepEvents (&event, 1, SDL_PEEKEVENT,
-                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION)) {
+                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION) > 0) {
         if (event.motion.state) {
           status= true;
         }
@@ -8271,7 +8275,7 @@ bool check_event (int type) {
     if (!status) {
       SDL_Event event;
       if (SDL_PeepEvents (&event, 1, SDL_PEEKEVENT,
-                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION)) {
+                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION) > 0) {
         status=  (event.motion.state != 0);
       }
     }
