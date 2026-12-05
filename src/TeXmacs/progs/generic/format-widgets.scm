@@ -402,3 +402,7 @@
             (collect-settings par t)))
         (tool-select :right (list 'format-page-tool u st t)))
       (open-page-format-window)))
+
+(when (== (gui-version) "winui")
+  (let ((form "$TEXMACS_PATH/progs/winui/paragraph.scm"))
+    (when (url-exists? form) (load (url-concretize form)))))

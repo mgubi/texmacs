@@ -25,7 +25,9 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <sys/stat.h>
+#ifndef _MSC_VER
 #include <sys/file.h>
+#endif
 #include <unistd.h>
 #include <sys/types.h>
 #include <string.h>  // strerror

@@ -26,6 +26,9 @@ widget texmacs_window_widget (widget wid, tree geom);
 widget make_menu_widget (object menu);
 widget make_menu_widget (object menu, int w, int h);
 void refresh_size (widget wid, bool exact);
+#ifdef WINUI_TEXMACS
+void winui_position_document (widget win, SI x, SI y, bool restore);
+#endif
 
 static int pending_window_handle= 0; // window under construction, 0 if none
 static void end_tool_openings (string prefix, bool all);
@@ -213,7 +216,11 @@ texmacs_window_widget (widget wid, tree geom) {
     get_preferred_size (name, ww, hh);
   }
   set_size (win, ww, hh);
+#ifdef WINUI_TEXMACS
+  winui_position_document (win, xx, yy, !custom);
+#else
   set_position (win, xx, yy);
+#endif
   return win;
 }
 

@@ -731,6 +731,10 @@ edit_main_rep::print_to_file (url name, string first, string last) {
 
 void
 edit_main_rep::print_buffer (string first, string last) {
+#ifdef WINUI_TEXMACS
+  bool winui_print_buffer (editor_rep*, string, string);
+  if (winui_print_buffer (this, first, last)) return;
+#endif
   url target;
   target= use_pdf ()? url_temp (".pdf"): url_temp (".ps");
   if (!print_doc (target, false, as_int (first), as_int (last))) {
@@ -990,7 +994,8 @@ edit_main_rep::print_snippet_box (url name, box b, int base_size) {
   string s= suffix (name);
   bool bitmap=
     (s == "png" || s == "jpg" || s == "jpeg" || s == "tif" || s == "tiff");
-#if !defined (QTTEXMACS) && !defined (VUETEXMACS) && !defined (AQUATEXMACS)
+#if !defined (QTTEXMACS) && !defined (VUETEXMACS) && \
+    !defined (AQUATEXMACS) && !defined (WINUI_TEXMACS)
   bitmap= false;
 #endif
   bool ps= (s == "ps" || s == "eps");
@@ -1026,6 +1031,9 @@ edit_main_rep::graphics_file_to_clipboard (url name) {
 #elif defined (AQUATEXMACS)
   bool ns_put_graphics_on_clipboard (url file);
   return ns_put_graphics_on_clipboard (name);
+#elif defined (WINUI_TEXMACS)
+  bool winui_put_graphics_on_clipboard (url file);
+  return winui_put_graphics_on_clipboard (name);
 #elif defined (VUETEXMACS)
   bool vue_put_graphics_on_clipboard (url file);
   return vue_put_graphics_on_clipboard (name);

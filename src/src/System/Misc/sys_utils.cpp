@@ -166,7 +166,9 @@ secure_wipe (string s) {
 
 string 
 get_printing_default () {
-#if defined (OS_MINGW)
+#if defined (WINUI_TEXMACS)
+  return "default";
+#elif defined (OS_MINGW)
   url embedded ("$TEXMACS_PATH/bin/SumatraPDF.exe");
   if (exists (embedded))
     return sys_concretize (embedded) * " -print-dialog -exit-when-done";

@@ -239,6 +239,12 @@ interactive_command_rep::apply () {
 void
 tm_frame_rep::interactive (object fun, scheme_tree p) {
   ASSERT (is_tuple (p), "tuple expected");
+#ifdef WINUI_TEXMACS
+  bool winui_interactive_prompt (widget, object, string, string, array<string>);
+  if (N(p) == 1 && has_current_window () &&
+      winui_interactive_prompt (concrete_window ()->win, fun, get_prompt (p, 0),
+                                get_type (p, 0), get_proposals (p, 0))) return;
+#endif
   if (N(p) == 0) {
     string ret= object_to_string (call (fun));
     if (ret != "" && ret != "<unspecified>" && ret != "#<unspecified>")

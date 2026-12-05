@@ -973,3 +973,7 @@
              (setter (prefixed-init-multi prefix)))
         (open-font-tool "Font selector" getter setter #t))
       (open-document-other-font-selector-window prefix)))
+
+(when (== (gui-version) "winui")
+  (let ((form "$TEXMACS_PATH/progs/winui/font-selector.scm"))
+    (when (url-exists? form) (load (url-concretize form)))))
