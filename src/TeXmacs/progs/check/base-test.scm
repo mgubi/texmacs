@@ -747,6 +747,58 @@
     (check-true (eq? (ahash-ref h 'self) h))
     (check-true (eq? (cadr (ahash-ref h 'list)) h))))
 
+;; The hashq tables compare their keys with eq?. Under femtolisp they were
+;; equal tables, which hash and compare the keys whole: a memo of the HTML
+;; export keyed by the nodes of a tree 3000 deep took hours (#921, #1003).
+;; Its eq tables hash the address of a list, which the collector changes:
+;; they are hashed again after a collection. (s7 has no hashq functions.)
+(define (test-hashq-tables)
+  (check-group "hashq tables")
+  (when (defined? 'hashq-set!)
+    (test-hashq-tables*)))
+
+(define (test-hashq-tables*)
+  (let ((h (make-hash-table 16)) (a (list 1 2)) (b (list 1 2)))
+    (hashq-set! h a 'a)
+    (hashq-set! h b 'b)
+    (hashq-set! h 'sym 's)
+    (hashq-set! h 7 'seven)
+    (hashq-set! h #\x 'x)
+    (check= (hashq-ref h a) 'a)
+    (check= (hashq-ref h b) 'b)
+    (check= (hashq-ref h (list 1 2) 'none) 'none)
+    (check= (hashq-ref h 'sym) 's)
+    (check= (hashq-ref h 7) 'seven)
+    (check= (hashq-ref h #\x) 'x)
+    (gc)
+    (check= (hashq-ref h a) 'a)
+    (check= (hashq-ref h b) 'b)
+    (hashq-remove! h a)
+    (check= (hashq-ref h a 'none) 'none)
+    (check= (hashq-ref h b) 'b))
+  ;; many keys, through collections
+  (let* ((h (make-hash-table 64))
+         (keys (map (lambda (i) (list 'k i)) (iota 5000))))
+    (for-each (lambda (k) (hashq-set! h k (cadr k))) keys)
+    (gc)
+    (check-true (list-and (map (lambda (k) (== (hashq-ref h k) (cadr k)))
+                               keys)))
+    (for-each (lambda (k) (hashq-set! h k (- (cadr k)))) keys)
+    (gc)
+    (check-true (list-and (map (lambda (k) (== (hashq-ref h k) (- (cadr k))))
+                               keys))))
+  ;; the nodes of a deep tree as keys, in a time linear in the depth
+  (let* ((h (make-hash-table 64))
+         (x (deep-nest 3000 (lambda (t) (list 'with "color" "red" t)) "leaf"))
+         (t0 (texmacs-time)))
+    (let loop ((t x) (n 0))
+      (when (pair? t)
+        (hashq-set! h t n)
+        (loop (cadddr t) (+ n 1))))
+    (check= (hashq-ref h x) 0)
+    (check= (hashq-ref h (cadddr x)) 1)
+    (check-true (< (- (texmacs-time) t0) 5000))))
+
 ;; restricted-vector-sort! of guile_cpp sorted the vector in place with
 ;; std::stable_sort, which merges through a buffer of malloc: an element
 ;; which was only there while the predicate ran (and collected) was freed
@@ -1080,6 +1132,7 @@
   (test-hash-with)
   (test-dictionaries)
   (test-deep-recursions)
+  (test-hashq-tables)
   (test-sort-collections)
   (test-error-reports)
   (check-end))

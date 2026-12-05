@@ -2,11 +2,11 @@
 
 ## 6.1 Failing checks
 
-The full run of `tests/scheme/check.sh` (all, typeset-check and
-code-lines-check: 64 suites in one process) under femtolisp, measured by
-#888 on its branch (19 November 2026, Vue on macOS arm64), fails 6 suites
-and 22 checks. They are the same 22 checks as under s7 in the same run:
-none is specific to femtolisp.
+The last full run of `tests/scheme/check.sh` (all, typeset-check and
+code-lines-check: 64 suites in one process) under femtolisp was made by
+#888 on its branch (19 November 2026, Vue on macOS arm64): 6 suites and
+22 checks failed, the same 22 checks as under s7 in the same run, none
+specific to femtolisp.
 
 | Suite | Failed | Group | Cause |
 |---|---|---|---|
@@ -17,16 +17,30 @@ none is specific to femtolisp.
 | kbd-menu | 5 | entering and leaving math, closing windows | the same |
 | plugins | 4 | processes: the group of a plugin | timing of pipes and sessions (#874) |
 
-The checks which failed only under femtolisp before (`htmltm` "img, %",
-the exact rationals; `graphics-edit` "create", the order of a hash table;
-`formats`, the verbatim export to iso-8859-1) pass, in #888's run and in
-a run of 21 November; the known differences behind the first two are in
-6.2.
+Since then (5 December 2026, `6be3b42d23` with the fix of #921/#1003,
+Cocoa on macOS arm64, `-headless`, one process per suite), the suites
+base, glue, lists, trees, regexp, tmhtml, htmltm, markdown, latex,
+formats, tm-convert, logic-query and convert-more were run: one check
+fails, and it is specific to femtolisp:
 
-At `b3881bfcdb` (21 November 2026, after #900), `convert-more` no longer
-ends under femtolisp: in the group "html export: a macro which calls
-itself" it hashes deep trees in a table (`fl_table_put`, `equal?` with
-cycle detection) for more than 10 minutes, with or without patch 0039.
+| Suite | Failed | Group | Cause |
+|---|---|---|---|
+| base | 1 | local definitions and loops | an internal `define` named as a macro (`with`) does not shadow it: macros are expanded before the internal defines are lowered (6.2) |
+
+From 21 November (`b3881bfcdb`, after #900) to 5 December,
+`convert-more` did not end: the memo of the HTML export, a `hashq` table keyed
+by the nodes of the tree, was an equal table of femtolisp, which hashes a
+deep key with a bound and compares it whole with each key of its chain
+(`fl_table_put`, `cyc_compare`); a `<with>` 3000 deep took hours (#921,
+#1003). The `hashq` tables are now eq tables (patch 0040, 6.2). Its 3
+checks of "html and latex export after a failed serialization" failed
+because `symbol->string` wrote any value; it is now an error for a value
+which is not a symbol, as in Guile and s7.
+
+The checks which failed only under femtolisp before #888 (`htmltm` "img,
+%", the exact rationals; `graphics-edit` "create", the order of a hash
+table; `formats`, the verbatim export to iso-8859-1) pass; the known
+differences behind the first two are in 6.2.
 
 ## 6.2 Differences with Guile
 
@@ -46,10 +60,11 @@ cycle detection) for more than 10 minutes, with or without patch 0039.
   past about 45000 levels (femtolisp) or 50000 (s7) they overflow the stack.
   The collector of femtolisp relocates data nested as deep (lists, vectors,
   closures, hash tables...) without a recursion of C past 1000 levels
-  (patches 0037 and 0039, #908). `equal?`, the printer and the hash tables
-  (which compare their keys with `equal?`) still recurse in C through
-  data nested deep: a list or a vector nested a million deep overflows the
-  stack of C there (a crash, in a standalone femtolisp).
+  (patches 0037 and 0039, #908). `equal?`, the printer and the equal
+  hash tables (which compare their keys with `equal?`) still recurse in C
+  through data nested deep: a list or a vector nested a million deep
+  overflows the stack of C there (a crash, in a standalone femtolisp); the
+  eq tables (`hashq`) do not look into their keys.
 - Macros are expanded when code is compiled. Code which runs at expansion time
   (macros with side effects, self-recursive expansions) behaves differently
   from Guile; late calls and deferred expansion errors cover the common cases.
@@ -57,6 +72,25 @@ cycle detection) for more than 10 minutes, with or without patch 0039.
   the local variables: a `set!` of one of them inside the call is lost.
 - `:use` does not restrict the visible names.
 - The hash tables iterate in another order.
+- A table made by `make-hash-table` is an equal table (`hash-ref`,
+  `ahash-ref`...), or an eq table when its first use is a `hashq`
+  function: its lists, vectors, functions and tables are keys by identity,
+  its numbers, characters and strings (which are boxed) by `equal?`
+  (patch 0040). An eq table hashes addresses, which the collector
+  changes: it is hashed again at its first use after a collection.
+  `hashv` is `hash`. The kind is decided once, for good, by the first use
+  of the table, a lookup as well as an insertion (a `hashq-ref` on a fresh
+  table makes it an eq table); afterwards `hash-ref`, `hash-set!` and
+  `ahash-ref` on an eq table compare by identity too. Unlike in Guile,
+  `hashq-*` and `hash-*` on one table do not each keep their own
+  semantics: a table must be used with one family only (the users of
+  `hashq`, the memo of `tmhtml.scm`, `regexp-match.scm` and
+  `markdownin.scm`, never mix them).
+- An equal table keyed by a table misses that key after a collection:
+  the key is hashed by the bytes of the table (`memhash`), which change
+  when it is copied (this was so before patch 0040).
+- An internal `define` does not shadow a macro of the same name in the
+  body which follows (the macros are expanded first).
 - Printing a builtin gives `#.car`.
 
 ## 6.3 Fragile spots

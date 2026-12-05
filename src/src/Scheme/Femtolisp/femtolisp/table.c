@@ -81,6 +81,69 @@ static htable_t *totable(value_t v, char *fname)
     return (htable_t*)cv_data((cvalue_t*)ptr(v));
 }
 
+// TeXmacs: eq tables. A new table is undecided: put! makes it an equal table
+// (keys compared with equal?), %table-eq! an eq table (hashq-ref and
+// hashq-set! of Guile): conses, vectors, closures and tables are keys by
+// identity, the other values by equal? (eqidhash in equalhash.c). The
+// identity hashes an address, which the collector changes: an eq table
+// keeps the count of collections when it was hashed, and is hashed again at
+// its first use after a collection (the keys and values were relocated by
+// the collector, scan_object in flisp.c).
+#define TABLE_UNDECIDED 0
+#define TABLE_EQUAL     1
+#define TABLE_EQ        2
+
+// registers the finalizer of the table t if its entries outgrew the inline
+// space (table0 was its array before an insertion)
+static void table_outgrown(value_t t, htable_t *h, void **table0)
+{
+    if (table0 == &h->_space[0] && h->table != &h->_space[0]) {
+        cvalue_t *cv = (cvalue_t*)ptr(t);
+        add_finalizer(cv);
+        cv->len = offsetof(htable_t, _space);
+    }
+}
+
+static htable_t *table_ready(value_t t, htable_t *h)
+{
+    if (h->kind != TABLE_EQ || h->epoch == fl_gc_count)
+        return h;
+    size_t i, n = 0, sz = h->size;
+    void **tab = h->table, **live;
+    for(i=0; i < sz; i+=2)
+        if (tab[i+1] != HT_NOTFOUND) n += 2;
+    live = (void**)malloc((n ? n : 1)*sizeof(void*));
+    if (live == NULL)
+        lerror(MemoryError, "table: out of memory");
+    n = 0;
+    for(i=0; i < sz; i+=2) {
+        if (tab[i+1] != HT_NOTFOUND) {
+            live[n++] = tab[i];
+            live[n++] = tab[i+1];
+        }
+        tab[i] = tab[i+1] = HT_NOTFOUND;
+    }
+    // (the deleted entries are dropped)
+    for(i=0; i < n; i+=2)
+        eqidhash_put(h, live[i], live[i+1]);
+    free(live);
+    table_outgrown(t, h, tab);
+    h->epoch = fl_gc_count;
+    return h;
+}
+
+// (%table-eq! table): an undecided table becomes an eq table
+value_t fl_table_eq(value_t *args, uint32_t nargs)
+{
+    argcount("%table-eq!", nargs, 1);
+    htable_t *h = totable(args[0], "%table-eq!");
+    if (h->kind == TABLE_UNDECIDED) {
+        h->kind = TABLE_EQ;
+        h->epoch = fl_gc_count;
+    }
+    return args[0];
+}
+
 value_t fl_table(value_t *args, uint32_t nargs)
 {
     size_t cnt = (size_t)nargs;
@@ -96,6 +159,7 @@ value_t fl_table(value_t *args, uint32_t nargs)
     }
     htable_t *h = (htable_t*)cv_data((cvalue_t*)ptr(nt));
     htable_new(h, cnt/2);
+    if (cnt > 0) h->kind = TABLE_EQUAL;
     uint32_t i;
     value_t k=FL_NIL, arg=FL_NIL;
     FOR_ARGS(i,0,arg,args) {
@@ -117,15 +181,14 @@ value_t fl_table(value_t *args, uint32_t nargs)
 value_t fl_table_put(value_t *args, uint32_t nargs)
 {
     argcount("put!", nargs, 3);
-    htable_t *h = totable(args[0], "put!");
+    htable_t *h = table_ready(args[0], totable(args[0], "put!"));
     void **table0 = h->table;
-    equalhash_put(h, (void*)args[1], (void*)args[2]);
-    // register finalizer if we outgrew inline space
-    if (table0 == &h->_space[0] && h->table != &h->_space[0]) {
-        cvalue_t *cv = (cvalue_t*)ptr(args[0]);
-        add_finalizer(cv);
-        cv->len = offsetof(htable_t, _space);
-    }
+    if (h->kind == TABLE_UNDECIDED) h->kind = TABLE_EQUAL;
+    if (h->kind == TABLE_EQ)
+        eqidhash_put(h, (void*)args[1], (void*)args[2]);
+    else
+        equalhash_put(h, (void*)args[1], (void*)args[2]);
+    table_outgrown(args[0], h, table0);
     return args[0];
 }
 
@@ -139,8 +202,10 @@ value_t fl_table_get(value_t *args, uint32_t nargs)
 {
     if (nargs != 3)
         argcount("get", nargs, 2);
-    htable_t *h = totable(args[0], "get");
-    value_t v = (value_t)equalhash_get(h, (void*)args[1]);
+    htable_t *h = table_ready(args[0], totable(args[0], "get"));
+    value_t v = (value_t)(h->kind == TABLE_EQ ?
+                          eqidhash_get(h, (void*)args[1]) :
+                          equalhash_get(h, (void*)args[1]));
     if (v == (value_t)HT_NOTFOUND) {
         if (nargs == 3)
             return args[2];
@@ -153,16 +218,19 @@ value_t fl_table_get(value_t *args, uint32_t nargs)
 value_t fl_table_has(value_t *args, uint32_t nargs)
 {
     argcount("has", nargs, 2);
-    htable_t *h = totable(args[0], "has");
-    return equalhash_has(h, (void*)args[1]) ? FL_T : FL_F;
+    htable_t *h = table_ready(args[0], totable(args[0], "has"));
+    int r = h->kind == TABLE_EQ ? eqidhash_has(h, (void*)args[1]) :
+        equalhash_has(h, (void*)args[1]);
+    return r ? FL_T : FL_F;
 }
 
 // (del! table key)
 value_t fl_table_del(value_t *args, uint32_t nargs)
 {
     argcount("del!", nargs, 2);
-    htable_t *h = totable(args[0], "del!");
-    if (!equalhash_remove(h, (void*)args[1]))
+    htable_t *h = table_ready(args[0], totable(args[0], "del!"));
+    if (!(h->kind == TABLE_EQ ? eqidhash_remove(h, (void*)args[1]) :
+          equalhash_remove(h, (void*)args[1])))
         key_error("del!", args[1]);
     return args[0];
 }
@@ -174,6 +242,31 @@ value_t fl_table_foldl(value_t *args, uint32_t nargs)
     htable_t *h = totable(t, "table.foldl");
     size_t i, n = h->size;
     void **table = h->table;
+    if (h->kind == TABLE_EQ) {
+        // TeXmacs: the entries of an eq table move when it is hashed again
+        // after a collection (a hashq-ref in f): f gets a copy of them
+        size_t cnt = 0;
+        for(i=0; i < n; i+=2)
+            if (table[i+1] != HT_NOTFOUND) cnt += 2;
+        fl_gc_handle(&f);
+        fl_gc_handle(&zero);
+        fl_gc_handle(&t);
+        value_t v = alloc_vector(cnt, 0);
+        h = (htable_t*)cv_data((cvalue_t*)ptr(t));
+        table = h->table;
+        cnt = 0;
+        for(i=0; i < h->size; i+=2) {
+            if (table[i+1] != HT_NOTFOUND) {
+                vector_elt(v, cnt++) = (value_t)table[i];
+                vector_elt(v, cnt++) = (value_t)table[i+1];
+            }
+        }
+        fl_gc_handle(&v);
+        for(i=0; i < cnt; i+=2)
+            zero = fl_applyn(3, f, vector_elt(v,i), vector_elt(v,i+1), zero);
+        fl_free_gc_handles(4);
+        return zero;
+    }
     fl_gc_handle(&f);
     fl_gc_handle(&zero);
     fl_gc_handle(&t);
@@ -202,6 +295,7 @@ static builtinspec_t tablefunc_info[] = {
     { "has?", fl_table_has },
     { "del!", fl_table_del },
     { "table.foldl", fl_table_foldl },
+    { "%table-eq!", fl_table_eq },
     { NULL, NULL }
 };
 

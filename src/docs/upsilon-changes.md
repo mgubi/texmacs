@@ -14,6 +14,46 @@ have the details, and the problems go to the
 
 ## 5 December 2026
 
+- **The size of the interface on Windows with a scaled display** (Vue,
+  [#984](https://github.com/mgubi/texmacs/issues/984)): on a 4K monitor
+  at 150% or 200%, the menus, the icons and the documents were drawn at
+  100%, tiny. SDL counts the windows in pixels there and reports the
+  scaling of the system only as the content scale of the display, which
+  was not read. The interface now takes it, rounded to an integer as the
+  Qt interface does (1.5 gives 2), and multiplied by the interface
+  scaling of the preferences; the same on Linux with X11 (`Xft.dpi`).
+- **A black window while it is resized** (Qt,
+  [#985](https://github.com/mgubi/texmacs/issues/985)): with Qt 6 (the
+  Windows packages, and macOS and Linux), each step of a resize dropped
+  the whole picture of the document and drew it again, and the part of the
+  window not drawn yet was left undefined, black on Windows. The picture
+  is now kept while the size changes (only a change of the scale of the
+  display redraws it all), and what is not drawn yet is grey, as the new
+  parts of an enlarged window already were.
+- **Mirrors and comments kept in sync**
+  ([#915](https://github.com/mgubi/texmacs/issues/915)): the copies of a
+  mirror (and the comments, which share their body the same way) are
+  updated by a treatment run when the editor is idle, scheduled by the
+  first change after the previous one. A treatment which failed on one
+  copy (a change which no longer applied to it) left its changes behind,
+  and no treatment was ever scheduled again: the mirrors silently stopped
+  following each other until TeXmacs was restarted. The changes are now
+  taken before they are treated, an error on one copy only makes that copy
+  synchronized again, and a treatment which never ran no longer blocks the
+  next ones. The same for a file included in a document and shown in its
+  part view.
+- **femtolisp: the HTML export of deep documents no longer hangs**
+  (builds with `--with-scheme=femtolisp`,
+  [#921](https://github.com/mgubi/texmacs/issues/921),
+  [#1003](https://github.com/mgubi/texmacs/issues/1003)): `hashq-ref` and
+  `hashq-set!` used the tables of femtolisp, which hash and compare their
+  keys with `equal?`, so the memo of the HTML export, keyed by the nodes of
+  the tree, compared deep subtrees whole at each insertion: a `<with>`
+  nested 3000 deep took hours. These tables now compare lists, vectors and
+  functions by identity, as in Guile and s7, and the export takes a third
+  of a second. `symbol->string` of something which is not a symbol is an
+  error, as in the other Schemes (it wrote the value), so that a malformed
+  HTML tree is reported by the serializer.
 - **The proposals of an agent edited by hand, then undone**
   ([#963](https://github.com/mgubi/texmacs/issues/963),
   [#957](https://github.com/mgubi/texmacs/issues/957)): in the propose

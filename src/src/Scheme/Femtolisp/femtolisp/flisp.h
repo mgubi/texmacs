@@ -232,6 +232,7 @@ typedef struct {
 // function, to update the values that C or C++ code holds outside the Lisp
 // stack and the GC handles
 extern void (*fl_gc_extra_roots)(value_t (*reloc)(value_t));
+extern uint32_t fl_gc_count;
 // optional: called before the out of memory error which stops the growth of
 // the heap (TeXmacs)
 extern void (*fl_out_of_memory_hook)(void);
