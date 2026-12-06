@@ -854,6 +854,11 @@ edit_select_rep::raw_cut (path p1, path p2) {
 
   if (is_func (t, TFORMAT) || is_func (t, TABLE) || is_func (t, ROW)) {
     path fp= ::table_search_format (et, p);
+    if (is_nil (fp)) {
+      // (not in a table which can be edited, as a malformed one, #817)
+      assign (p, "");
+      return;
+    }
     tree st= subtree (et, fp);
     int row1, col1, row2, col2, nr_rows, nr_cols;
     table_search_coordinates (st, tail (p1, N(fp)), row1, col1);

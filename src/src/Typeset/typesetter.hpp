@@ -89,6 +89,7 @@ array<box> typeset_as_segments (edit_env env, tree t, path ip,
                                 SI long_width, SI min_width, array<SI>& gaps);
 box        typeset_as_atomic (edit_env env, tree t, path ip);
 box        typeset_as_stack (edit_env env, tree t, path ip);
+box        typeset_as_error (edit_env env, tree t, path ip);
 box        typeset_as_table (edit_env env, tree t, path ip);
 array<box> typeset_as_var_table (edit_env env, tree t, path ip);
 box        typeset_as_paragraph (edit_env e, tree t, path ip);

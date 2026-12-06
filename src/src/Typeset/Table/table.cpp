@@ -1059,6 +1059,11 @@ lazy_table_rep::produce (lazy_type request, format fm) {
 
 lazy
 make_lazy_table (edit_env env, tree t, path ip) {
+  if (is_malformed_table (t)) {
+    array<box> bs;
+    bs << typeset_as_error (env, t, ip);
+    return make_lazy_paragraph (env, bs, ip);
+  }
   table T (env);
   T->typeset (t, ip);
   T->handle_decorations ();
@@ -1071,28 +1076,9 @@ make_lazy_table (edit_env env, tree t, path ip) {
 * User interface
 ******************************************************************************/
 
-static bool
-is_empty_table (tree t) {
-  // a table with no row or a row with no cell cannot be shown (the cursor
-  // would go to a cell that is not there): an error is shown in its place
-  // (is_func is false for a tree with no child)
-  while (is_compound (t) && L(t) == TFORMAT && N(t) > 0) t= t[N(t)-1];
-  if (is_atomic (t)) return false;
-  if (N(t) == 0) return true;
-  for (int i=0; i<N(t); i++)
-    if (is_compound (t[i]) && N(t[i]) == 0 && L(t[i]) != TMARKER) return true;   // (a row or not; a marker has no child)
-  return false;
-}
-
-static box
-empty_table_box (edit_env env, tree t, path ip) {
-  (void) t;
-  return typeset_as_concat (env, tree (_ERROR, "empty table or row"), ip);
-}
-
 box
 typeset_as_table (edit_env env, tree t, path ip) {
-  if (is_empty_table (t)) return empty_table_box (env, t, ip);
+  if (is_malformed_table (t)) return typeset_as_error (env, t, ip);
   table T (env);
   T->typeset (t, ip);
   T->handle_decorations ();
@@ -1107,9 +1093,9 @@ typeset_as_table (edit_env env, tree t, path ip) {
 
 array<box>
 typeset_as_var_table (edit_env env, tree t, path ip) {
-  if (is_empty_table (t)) {
+  if (is_malformed_table (t)) {
     array<box> bs;
-    bs << empty_table_box (env, t, ip);
+    bs << typeset_as_error (env, t, ip);
     return bs;
   }
   table T (env);

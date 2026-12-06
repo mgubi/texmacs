@@ -20,6 +20,7 @@ path correct_right_most_inside (path p, tree t);
 void selection_correct (tree t, path i1, path i2, path& o1, path& o2);
 tree selection_compute (tree t, path i1, path i2);
 
+bool is_malformed_table (tree t);
 path table_search_format (tree t, path p);
 void table_search_coordinates (tree t, path p, int& row, int& col);
 path table_search_cell (tree t, int row, int col);

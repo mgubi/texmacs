@@ -102,6 +102,10 @@ make_bridge (typesetter ttt, tree st, path ip) {
   if (is_compound (st) && bridge_needs_arity (L(st)) &&
       !std_drd->correct_arity (L(st), N(st)))
     return make_inactive_bridge (ttt, st, ip);
+  if ((L(st) == DATOMS || L(st) == DLINES || L(st) == DPAGES ||
+       L(st) == TFORMAT) && N(st) == 0)
+    // (a format with no body: the concater shows it as an error, #817)
+    return bridge_default (ttt, st, ip);
   switch (L(st)) {
   case _ERROR:
     return bridge_auto (ttt, st, ip, error_m, true);
