@@ -98,33 +98,205 @@
        (url-test? u "fr")
        (file-changed-since-save? u)))
 
+;; A file which was there and is no longer (removed or renamed by another
+;; program): the buffer had a file (its last save is a date: a new document
+;; given a name that is not a file yet has none) which is not there now.
+(tm-define (buffer-removed-on-disk? u)
+  (:synopsis "Was the file of the buffer @u removed from disk since it was read?")
+  (and (url? u)
+       (not (url-scratch? u))
+       (not (url-rooted-tmfs? u))
+       (not (url-rooted-web? u))
+       (buffer-exists? u)
+       (not (shared-participant? u))
+       (and-with save-t (buffer-last-save u)
+         (> save-t 0))
+       (not (url-exists? u))))
+
+;; "Keep mine": the state of the file the person chose to ignore (its date,
+;; or 'removed), by buffer; the notice comes back when the file changes
+;; again. The save still asks "Really save?" (save-buffer-check-permissions).
+(define disk-kept (make-ahash-table))
+
+(define (disk-state u)
+  ;; what the file of @u is now: (date . size), or 'removed
+  (if (url-exists? u)
+      (cons (url-last-modified u) (url-size u))
+      'removed))
+
+(tm-define (buffer-disk-change u)
+  (:synopsis "'changed or 'removed when the file of @u changed on disk, else #f")
+  ;; and the person did not choose to keep the version of the buffer
+  (let ((kept (ahash-ref disk-kept (url->string u))))
+    (cond ((buffer-changed-on-disk? u)
+           (and (!= kept (url-last-modified u)) 'changed))
+          ((buffer-removed-on-disk? u)
+           (and (!= kept 'removed) 'removed))
+          (else #f))))
+
 ;; the last check, kept for a second: the footer asks at each update, and a
 ;; file is looked at (stat) at most once a second
 (define disk-check-buffer #f)
 (define disk-check-time 0)
 (define disk-check-result #f)
 
-(tm-define (current-buffer-changed-on-disk?)
+(tm-define (current-buffer-disk-change)
+  ;; buffer-disk-change of the current buffer, kept for a second
   (with u (current-buffer)
     (when (or (!= u disk-check-buffer)
               (> (- (texmacs-time) disk-check-time) 1000))
       (set! disk-check-buffer u)
       (set! disk-check-time (texmacs-time))
-      (set! disk-check-result (and u (buffer-changed-on-disk? u))))
+      (set! disk-check-result (and u (buffer-disk-change u))))
     disk-check-result))
+
+(tm-define (current-buffer-changed-on-disk?)
+  (== (current-buffer-disk-change) 'changed))
 
 (tm-define (disk-change-footer-text)
   ;; what the footer says while the file of the current buffer was changed
-  ;; on disk since the buffer read or wrote it, or #f
-  (and (current-buffer-changed-on-disk?)
-       (translate
-        (if (buffer-modified? (current-buffer))
-            "changed on disk (and here): File > Revert takes the disk's version"
-            "changed on disk: File > Revert reloads it"))))
+  ;; or removed on disk since the buffer read or wrote it, or #f
+  (with ch (current-buffer-disk-change)
+    (cond ((== ch 'removed)
+           (translate "removed from disk: Save writes it again"))
+          ((not ch) #f)
+          ((buffer-modified? (current-buffer))
+           (translate "changed on disk (and here): see File > Changed on disk"))
+          (else
+           (translate "changed on disk: File > Changed on disk > Reload")))))
 
 (tm-define (disk-check-forget)
   ;; the next footer looks at the file again
   (set! disk-check-buffer #f))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; What can be done about a file changed on disk (#818): the menu
+;; File > Changed on disk, and the watch
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (go-to-path-clamped p)
+  ;; the cursor at @p, or as near as the new document allows: the deepest
+  ;; subtree on the way to @p, at its end (@p went beyond it)
+  (cond ((path-exists? (cDr p))
+         (with t (path->tree (cDr p))
+           (if (and (tree-atomic? t) (<= (cAr p) (string-length (tree->string t))))
+               (go-to-path p)
+               (tree-go-to t :end))))
+        ((<= (length p) (length (buffer-path)))
+         (go-to-path (append (buffer-path) (list 0 0))))
+        (else (go-to-path-clamped (cDr p)))))
+
+(tm-define (disk-change-reload . l)
+  (:synopsis "Read the buffer again from its file, which changed on disk")
+  ;; the changes of the buffer which are thrown away are first saved in the
+  ;; recovered folder ($TEXMACS_HOME_PATH/system/recovered), as a reset of a
+  ;; shared file does; the cursor stays where it was when it can. Returns
+  ;; the copy, #t without one, or #f when nothing was reloaded
+  (let* ((u (if (null? l) (current-buffer) (car l)))
+         (copy (and (buffer-modified? u) (save-recovered-copy u))))
+    (if (and (buffer-modified? u) (not copy))
+        (set-message "The changes of the document could not be saved: not reloaded"
+                     "Changed on disk")
+        (let ((p (and (== u (current-buffer)) (cursor-path))))
+          (revert-buffer-revert u)
+          (if (buffer-changed-on-disk? u)
+              ;; the file could not be read (revert-buffer-revert said why)
+              #f
+              (begin
+                (ahash-remove! disk-kept (url->string u))
+                (when (and p (== u (current-buffer)))
+                  (catch #t (lambda () (go-to-path-clamped p))
+                    (lambda args #f)))
+                (if copy
+                    (set-message
+                     `(concat "Reloaded from disk; your changes were saved in "
+                              (verbatim ,(url->system copy)))
+                     "Changed on disk")
+                    (set-message "Reloaded from disk" "Changed on disk"))
+                (or copy #t)))))))
+
+(tm-define (disk-change-keep . l)
+  (:synopsis "Keep the version of the buffer: forget this change on disk")
+  (with u (if (null? l) (current-buffer) (car l))
+    (ahash-set! disk-kept (url->string u)
+                (if (url-exists? u) (url-last-modified u) 'removed))
+    (disk-check-forget)))
+
+(tm-define (disk-change-compare . l)
+  (:synopsis "Compare the buffer with its file, which changed on disk")
+  ;; the differences are marked in the buffer, the disk's version being the
+  ;; older one (Edit > Compare), and reviewed with the version tool
+  (with u (if (null? l) (current-buffer) (car l))
+    (url-cache-invalidate u)
+    (compare-with-older u)))
+
+;; The watch: a look (one stat) at the file of the current buffer every
+;; 1.5 s, from a timer of the event loop (none in a run without a window,
+;; -headless). A change is told when the file has been the same for two
+;; looks, which leaves a program that writes it in several steps (a
+;; temporary file and a rename, a git checkout) the time to finish: the
+;; footer and the File menu are made again then, without a keystroke. With
+;; the preference "reload documents changed on disk", a buffer without
+;; changes is reloaded instead. Our own saves are not changes: they update
+;; the date of the last save of the buffer.
+(define-preferences
+  ("reload documents changed on disk" "off" noop))
+
+(tm-define (disk-auto-reload?)
+  (== (get-preference "reload documents changed on disk") "on"))
+
+(define disk-watch-prev #f)              ; (name state) at the last look
+(define disk-told (make-ahash-table))    ; name -> state told
+
+(tm-define (disk-watch-tick)
+  ;; one look at the file of the current buffer; returns what was done:
+  ;; 'reloaded, 'told, 'cleared or #f
+  (let* ((u (current-buffer))
+         (ch (and u (buffer-disk-change u)))
+         (key (and u (url->string u)))
+         (now (and ch (list key (disk-state u))))
+         (stable? (and now (== now disk-watch-prev))))
+    (set! disk-watch-prev now)
+    (cond ((and (not ch) key (ahash-ref disk-told key))
+           ;; no longer: the footer and the menu forget it
+           (ahash-remove! disk-told key)
+           (disk-check-forget)
+           (notify-change 256)
+           'cleared)
+          ((not stable?) #f)
+          ((== (ahash-ref disk-told key) (cadr now)) #f)
+          ((and (== ch 'changed) (not (buffer-modified? u))
+                (disk-auto-reload?))
+           (if (disk-change-reload u)
+               (begin
+                 (ahash-remove! disk-told key)
+                 (set! disk-watch-prev #f)
+                 (notify-change 256)
+                 'reloaded)
+               ;; (not readable yet: said once, not tried again until the
+               ;; file changes again)
+               (begin
+                 (ahash-set! disk-told key (cadr now))
+                 (notify-change 256)
+                 'told)))
+          (else
+           (ahash-set! disk-told key (cadr now))
+           (disk-check-forget)
+           (notify-change 256)
+           'told))))
+
+(define disk-watch-started? #f)
+
+(tm-define (disk-watch-start)
+  ;; at the start of a TeXmacs with windows (init-texmacs.scm)
+  (when (and (not disk-watch-started?) (not (headless?)))
+    (set! disk-watch-started? #t)
+    (exec-delayed-pause
+     (lambda ()
+       (catch #t disk-watch-tick
+         (lambda args (noop)))
+       1500))))
+
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Miscellaneous subroutines
@@ -423,9 +595,9 @@
              (file (url-append dir name)))
         (if (url-exists? file) (try (+ k 1)) file)))))
 
-(tm-define (typeset-failure-recover name msg)
-  (:synopsis "Save the document of a buffer whose typesetting failed")
-  (typeset-failure-flag name)
+(tm-define (save-recovered-copy name)
+  (:synopsis "Save the document of the buffer @name in the recovered folder")
+  ;; returns the file, or #f when it could not be written
   (let* ((dir (url->url "$TEXMACS_HOME_PATH/system/recovered"))
          (export (lambda (tail)
                    (with file (recovered-file-name dir tail)
@@ -434,9 +606,14 @@
                               (system-mkdir dir)
                               (not (buffer-export name file "texmacs")))
                             (lambda args #f))
-                          file))))
-         ;; (if the name of the buffer is not accepted, a plain one)
-         (file (or (export (url->string (url-tail name))) (export "buffer"))))
+                          file)))))
+    ;; (if the name of the buffer is not accepted, a plain one)
+    (or (export (url->string (url-tail name))) (export "buffer"))))
+
+(tm-define (typeset-failure-recover name msg)
+  (:synopsis "Save the document of a buffer whose typesetting failed")
+  (typeset-failure-flag name)
+  (with file (save-recovered-copy name)
     (set-message
      `(concat "The document could not be typeset (" ,msg "), and was "
               "replaced by an empty one. "

@@ -14,6 +14,25 @@ have the details, and the problems go to the
 
 ## 6 December 2026
 
+- **Files changed on disk: told without a keystroke, and what to do about
+  it** ([#818](https://github.com/mgubi/texmacs/issues/818), desktop):
+  the footer said that the file of the document had been changed by
+  another program only at its next update. A watch now looks at the file
+  of the current document every 1.5 s (one `stat`), and tells as soon as
+  the file has stayed the same for two looks (a program writing it in
+  several steps, a `git checkout`, has finished). **File › Changed on
+  disk** then offers **Reload** (the cursor stays where it was; the
+  changes of the document, if any, are first saved in the folder
+  `system/recovered` of the TeXmacs home, and the message says where),
+  **Keep mine** (the notice goes until the file changes again; Save
+  still asks before overwriting it) and **Compare** (the differences
+  marked in the document and reviewed, as Version › Compare does). A
+  file removed or renamed on disk is said too ("removed from disk: Save
+  writes it again"). With **Preferences › Other › Reload documents
+  changed on disk** (off by default), a document without changes is
+  reloaded at once. Nothing is
+  asked in a dialog, and nothing runs in a TeXmacs without a window.
+
 - **Drops of HTML and of long texts on a picture**
   ([#927](https://github.com/mgubi/texmacs/issues/927),
   [#926](https://github.com/mgubi/texmacs/issues/926)): a selection

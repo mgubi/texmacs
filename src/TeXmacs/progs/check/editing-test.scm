@@ -2145,6 +2145,123 @@
           (when (< (- (texmacs-time) t0) 200) (wait t0)))
         (loop)))))
 
+;; The watch of the file of the current buffer (#818): a change is told
+;; when the file has been the same for two looks, once; "Keep mine" forgets
+;; it until the file changes again; a reload keeps the cursor and first saves
+;; the changes of the buffer in the recovered folder; with the preference,
+;; a buffer without changes is reloaded by the watch; a removed file is said,
+;; and Save writes it again. (The watch is a timer of the event loop: here
+;; its look, disk-watch-tick, is called by hand.)
+(define (recovered-files)
+  (with dir (url->url "$TEXMACS_HOME_PATH/system/recovered")
+    (if (url-exists? dir)
+        (map url->string (url-read-directory dir "*.tm"))
+        '())))
+
+(define (test-disk-watch)
+  (check-group "the watch of a file changed on disk")
+  (with-buffer-body '(document "one" "two three")
+    (lambda ()
+      (let ((f (tmp-file* "watch.tm")))
+        (edit (save-buffer-as f :overwrite))
+        (disk-check-forget)
+        ;; nothing changed: nothing to say, the menu is not there
+        (check-false (disk-watch-tick))
+        (check-false (disk-watch-tick))
+        (check-false (buffer-disk-change f))
+        (check-false (current-buffer-disk-change))
+        ;; a change: told at the second look, once
+        (rewrite-later f '(document "one" "two three four"))
+        (check= (buffer-disk-change f) 'changed)
+        (check-false (disk-watch-tick))
+        (check= (disk-watch-tick) 'told)
+        (check-false (disk-watch-tick))
+        (with s (disk-change-footer-text)
+          (check-true (and (string? s) (string-contains? s "changed on disk"))))
+        ;; Keep mine: no notice, the watch forgets what it told
+        (disk-change-keep f)
+        (check-false (buffer-disk-change f))
+        (check-false (disk-change-footer-text))
+        (check= (disk-watch-tick) 'cleared)
+        (check-false (disk-watch-tick))
+        ;; (the save still asks, as before)
+        (check-true (buffer-changed-on-disk? f))
+        ;; until the file changes again
+        (rewrite-later* f '(document "one" "two three four five"))
+        (check= (buffer-disk-change f) 'changed)
+        ;; Reload: the version of the disk, the cursor where it was
+        (go-to-path (at 1 4))
+        (check= (disk-change-reload f) #t)
+        (update-forced)
+        (check= (body) '(document "one" "two three four five"))
+        (check-false (buffer-modified? f))
+        (check-false (buffer-disk-change f))
+        (check= (cursor) '(1 4))
+        ;; Reload with changes in the buffer: they go to the recovered
+        ;; folder first
+        (rewrite-later f '(document "x"))
+        (edit (go-to-path (at 1 4)) (insert "MINE"))
+        (let* ((before (recovered-files))
+               (copy (disk-change-reload f))
+               (after (recovered-files)))
+          (update-forced)
+          (check= (body) '(document "x"))
+          (check-false (buffer-modified? f))
+          ;; the cursor was beyond the new document: as near as it can be
+          (check= (cursor) '(0 1))
+          (check-true (url? copy))
+          (check= (length after) (+ (length before) 1))
+          (when (and (url? copy) (url-exists? copy))
+            (with t (tree-import copy "texmacs")
+              (check-true (string-contains? (object->string (tree->stree t))
+                                            "twoMINE")))
+            (system-remove copy)))
+        ;; the preference: a buffer without changes is reloaded by the watch,
+        ;; one with changes is not
+        (with-global disk-auto-reload? (lambda () #t)
+          (rewrite-later f '(document "auto"))
+          (check-false (disk-watch-tick))
+          (check= (disk-watch-tick) 'reloaded)
+          (update-forced)
+          (check= (body) '(document "auto"))
+          (check-false (buffer-disk-change f))
+          (rewrite-later f '(document "auto again"))
+          (edit (go-end) (insert "!"))
+          (check-false (disk-watch-tick))
+          (check= (disk-watch-tick) 'told)
+          (check= (body) '(document "auto!")))
+        (edit (disk-change-reload f))
+        (let ((l (recovered-files)))
+          ;; (the copy of "auto!")
+          (for (x l)
+            (when (string-contains? x "watch")
+              (system-remove (system->url x)))))
+        ;; a file removed on disk: said, Save writes it again
+        (system-remove f)
+        (check= (buffer-disk-change f) 'removed)
+        (disk-check-forget)
+        (with s (disk-change-footer-text)
+          (check-true (and (string? s) (string-contains? s "removed from disk"))))
+        (check-false (disk-watch-tick))
+        (check= (disk-watch-tick) 'told)
+        (edit (go-end) (insert "?"))
+        (save-buffer f)
+        (check-true (url-exists? f))
+        (check-false (buffer-disk-change f))
+        (check= (disk-watch-tick) 'cleared)
+        ;; a new document with a name that is not a file yet: not removed
+        (check-false (buffer-removed-on-disk? (tmp-file "none.tm")))))))
+
+(define (rewrite-later* f doc)
+  ;; as rewrite-later, but later than the date of the file as well
+  (let ((t0 (url-last-modified f)))
+    (let loop ((k 0))
+      (rewrite-later f doc)
+      (when (and (<= (url-last-modified f) t0) (< k 15))
+        (let wait ((s (texmacs-time)))
+          (when (< (- (texmacs-time) s) 200) (wait s)))
+        (loop (+ k 1))))))
+
 (define (test-disk-change)
   (check-group "a file changed on disk")
   ;; a new document without a name, written by its autosave: no notice
@@ -2830,6 +2947,7 @@
   (test-save)
   (test-save-as-window)
   (test-disk-change)
+  (test-disk-watch)
   (test-open-from-system)
   (test-open-from-system-literal)
   (test-file-chooser-literal)
