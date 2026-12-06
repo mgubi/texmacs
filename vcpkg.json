@@ -1,0 +1,10 @@
+{
+  "name": "texmacs",
+  "version-string": "2.1.5",
+  "description": "The extensible text editor of the GNU project, with its native GUI",
+  "dependencies": [
+    "freetype",
+    "libpng",
+    "zlib"
+  ]
+}
