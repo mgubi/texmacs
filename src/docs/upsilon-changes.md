@@ -22,11 +22,11 @@ have the details, and the problems go to the
   emphasis and lists; the drops of the Qt and Cocoa applications now
   read its HTML as a paste does, except in code, sessions and verbatim,
   which take the plain text so that the lines are kept (as a paste does
-  in code). Only drops which carry HTML change: in the Cocoa application,
-  most word processors of macOS give RTF, which is still dropped as plain
-  text (Qt may offer such an RTF as HTML), and the drops of the Vue interface and of the
-  browser still give only the plain text, which is all that SDL passes
-  on. A text of several lines (or a list) dropped on a picture became a
+  in code). Only drops which carry HTML change: in the Cocoa
+  application, most word processors of macOS give RTF, which is still
+  dropped as plain text (Qt may offer such an RTF as HTML), and the drops
+  of the Vue interface and of the browser still give only the plain
+  text, which is all that SDL passes on. A text of several lines (or a list) dropped on a picture became a
   one-line label holding paragraphs; it is now a long text
   (document-at), with the settings of the long texts.
 
