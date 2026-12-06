@@ -14,6 +14,12 @@ have the details, and the problems go to the
 
 ## 5 December 2026
 
+- **A mouse drag in a script without a window** (Vue,
+  [#939](https://github.com/mgubi/texmacs/issues/939)): under
+  `-headless`, a drag of the mouse (as in the `editing` suite) never
+  selected anything, because the check for a pending drag read an
+  event which SDL, not set up there, had not given. It now reads only
+  an event which was really there.
 - **Files with a star or a colon in the file chooser of TeXmacs**
   ([#922](https://github.com/mgubi/texmacs/issues/922)): the chooser
   which TeXmacs makes when the system has no dialog (Vue on Linux without
