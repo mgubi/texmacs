@@ -1993,6 +1993,51 @@
   ;; a full file name stays one string, as dropped-documents reads it
   (check= (drop (string-append "/tmp/caf" (u8 #xE9) ".tm")) "/tmp/caf\xe9.tm"))
 
+;; An HTML dropped on a document, from a web page or a word processor
+;; (#927): the interfaces give it to dropped-html, which reads it as a
+;; pasted HTML. The drops read only the plain text, without the links,
+;; emphasis or lists which a paste of the same selection keeps.
+(define (test-dropped-html)
+  (define (drop s . text) (st (dropped-html s (if (pair? text) (car text) ""))))
+  (define (paste s)
+    ;; get_selection (html-snippet to texmacs-snippet) and selection_paste
+    (with t (st (convert (convert s "html-snippet" "texmacs-snippet")
+                         "texmacs-snippet" "texmacs-tree"))
+      (if (and (tm-func? t 'document 1) (!= (cadr t) "")) (cadr t) t)))
+  (check-group "dropped html")
+  (check= (drop "<b>bold</b> and <a href=\"http://x.org\">link</a>"
+                "bold and link")
+          '(concat (with "font-series" "bold" "bold") " and "
+                   (hlink "link" "http://x.org")))
+  (check= (drop "<p>one</p><p>two</p>" "one\ntwo") '(document "one" "two"))
+  (check= (drop "<ul><li>a</li><li>b</li></ul>")
+          '(itemize (document (concat (item) "a") (concat (item) "b"))))
+  (check= (drop (string-append "<em>caf" (u8 #xE9) "</em>")) '(em "caf\xe9"))
+  ;; the same tree as the paste of the same HTML
+  (for (s (list "<b>bold</b> and <a href=\"http://x.org\">link</a>"
+                "<p>one</p><p><i>two</i></p>"
+                "<html><body><!--StartFragment--><i>x</i><!--EndFragment--></body></html>"))
+    (check= (drop s) (paste s)))
+  ;; the black color which the HTML of the clipboard gives is dropped, as
+  ;; default_with_simplify does for a paste
+  (check= (drop "<span style=\"color:black\">plain</span>") "plain")
+  ;; the header of the HTML of the Windows clipboard, and the zeros at the
+  ;; end, are removed as in a paste
+  (let* ((html "<html><body><i>w</i></body></html>")
+         (head (lambda (b e)
+                 (string-append "Version:0.9\r\nStartHTML:" b
+                                "\r\nEndHTML:" e "\r\nStartFragment:0000000000"
+                                "\r\nEndFragment:0000000000\r\n")))
+         (n (string-length (head "0000000000" "0000000000")))
+         (pad (lambda (k) (with s (number->string k)
+                            (string-append (make-string (- 10 (string-length s)) #\0) s))))
+         (cf (string-append (head (pad n) (pad (- (+ n (string-length html)) 1)))
+                            html (string (integer->char 0)))))
+    (check= (drop cf) '(with "font-shape" "italic" "w")))
+  ;; an HTML which gives nothing: the plain text, read by dropped-text
+  (check= (drop "<span></span>" "a\nb") '(document "a" "b"))
+  (check= (drop "" "a") "a"))
+
 (define (test-other-encodings)
   (check-group "other encodings")
   (check= (utf8->html (string-append (u8 #xE9) "<&>" (u8 #x3B1 #x20AC #x221E)))
@@ -4325,6 +4370,7 @@
                   test-mathml-round-trip test-xml-parser test-xml-names
                   test-tmml-special test-cork-table test-extra-symbols test-cork-symbols
                   test-cork-bytes test-cork-unicode test-cork-text test-dropped-text
+                  test-dropped-html
                   test-other-encodings
                   test-images test-image-formats test-code-formats
                   test-format-registry test-vernac test-json test-ai-answers

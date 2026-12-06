@@ -273,16 +273,35 @@
   ;(display* "Graphics] Choose\n")
   (edit_tab-key (car (graphics-mode)) inc))
 
+(define (graphics-drop-long? obj)
+  ;; several paragraphs (a text of several lines, a list...) are a long
+  ;; text, a document-at, not a text-at, which holds one line (#926)
+  (and (not (and (func? obj 'document 1) (string? (cadr obj))))
+       (not (and (func? obj 'document 1) (func? (cadr obj) 'concat)))
+       (tree-multi-paragraph? (tm->tree obj))))
+
 (tm-define (graphics-drop-object x y)
   (:state graphics-state)
   (sketch-reset)
-  (and-with gp (graphics-graphics-path)
+  (and-with gp (and the-graphics-drop-object (graphics-graphics-path))
     (let* ((gt (path->tree gp))
            (n (- (tree-arity gt) 1))
+           (dropped the-graphics-drop-object)
+           (long? (graphics-drop-long? dropped))
            (ha (graphics-get-property "gr-text-at-halign"))
-           (va (graphics-get-property "gr-text-at-valign"))
-           (obj `(text-at ,the-graphics-drop-object (point ,x ,y)))
-           (rich `(with "text-at-halign" ,ha "text-at-valign" ,va ,obj)))
+           (va (if long?
+                   (graphics-get-property "gr-doc-at-valign")
+                   (graphics-get-property "gr-text-at-valign")))
+           (obj (cond (long?
+                       `(document-at ,(if (func? dropped 'document) dropped
+                                          `(document ,dropped))
+                                     (point ,x ,y)))
+                      ((func? dropped 'document 1)
+                       `(text-at ,(cadr dropped) (point ,x ,y)))
+                      (else `(text-at ,dropped (point ,x ,y)))))
+           (vars (list "text-at-halign" ha
+                       (if long? "doc-at-valign" "text-at-valign") va))
+           (rich `(with ,@vars ,obj)))
       (tree-insert gt n (list rich))
       (tree-go-to gt n 0 :end)
-      (graphics-set-mode '(edit text-at)))))
+      (graphics-set-mode (if long? '(edit document-at) '(edit text-at))))))

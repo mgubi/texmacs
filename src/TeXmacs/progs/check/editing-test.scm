@@ -2744,7 +2744,16 @@
     (lambda ()
       (edit (go-to (at 0 1)))
       (edit (mouse-drop-event 0 0 (dropped-text "/no/such/file.tm")))
-      (check= (body) '(document "x/no/such/file.tmy")))))
+      (check= (body) '(document "x/no/such/file.tmy"))))
+  ;; an HTML keeps its links and emphasis (#927)
+  (with-buffer-body '(document "xy")
+    (lambda ()
+      (edit (go-to (at 0 1)))
+      (edit (mouse-drop-event 0 0 (dropped-html
+                                   "<em>a</em> <a href=\"http://x.org\">b</a>"
+                                   "a b")))
+      (check= (body) '(document (concat "x" (em "a") " "
+                                        (hlink "b" "http://x.org") "y"))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
