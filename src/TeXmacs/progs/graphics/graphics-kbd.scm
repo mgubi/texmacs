@@ -183,7 +183,9 @@
 
 (tm-define (mouse-drop-event x y obj)
   (:mode in-active-graphics?)
-  (set! the-graphics-drop-object (tm->stree obj)))
+  ;; (a drop which gives nothing places no object)
+  (with t (tm->stree (dropped-object obj))
+    (set! the-graphics-drop-object (and (!= t "") t))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Gestures in graphics mode

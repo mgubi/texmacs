@@ -2521,7 +2521,49 @@
     (lambda ()
       (edit (go-to (at 0 1)))
       (edit (mouse-drop-event 0 0 (dropped-text "/no/such/file.tm")))
-      (check= (body) '(document "x/no/such/file.tmy")))))
+      (check= (body) '(document "x/no/such/file.tmy"))))
+  ;; an HTML keeps its links and emphasis (#927)
+  (with-buffer-body '(document "xy")
+    (lambda ()
+      (edit (go-to (at 0 1)))
+      (edit (mouse-drop-event 0 0 (dropped-html
+                                   "<em>a</em> <a href=\"http://x.org\">b</a>"
+                                   "a b")))
+      (check= (body) '(document (concat "x" (em "a") " "
+                                        (hlink "b" "http://x.org") "y")))))
+  ;; the interfaces give a drop with HTML as (dropped-html html text):
+  ;; its HTML in a text, its plain text in code, as a paste does (#927)
+  (with drop '(dropped-html "<span>def f():\n    return 1</span>"
+                            "def f():\n    return 1")
+    (with-buffer-body '(document "xy")
+      (lambda ()
+        (edit (go-to (at 0 1)))
+        (edit (mouse-drop-event 0 0 (stree->tree drop)))
+        (check= (body) '(document "xdef f(): return 1y"))))
+    (with-buffer-body '(document (cpp-code (document "xy")))
+      (lambda ()
+        (edit (go-to (at 0 0 0 1)))
+        (update-forced)
+        (edit (mouse-drop-event 0 0 (stree->tree drop)))
+        (check= (body) '(document (cpp-code (document "xdef f():"
+                                                      "    return 1y")))))))
+  ;; a drop with HTML only: in code, the text of its HTML
+  (with-buffer-body '(document (cpp-code (document "xy")))
+    (lambda ()
+      (edit (go-to (at 0 0 0 1)))
+      (update-forced)
+      (edit (mouse-drop-event 0 0 (stree->tree
+                                   '(dropped-html "<b>q</b>z" ""))))
+      (check= (body) '(document (cpp-code (document "xqzy"))))))
+  ;; a drop which gives nothing is not an editing step
+  (with-buffer-body '(document "xy")
+    (lambda ()
+      (edit (go-to (at 0 1)))
+      (with m (buffer-modified? (current-buffer))
+        (edit (mouse-drop-event 0 0 (stree->tree
+                                     '(dropped-html "<p></p>" ""))))
+        (check= (body) '(document "xy"))
+        (check= (buffer-modified? (current-buffer)) m)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite

@@ -273,16 +273,36 @@
   ;(display* "Graphics] Choose\n")
   (edit_tab-key (car (graphics-mode)) inc))
 
+(define (graphics-drop-long? obj)
+  ;; several paragraphs (a text of several lines, a list...) are a long
+  ;; text, a document-at, not a text-at, which holds one line (#926); a
+  ;; document of one paragraph is that paragraph
+  (if (func? obj 'document 1)
+      (tree-multi-paragraph? (tm->tree (cadr obj)))
+      (tree-multi-paragraph? (tm->tree obj))))
+
 (tm-define (graphics-drop-object x y)
   (:state graphics-state)
   (sketch-reset)
-  (and-with gp (graphics-graphics-path)
+  (and-with gp (and the-graphics-drop-object (graphics-graphics-path))
     (let* ((gt (path->tree gp))
            (n (- (tree-arity gt) 1))
-           (ha (graphics-get-property "gr-text-at-halign"))
-           (va (graphics-get-property "gr-text-at-valign"))
-           (obj `(text-at ,the-graphics-drop-object (point ,x ,y)))
-           (rich `(with "text-at-halign" ,ha "text-at-valign" ,va ,obj)))
+           (dropped the-graphics-drop-object)
+           (long? (graphics-drop-long? dropped))
+           (rich
+            (if long?
+                ;; with the settings of a long text, as one made by a
+                ;; click (object_create, graphics-single.scm)
+                (graphics-enrich
+                 `(document-at ,(if (func? dropped 'document) dropped
+                                    `(document ,dropped))
+                               (point ,x ,y)))
+                (let* ((ha (graphics-get-property "gr-text-at-halign"))
+                       (va (graphics-get-property "gr-text-at-valign"))
+                       (txt (if (func? dropped 'document 1)
+                                (cadr dropped) dropped)))
+                  `(with "text-at-halign" ,ha "text-at-valign" ,va
+                         (text-at ,txt (point ,x ,y)))))))
       (tree-insert gt n (list rich))
       (tree-go-to gt n 0 :end)
-      (graphics-set-mode '(edit text-at)))))
+      (graphics-set-mode (if long? '(edit document-at) '(edit text-at))))))
