@@ -92,7 +92,11 @@ qt_chooser_widget_rep::send (slot s, blackbox val) {
     case SLOT_DIRECTORY:
       check_type<string>(val, s);
       directory = open_box<string> (val);
-      directory = as_string (url_pwd () * url_system (directory));
+      // (the folder of a buffer, made by TeXmacs: a folder a:b is not a
+      // list of paths, a*b not a pattern, #905; "." is the current one)
+      directory = as_string (url_pwd () * (starts (directory, "/")?
+                                           url_system_literal (directory):
+                                           url_system (directory)));
       break;
       
     default:
