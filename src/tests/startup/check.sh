@@ -104,6 +104,23 @@ check "a command after a file has it as the current buffer" \
       -headless startup-a.tm \
       -x '(display* "CHECK current " (url->string (url-tail (current-buffer))) "\n")'
 
+# The style of a file from the command line (#868): in a shell, -x "...'("a"
+# "b"))" loses its inner quotes, and set-style-list gets symbols, which made
+# (tuple a b) and an error of tm->tree; the style is set and saved.
+cp "$out/startup-a.tm" "$out/startup-style.tm"
+check "a style set by -x after a file (names given as symbols)" \
+      "style article number-europe" \
+      -headless startup-style.tm \
+      -x "(begin (set-style-list '(article number-europe)) (save-buffer))" \
+      -x '(display* "CHECK style " (string-recompose (get-style-list) " ") "\n")'
+total=$((total + 1))
+if ! grep -q '<style|<tuple|article|number-europe>>' "$out/startup-style.tm"
+then
+  echo "  FAILED the style saved in startup-style.tm"
+  failed=$((failed + 1))
+  status=1
+fi
+
 # A file named with a colon or a star is the file of that name, not a list
 # of paths (startup-c, then d.tm) nor a pattern (which startup-e-f.tm
 # matches as well) (#905); Windows forbids these names.

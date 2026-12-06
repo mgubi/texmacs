@@ -86,8 +86,19 @@
               (normalize-style-list** (normalize-style-list* (cdr l))
                                       (list (car l)))))))
 
+(define (style-name x)
+  ;; the names of styles are strings; a symbol is taken for its name, as
+  ;; in texmacs -x "(set-style-list '("article"))", where the shell eats
+  ;; the inner quotes and the command has '(article) (#868)
+  (cond ((string? x) x)
+        ((symbol? x) (symbol->string x))
+        (else (texmacs-error "set-style-list"
+                             "~S is not the name of a style" x))))
+
 (tm-define (set-style-list l)
-  (set! l (normalize-style-list l))
+  (when (not (list? l))
+    (texmacs-error "set-style-list" "~S is not a list of styles" l))
+  (set! l (normalize-style-list (map style-name l)))
   (when (!= l (get-style-list))
     (set-style-tree (tm->tree `(tuple ,@l)))))
 
