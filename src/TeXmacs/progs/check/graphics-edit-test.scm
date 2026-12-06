@@ -1322,7 +1322,14 @@
       (check= (cadr (gr))
               '(document-at (document (itemize (document (concat (item) "a")
                                                          (concat (item) "b"))))
-                            (point "0" "0"))))))
+                            (point "0" "0")))))
+  ;; a drop which gives nothing places no object
+  (with-graphics '("gr-mode" (tuple "edit" "point")) '()
+    (lambda ()
+      (with n (length (gr))
+        (drop (stree->tree '(dropped-html "<p></p>" "")) "0" "0")
+        (restore)
+        (check= (length (gr)) n)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Main

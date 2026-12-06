@@ -2533,7 +2533,16 @@
       (update-forced)
       (edit (mouse-drop-event 0 0 (stree->tree
                                    '(dropped-html "<b>q</b>z" ""))))
-      (check= (body) '(document (cpp-code (document "xqzy")))))))
+      (check= (body) '(document (cpp-code (document "xqzy"))))))
+  ;; a drop which gives nothing is not an editing step
+  (with-buffer-body '(document "xy")
+    (lambda ()
+      (edit (go-to (at 0 1)))
+      (with m (buffer-modified? (current-buffer))
+        (edit (mouse-drop-event 0 0 (stree->tree
+                                     '(dropped-html "<p></p>" ""))))
+        (check= (body) '(document "xy"))
+        (check= (buffer-modified? (current-buffer)) m)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite

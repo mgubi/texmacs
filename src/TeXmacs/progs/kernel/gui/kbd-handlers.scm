@@ -35,7 +35,9 @@
 
 (tm-define (mouse-drop-event x y obj)
   ;;(display* "mouse-drop-event " x ", " y ", " (tm->stree obj) "\n")
-  (insert (dropped-object obj)))
+  ;; (a drop which gives nothing is not an editing step)
+  (with t (dropped-object obj)
+    (when (!= (tm->stree t) "") (insert t))))
 
 (tm-define (dropped-text s)
   (:synopsis "The tree of the plain text @s (UTF-8) dropped on a document")
@@ -123,7 +125,8 @@
 (define (dropped-plain-text html text)
   ;; the plain text of a drop, else the text of its HTML (UTF-8)
   (if (!= text "") text
-      (convert (dropped-html html "") "texmacs-tree" "verbatim-snippet")))
+      (convert (dropped-html html "") "texmacs-tree" "verbatim-snippet"
+               (cons "texmacs->verbatim:encoding" "utf-8"))))
 
 (tm-define (dropped-object obj)
   (:synopsis "The tree which the payload @obj of a drop inserts")
