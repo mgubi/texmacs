@@ -2433,6 +2433,27 @@
         (buffer-close b)))
     (check-restore-buffer old)))
 
+;; set-style-list takes the names of styles as strings; from a shell, as
+;; in texmacs -x "(set-style-list '("article"))", the inner quotes are eaten
+;; and the list has symbols, which made (tuple article) and an error of
+;; tm->tree (#868): a symbol is taken for its name, and something else is
+;; an error of set-style-list.
+(define (test-style-list-names)
+  (check-group "names of styles in set-style-list")
+  (with-buffer-body '(document "one")
+    (lambda ()
+      (set-style-list '(article number-europe))
+      (check= (get-style-list) '("article" "number-europe"))
+      (check= (tree->stree (get-style-tree))
+              '(tuple "article" "number-europe"))
+      (set-style-list (list "book" 'number-us))
+      (check= (get-style-list) '("book" "number-us"))
+      (check-error (set-style-list '(12)) 'texmacs-error)
+      (check-error (set-style-list "article") 'texmacs-error)
+      (check= (get-style-list) '("book" "number-us"))
+      (set-style-list '())
+      (check= (get-style-list) '()))))
+
 (define (test-export)
   (check-group "export")
   (with-buffer-body saved-doc
@@ -2546,6 +2567,7 @@
   (test-open-from-system-literal)
   (test-views-init)
   (test-views-style)
+  (test-style-list-names)
   (test-export)
   (test-copy-as-text)
   (test-drop-text)
