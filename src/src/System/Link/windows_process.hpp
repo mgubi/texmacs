@@ -1,6 +1,6 @@
 /******************************************************************************
 * MODULE     : windows_process.hpp
-* DESCRIPTION: child processes with pipes on Windows, for cmdline_link
+* DESCRIPTION: child processes with pipes on Windows (links, async commands)
 * COPYRIGHT  : (C) 2026  Massimiliano Gubinelli
 *******************************************************************************
 * This software falls under the GNU general public license version 3 or later.
@@ -12,8 +12,8 @@
 #define WINDOWS_PROCESS_H
 
 // NOTE: no TeXmacs types and no <windows.h> here: the module is used by
-// cmdline_link.cpp (where <windows.h> would clash with the names of
-// TeXmacs) and can be tested on its own. Strings are in UTF-8.
+// cmdline_link.cpp and sys_utils.cpp (where <windows.h> would clash with
+// the names of TeXmacs) and can be tested on its own. Strings are in UTF-8.
 
 #include <string>
 

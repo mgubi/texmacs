@@ -294,11 +294,16 @@ tm_poll (struct tm_pollfd* fds, int nfds, int timeout_ms) {
 #include <string.h>
 #include "scheme.hpp"
 
-// (popen on Windows, and where processes are not made with posix_spawn)
-#if defined (OS_MINGW) || defined (OS_WIN) || defined (OS_ANDROID) || \
-    defined (__EMSCRIPTEN__)
+// (Windows with MinGW: windows_process, with the errors in a pipe and a
+// kill of the command and all it started; popen where processes are not
+// made with posix_spawn, nor with windows_process)
+#if defined (OS_MINGW)
+#define ASYNC_WINDOWS
+#include "windows_process.hpp"
+#include <unistd.h>
+#elif defined (OS_WIN) || defined (OS_ANDROID) || defined (__EMSCRIPTEN__)
 #define ASYNC_POPEN
-#if defined (OS_MINGW) || defined (OS_WIN)
+#if defined (OS_WIN)
 #include <io.h>
 #else
 #include <unistd.h>
@@ -338,8 +343,10 @@ struct async_handle {
   bool         done;      // the thread is done: the result can be taken
   int          exit_code; // of the command (see async_exit_code)
   async_buffer out;       // its standard output
-  async_buffer err;       // its standard error (Unix)
-#ifdef ASYNC_POPEN
+  async_buffer err;       // its standard error (not with popen)
+#if defined (ASYNC_WINDOWS)
+  windows_process* proc;  // the command, until the thread is done with it
+#elif defined (ASYNC_POPEN)
   FILE*        fp;
 #else
   pid_t        pid;       // the process (and its group), -1 once waited for
@@ -394,7 +401,59 @@ async_finish (async_handle* handle, int code) {
   pthread_mutex_unlock (&handle->lock);
 }
 
-#ifdef ASYNC_POPEN
+#if defined (ASYNC_WINDOWS)
+
+void*
+async_read_output (void* arg) {
+  // reads the output and the errors until their ends (windows_process
+  // reads its pipes in threads of its own), then waits for the process
+  async_handle* handle= (async_handle*) arg;
+  windows_process* proc= handle->proc;
+  while (true) {
+    (void) proc->wait (-1);
+    std::string o, e;
+    bool end= proc->take (o, e);
+    if (o.size () > 0) async_append (handle, false, o.data (), (int) o.size ());
+    if (e.size () > 0) async_append (handle, true, e.data (), (int) e.size ());
+    if (end) break;
+  }
+  // (a process may still run a little after the end of its output)
+  while (proc->running ()) usleep (10000);
+  // the main loop no longer kills it, then it is freed (with the job of
+  // what it started)
+  pthread_mutex_lock (&handle->lock);
+  int code= proc->exit_code ();
+  handle->proc= NULL;
+  pthread_mutex_unlock (&handle->lock);
+  proc->terminate (0);
+  delete proc;
+  async_finish (handle, code);
+  return NULL;
+}
+
+static bool
+async_launch (string cmd, async_handle* handle) {
+  // runs cmd in the command interpreter (cmd.exe /c), as popen did, with
+  // the errors in a pipe of their own; true if it was not launched
+  windows_process* proc= new windows_process ();
+  c_string cmd_ (cmd);
+  if (!proc->start (std::string ((char*) cmd_), true, true)) {
+    delete proc;
+    return true;
+  }
+  proc->close_input ();
+  handle->proc= proc;
+  return false;
+}
+
+static void
+async_stop (async_handle* handle) {
+  // (called with the lock: the thread has not yet freed the process)
+  // the command and all it started, as by Ctrl+C
+  if (handle->proc != NULL) handle->proc->kill (0xC000013A);
+}
+
+#elif defined (ASYNC_POPEN)
 
 void*
 async_read_output (void* arg) {
@@ -413,7 +472,7 @@ async_read_output (void* arg) {
   }
   int ret= pclose (handle->fp);
   handle->fp= NULL;
-#if defined (OS_MINGW) || defined (OS_WIN)
+#if defined (OS_WIN)
   int code= ret;   // (the exit code of the command)
 #else
   int code= -1;
@@ -427,7 +486,7 @@ async_read_output (void* arg) {
 static bool
 async_launch (string c, async_handle* handle) {
   string cmd = c;
-#if !defined (OS_MINGW) && !defined (OS_WIN)
+#if !defined (OS_WIN)
   cmd = cmd * " 2> /dev/null";
 #endif
   c_string cmd_ (cmd);

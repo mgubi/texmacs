@@ -1,6 +1,6 @@
 /******************************************************************************
 * MODULE     : windows_process.cpp
-* DESCRIPTION: child processes with pipes on Windows, for cmdline_link
+* DESCRIPTION: child processes with pipes on Windows (links, async commands)
 * COPYRIGHT  : (C) 2026  Massimiliano Gubinelli
 *******************************************************************************
 * This software falls under the GNU general public license version 3 or later.
@@ -29,8 +29,9 @@
 
 #include "config.h"
 
-// (the Qt builds use QProcess: Plugins/Qt/qt_cmdline_link.cpp)
-#if defined (OS_MINGW) && !defined (QTTEXMACS)
+// (the links of the Qt builds use QProcess, Plugins/Qt/qt_cmdline_link.cpp;
+// the asynchronous commands of all builds use this, sys_utils.cpp)
+#if defined (OS_MINGW)
 
 #include "windows_process.hpp"
 #include <windows.h>
@@ -439,4 +440,4 @@ windows_process::terminate (int grace) {
   close_handle (rep->job);
 }
 
-#endif // defined (OS_MINGW) && !defined (QTTEXMACS)
+#endif // defined (OS_MINGW)
