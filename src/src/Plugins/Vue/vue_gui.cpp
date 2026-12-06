@@ -8268,10 +8268,14 @@ bool check_event (int type) {
     return status;
   case DRAG_EVENT:
     {
+      // SDL_PeepEvents returns the number of events, or -1 on failure (as
+      // under -headless, where SDL is not set up): only an event which was
+      // really peeked may be read (a nonzero test read an uninitialised
+      // event, a drag then never reached mouse_drag, #939)
       status= false;
       SDL_Event event;
       if (SDL_PeepEvents (&event, 1, SDL_PEEKEVENT,
-                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION)) {
+                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION) > 0) {
         if (event.motion.state) {
           status= true;
         }
@@ -8283,7 +8287,7 @@ bool check_event (int type) {
     if (!status) {
       SDL_Event event;
       if (SDL_PeepEvents (&event, 1, SDL_PEEKEVENT,
-                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION)) {
+                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION) > 0) {
         status=  (event.motion.state != 0);
       }
     }
@@ -8475,7 +8479,9 @@ file_dialog_callback (void* userdata, const char* const* filelist,
 
 // The answer of the file chooser of TeXmacs (progs/utils/misc/file-
 // chooser.scm), given to the chooser widget as that of a dialog of SDL:
-// the system path chosen, or anything else when it was cancelled
+// the system path chosen, or anything else when it was cancelled. The
+// path names one file, as that of a dialog of the system: it is taken as
+// it is, not as a pattern or a list of paths (a*b.tm, a:b.tm, #922)
 class vue_chooser_answer_rep: public command_rep {
   widget wid;
 public:
@@ -8486,12 +8492,12 @@ public:
     if (w == NULL) return;
     if (is_string (args)) {
       c_string name (as_string (args));
-      w->callback ((char*) name);
+      w->callback ((char*) name, true);
     }
     else if (is_list (args) && !is_null (args) && is_string (car (args))) {
       // an image with the width, height and position typed: as Widkit's
       // chooser gives it, (list url "w" "h" "x" "y")
-      string r= "(list (system->url " * scm_quote (as_string (car (args))) * ")";
+      string r= "(list (system-literal->url " * scm_quote (as_string (car (args))) * ")";
       for (object l= cdr (args); is_list (l) && !is_null (l); l= cdr (l))
         r << " " << scm_quote (is_string (car (l)) ? as_string (car (l)) : string (""));
       w->file= r * ")";
@@ -8716,7 +8722,8 @@ vue_chooser_widget_rep::perform_dialog (vue_window win) {
       sdl_type == SDL_FILEDIALOG_SAVEFILE && file_type == "texmacs")
     proposed= "untitled.tm";
   if (N(proposed) > 0 && sdl_type == SDL_FILEDIALOG_SAVEFILE)
-    location= as_string (url_system (directory) * url_system (proposed));
+    location= as_string (url_system_literal (directory) *
+                         url_system_literal (proposed)); // (#922)
   // A dialog given a folder starts inside it: SDL (zenity's --filename, the
   // current_folder and current_name of the desktop portal) cuts the location
   // at its last slash, so that /home/user opened /home with "user"
