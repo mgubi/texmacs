@@ -14,6 +14,15 @@ have the details, and the problems go to the
 
 ## 6 December 2026
 
+- **Windows: files named with `;`, `~` or `$`** (desktop application,
+  Windows, [#1030](https://github.com/mgubi/texmacs/issues/1030)): a
+  file given by the system (opened from the Explorer or the command line,
+  chosen in a dialog, dropped) was split at a `;`, the separator of
+  lists of paths on Windows, and a folder named `~` or `$Recycle.Bin`
+  was taken for the home or a variable: `a;b.tm` did not open and a
+  dropped `a;b.png` had no size. Such names are now taken as they are,
+  with their drive (`C:\`) or their server (`\\server\share`), as the
+  other systems do since #905.
 - **Drops of HTML and of long texts on a picture**
   ([#927](https://github.com/mgubi/texmacs/issues/927),
   [#926](https://github.com/mgubi/texmacs/issues/926)): a selection

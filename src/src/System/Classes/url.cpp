@@ -341,18 +341,35 @@ url_system (string dir, string name) {
 
 url
 url_system_literal (string name) {
-  // The path of a file given by the system (the Finder, the Dock, the
-  // command line, the dialogs of files): it names one file, which may have
-  // any name. Unlike url_system, a '*' is not a wildcard (a*b.tm), a ':'
-  // does not separate a list of paths (a:b.tm is shown as a/b.tm by the
-  // Finder), and '~' and '$x' are not expanded (#905). On Windows, whose
-  // file names have none of these characters, it is url_system.
-#ifdef WINPATHS
-  return url_system (name);
-#else
+  // The path of a file given by the system (the Finder, the Explorer, the
+  // Dock, the command line, the dialogs of files): it names one file, which
+  // may have any name. Unlike url_system, a '*' is not a wildcard (a*b.tm),
+  // a ':' (';' on Windows) does not separate a list of paths (a:b.tm is
+  // shown as a/b.tm by the Finder, a;b.png is a name on Windows), and '~'
+  // and '$x' are not expanded (#905, #1030).
   if (name == "") return url_system (name);
   url u= url_here ();
   int i= 0, n= N(name);
+#ifdef WINPATHS
+  // The separators are '\\' and '/'. A path C:\... (or C:) starts with its
+  // drive, and \\server\share\... (or //server/share/...) with its server,
+  // both rooted in "default", as url_system does (it makes //server rooted
+  // in "blank", which is "default" once concretized); every other component
+  // is a plain name. As in url_system, a path \x without drive is relative.
+  bool unc= n >= 2 && (name[0] == '\\' || name[0] == '/') &&
+                      (name[1] == '\\' || name[1] == '/');
+  bool drive= n >= 2 && is_alpha (name[0]) && name[1] == ':' &&
+              (n == 2 || name[2] == '\\' || name[2] == '/');
+  if (drive) { u= as_url (tree (name (0, 1))); i= 2; }
+  while (i < n) {
+    int start= i;
+    while (i < n && name[i] != '\\' && name[i] != '/') i++;
+    if (i > start) u= u * as_url (tree (name (start, i)));
+    i++;
+  }
+  if (drive || unc) return url_root ("default") * u;
+  return u;
+#else
   while (i < n) {
     int start= i;
     while (i < n && name[i] != '/') i++;
