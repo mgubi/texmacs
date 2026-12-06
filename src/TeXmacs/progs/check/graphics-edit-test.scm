@@ -46,7 +46,8 @@
         (graphics graphics-object)
         (graphics graphics-single)
         (graphics graphics-group)
-        (graphics graphics-edit)))
+        (graphics graphics-edit)
+        (graphics graphics-kbd)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helpers
@@ -1260,6 +1261,56 @@
       (check= (tree->stree (graphics-cut)) "")
       (sketch-reset))))
 
+;; A text dropped on a picture: mouse-drop-event keeps it, and the next
+;; click places it (graphics-drop-object, graphics-edit.scm). A text of
+;; several lines (#926) or a list became a text-at holding paragraphs.
+(define (test-drop)
+  (define (drop obj x y)
+    (mouse-drop-event 0 0 obj)
+    (graphics-drop-object x y))
+  (define (restore)
+    ;; the dropped object is kept by graphics-edit.scm
+    ((eval '(lambda () (set! the-graphics-drop-object #f))
+           (resolve-module '(graphics graphics-edit)))))
+  (define (dropped)
+    ;; the object placed by the drop, before the empty child of the graphics
+    (cAr (cadr (gr))))
+  (check-group "drop")
+  (with-graphics '("gr-mode" (tuple "edit" "point")
+                   "gr-text-at-valign" "top") '()
+    (lambda ()
+      (drop (dropped-text "word") "1" "2")
+      (restore)
+      (check= (cadr (gr)) '(with "text-at-halign" "default"
+                                 "text-at-valign" "top"
+                                 (text-at "word" (point "1" "2"))))
+      (check= (graphics-mode) '(edit text-at))))
+  (with-graphics '("gr-mode" (tuple "edit" "point")
+                   "gr-doc-at-valign" "center") '()
+    (lambda ()
+      (drop (dropped-text "a\nb") "1" "2")
+      (restore)
+      (check= (cadr (gr)) '(with "text-at-halign" "default"
+                                 "doc-at-valign" "center"
+                                 (document-at (document "a" "b")
+                                              (point "1" "2"))))
+      (check= (graphics-mode) '(edit document-at))))
+  ;; a document of one paragraph is a text-at of that paragraph
+  (with-graphics '("gr-mode" (tuple "edit" "point")) '()
+    (lambda ()
+      (drop (stree->tree '(document (concat "x" (em "y")))) "0" "0")
+      (restore)
+      (check= (dropped) '(text-at (concat "x" (em "y")) (point "0" "0")))))
+  ;; a list, as dropped-html gives it, is a long text as well
+  (with-graphics '("gr-mode" (tuple "edit" "point")) '()
+    (lambda ()
+      (drop (dropped-html "<ul><li>a</li><li>b</li></ul>" "") "0" "0")
+      (restore)
+      (check= (dropped)
+              '(document-at (document (itemize (document (concat (item) "a")
+                                                         (concat (item) "b"))))
+                            (point "0" "0"))))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Main
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1282,4 +1333,5 @@
   (run-group test-transform)
   (run-group test-edit-props)
   (run-group test-clipboard)
+  (run-group test-drop)
   (check-end))

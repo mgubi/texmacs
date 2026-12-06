@@ -897,6 +897,7 @@ QTMWidget::dragEnterEvent (QDragEnterEvent *event)
   const QMimeData *md = event->mimeData();
 
   if (md->hasText() ||
+      md->hasHtml() ||
       md->hasUrls() ||
       md->hasImage() ||
       md->hasFormat("application/pdf") ||
@@ -999,6 +1000,15 @@ QTMWidget::dropEvent (QDropEvent *event) {
     tree t (IMAGE, tree (RAW_DATA, string (buf.constData (), buf.size ()), "pdf"),
                    "", "", "", "");
     doc << t;
+  } else if (md->hasHtml ()) {
+    // read as a pasted HTML (#927), with its links, emphasis, lists...:
+    // dropped-html converts it as get_selection and selection_paste do,
+    // and reads the plain text when the HTML gives nothing
+    QByteArray html= md->html ().toUtf8 ();
+    if (md->hasText ()) buf= md->text ().toUtf8 ();
+    doc << as_tree (call ("dropped-html",
+                          string (html.constData (), html.size ()),
+                          string (buf.constData (), buf.size ())));
   } else if (md->hasText ()) {
     // read as a pasted plain text (#918): not the raw UTF-8 bytes, whose
     // newlines and tabs would be the dot accents and macrons of Cork
