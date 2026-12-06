@@ -332,6 +332,7 @@
 (lazy-define (doc tmweb) youtube-select
              tmweb-convert-dir tmweb-update-dir
              tmweb-convert-dir-keep-texmacs tmweb-update-dir-keep-texmacs
+             tmweb-convert-file-list
              tmweb-interactive-build tmweb-interactive-update
              open-website-builder)
 (lazy-define (doc apidoc) apidoc-all-modules apidoc-all-symbols)

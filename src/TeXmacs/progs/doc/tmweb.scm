@@ -125,6 +125,35 @@
   (tmweb-convert-directory tm-dir html-dir #t #t))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Batch conversion of an explicit list of files
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Convert a list of (source . destination) pairs in a single TeXmacs session,
+;; so that the start-up cost is amortized, and keep going when one document
+;; fails.  The number of files that could not be converted is returned.
+;; This is used by the command line tool misc/scripts/build-manual-web.py.
+
+(tm-define (tmweb-convert-file-list pairs)
+  (:synopsis "Convert a list of (source . destination) files to Html")
+  (let* ((failed 0))
+    (for (p pairs)
+      (let* ((src (car p))
+             (dst (cdr p))
+             (backup (current-buffer)))
+        (catch #t
+          (lambda ()
+            (with-aux (string->url src)
+              (export-buffer-main (current-buffer) (string->url dst) "html"
+                                  (list :overwrite))))
+          (lambda (key . args)
+            (set! failed (+ failed 1))
+            (display* "TeXmacs] Failed to convert " src "\n")))
+        ;; Restore the editor state even when the conversion threw an error.
+        (when (!= (current-buffer) backup)
+          (switch-to-buffer backup))))
+    failed))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Interface
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
