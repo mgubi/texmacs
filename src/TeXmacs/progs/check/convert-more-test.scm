@@ -1909,6 +1909,10 @@
     (check= (drop cf) '(with "font-shape" "italic" "w")))
   ;; an HTML which gives nothing: the plain text, read by dropped-text
   (check= (drop "<span></span>" "a\nb") '(document "a" "b"))
+  (check= (drop "<br>" "a\nb") '(document "a" "b"))
+  (check= (drop "<p></p><p> </p>" "a\nb") '(document "a" "b"))
+  ;; a picture is something
+  (check= (car (drop "<img src=\"a.png\">" "a")) 'image)
   (check= (drop "" "a") "a"))
 
 (define (test-other-encodings)

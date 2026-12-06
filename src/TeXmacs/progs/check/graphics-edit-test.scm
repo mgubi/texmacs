@@ -1286,14 +1286,15 @@
                                  (text-at "word" (point "1" "2"))))
       (check= (graphics-mode) '(edit text-at))))
   (with-graphics '("gr-mode" (tuple "edit" "point")
-                   "gr-doc-at-valign" "center") '()
+                   "gr-doc-at-valign" "center"
+                   "gr-doc-at-width" "5cm") '()
     (lambda ()
       (drop (dropped-text "a\nb") "1" "2")
       (restore)
-      (check= (cadr (gr)) '(with "text-at-halign" "default"
-                                 "doc-at-valign" "center"
-                                 (document-at (document "a" "b")
-                                              (point "1" "2"))))
+      ;; with the settings of the long texts
+      (check= (sorted-with (cadr (gr)))
+              '((("doc-at-valign" . "center") ("doc-at-width" . "5cm"))
+                (document-at (document "a" "b") (point "1" "2"))))
       (check= (graphics-mode) '(edit document-at))))
   ;; a document of one paragraph is a text-at of that paragraph
   (with-graphics '("gr-mode" (tuple "edit" "point")) '()
@@ -1301,12 +1302,24 @@
       (drop (stree->tree '(document (concat "x" (em "y")))) "0" "0")
       (restore)
       (check= (dropped) '(text-at (concat "x" (em "y")) (point "0" "0")))))
+  (with-graphics '("gr-mode" (tuple "edit" "point")) '()
+    (lambda ()
+      (drop (stree->tree '(document (em "y"))) "0" "0")
+      (restore)
+      (check= (dropped) '(text-at (em "y") (point "0" "0")))))
+  ;; the payload of an HTML drop is read as HTML on a picture
+  (with-graphics '("gr-mode" (tuple "edit" "point")) '()
+    (lambda ()
+      (drop (stree->tree '(dropped-html "<b>A</b>" "A")) "0" "0")
+      (restore)
+      (check= (dropped) '(text-at (with "font-series" "bold" "A")
+                                  (point "0" "0")))))
   ;; a list, as dropped-html gives it, is a long text as well
   (with-graphics '("gr-mode" (tuple "edit" "point")) '()
     (lambda ()
       (drop (dropped-html "<ul><li>a</li><li>b</li></ul>" "") "0" "0")
       (restore)
-      (check= (dropped)
+      (check= (cadr (gr))
               '(document-at (document (itemize (document (concat (item) "a")
                                                          (concat (item) "b"))))
                             (point "0" "0"))))))
