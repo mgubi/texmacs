@@ -1030,14 +1030,15 @@ QTMWidget::dropEvent (QDropEvent *event) {
                    "", "", "", "");
     doc << t;
   } else if (md->hasHtml ()) {
-    // read as a pasted HTML (#927), with its links, emphasis, lists...:
-    // dropped-html converts it as get_selection and selection_paste do,
-    // and reads the plain text when the HTML gives nothing
+    // read as a pasted HTML (#927), with its links, emphasis, lists...,
+    // or as its plain text in code: the HTML and the text are given to
+    // dropped-object (kbd-handlers.scm), which chooses by the mode where
+    // the drop lands
     QByteArray html= md->html ().toUtf8 ();
     if (md->hasText ()) buf= md->text ().toUtf8 ();
-    doc << as_tree (call ("dropped-html",
-                          string (html.constData (), html.size ()),
-                          string (buf.constData (), buf.size ())));
+    doc << compound ("dropped-html",
+                     string (html.constData (), html.size ()),
+                     string (buf.constData (), buf.size ()));
   } else if (md->hasText ()) {
     // read as a pasted plain text (#918): not the raw UTF-8 bytes, whose
     // newlines and tabs would be the dot accents and macrons of Cork

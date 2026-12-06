@@ -35,7 +35,7 @@
 
 (tm-define (mouse-drop-event x y obj)
   ;;(display* "mouse-drop-event " x ", " y ", " (tm->stree obj) "\n")
-  (insert obj))
+  (insert (dropped-object obj)))
 
 (tm-define (dropped-text s)
   (:synopsis "The tree of the plain text @s (UTF-8) dropped on a document")
@@ -100,9 +100,36 @@
   (let* ((h (convert (dropped-html-source s) "html-snippet" "texmacs-tree"))
          (t (dropped-html-simplify (tree->stree h)))
          (t (if (and (func? t 'document 1) (!= (cadr t) "")) (cadr t) t)))
-    (if (and (in? t '("" (document) (document ""))) (!= text ""))
+    (if (and (dropped-blank? t) (!= text ""))
         (dropped-text text)
         (stree->tree t))))
+
+(define (dropped-blank? t)
+  ;; an HTML which shows nothing: spaces, empty paragraphs, line breaks
+  (cond ((string? t) (forall? char-whitespace? (string->list t)))
+        ((pair? t)
+         (or (in? (car t) '(next-line new-line line-break))
+             (and (in? (car t) '(document concat))
+                  (forall? dropped-blank? (cdr t)))))
+        (else #f)))
+
+(define (dropped-plain-mode?)
+  ;; code, sessions and verbatim take the plain text of a drop, as a paste
+  ;; there imports the text (kbd-paste of prog-edit.scm), not the HTML
+  (or (in-prog?) (in-session?) (in-verbatim?)))
+
+(tm-define (dropped-object obj)
+  (:synopsis "The tree which the payload @obj of a drop inserts")
+  ;; The interfaces give a drop with HTML as (dropped-html html text), the
+  ;; UTF-8 of both: which one is read depends on the mode where it is
+  ;; dropped, which the interface does not know (#927). Other drops are
+  ;; already trees.
+  (with t (tm->stree obj)
+    (if (and (func? t 'dropped-html 2) (string? (cadr t)) (string? (caddr t)))
+        (if (and (dropped-plain-mode?) (!= (caddr t) ""))
+            (dropped-text (caddr t))
+            (dropped-html (cadr t) (caddr t)))
+        obj)))
 
 (tm-define (kbd-insert s)
   (insert s))
