@@ -12,6 +12,20 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 6 December 2026
+
+- **Drops of HTML and of long texts on a picture**
+  ([#927](https://github.com/mgubi/texmacs/issues/927),
+  [#926](https://github.com/mgubi/texmacs/issues/926)): a selection
+  dragged from a web page or a word processor was inserted as its plain
+  text only, while a paste of the same selection keeps its links,
+  emphasis and lists; the drops of the desktop applications (Qt, Cocoa)
+  now read its HTML as a paste does. The drops of the Vue interface and
+  of the browser still give only the plain text, which is all that SDL
+  passes on. A text of several lines (or a list) dropped on a picture
+  became a one-line label holding paragraphs; it is now a long text
+  (document-at).
+
 ## 5 December 2026
 
 - **A mouse drag in a script without a window** (Vue,
