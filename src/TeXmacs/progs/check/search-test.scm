@@ -3397,8 +3397,8 @@
                   " ms, 10 searches of the whole paragraph: " (car whole)
                   " ms\n")
         (check= (cdr start) '((0 1 0 1) (0 1 0 2) (0 0 0)))
-        ;; (about 2 times the whole search, of which most is the cut of the
-        ;; paragraph; about 17 times when they searched all of it)
+        ;; (about 3 times one whole search, of which most is the cut of the
+        ;; paragraph; about 21 times when they searched all of it)
         (check-true (< (* 10 (car start)) (+ 200 (* 6 (car whole)))))))))
 
 (tm-define (search-test-failures)
