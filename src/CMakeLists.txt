@@ -290,12 +290,12 @@ endif ()
 
 # as configure --with-gui: Qt (Qt6, else Qt5), Qt6, Qt5, Qt4; Vue (Clay,
 # SDL3 and MuPDF); SDL (Widkit on SDL3 and MuPDF); X11 (Widkit on X11)
-set (TEXMACS_GUI "Qt" CACHE STRING "TeXmacs Gui (Qt, Qt6, Qt5, Qt4, Vue, SDL, X11)")
-set_property (CACHE TEXMACS_GUI PROPERTY STRINGS Qt Qt6 Qt5 Qt4 Vue SDL X11)
+set (TEXMACS_GUI "Qt" CACHE STRING "TeXmacs Gui (Qt, Qt6, Qt5, Qt4, Vue, SDL, X11, WinUI)")
+set_property (CACHE TEXMACS_GUI PROPERTY STRINGS Qt Qt6 Qt5 Qt4 Vue SDL X11 WinUI)
 option (QTPIPES "use Qt pipes" ON)
 
-if (NOT TEXMACS_GUI MATCHES "^(Qt.*|Vue|SDL|X11)$")
-  message (FATAL_ERROR "Unknown TEXMACS_GUI ${TEXMACS_GUI}: Qt, Qt6, Qt5, Qt4, Vue, SDL or X11")
+if (NOT TEXMACS_GUI MATCHES "^(Qt.*|Vue|SDL|X11|WinUI)$")
+  message (FATAL_ERROR "Unknown TEXMACS_GUI ${TEXMACS_GUI}: Qt, Qt6, Qt5, Qt4, Vue, SDL, X11 or WinUI")
 endif ()
 if (NOT TEXMACS_GUI MATCHES "Qt.*")
   set (QTPIPES OFF)
@@ -347,6 +347,8 @@ elseif (TEXMACS_GUI STREQUAL "Vue" OR TEXMACS_GUI STREQUAL "SDL")
     set (SDLTEXMACS 1)
     set (CONFIG_GUI "SDL")
   endif ()
+elseif (TEXMACS_GUI STREQUAL "WinUI")
+  include (src/Plugins/WinUI/configure.cmake)
 elseif (TEXMACS_GUI STREQUAL "X11")
   find_package (X11 REQUIRED)
   set (X11TEXMACS 1)
@@ -570,9 +572,9 @@ else ()
   set (GS_LIB "share/ghostscript/lib")
 endif ()
 
-# PDF Hummus native renderer (with Qt only, as in configure); MuPDF writes
+# PDF Hummus native renderer for Qt and WinUI; MuPDF writes
 # the PDF when it is there (the two define the same attachment functions)
-if (QTTEXMACS AND NOT USE_MUPDF)
+if ((QTTEXMACS OR WINUI_TEXMACS) AND NOT USE_MUPDF)
   set (PDF_RENDERER 1)
   set (PDFHUMMUS_NO_TIFF 1)
   set (PDFHUMMUS_NO_DCT 1)
@@ -930,7 +932,7 @@ endif ()
 if (USE_ASPELL)
   list (APPEND TeXmacs_Libraries ${ASPELL_LIBRARIES})
 endif ()
-if (USE_ICONV)
+if (USE_ICONV AND NOT WINUI_TEXMACS)
   if (Iconv_LIBRARIES)
     list (APPEND TeXmacs_Libraries ${Iconv_LIBRARIES})
   elseif (ICONV_LIBRARIES)
@@ -975,8 +977,11 @@ if (APPLE)
 endif ()
 if (WIN32)
   list (APPEND TeXmacs_Libraries
-    dbghelp Secur32 shell32 ole32 advapi32 secur32 dwmapi ws2_32 userenv bcrypt ntdll pthread
+    dbghelp Secur32 shell32 ole32 advapi32 secur32 dwmapi ws2_32 userenv bcrypt ntdll
   )
+  if (NOT WINUI_TEXMACS)
+    list (APPEND TeXmacs_Libraries pthread)
+  endif ()
 endif ()
 
 ### --------------------------------------------------------------------
@@ -987,15 +992,23 @@ endif ()
 # (the texmacs script configured in misc/ expects it in libexec/TeXmacs/bin)
 set (tmbin "libexec/TeXmacs")
 
-add_subdirectory (src)
+option (TEXMACS_BUILD_TESTS "Build the C++ unit tests" OFF)
+if (TEXMACS_BUILD_TESTS)
+  enable_testing ()
+endif ()
+if (WINUI_TEXMACS)
+  set (tm_windows_resource_destination ".")
+  add_subdirectory (src/Plugins/WinUI src)
+else ()
+  set (tm_windows_resource_destination "${CMAKE_INSTALL_PREFIX}")
+  add_subdirectory (src)
+endif ()
 add_subdirectory (plugins)
 add_subdirectory (misc)
 add_subdirectory (TeXmacs)
 
 # C++ unit tests (Qt Test based, see tests/README.md); run them with ctest
-option (TEXMACS_BUILD_TESTS "Build the C++ unit tests in tests/" OFF)
-if (TEXMACS_BUILD_TESTS)
-  enable_testing ()
+if (TEXMACS_BUILD_TESTS AND NOT WINUI_TEXMACS)
   add_subdirectory (tests)
 endif ()
 
@@ -1004,7 +1017,7 @@ endif ()
 ### --------------------------------------------------------------------
 
 if (WIN32)
-  install (DIRECTORY plugins DESTINATION ${CMAKE_INSTALL_PREFIX}
+  install (DIRECTORY plugins DESTINATION "${tm_windows_resource_destination}"
     FILE_PERMISSIONS OWNER_READ GROUP_READ WORLD_READ
     PATTERN "bin" EXCLUDE
     PATTERN "CMakeLists.txt" EXCLUDE

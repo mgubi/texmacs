@@ -60,6 +60,9 @@
 
 #include "boot.hpp"
 #include "url.hpp"
+#ifdef WINUI_TEXMACS
+#include "WinUI/winui_paths.hpp"
+#endif
 #include "sys_utils.hpp"
 #include "web_files.hpp"
 #include "file.hpp"
@@ -347,7 +350,9 @@ url_system_literal (string name) {
   // does not separate a list of paths (a:b.tm is shown as a/b.tm by the
   // Finder), and '~' and '$x' are not expanded (#905). On Windows, whose
   // file names have none of these characters, it is url_system.
-#ifdef WINPATHS
+#ifdef WINUI_TEXMACS
+  return winui_system_literal (name);
+#elif defined (WINPATHS)
   return url_system (name);
 #else
   if (name == "") return url_system (name);

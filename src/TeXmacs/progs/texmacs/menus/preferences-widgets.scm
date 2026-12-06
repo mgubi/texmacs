@@ -152,7 +152,9 @@
   ("side" "Side tabs")
   ("mobile" "Mobile list"))
 
-(when (not qt6-or-later-gui?)
+(define winui-interface? (== (gui-version) "winui"))
+
+(when (not (or qt6-or-later-gui? winui-interface?))
   (when (in? (get-preference "gui theme") '("light" "dark" "default"))
     (set-preference "gui theme" "default")))
 
@@ -194,10 +196,9 @@
       (enum (if (ns-gui?)
                 (set-pretty-preference "gui theme" answer)
                 (set-pretty-preference* "gui theme" answer))
-            (if qt6-or-later-gui?
-                '("Default" "Bright" "Dark" "")
-                '("Default" "Bright" "Dark" "Native" "Legacy" "")
-            )
+            (cond (winui-interface? '("Default" "Bright" "Dark"))
+                  (qt6-or-later-gui? '("Default" "Bright" "Dark" ""))
+                  (else '("Default" "Bright" "Dark" "Native" "Legacy" "")))
             (get-pretty-preference "gui theme")
             "18em"))
     (item (text "Icon set:")
@@ -307,6 +308,9 @@
   ("jcuken" "Jcuken")
   ("yawerty" "Yawerty"))
 
+(tm-widget (remote-control-key pref keys)
+  (verb (enum (set-preference pref answer) keys (get-preference pref) "10em")))
+
 (tm-widget (keyboard-preferences-widget)
   ======
   (aligned
@@ -343,36 +347,27 @@
   (hlist
     (aligned
       (item (text "Left:")
-        (enum (set-preference "ir-left" answer) '("pageup" "")
-              (get-preference "ir-left") "8em"))
+        (dynamic (remote-control-key "ir-left" '("pageup" ""))))
       (item (text "Right:")
-        (enum (set-preference "ir-right" answer) '("pagedown" "")
-              (get-preference "ir-right") "8em"))
+        (dynamic (remote-control-key "ir-right" '("pagedown" ""))))
       (item (text "Up:")
-        (enum (set-preference "ir-up" answer) '("home" "")
-              (get-preference "ir-up") "8em"))
+        (dynamic (remote-control-key "ir-up" '("home" ""))))
       (item (text "Down:")
-        (enum (set-preference "ir-down" answer) '("end" "")
-              (get-preference "ir-down") "8em")))
+        (dynamic (remote-control-key "ir-down" '("end" "")))))
     ///
     (aligned
       (item (text "Center:")
-        (enum (set-preference "ir-center" answer) '("return" "S-return" "")
-              (get-preference "ir-center") "8em"))
+        (dynamic (remote-control-key "ir-center" '("return" "S-return" ""))))
       (item (text "Play:")
-        (enum (set-preference "ir-play" answer) '("F5" "")
-              (get-preference "ir-play") "8em"))
+        (dynamic (remote-control-key "ir-play" '("F5" ""))))
       (item (text "Pause:")
-        (enum (set-preference "ir-pause" answer) '("escape" "")
-              (get-preference "ir-pause") "8em"))
+        (dynamic (remote-control-key "ir-pause" '("escape" ""))))
       (item (text "Menu:")
-        (enum (set-preference "ir-menu" answer) '("." "")
-              (get-preference "ir-menu") "8em")))))
+        (dynamic (remote-control-key "ir-menu" '("." "")))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Mathematics preferences widget
-;; FIXME: - "assuming" has no effect in refreshable widgets
-;;        - Too much alignment tweaking      
+;; FIXME: too much alignment tweaking
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (tm-widget (math-keyboard-preferences-widget)
@@ -388,46 +383,52 @@
   (bold (text "Contextual hints"))
   ======
   (refreshable "math-pref-context"
-    (aligned
-      (meti (text "Show full context")
-        (toggle (set-boolean-preference "show full context" answer)
-                (get-boolean-preference "show full context")))
-      (meti (text "Show table cells")
-        (toggle (set-boolean-preference "show table cells" answer)
-                (get-boolean-preference "show table cells")))
-      (meti (text "Show current focus")
-        (toggle (set-boolean-preference "show focus" answer)
-                (get-boolean-preference "show focus")))
-      (assuming (get-boolean-preference "semantic editing")
-        (meti (text "Only show semantic focus")
-          (toggle (set-boolean-preference
-                   "show only semantic focus" answer)
-                  (get-boolean-preference
-                   "show only semantic focus")))))))
+    (link math-hints-preference-rows)))
+
+(tm-widget (math-hints-preference-rows)
+  (aligned
+    (meti (text "Show full context")
+      (toggle (set-boolean-preference "show full context" answer)
+              (get-boolean-preference "show full context")))
+    (meti (text "Show table cells")
+      (toggle (set-boolean-preference "show table cells" answer)
+              (get-boolean-preference "show table cells")))
+    (meti (text "Show current focus")
+      (toggle (set-boolean-preference "show focus" answer)
+              (get-boolean-preference "show focus")))
+    (assuming (get-boolean-preference "semantic editing")
+      (meti (text "Only show semantic focus")
+        (toggle (set-boolean-preference
+                 "show only semantic focus" answer)
+                (get-boolean-preference
+                 "show only semantic focus"))))))
 
 (tm-widget (math-semantics-preferences-widget)
   (bold (text "Semantics"))
   ======
   (refreshable "math-pref-semantic-selections"
-    (aligned
-      (meti (text "Semantic editing")
-        (toggle (and (set-boolean-preference "semantic editing"
-                                             answer)
-                     (refresh-now "math-pref-semantic-selections")
-                     (refresh-now "math-pref-context"))
-                (get-boolean-preference "semantic editing")))
-      (assuming (get-boolean-preference "semantic editing")
-        (meti (text "Semantic selections")
-          (toggle (set-boolean-preference "semantic selections"
-                                          answer)
-                  (get-boolean-preference
-                   "semantic selections"))))
-      (assuming #f
-        (meti (text "Semantic correctness")
-          (toggle (set-boolean-preference "semantic correctness"
-                                          answer)
-                  (get-boolean-preference
-                   "semantic correctness")))))))
+    (link math-semantics-preference-rows)))
+
+(tm-widget (math-semantics-preference-rows)
+  (aligned
+    (meti (text "Semantic editing")
+      (toggle (begin
+                (set-boolean-preference "semantic editing" answer)
+                (refresh-now "math-pref-semantic-selections")
+                (refresh-now "math-pref-context"))
+              (get-boolean-preference "semantic editing")))
+    (assuming (get-boolean-preference "semantic editing")
+      (meti (text "Semantic selections")
+        (toggle (set-boolean-preference "semantic selections"
+                                        answer)
+                (get-boolean-preference
+                 "semantic selections"))))
+    (assuming #f
+      (meti (text "Semantic correctness")
+        (toggle (set-boolean-preference "semantic correctness"
+                                        answer)
+                (get-boolean-preference
+                 "semantic correctness"))))))
 
 (tm-widget (math-correction-preferences-widget)
   (bold (text "Correction"))
@@ -504,7 +505,7 @@
       (meti (hlist // (text "Use CSS for more advanced formatting"))
         (toggle (set-boolean-preference "texmacs->html:css" answer)
                 (get-boolean-preference "texmacs->html:css")))
-      (meti (hlist // (text "Export mathematical formulas as"))
+      (item (text "Export mathematical formulas as")
         (enum (html-formula-choose answer)
               (map html-formula-name (map car html-formula-names))
               (html-formula-name (html-formulas)) "10em")))
@@ -645,10 +646,10 @@
   ===
   (aligned
     (item (text "BibTeX command:")
-      (enum (set-pretty-preference "bibtex command" answer)
-            '("bibtex" "biber" "biblatex" "rubibtex" "")
-            (get-pretty-preference "bibtex command")
-            "15em")))
+      (verb
+        (enum (set-pretty-preference "bibtex command" answer)
+              '("bibtex" "biber" "biblatex" "rubibtex" "")
+              (get-pretty-preference "bibtex command") "15em"))))
   ===
   (aligned
     (meti (hlist // (text "Only convert changes when re-importing"))
@@ -752,7 +753,9 @@
   (aligned
     (assuming (supports-native-pdf?)
       (meti (hlist // (text "Produce Pdf using native export filter"))
-        (toggle (set-boolean-preference "native pdf" answer)
+        (toggle (begin
+                  (set-boolean-preference "native pdf" answer)
+                  (refresh-now "native-pdf-options"))
                 (get-boolean-preference "native pdf"))))
     (assuming (supports-ghostscript?)
       (meti (hlist // (text "Produce Postscript using native export filter"))
@@ -770,11 +773,13 @@
                 (get-boolean-preference "texmacs->pdf:distill inclusion")))
       (meti (hlist // (text "Check exported Pdf files for correctness"))
         (toggle (set-boolean-preference "texmacs->pdf:check" answer)
-                (get-boolean-preference "texmacs->pdf:check"))))
-    (assuming (and (supports-native-pdf?) (get-boolean-preference "native pdf"))
-      (meti (hlist // (text "Tagged Pdf, for accessibility (PDF/UA)"))
-        (toggle (set-boolean-preference "texmacs->pdf:tagged" answer)
-                (get-boolean-preference "texmacs->pdf:tagged")))))
+                (get-boolean-preference "texmacs->pdf:check")))))
+  (refreshable "native-pdf-options"
+    (if (and (supports-native-pdf?) (get-boolean-preference "native pdf"))
+        (aligned
+          (meti (hlist // (text "Tagged Pdf, for accessibility (PDF/UA)"))
+            (toggle (set-boolean-preference "texmacs->pdf:tagged" answer)
+                    (get-boolean-preference "texmacs->pdf:tagged"))))))
   (assuming (supports-native-pdf?)
     (aligned
       (item (text "Pdf version number:")
@@ -853,7 +858,15 @@
 
 (define (http-proxy-shown)
   (with p (get-preference "http proxy")
-    (if (in? p '("" "default")) "default" p)))
+    (cond ((in? p '("" "default")) (translate "default"))
+          ((== p "direct") (translate "direct"))
+          (else p))))
+
+(define (set-http-proxy-choice value)
+  (set-preference "http proxy"
+    (cond ((or (== value "") (== value (translate "default"))) "default")
+          ((== value (translate "direct")) "direct")
+          (else value))))
 
 (tm-widget (ai-preferences-widget)
   ======
@@ -868,10 +881,11 @@
     ;; or direct; a browser has its own)
     (assuming (not (defined? 'web-javascript))
       (item (hlist // (text "Proxy:"))
-        (enum (set-preference "http proxy"
-                              (if (== answer "") "default" answer))
-              (list (http-proxy-shown) "default" "direct" "")
-              (http-proxy-shown) "14em"))))
+        (verb
+          (enum (set-http-proxy-choice answer)
+                (list (http-proxy-shown) (translate "default")
+                      (translate "direct") "")
+                (http-proxy-shown) "14em")))))
   ======
   (bold (text "AI corrections"))
   ===
@@ -1078,7 +1092,7 @@
 ;; the fonts of source files: the TeXmacs typewriter font and the
 ;; installed monospaced fonts, as (label master)
 (define (code-font-choices)
-  (cons (list "TeXmacs typewriter" "roman")
+  (cons (list (translate "TeXmacs typewriter") "roman")
         (map (lambda (p) (list (car p) (cadr p))) (text-font-list 'mono))))
 
 (define (code-font-label)
@@ -1093,10 +1107,10 @@
 (tm-widget (misc-preferences-widget)
   (aligned
     (item (text "Font of source code:")
-      (enum (set-code-font answer)
-            (map car (code-font-choices))
-            (code-font-label)
-            "12em"))
+      (verb
+        (enum (set-code-font answer)
+              (map car (code-font-choices))
+              (code-font-label) "12em")))
     (item (text "Automatically save:")
       (enum (set-pretty-preference "autosave" answer)
             '("5 sec" "30 sec" "120 sec" "300 sec" "Disable")

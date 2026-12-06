@@ -747,16 +747,18 @@
   ===
   (hlist
     (text "GnuPG command:") // //
-    (enum (gpg-set-executable answer)
-          (list "" "gpg" "gpg2" "")
-          "" "15em")))
+    (verb
+      (enum (gpg-set-executable answer)
+            (list "" "gpg" "gpg2" "")
+            "" "15em"))))
 
 (tm-widget (gpg-supported-preferences-widget)
   (hlist
     (text "GnuPG command:") // //
-    (enum (gpg-set-executable answer)
-          (list (gpg-get-executable) "gpg" "gpg2" "")
-          (gpg-get-executable) "15em")
+    (verb
+      (enum (gpg-set-executable answer)
+            (list (gpg-get-executable) "gpg" "gpg2" "")
+            (gpg-get-executable) "15em"))
     >>)
   ===
   (hlist

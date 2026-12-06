@@ -36,6 +36,9 @@
 #include "scheme.hpp"
 #include "picture.hpp"
 #include "effect.hpp"
+#ifdef WINUI_TEXMACS
+#include "WinUI/winui_icons.hpp"
+#endif
 #include "renderer.hpp" // PIXEL
 #include "Imlib2/imlib2.hpp"
 #ifdef MUPDF_RENDERER
@@ -307,7 +310,8 @@ ps_read_bbox (string buf, int& x1, int& y1, int& x2, int& y2 ) {
 
 void
 set_imgbox_cache(tree t, int w, int h, int xmin, int ymin){
-  img_box (t)= (imgbox) {w, h, xmin, ymin};
+  const imgbox box= {w, h, xmin, ymin};
+  img_box (t)= box;
 }
 
 // (changes when sizes are dropped: the typesetter looks the pictures it
@@ -378,6 +382,9 @@ image_size_sub (url image, int& w, int& h) { // returns w,h in units of pt (1/72
     svg_image_size (image, w, h);
     return;
   }
+#ifdef WINUI_TEXMACS
+  if (winui_image_size (image, w, h, true)) return;
+#endif
   if (suf=="eps" || suf=="ps") {
     int x1, y1, x2, y2;
     if (ps_bounding_box (image, x1, y1, x2, y2, false)) {
@@ -490,6 +497,9 @@ svg_image_size (url image, int& w, int& h) {
       return;
     }
   }
+#ifdef WINUI_TEXMACS
+  if (winui_image_size (image, w, h, true)) return;
+#endif
 #if QTTEXMACS
   if (qt_supports (image)) {
     qt_image_size (image, w, h);
@@ -624,6 +634,9 @@ image_to_pdf (url image, url pdf, int w_pt, int h_pt, int dpi,
 
 void
 image_to_png (url image, url png, int w, int h) {// IN PIXEL UNITS!
+#ifdef WINUI_TEXMACS
+  if (winui_image_to_png (image, png, w, h)) return;
+#endif
   string source_suffix= suffix (image);
   if (DEBUG_CONVERT)
     debug_convert << "image_to_png, converting " << image
@@ -804,6 +817,9 @@ void qt_apply_effect (tree eff, array<url> src, url dest, int w, int h);
 
 void
 native_image_size (url image, int& w, int& h) {
+#ifdef WINUI_TEXMACS
+  if (winui_image_size (image, w, h, false)) return;
+#endif
 #ifdef USE_RESVG
   if (resvg_supports (image)) {
     if (resvg_native_image_size (image, w, h)) return;

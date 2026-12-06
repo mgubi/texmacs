@@ -15,6 +15,8 @@
 #include "tree_select.hpp"
 #ifdef AQUATEXMACS
 #  include "NS/ns_simple_widget.h"
+#elif defined(WINUI_TEXMACS)
+#  include "WinUI/winui_simple_widget.hpp"
 #else
 #  if defined(QTTEXMACS) && !defined(QTWKTEXMACS)
 #    include "Qt/qt_simple_widget.hpp"

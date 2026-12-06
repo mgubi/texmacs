@@ -608,10 +608,13 @@
 (define (gui-make-section-tabs x)
   (require-format x '(section-tabs :%2 :*))
   (with (tag name key . ts) x
-    `(menu-dynamic
-       (refreshable ,name
-         ,@(map (lambda (i) (make-section-tab name key ts i))
-                (.. 0 (length ts)))))))
+    (with pages (map (lambda (i) (make-section-tab name key ts i))
+                     (.. 0 (length ts)))
+      ;; A WinUI refresh reuses the header widget's Scheme promise.
+      (if (== (gui-version) "winui")
+          `(menu-dynamic
+             (refreshable ,name (promise (menu-dynamic ,@pages))))
+          `(menu-dynamic (refreshable ,name ,@pages))))))
 
 (extend-table gui-make-table
   (section-tabs ,gui-make-section-tabs))
