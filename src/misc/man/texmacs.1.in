@@ -143,7 +143,7 @@ The commands are executed and the files of the command line are loaded
 in the order of the command line: a command which follows a file is
 executed with this file as the current document. For instance,
 .br
-texmacs file.tm -x '(set-style-list (list "article" "number-europe"))'
+texmacs file.tm \-x \(aq(set\-style\-list (list "article" "number\-europe"))\(aq
 .br
 gives file.tm the styles article and number-europe. Put the command
 between single quotes, so that the shell keeps its double quotes.

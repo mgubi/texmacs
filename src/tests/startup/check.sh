@@ -113,6 +113,7 @@ check "a style set by -x after a file (names given as symbols)" \
       -headless startup-style.tm \
       -x "(begin (set-style-list '(article number-europe)) (save-buffer))" \
       -x '(display* "CHECK style " (string-recompose (get-style-list) " ") "\n")'
+total=$((total + 1))
 if ! grep -q '<style|<tuple|article|number-europe>>' "$out/startup-style.tm"
 then
   echo "  FAILED the style saved in startup-style.tm"
