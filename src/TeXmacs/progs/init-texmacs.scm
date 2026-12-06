@@ -309,7 +309,9 @@
            calc-icourse-menu)
 (lazy-menu (dynamic animate-menu) insert-animation-menu animate-toolbar)
 (lazy-define (dynamic fold-edit)
-             screens-switch-to dynamic-make-slides overlays-context?)
+             screens-switch-to dynamic-make-slides overlays-context?
+             screens-buffer? presentation-screen-number presentation-overflows
+             presentation-check-overflows)
 (lazy-define (dynamic session-edit) scheme-eval)
 (lazy-define (dynamic calc-edit) calc-ready? calc-table-renumber)
 (lazy-define (dynamic scripts-plot) open-plots-editor)
@@ -502,8 +504,14 @@
        (with over (get-page-overflow)
          (and (> over 0)
               (with cm (/ (round (* 10.0 (/ over (length-decode "1cm")))) 10.0)
-                (string-append (translate "the slide overflows the screen by")
-                               " " (number->string cm) " cm"))))))
+                (with n (and (screens-buffer?) (presentation-screen-number))
+                  (string-append
+                   (if n
+                       (string-append (translate "slide") " "
+                                      (number->string n) " "
+                                      (translate "overflows the screen by"))
+                       (translate "the slide overflows the screen by"))
+                   " " (number->string cm) " cm")))))))
 (with previous footer-hook
   (set! footer-hook
         (lambda (t)

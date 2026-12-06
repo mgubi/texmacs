@@ -3946,6 +3946,90 @@
     (check-false (cadr paper)))
   (overflow-clear-dir))
 
+;; Every step of a presentation (#819): slide 1 fits, slide 2 overflows,
+;; slide 3 is a switch of three steps whose third overflows. The check shows
+;; and typesets each step, then puts everything back: the document, its
+;; modified state, its undo history and the cursor are those of before.
+(define (overflow-steps-write name)
+  (tree-export
+   (stree->tree
+    `(document (TeXmacs "2.1")
+               (style (tuple "beamer"))
+               (body (document
+                      (screens (shown (document "fits"))
+                               (hidden (document "a" (vspace "20cm") "b"))
+                               (hidden (document
+                                        (switch (shown (document "s1"))
+                                                (hidden (document "s2"))
+                                                (hidden (document "s3"
+                                                                  (vspace "20cm")
+                                                                  "end"))))))))
+               (initial (collection (associate "page-medium" "beamer")))))
+   (overflow-file name) "texmacs"))
+
+(define (test-beamer-overflow-steps)
+  (check-group "the overflows of every step of a presentation")
+  (overflow-clear-dir)
+  (system-mkdir (system->url overflow-dir))
+  (overflow-steps-write "steps.tm")
+  (let* ((old (current-buffer))
+         (u (overflow-file "steps.tm")))
+    (dynamic-wind
+      (lambda () (noop))
+      (lambda ()
+        (load-buffer u)
+        (switch-to-buffer* u)
+        (update-forced)
+        (go-to-path (append (buffer-path) '(0 0 0 0 2)))
+        (let* ((before (tree->stree (buffer-get-body u)))
+               (p (cursor-path))
+               (undo (undo-possibilities))
+               (l (presentation-overflows)))
+          (check= (map (lambda (x) (list-head x 3)) l) '((1 2 1) (4 3 3)))
+          (check-true (list-and (map (lambda (x) (> (list-ref x 3) 1.0)) l)))
+          ;; everything as before
+          (check= (tree->stree (buffer-get-body u)) before)
+          (check-false (buffer-modified? u))
+          (check= (undo-possibilities) undo)
+          (check= (cursor-path) p)
+          (check= (get-page-overflow) 0)
+          (check= (presentation-screen-number) 1)
+          ;; the command: one entry per slide, said in the footer's message
+          (with r (presentation-check-overflows)
+            (check= (map presentation-overflow-name r)
+                    (list (string-append "Slide 2: +" (number->string (list-ref (car l) 3)) " cm")
+                          (string-append "Slide 3 (step 3): +" (number->string (list-ref (cadr l) 3)) " cm"))))
+          (check= (length (presentation-overflow-list)) 2)
+          (check-false (buffer-modified? u))
+          ;; the jump to the step of an entry: the slide is shown as in the
+          ;; presentation, and the footer says it
+          (presentation-go-to-step 4)
+          (update-forced)
+          (check= (presentation-screen-number) 3)
+          (check-true (> (get-page-overflow) 0))
+          (with s (beamer-overflow-footer-text)
+            (check-true (and (string? s)
+                             (string-contains? s "slide 3 overflows the screen"))))
+          (presentation-go-to-step 1)
+          (update-forced)
+          (check= (presentation-screen-number) 2)
+          (check-true (> (get-page-overflow) 0))
+          (presentation-go-to-step 0)
+          (update-forced)
+          (check= (get-page-overflow) 0)
+          (check-false (beamer-overflow-footer-text))))
+      (lambda ()
+        (when (buffer-exists? u)
+          (buffer-pretend-saved u)
+          (buffer-close u))
+        (check-restore-buffer old))))
+  ;; a document which is not a presentation: one step, nothing
+  (with-typeset-body '(document "x")
+    (lambda ()
+      (check= (presentation-overflows) '())
+      (check-false (presentation-screen-number))))
+  (overflow-clear-dir))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Images whose name has a colon or a star (#905)
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4077,6 +4161,7 @@
   (test-runaway-macro-recursion)
   (test-deep-nesting)
   (test-beamer-overflow)
+  (test-beamer-overflow-steps)
   (test-image-names)
   (test-deep-scheme-lists)
   (check-end))

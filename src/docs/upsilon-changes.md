@@ -14,6 +14,23 @@ have the details, and the problems go to the
 
 ## 6 December 2026
 
+- **Presentations: the slides which overflow the screen are marked, at
+  every step** ([#819](https://github.com/mgubi/texmacs/issues/819)):
+  after the footer's notice, the editor now marks a slide whose content
+  is taller than the screen (page medium beamer): a dashed red line at
+  the bottom of the screen, the part below it tinted, and the amount
+  ("+3.2 cm") at the right; in presentation mode, a small red triangle
+  at the bottom of the screen says that something is hidden. These marks
+  are drawn by the editor only: they are never printed nor exported. The
+  footer names the slide ("slide 7 overflows the screen by 3.2 cm").
+  **Dynamic › Check overflows** shows and typesets every step of the
+  presentation in turn, as presentation mode goes through them (so that
+  a later step of a switch or of overlays is checked too), then puts the
+  document back as it was (no change, no undo step, the cursor where it
+  was), and lists the slides which overflow ("Slide 12 (step 3): +2.1
+  cm") in **Dynamic › Overflowing slides**, where each entry shows that
+  step.
+
 - **Drops of HTML and of long texts on a picture**
   ([#927](https://github.com/mgubi/texmacs/issues/927),
   [#926](https://github.com/mgubi/texmacs/issues/926)): a selection
