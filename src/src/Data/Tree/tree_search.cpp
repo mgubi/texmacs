@@ -359,10 +359,85 @@ match (tree t, tree what) {
 * Matching complex patterns inside concat tags
 ******************************************************************************/
 
+static void search_after (range_set& sel, tree t, tree what, path p,
+                          path q);
+
+struct concat_inside {
+  // the hits inside each child of the formula t at p (see search_concat),
+  // each child searched when the scan of the formula first needs it: a
+  // search which stops early (see search_stop) does not search the rest of
+  // the formula. With a path from inside a compound child (search_after),
+  // the hits of that child are those which start at from or after it
+  tree t, what;
+  path p, from;
+  array<range_set> r;
+  array<bool> done;
+  concat_inside (tree t2, tree what2, path p2, path from2):
+    t (t2), what (what2), p (p2), from (from2), r (N(t2)), done (N(t2)) {
+      for (int i=0; i<N(t); i++) done[i]= false; }
+  range_set& operator [] (int pos) {
+    if (!done[pos]) {
+      done[pos]= true;
+      if (!is_nil (from) && is_compound (t[pos]) && (p * pos) <= from &&
+          !is_nil ((from / (p * pos))->next))
+        search_after (r[pos], t[pos], what, p * pos, from);
+      else search (r[pos], t[pos], what, p * pos);
+    }
+    return r[pos];
+  }
+};
+
+// A search of a paragraph (a document of one paragraph, at the path 0)
+// which may stop once it found the hits which its caller needs (#618).
+// The hits of the formula or the string of the paragraph are found from
+// its start on, and only ever added at the end of stop_sel (see merge):
+// its first hits are those of the whole search. Its caller needs
+// stop_limit hits (search_in_cut: the next hits after the reference), or
+// the hit which holds the match stop_m1 stop_m2 (shown_start, whose loop
+// it follows: a hit which starts after stop_m1 ends it). Once the scan of
+// the formula t of the paragraph is at its child pos, the hits which it
+// adds start in that child or after it, or at the start of t, which merge
+// only adds as the first hit: no hit which it adds holds the match if the
+// match starts in a child before pos. Only at the paragraph itself, not in
+// a formula inside a tag (stop_sel then holds the hits of the tag, before
+// those of the other arguments of the tag)
+static range_set* stop_sel= NULL;
+static int  stop_limit= -1;
+static path stop_m1, stop_m2;
+static int  stop_checked= 0;
+static bool stopped= false;
+
+static bool
+search_enough (range_set& sel, path p) {
+  // has the search stop_sel found the stop_limit hits which it needs?
+  if (&sel != stop_sel || p != path (0) || stop_limit < 0 ||
+      N(sel) < 2 * max (stop_limit, 1))
+    return false;
+  stopped= true;
+  return true;
+}
+
+static bool
+search_stop (range_set& sel, tree t, path p, int pos) {
+  // can the search of the formula t at p, at its child pos, stop?
+  if (&sel != stop_sel || p != path (0) || N(sel) == 0) return false;
+  if (stop_limit >= 0) return search_enough (sel, p);
+  bool done= false;
+  for (; !done && stop_checked + 1 < N(sel); stop_checked += 2)
+    done= path_less (stop_m1, sel[stop_checked]) ||
+          path_less_eq (stop_m2, sel[stop_checked + 1]);
+  if (!done)
+    done= N(t) > 0 && p <= stop_m1 && !is_nil (stop_m1 / p) &&
+          (stop_m1 / p)->item < pos &&
+          path_less ((p * 0) * start (t[0]), sel[N(sel) - 1]);
+  if (done) stopped= true;
+  return done;
+}
+
 static bool
 search_concat (tree t, tree what, int pos, int i,
                path p, path cur, path& p1, path& p2,
-               array<range_set>& inside, array<bool>& failed);
+               concat_inside& inside, array<bool>& failed);
 
 static bool
 only_wildcards (tree what, int i) {
@@ -475,7 +550,7 @@ string_occurrence (string s, string w, path q, path cur, bool wildcard) {
 static int
 search_concat_sub (tree t, tree what, int pos, int i,
                    path p, path cur, path& p1, path& p2,
-                   array<range_set>& inside, array<bool>& failed) {
+                   concat_inside& inside, array<bool>& failed) {
   //cout << "Search " << what << ", " << i
   //     << " in " << t << ", " << pos << "\n";
   if (i > 0 && only_wildcards (what, i)) {
@@ -644,7 +719,7 @@ search_concat_sub (tree t, tree what, int pos, int i,
 static bool
 search_concat (tree t, tree what, int pos, int i,
                path p, path cur, path& p1, path& p2,
-               array<range_set>& inside, array<bool>& failed) {
+               concat_inside& inside, array<bool>& failed) {
   // for i > 0, the result depends on pos and i only (cur is only used at
   // i == 0): remember the failures, so that a middle wildcard does not
   // scan the rest of the formula again from each start
@@ -689,7 +764,7 @@ search_string (range_set& sel, string s, tree what, path p, int from= 0) {
       return;
     }
     int pos= from;
-    while (pos < N(s)) {
+    while (pos < N(s) && !search_enough (sel, p)) {
       int next= tm_search_forwards (w, pos, source);
       if (next < 0 || next >= N(s)) break;
       merge (sel, simple_range (p * next, p * (next + N(w))));
@@ -707,7 +782,7 @@ search_string (range_set& sel, string s, tree what, path p, int from= 0) {
     bool partial= partial_match_flag, initial= initial_match_flag;
     partial_match_flag= initial_match_flag= true;
     tree w= case_fold_pattern (what);
-    for (int pos=from; pos<N(s); ) {
+    for (int pos=from; pos<N(s) && !search_enough (sel, p); ) {
       int start, end;
       if (match_atomic (source, w, pos, 0, start, end)) {
         merge (sel, simple_range (p * start, p * end));
@@ -764,9 +839,6 @@ search_compound (range_set& sel, tree t, tree what, path p) {
     }
 }
 
-static void search_after (range_set& sel, tree t, tree what, path p,
-                          path q);
-
 static bool
 crosses_document (tree t, path p, path q) {
   // is there a document between t (at p) and the position q inside it?
@@ -790,19 +862,15 @@ search_concat (range_set& sel, tree t, tree what, path p, path from) {
   // the scans from the next positions fail too (cur only grows), up to
   // that child: skip them, instead of scanning again (quadratic in the
   // length of the concat, and worse for nested concats). The matches
-  // inside each child are searched only once.
-  // With a path from inside a compound child (search_after), the hits of
-  // that child are those which start at from or after it
-  array<range_set> inside (N(t));
-  for (int pos=0; pos<N(t); pos++)
-    if (!is_nil (from) && is_compound (t[pos]) && (p * pos) <= from &&
-        !is_nil ((from / (p * pos))->next))
-      search_after (inside[pos], t[pos], what, p * pos, from);
-    else search (inside[pos], t[pos], what, p * pos);
+  // inside each child are searched only once, when the scan reaches them
+  // (see concat_inside). A search which stops early (see search_stop) ends
+  // here once it found the hits which its caller needs
+  concat_inside inside (t, what, p, from);
   array<bool> failed (N(t) * N(what));
   for (int k=0; k<N(failed); k++) failed[k]= false;
   bool scan= true;
   for (int pos=0; pos<N(t); ) {
+    if (search_stop (sel, t, p, pos)) break;
     range_set ssel= copy (inside[pos]);
     if (is_atomic (t[pos]) && N(sel) != 0 &&
         (p * pos) <= sel[N(sel)-1]) {
@@ -2113,6 +2181,9 @@ add_hit (array<path>& r, path r1, path r2, path w1, path cur) {
   r << r1 << r2 << w1;
 }
 
+static range_set search_until (tree t, tree what, int limit, int hits,
+                               path m1, path m2, bool para);
+
 static path
 shown_start (tree t, tree what, path p, path cur, path m1, path m2,
               range_set& shown, bool& searched) {
@@ -2120,24 +2191,28 @@ shown_start (tree t, tree what, path p, path cur, path m1, path m2,
   // or a document) and which holds the match m1 m2, for a hit after cur
   // which starts at cur or before it: the continuation of a hit which goes
   // on before cur, such as the rest of a hit after a replacement inside it,
-  // is judged by the filter of the search as that hit (#596). Else cur
+  // is judged by the filter of the search as that hit (#596). Else cur.
+  // The search of the paragraph stops at that hit (see search_stop): it
+  // does not search the rest of the paragraph, which Replace All, going on
+  // from hit to hit, searched at each step (#618). Its hits are kept for
+  // the next hits of the same call (searched) only if it did not stop
   bool para= !is_document (t);
-  if (!searched) {
-    shown= search (para? tree (DOCUMENT, t): t, what, path (), 1000000);
-    searched= true;
-  }
   if (before_position (m1, cur)) m1= cur;
   if (path_less (m2, m1)) m2= m1;
+  path s1= (para? path (0) * (m1 / p): m1 / p);
+  path s2= (para? path (0) * (m2 / p): m2 / p);
+  if (!searched) {
+    shown= search_until (para? tree (DOCUMENT, t): t, what, 1000000, -1,
+                         s1, s2, para);
+    searched= !stopped;
+  }
   for (int i=0; i+1<N(shown); i+=2) {
     path f1= shown[i], f2= shown[i+1];
-    if (para) {
-      if (is_nil (f1) || f1->item != 0 || is_nil (f2) || f2->item != 0)
-        continue;
-      f1= f1->next; f2= f2->next;
-    }
-    f1= p * f1; f2= p * f2;
-    if (path_less (m1, f1)) break;
-    if (path_less_eq (m2, f2)) return f1;
+    if (para &&
+        (is_nil (f1) || f1->item != 0 || is_nil (f2) || f2->item != 0))
+      continue;
+    if (path_less (s1, f1)) break;
+    if (path_less_eq (s2, f2)) return p * (para? f1->next: f1);
   }
   return cur;
 }
@@ -2231,7 +2306,9 @@ search_in_cut (tree t, tree what, path p, path q, int limit,
   bool searched= false;
   for (int lim= limit; true; lim *= 2) {
     array<path> r;
-    range_set sel= search (d, what, path (), lim);
+    // (the search stops after the first lim hits, see search_stop: not
+    // the rest of the paragraph, at each step of Replace All, #618)
+    range_set sel= search_until (d, what, lim, lim, path (), path (), para);
     for (int i=0; i+1<N(sel) && N(r) < 3*limit; i+=2) {
       path h1= sel[i], h2= sel[i+1], w1= sel[i];
       if (narrow) {
@@ -2622,6 +2699,35 @@ without_empty_strings (tree what, bool join) {
   // a concat of one element is that element, as tree-simplify keeps it
   if (is_concat (what) && N(r) == 1 && N(what) > 1) return r[0];
   return r;
+}
+
+static range_set
+search_until (tree t, tree what, int limit, int hits, path m1, path m2,
+              bool para) {
+  // the first hits of what in t, a document of one paragraph (para) or
+  // else searched whole (see search_stop): hits of them (hits >= 0), or
+  // up to the one which holds the match m1 m2; stopped says whether the
+  // search stopped before the end
+  range_set sel;
+  search_max_hits= limit;
+  clear_no_formula ();
+  initialize_search ();  // also the label select-region, needed just below
+  what= without_empty_strings (what, !contains_select_region (what));
+  if (is_func (what, WILDCARD, 1)) what= tree (CONCAT, what);
+  // (not with regions: select does not search from the start on)
+  bool regions= contains_select_region (what);
+  stop_sel= (regions || !para? (range_set*) NULL: &sel);
+  stopped= false;
+  stop_limit= hits;
+  stop_m1= m1;
+  stop_m2= m2;
+  stop_checked= 0;
+  if (regions) select (sel, t, what, path ());
+  else search (sel, t, what, path ());
+  stop_sel= NULL;
+  search_max_hits= 1000000;
+  clear_no_formula ();
+  return sel;
 }
 
 range_set
