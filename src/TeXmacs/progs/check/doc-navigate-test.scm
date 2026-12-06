@@ -1,0 +1,309 @@
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;
+;; MODULE      : doc-navigate-test.scm
+;; DESCRIPTION : tests of the navigation panel of documents, without a window
+;; COPYRIGHT   : (C) 2026  Massimiliano Gubinelli
+;;
+;; This software falls under the GNU general public license version 3 or later.
+;; It comes WITHOUT ANY WARRANTY WHATSOEVER. For details, see the file LICENSE
+;; in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
+;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The lists of the navigation panel (text/doc-navigate.scm, #820): the
+;; sections with their levels and numbers, the numbered equations (also the
+;; rows of eqnarray), the theorems and the other environments, the figures,
+;; the labels with their references and the broken references; the item of
+;; the cursor; the jump to an item and the history of the cursor; and that
+;; the document is not changed. The numbers come from the last typesetting,
+;; which update-forced does here.
+
+(texmacs-module (check doc-navigate-test)
+  (:use (check check-lib)
+        (text doc-navigate)
+        (utils library cursor)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Helpers
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (with-doc doc thunk)
+  ;; run @thunk in a new buffer holding @doc, typeset, then close it; an
+  ;; error counts as one failure
+  (let* ((old (current-buffer))
+         (u (new-buffer)))
+    (switch-to-buffer* u)
+    (buffer-set-body u (stree->tree doc))
+    (update-forced)
+    (with r (check-run thunk)
+      (when (and (pair? r) (== (car r) 'error))
+        (check-report #f "the group" (object->string r)))
+      (doc-navigate-forget u)
+      (buffer-close u)
+      (check-restore-buffer old))))
+
+(define (at . l)
+  (append (buffer-path) l))
+
+(define (rel p)
+  (and p (list-tail p (length (buffer-path)))))
+
+(define (entries kind)
+  (doc-navigate-entries kind))
+
+(define (column f kind)
+  (map f (entries kind)))
+
+(define (paths kind)
+  (map (lambda (e) (rel (doc-entry-path e))) (entries kind)))
+
+(define (find-entry kind title)
+  (list-find (entries kind) (lambda (e) (== (doc-entry-title e) title))))
+
+(define sample
+  '(document
+     (section "Intro")
+     (concat "See " (eqref "eq-a") " and " (reference "thm-1") ".")
+     (equation (document (concat "a=b" (label "eq-a"))))
+     (subsection "Sub one")
+     (theorem (document (concat (label "thm-1") "Every x.")))
+     (equation* (document "c=d"))
+     (section* "Unnumbered")
+     (equation (document "e=f"))
+     (big-figure "pic" (concat "A caption." (label "fig-1")))
+     (section "Second")
+     (lemma (document "Hello."))
+     (eqnarray* (document (tformat (table
+       (row (cell "x") (cell "=") (cell "y"))
+       (row (cell "u") (cell "=") (cell (concat "v" (eq-number))))))))
+     (concat "Broken " (reference "nowhere") ".")
+     (concat (label "unused") "end")))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The lists
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (test-sections)
+  (check-group "sections")
+  (with-doc sample
+    (lambda ()
+      (check= (column doc-entry-title 'section)
+              '("Intro" "Sub one" "Unnumbered" "Second"))
+      (check= (column doc-entry-level 'section) '(0 1 0 0))
+      (check= (column doc-entry-tag 'section)
+              '(section subsection section* section))
+      ;; the numbers of the typesetting; none for the unnumbered section
+      (check= (column doc-entry-number 'section) '("1" "1.1" #f "2"))
+      (check= (paths 'section) '((0) (3) (6) (9)))
+      (check= (doc-entry-text (car (entries 'section))) "1  Intro")
+      (check= (doc-entry-text (cadr (entries 'section))) "   1.1  Sub one"))))
+
+(define (test-equations)
+  (check-group "equations")
+  (with-doc sample
+    (lambda ()
+      ;; the numbered equations and the numbered row of the eqnarray*; not
+      ;; the equation*
+      (check= (column doc-entry-title 'equation) '("a=b" "e=f" "u=v"))
+      (check= (paths 'equation) '((2) (7) (11 0 0 0 1)))
+      ;; the number of a labelled equation; the others have no label
+      (check= (column doc-entry-number 'equation) '("1" #f #f))
+      (check= (doc-entry-text (car (entries 'equation))) "(1)  a=b"))))
+
+(define (test-environments)
+  (check-group "environments and figures")
+  (with-doc sample
+    (lambda ()
+      (check= (column doc-entry-tag 'environment) '(theorem lemma))
+      (check= (column doc-entry-title 'environment) '("Every x." "Hello."))
+      (check= (column doc-entry-number 'environment) '("1" #f))
+      (check= (doc-entry-text (car (entries 'environment)))
+              "Theorem 1: Every x.")
+      (check= (doc-entry-text (cadr (entries 'environment))) "Lemma: Hello.")
+      (check= (column doc-entry-tag 'figure) '(big-figure))
+      (check= (column doc-entry-title 'figure) '("A caption."))
+      (check= (column doc-entry-number 'figure) '("1"))
+      (check= (paths 'figure) '((8))))))
+
+(define (test-labels)
+  (check-group "labels")
+  (with-doc sample
+    (lambda ()
+      (check= (column doc-entry-title 'label)
+              '("eq-a" "thm-1" "fig-1" "unused" "nowhere"))
+      (check= (column doc-entry-kind 'label)
+              '(label label label label broken))
+      ;; what each label labels (a label outside of the items has the
+      ;; number of the item before it, as its references show), and how often it is referred to
+      (check= (column doc-entry-tag 'label)
+              '(equation theorem big-figure label reference))
+      (check= (column doc-entry-refs 'label) '(1 1 0 0 1))
+      (check= (column doc-entry-number 'label) '("1" "1" "1" "3" #f))
+      (check= (doc-entry-text (car (entries 'label)))
+              "eq-a  Equation 1, 1 reference")
+      (check= (doc-entry-text (cadddr (entries 'label)))
+              "unused  not referred to")
+      (check= (doc-entry-text (list-ref (entries 'label) 4))
+              "nowhere  undefined label"))))
+
+(define (test-unchanged)
+  (check-group "the document is not changed")
+  (with-doc sample
+    (lambda ()
+      (let ((before (tree->stree (buffer-tree)))
+            (cp (cursor-path)))
+        (doc-navigate-update)
+        (check= (tree->stree (buffer-tree)) before)
+        (check= (cursor-path) cp)
+        (check-false (buffer-modified? (current-buffer)))))))
+
+(define (test-empty)
+  (check-group "a document without items")
+  (with-doc '(document "Just text.")
+    (lambda ()
+      (for (k '(section equation environment figure label))
+        (check= (entries k) '()))
+      (check-false (doc-navigate-current 'section)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The cursor and the jumps
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (test-current)
+  (check-group "the item of the cursor")
+  (with-doc sample
+    (lambda ()
+      (go-to (at 1 0 2))
+      (check= (doc-entry-title (doc-navigate-current 'section)) "Intro")
+      (check-false (doc-navigate-current 'equation))
+      ;; inside the theorem: its subsection, and the theorem itself
+      (go-to (at 4 0 0 3))
+      (check= (doc-entry-title (doc-navigate-current 'section)) "Sub one")
+      (check= (doc-entry-title (doc-navigate-current 'environment))
+              "Every x.")
+      ;; inside the second equation, after the unnumbered section
+      (go-to (at 7 0 0 1))
+      (check= (doc-entry-title (doc-navigate-current 'section)) "Unnumbered")
+      (check= (doc-entry-title (doc-navigate-current 'equation)) "e=f"))))
+
+(define (test-jumps)
+  (check-group "jumps and the history")
+  (with-doc sample
+    (lambda ()
+      (go-to (at 1 0 2))
+      (let ((start (cursor-path)))
+        ;; a section: the end of its title
+        (check-true (doc-navigate-go (find-entry 'section "Second")))
+        (check= (rel (cursor-path)) '(9 0 6))
+        ;; an equation: the start of its body
+        (check-true (doc-navigate-go (find-entry 'equation "e=f")))
+        (check= (rel (cursor-path)) '(7 0 0 0))
+        ;; a row of an eqnarray*: the start of its first cell
+        (check-true (doc-navigate-go (find-entry 'equation "u=v")))
+        (check= (list-head (rel (cursor-path)) 6) '(11 0 0 0 1 0))
+        ;; a theorem, a figure (its caption), a label
+        (check-true (doc-navigate-go (find-entry 'environment "Hello.")))
+        (check= (rel (cursor-path)) '(10 0 0 0))
+        (check-true (doc-navigate-go (find-entry 'figure "A caption.")))
+        (check= (rel (cursor-path)) '(8 1 0 0))
+        (check-true (doc-navigate-go (find-entry 'label "thm-1")))
+        (check= (rel (cursor-path)) '(4 0 0 0 1))
+        ;; back goes through the jumps to the start, forward again
+        (cursor-history-backward)
+        (check= (rel (cursor-path)) '(8 1 0 0))
+        (for (i (.. 0 5)) (cursor-history-backward))
+        (check= (cursor-path) start)
+        (cursor-history-forward)
+        (check= (rel (cursor-path)) '(9 0 6))
+        ;; the action of a line of the panel: the place in the list
+        (check-true (doc-navigate-go-index 'section 0))
+        (check= (rel (cursor-path)) '(0 0 5))
+        (check-false (doc-navigate-go-index 'section 10))))))
+
+(define (test-edits)
+  (check-group "the lists after an edit")
+  (with-doc sample
+    (lambda ()
+      (with e (find-entry 'section "Second")
+        (doc-navigate-entries 'section)
+        ;; a removed item is left out until the lists are made again
+        (tree-remove! (buffer-tree) 9 1)
+        (update-forced)
+        (check-false (doc-entry-path e))
+        (check= (column doc-entry-title 'section)
+                '("Intro" "Sub one" "Unnumbered"))
+        (check-false (doc-navigate-go e))
+        ;; an inserted one comes with the lists made again
+        (tree-insert! (buffer-tree) 0 '((chapter "New")))
+        (update-forced)
+        (doc-navigate-update)
+        (check= (column doc-entry-title 'section)
+                '("New" "Intro" "Sub one" "Unnumbered"))
+        (check= (column doc-entry-level 'section) '(0 1 2 1))))))
+
+;; The editor calls notify-buffer-changed with the name of the buffer after
+;; an edit (without a window it does not, so the suite calls it): without a
+;; panel the lists are forgotten, and made again when they are read.
+(define (test-changes)
+  (check-group "the lists after a change")
+  (with-doc sample
+    (lambda ()
+      (doc-navigate-entries 'section)
+      (check-true (doc-navigate-cached?))
+      (tree-insert! (buffer-tree) 0 '((section "First")))
+      (update-forced)
+      (notify-buffer-changed (url->string (current-buffer)))
+      (check-false (doc-navigate-cached?))
+      (check= (column doc-entry-title 'section)
+              '("First" "Intro" "Sub one" "Unnumbered" "Second"))
+      (check-true (doc-navigate-cached?)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The panel
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (labels-of x)
+  ;; the verbatim labels of the expanded menu @x
+  (cond ((not (pair? x)) '())
+        ((and (== (car x) 'verbatim) (pair? (cdr x)) (string? (cadr x)))
+         (list (cadr x)))
+        (else (append-map labels-of x))))
+
+(define (bold-items x)
+  (cond ((not (pair? x)) '())
+        ((and (== (car x) 'style) (pair? (cdr x)) (== (cadr x) 128)) (list x))
+        (else (append-map bold-items x))))
+
+(define (test-panel)
+  (check-group "the panel")
+  (with-doc sample
+    (lambda ()
+      (go-to (at 4 0 0 3))
+      (let* ((x (menu-expand '(dynamic (doc-navigation-list (current-window)
+                                                            'section)))))
+        (check= (labels-of x)
+                '("1  Intro" "   1.1  Sub one" "Unnumbered" "2  Second"))
+        ;; the item of the cursor is in bold (widget-style-bold)
+        (check= (labels-of (bold-items x)) '("   1.1  Sub one")))
+      (check-false (navigation-panel-shown?)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Running the tests
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(tm-define (doc-navigate-test-failures)
+  (:synopsis "Run the tests of the navigation panel")
+  (check-suite "doc-navigate")
+  (test-sections)
+  (test-equations)
+  (test-environments)
+  (test-labels)
+  (test-unchanged)
+  (test-empty)
+  (test-current)
+  (test-jumps)
+  (test-edits)
+  (test-changes)
+  (test-panel)
+  (check-end))

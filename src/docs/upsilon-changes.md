@@ -14,6 +14,23 @@ have the details, and the problems go to the
 
 ## 6 December 2026
 
+- **A navigation panel for documents**
+  ([#820](https://github.com/mgubi/texmacs/issues/820), first stage):
+  View > Navigation panel opens a side panel, on the left, with the
+  sections of the document (indented by level, with their numbers), its
+  numbered equations (also the numbered rows of `eqnarray`, `align`...),
+  its theorems and other numbered environments, its figures and tables,
+  and its labels, each with what it labels and the number of references
+  to it, then the references to labels which do not exist. A click goes
+  to the item and is recorded in the history of the cursor (Browse back
+  and forward, `Alt+Left`/`Alt+Right`); the item of the cursor is in
+  bold and follows it. The numbers are those of the last typesetting
+  (nothing is typeset again): sections, figures and tables have theirs,
+  equations and theorems only when they hold a label. The lists are made
+  again at idle time after an edit; a panel shows the first 400 items of
+  a list. The panel is made of the Scheme widgets of the side tools, so
+  that it is the same in Qt, Cocoa, Vue and the browser.
+
 - **Drops of HTML and of long texts on a picture**
   ([#927](https://github.com/mgubi/texmacs/issues/927),
   [#926](https://github.com/mgubi/texmacs/issues/926)): a selection
