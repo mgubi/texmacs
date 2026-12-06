@@ -389,6 +389,16 @@
     ;; the files of a drop of Qt, separated by a space
     (check= (ai-dropped-files `(concat ,png " " ,pdf)) (list png pdf))
     (check= (ai-dropped-files `(concat ,png " " "not a file")) #f)
+    ;; a file whose name has a colon or a star is one file, not the list
+    ;; of a and b.png or a pattern (#922); Windows forbids these names (and
+    ;; c:d.png names a stream of the file c there)
+    (for (n (if (or (os-mingw?) (os-win32?)) '() '("c:d.png" "c*d.png")))
+      (with f (string-append (url->system attach-dir) "/" n)
+        (string-save "x" (system-literal->url f))
+        (check= (ai-dropped-files f) (list f))
+        (check= (ai-attachment-kind f) "image")
+        (check-false (ai-attachments-problem "openrouter" (list (list n f))))
+        (system-remove (system-literal->url f))))
     ;; a file which came with a document is sent once it is allowed (the
     ;; files attached here are allowed by ai-insert-attachment)
     (with l (list (list "keys.json" (attach-file "keys.json")))
