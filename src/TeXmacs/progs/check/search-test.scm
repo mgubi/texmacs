@@ -3290,6 +3290,117 @@
               " ms\n")
     (check= bad '())))
 
+;; The search from a position (tree-search-from, the steps of Replace) stops
+;; once it found the hits which it needs, instead of searching the rest of
+;; the paragraph (#618): the next hits after the position, and, with a
+;; filter, the hit which the search shows and which holds the next match
+;; (shown_start). Its results are those of the whole search: the first hit
+;; with a limit of 1 is the first one with a limit of 1000, and the start
+;; of the hit which the search shows is the one found in all the hits of
+;; the paragraph (tree-search-tree), at every position of the paragraph
+(define (stop-positions t p)
+  ;; the positions in the stree t at the path p
+  (cond ((string? t)
+         (map (lambda (i) (rcons p i)) (.. 0 (+ (string-length t) 1))))
+        ((null? (cdr t)) (list (rcons p 0) (rcons p 1)))
+        (else
+          (append (if (== (car t) 'concat) (list) (list (rcons p 0)))
+                  (append-map (lambda (i)
+                                (stop-positions (list-ref t (+ i 1))
+                                                (rcons p i)))
+                              (.. 0 (- (length t) 1)))
+                  (if (== (car t) 'concat) (list) (list (rcons p 1)))))))
+
+(define (stop-before? x ref)
+  ;; before_position in tree_search.cpp
+  (or (path-less? x ref) (and (list-starts? ref x) (!= x ref))))
+
+(define (stop-shown-start hits cur r1 r2 w)
+  ;; the start of the hit of the match r1 r2 which the search shows (hits:
+  ;; all of them), for a hit from w on (see shown_start and add_hit)
+  (if (not (or (== w cur) (stop-before? w cur))) w
+      (with s (let loop ((l hits))
+                (cond ((or (null? l) (null? (cdr l))) cur)
+                      ((path-less? r1 (car l)) cur)
+                      ((path-less-eq? r2 (cadr l)) (car l))
+                      (else (loop (cddr l)))))
+        (if (path-less? r1 s) r1 s))))
+
+(define (stop-failures doc what)
+  ;; the positions of doc where the search which stops differs
+  (let* ((t (stree->tree doc))
+         (w (stree->tree what))
+         (hits (tree-search-tree t w '() 1000000))
+         (bad (list)))
+    (for (cur (stop-positions (cadr doc) '(0)))
+      (let* ((one (lambda (lim f?) (tree-search-from t w '() cur lim #f f?)))
+             (u1 (one 1 #f))
+             (f1 (one 1 #t)))
+        (when (or (!= u1 (list-head* (one 1000 #f) 3))
+                  (!= f1 (list-head* (one 1000 #t) 3))
+                  (and (pair? u1)
+                       (!= (caddr f1)
+                           (stop-shown-start hits cur (car u1) (cadr u1)
+                                             (caddr u1)))))
+          (set! bad (cons (list doc what cur u1 f1) bad)))))
+    bad))
+
+(define (list-head* l n)
+  (if (< (length l) n) l (list-head l n)))
+
+(define (test-search-stops)
+  (check-group "searches which stop after the hits needed")
+  (let* ((star-b '(concat (wildcard "w") "b"))
+         (b-star '(concat "b" (wildcard "w")))
+         (star-b-star '(concat (wildcard "w") "b" (wildcard "v")))
+         (docs '((document (concat "t " (math "xbzb") "t " (math "xbzb")
+                                   "t " (math "xb")))
+                 (document (concat (strong "s") "xb xb xb"))
+                 (document (concat "aa" (math "ab") "ab" (strong "ab") "ab"))
+                 (document (concat (math "b") "b" (math (concat "x" (rsub "b")))
+                                   "bb"))
+                 (document "xb xb xb")
+                 (document "aaaa")))
+         (whats (list star-b b-star star-b-star "b" "ab" "a"
+                      '(concat "a" (math "ab")))))
+    (with-search-mode 'replace
+      (lambda ()
+        (check= (append-map (lambda (doc)
+                              (append-map (cut stop-failures doc <>) whats))
+                            docs)
+                '())))
+    (with-search-mode 'search
+      (lambda ()
+        (check= (append-map (lambda (doc) (stop-failures doc star-b)) docs)
+                '()))))
+  ;; at the start of a long paragraph, 11 searches with a filter take
+  ;; little more than one search of the whole paragraph (each one took two
+  ;; of them, at each step of Replace All)
+  (with-search-mode 'replace
+    (lambda ()
+      (let* ((n 4000)
+             (t (stree->tree
+                 `(document
+                   (concat ,@(append-map (lambda (i) (list "t " '(math "xbzb")))
+                                         (.. 0 n))))))
+             (w (stree->tree '(concat (wildcard "w") "b")))
+             ;; (10 whole searches: one may take less than a tick of the
+             ;; clock, 15.6 ms on Windows)
+             (whole (time-of (lambda ()
+                               (for (i (.. 0 10))
+                                 (tree-search-tree t w '() 1000000)))))
+             (start (time-of (lambda ()
+                               (for (i (.. 0 10))
+                                 (tree-search-from t w '() '(0 1 0 1) 1 #f #t))
+                               (tree-search-from t w '() '(0 1 0 1) 1 #f #t)))))
+        (display* "    11 searches at the start: " (car start)
+                  " ms, 10 searches of the whole paragraph: " (car whole)
+                  " ms\n")
+        (check= (cdr start) '((0 1 0 1) (0 1 0 2) (0 0 0)))
+        ;; (about 3 times one whole search, of which most is the cut of the
+        ;; paragraph; about 21 times when they searched all of it)
+        (check-true (< (* 10 (car start)) (+ 200 (* 6 (car whole)))))))))
+
 (tm-define (search-test-failures)
   (check-suite "search")
   (test-text)
@@ -3331,6 +3442,7 @@
   (test-replace-region-wildcards)
   (test-replace-followups)
   (test-replace-leading-text)
+  (test-search-stops)
   (test-replace-next-to-blocks)
   (test-replace-random)
   (check-end))
