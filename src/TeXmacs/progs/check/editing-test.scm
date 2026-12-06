@@ -2769,7 +2769,15 @@
         (update-forced)
         (edit (mouse-drop-event 0 0 (stree->tree drop)))
         (check= (body) '(document (cpp-code (document "xdef f():"
-                                                      "    return 1y"))))))))
+                                                      "    return 1y")))))))
+  ;; a drop with HTML only: in code, the text of its HTML
+  (with-buffer-body '(document (cpp-code (document "xy")))
+    (lambda ()
+      (edit (go-to (at 0 0 0 1)))
+      (update-forced)
+      (edit (mouse-drop-event 0 0 (stree->tree
+                                   '(dropped-html "<b>q</b>z" ""))))
+      (check= (body) '(document (cpp-code (document "xqzy")))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite

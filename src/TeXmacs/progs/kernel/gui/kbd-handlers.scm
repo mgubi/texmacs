@@ -100,9 +100,9 @@
   (let* ((h (convert (dropped-html-source s) "html-snippet" "texmacs-tree"))
          (t (dropped-html-simplify (tree->stree h)))
          (t (if (and (func? t 'document 1) (!= (cadr t) "")) (cadr t) t)))
-    (if (and (dropped-blank? t) (!= text ""))
-        (dropped-text text)
-        (stree->tree t))))
+    (cond ((not (dropped-blank? t)) (stree->tree t))
+          ((!= text "") (dropped-text text))
+          (else (stree->tree "")))))
 
 (define (dropped-blank? t)
   ;; an HTML which shows nothing: spaces, empty paragraphs, line breaks
@@ -114,9 +114,16 @@
         (else #f)))
 
 (define (dropped-plain-mode?)
-  ;; code, sessions and verbatim take the plain text of a drop, as a paste
-  ;; there imports the text (kbd-paste of prog-edit.scm), not the HTML
+  ;; code, sessions and verbatim take the plain text of a drop: in code, as
+  ;; a paste there imports the text (kbd-paste of prog-edit.scm), not the
+  ;; HTML; in sessions and verbatim, where a paste reads the HTML, so that
+  ;; a drop keeps the lines of the text too
   (or (in-prog?) (in-session?) (in-verbatim?)))
+
+(define (dropped-plain-text html text)
+  ;; the plain text of a drop, else the text of its HTML (UTF-8)
+  (if (!= text "") text
+      (convert (dropped-html html "") "texmacs-tree" "verbatim-snippet")))
 
 (tm-define (dropped-object obj)
   (:synopsis "The tree which the payload @obj of a drop inserts")
@@ -126,8 +133,8 @@
   ;; already trees.
   (with t (tm->stree obj)
     (if (and (func? t 'dropped-html 2) (string? (cadr t)) (string? (caddr t)))
-        (if (and (dropped-plain-mode?) (!= (caddr t) ""))
-            (dropped-text (caddr t))
+        (if (dropped-plain-mode?)
+            (dropped-text (dropped-plain-text (cadr t) (caddr t)))
             (dropped-html (cadr t) (caddr t)))
         obj)))
 
