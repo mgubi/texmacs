@@ -35,7 +35,9 @@
 
 (tm-define (mouse-drop-event x y obj)
   ;;(display* "mouse-drop-event " x ", " y ", " (tm->stree obj) "\n")
-  (insert obj))
+  ;; (a drop which gives nothing is not an editing step)
+  (with t (dropped-object obj)
+    (when (!= (tm->stree t) "") (insert t))))
 
 (tm-define (dropped-text s)
   (:synopsis "The tree of the plain text @s (UTF-8) dropped on a document")
@@ -45,6 +47,99 @@
   ;; and a dot accent, macron or breve of the text stays a character
   ;; (#866, #918), instead of the newline, tab and backspace of Cork.
   (convert s "verbatim-snippet" "texmacs-tree"))
+
+(define (html-header-offset s key)
+  ;; the number after @key in the header of an HTML of the Windows
+  ;; clipboard (Version:, StartHTML:, EndHTML:...), or #f
+  (with i (string-search-forwards key 0 s)
+    (and (>= i 0)
+         (let* ((b (+ i (string-length key)))
+                (e (let loop ((e b))
+                     (if (and (< e (string-length s))
+                              (char-numeric? (string-ref s e)))
+                         (loop (+ e 1)) e))))
+           (string->number (substring s b e))))))
+
+(define (dropped-html-source s)
+  ;; the HTML of @s as the clipboard reads it (correct_buggy_paste and
+  ;; correct_buggy_html_paste of post_convert.cpp): without the zeros at
+  ;; its end, and without the header of the Windows clipboard
+  (let* ((n (let loop ((n (string-length s)))
+              (if (and (> n 0) (== (string-ref s (- n 1)) (integer->char 0)))
+                  (loop (- n 1)) n)))
+         (s (substring s 0 n)))
+    (if (not (forall? (cut string-occurs? <> s)
+                      '("Version:" "StartHTML:" "EndHTML:"
+                        "StartFragment:" "EndFragment:")))
+        s
+        (let* ((b (or (html-header-offset s "StartHTML:") 0))
+               (e (+ (or (html-header-offset s "EndHTML:") n) 1))
+               (b (if (> b n) 0 b))
+               (e (min e n)))
+          (if (<= e b) s (substring s b e))))))
+
+(define (dropped-html-simplify t)
+  ;; default_with_simplify of post_convert.cpp, as a paste of HTML does:
+  ;; the black color and the font series which the HTML gives everywhere
+  (cond ((not (pair? t)) t)
+        ((and (== (car t) 'with) (== (length t) 4)
+              (== (cadr t) "color") (== (caddr t) "black"))
+         (dropped-html-simplify (cadddr t)))
+        ((or (in? (car t) '(document concat itemize enumerate description))
+             (and (== (car t) 'with) (== (length t) 4)
+                  (== (cadr t) "font-series")))
+         (cons (car t) (map dropped-html-simplify (cdr t))))
+        (else t)))
+
+(tm-define (dropped-html s text)
+  (:synopsis "The tree of the HTML @s (UTF-8) dropped on a document")
+  ;; The interfaces give the HTML of a drop, from a web page or a word
+  ;; processor, to this function, which reads it as a paste of the same
+  ;; HTML (get_selection with the format "html-snippet", then
+  ;; selection_paste): the links, emphasis, lists... are kept (#927).
+  ;; The plain text @text of the drop is read by dropped-text when the
+  ;; HTML gives nothing.
+  (let* ((h (convert (dropped-html-source s) "html-snippet" "texmacs-tree"))
+         (t (dropped-html-simplify (tree->stree h)))
+         (t (if (and (func? t 'document 1) (!= (cadr t) "")) (cadr t) t)))
+    (cond ((not (dropped-blank? t)) (stree->tree t))
+          ((!= text "") (dropped-text text))
+          (else (stree->tree "")))))
+
+(define (dropped-blank? t)
+  ;; an HTML which shows nothing: spaces, empty paragraphs, line breaks
+  (cond ((string? t) (forall? char-whitespace? (string->list t)))
+        ((pair? t)
+         (or (in? (car t) '(next-line new-line line-break))
+             (and (in? (car t) '(document concat))
+                  (forall? dropped-blank? (cdr t)))))
+        (else #f)))
+
+(define (dropped-plain-mode?)
+  ;; code, sessions and verbatim take the plain text of a drop: in code, as
+  ;; a paste there imports the text (kbd-paste of prog-edit.scm), not the
+  ;; HTML; in sessions and verbatim, where a paste reads the HTML, so that
+  ;; a drop keeps the lines of the text too
+  (or (in-prog?) (in-session?) (in-verbatim?)))
+
+(define (dropped-plain-text html text)
+  ;; the plain text of a drop, else the text of its HTML (UTF-8)
+  (if (!= text "") text
+      (convert (dropped-html html "") "texmacs-tree" "verbatim-snippet"
+               (cons "texmacs->verbatim:encoding" "utf-8"))))
+
+(tm-define (dropped-object obj)
+  (:synopsis "The tree which the payload @obj of a drop inserts")
+  ;; The interfaces give a drop with HTML as (dropped-html html text), the
+  ;; UTF-8 of both: which one is read depends on the mode where it is
+  ;; dropped, which the interface does not know (#927). Other drops are
+  ;; already trees.
+  (with t (tm->stree obj)
+    (if (and (func? t 'dropped-html 2) (string? (cadr t)) (string? (caddr t)))
+        (if (dropped-plain-mode?)
+            (dropped-text (dropped-plain-text (cadr t) (caddr t)))
+            (dropped-html (cadr t) (caddr t)))
+        obj)))
 
 (tm-define (kbd-insert s)
   (insert s))

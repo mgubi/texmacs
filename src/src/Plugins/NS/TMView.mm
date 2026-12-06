@@ -123,6 +123,17 @@ ns_dropped_document (NSPasteboard* pb) {
   }
   else if ([pb dataForType: NSPasteboardTypePDF])
     doc << ns_raw_image ([pb dataForType: NSPasteboardTypePDF], "pdf", 0, 0);
+  else if ([pb stringForType: NSPasteboardTypeHTML]) {
+    // read as a pasted HTML (#927, see get_selection in ns_gui.mm), with
+    // its links, emphasis, lists..., or as its plain text in code: the
+    // HTML and the text are given to dropped-object (kbd-handlers.scm),
+    // which chooses by the mode where the drop lands
+    NSString* txt= [pb stringForType: NSPasteboardTypeString];
+    doc << compound ("dropped-html",
+                     from_nsstring_utf8 (
+                       [pb stringForType: NSPasteboardTypeHTML]),
+                     txt ? from_nsstring_utf8 (txt) : string (""));
+  }
   else if ([pb stringForType: NSPasteboardTypeString])
     // read as a pasted plain text (#918, see get_selection in ns_gui.mm):
     // utf8_to_cork of the whole text kept its newlines and tabs, which are
@@ -250,8 +261,8 @@ initkeymap () {
     [self registerForDraggedTypes:
        [NSArray arrayWithObjects: NSPasteboardTypeFileURL, NSPasteboardTypeURL,
                                   NSPasteboardTypePNG, NSPasteboardTypeTIFF,
-                                  NSPasteboardTypePDF, NSPasteboardTypeString,
-                                  nil]];
+                                  NSPasteboardTypePDF, NSPasteboardTypeHTML,
+                                  NSPasteboardTypeString, nil]];
   }
   return self;
 }
