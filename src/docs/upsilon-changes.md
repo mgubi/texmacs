@@ -19,12 +19,15 @@ have the details, and the problems go to the
   [#926](https://github.com/mgubi/texmacs/issues/926)): a selection
   dragged from a web page or a word processor was inserted as its plain
   text only, while a paste of the same selection keeps its links,
-  emphasis and lists; the drops of the desktop applications (Qt, Cocoa)
-  now read its HTML as a paste does. The drops of the Vue interface and
-  of the browser still give only the plain text, which is all that SDL
-  passes on. A text of several lines (or a list) dropped on a picture
-  became a one-line label holding paragraphs; it is now a long text
-  (document-at).
+  emphasis and lists; the drops of the Qt and Cocoa applications now
+  read its HTML as a paste does, except in code, sessions and verbatim,
+  which take the plain text, as a paste there. Only drops which carry
+  HTML change: on macOS, most word processors give RTF, which is still
+  dropped as plain text, and the drops of the Vue interface and of the
+  browser still give only the plain text, which is all that SDL passes
+  on. A text of several lines (or a list) dropped on a picture became a
+  one-line label holding paragraphs; it is now a long text
+  (document-at), with the settings of the long texts.
 
 ## 5 December 2026
 
