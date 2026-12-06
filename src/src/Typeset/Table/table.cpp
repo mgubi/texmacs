@@ -1050,6 +1050,11 @@ lazy_table_rep::produce (lazy_type request, format fm) {
 
 lazy
 make_lazy_table (edit_env env, tree t, path ip) {
+  if (is_malformed_table (t)) {
+    array<box> bs;
+    bs << typeset_as_error (env, t, ip);
+    return make_lazy_paragraph (env, bs, ip);
+  }
   table T (env);
   T->typeset (t, ip);
   T->handle_decorations ();
@@ -1064,6 +1069,7 @@ make_lazy_table (edit_env env, tree t, path ip) {
 
 box
 typeset_as_table (edit_env env, tree t, path ip) {
+  if (is_malformed_table (t)) return typeset_as_error (env, t, ip);
   table T (env);
   T->typeset (t, ip);
   T->handle_decorations ();
@@ -1078,6 +1084,11 @@ typeset_as_table (edit_env env, tree t, path ip) {
 
 array<box>
 typeset_as_var_table (edit_env env, tree t, path ip) {
+  if (is_malformed_table (t)) {
+    array<box> bs;
+    bs << typeset_as_error (env, t, ip);
+    return bs;
+  }
   table T (env);
   T->typeset (t, ip);
   T->handle_decorations ();

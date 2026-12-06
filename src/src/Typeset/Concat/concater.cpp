@@ -961,6 +961,19 @@ typeset_as_concat (edit_env env, tree t, path ip) {
 }
 
 box
+typeset_as_error (edit_env env, tree t, path ip) {
+  // @t shown as an error (its source, in the colour of errors), as the
+  // concater shows a primitive with malformed children
+  concater ccc= tm_new<concater_rep> (env, true);
+  ccc->typeset_error (t, ip);
+  ccc->finish ();
+  array<line_item> a= ccc->a;
+  tm_delete (ccc);
+
+  return concat_of_items (ip, a);
+}
+
+box
 typeset_as_concat (edit_env env, tree t, path ip, array<line_item>& a) {
   concater ccc= tm_new<concater_rep> (env, true);
   ccc->typeset (t, ip);

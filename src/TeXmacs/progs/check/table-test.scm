@@ -1524,6 +1524,81 @@
                   ,(rows '("a") '("d"))))))
       (check= (cursor) '(0 0 2 0 0 0 0)))))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Malformed tables
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A table which is text, which has no row, a child which is not a row or a
+;; row with no cell, as a document someone opens or pastes can hold, is
+;; typeset as an error and the table editor leaves it alone (#817): the
+;; editor indexed its children as rows and cells, and Backspace or Delete
+;; inside or next to it crashed TeXmacs. Here every key is pressed at the
+;; start and at the end of every string of the document, and the commands of
+;; the Table menu are run inside the malformed table.
+(define malformed-tables
+  '((table "X")
+    (tformat (table "X"))
+    (table (row (cell "a") (cell "b")) "Z")
+    (tformat (twith "table-width" "1par") (table (row (cell "a")) "Z"))
+    (table (row (cell "a")) (foo "Z"))
+    (table (row (cell "a")) (row))
+    (table)
+    (table (row))
+    (table (row (cell (subtable "X"))))
+    (table (row (cell (subtable (table (row (cell "a")) "Z")))))
+    (tabular (tformat (table (row (cell "a") (cell "b")) "Z")))))
+
+(define (string-paths t p)
+  ;; the paths of the strings of @t at @p, the formats of a tformat aside
+  (cond ((string? t) (list p))
+        ((and (== (car t) 'tformat) (pair? (cdr t)))
+         (string-paths (cAr t) (rcons p (- (length t) 2))))
+        (else
+          (let loop ((l (cdr t)) (i 0) (r '()))
+            (if (null? l) r
+                (loop (cdr l) (+ i 1)
+                      (append r (string-paths (car l) (rcons p i)))))))))
+
+(define (string-at t p)
+  (if (null? p) t (string-at (list-ref (cdr t) (car p)) (cdr p))))
+
+(define (test-malformed-tables)
+  (check-group "malformed tables")
+  (for (ex malformed-tables)
+    (let ((doc `(document "p" ,ex "q")))
+      (for (sp (string-paths doc '()))
+        (for (key '(backspace delete))
+          (let* ((s (string-at doc sp))
+                 (pos (rcons sp (if (== key 'backspace) 0 (string-length s)))))
+            (with-table-body doc pos
+              (lambda ()
+                (check-false (typeset-failed-buffer? (current-buffer)))
+                (edit (if (== key 'backspace) (kbd-backspace) (kbd-delete)))
+                (edit (insert "w"))
+                (with b (body)
+                  (check-true (and (pair? b) (== (car b) 'document)
+                                   (string-contains? (object->string b)
+                                                     "w"))))
+                (check-false (typeset-failed-buffer? (current-buffer)))))))))
+    ;; the commands of the table editor do nothing inside it (when it is
+    ;; not inside a table which is well formed)
+    (when (not (== ex '(table (row (cell (subtable "X"))))))
+      (let* ((doc `(document "p" ,ex "q"))
+             (sps (string-paths ex '(1)))
+             (pos (and (pair? sps) (rcons (car sps) 0))))
+        (when pos
+          (with-table-body doc pos
+            (lambda ()
+              (edit (table-insert-row #t))
+              (edit (table-insert-column #f))
+              (edit (table-remove-row #t))
+              (edit (table-remove-column #f))
+              (edit (cell-set-format "cell-halign" "r"))
+              (edit (table-set-format "table-width" "1par"))
+              (edit (table-go-to 1 1))
+              (check= (body) doc)
+              (check-false (typeset-failed-buffer? (current-buffer))))))))))
+
 (tm-define (table-test-failures)
   (:synopsis "Run the tests of table editing and return the number of failures")
   (check-suite "table")
@@ -1547,4 +1622,5 @@
   (test-clipboard)
   (test-undo)
   (test-typeset)
+  (test-malformed-tables)
   (check-end))
