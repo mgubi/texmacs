@@ -318,6 +318,22 @@
     (version-first-difference)
     (version-review-open)))
 
+(tm-define (compare-with-file-on-disk u)
+  ;; the buffer of @u compared with its file as it is now on disk (read
+  ;; again, not the copy kept for the inclusions, which a change made by
+  ;; another program does not update), the file being the newer version:
+  ;; what another program wrote shows as added (#818)
+  (let* ((doc (tree->stree (tree-import u (url-format u))))
+         (b (and (tm-is? doc 'document)
+                 (list-find (cdr doc) (lambda (x) (tm-is? x 'body)))))
+         (x1 (if b (cadr b) doc))
+         (u2 (tree->stree (buffer-tree)))
+         (mv (compare-versions u2 x1))
+         (rt (stree->tree mv)))
+    (tree-set (buffer-tree) rt)
+    (version-first-difference)
+    (version-review-open)))
+
 (tm-define (compare-with-newer new)
   (let* ((t1 (tree-load-inclusion new))
 	 (t2 (buffer-tree))

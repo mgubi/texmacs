@@ -113,8 +113,8 @@
          (> save-t 0))
        (not (url-exists? u))))
 
-;; "Keep mine": the state of the file the person chose to ignore (its date,
-;; or 'removed), by buffer; the notice comes back when the file changes
+;; "Keep mine": the state of the file the person chose to ignore ((date .
+;; size), or 'removed), by buffer; the notice comes back when the file changes
 ;; again. The save still asks "Really save?" (save-buffer-check-permissions).
 (define disk-kept (make-ahash-table))
 
@@ -129,7 +129,7 @@
   ;; and the person did not choose to keep the version of the buffer
   (let ((kept (ahash-ref disk-kept (url->string u))))
     (cond ((buffer-changed-on-disk? u)
-           (and (!= kept (url-last-modified u)) 'changed))
+           (and (!= kept (disk-state u)) 'changed))
           ((buffer-removed-on-disk? u)
            (and (!= kept 'removed) 'removed))
           (else #f))))
@@ -174,17 +174,28 @@
 ;; File > Changed on disk, and the watch
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define (go-to-path-clamped p)
-  ;; the cursor at @p, or as near as the new document allows: the deepest
-  ;; subtree on the way to @p, at its end (@p went beyond it)
+(define (cursor-path-valid? p)
+  ;; a position in a string (0 to its length) or before or after a tree
+  (and (pair? p)
+       (path-exists? (cDr p))
+       (with t (path->tree (cDr p))
+         (if (tree-atomic? t)
+             (<= 0 (cAr p) (string-length (tree->string t)))
+             (in? (cAr p) '(0 1))))))
+
+(define (go-to-path-near p)
+  ;; the end of the deepest subtree on the way to @p
   (cond ((path-exists? (cDr p))
-         (with t (path->tree (cDr p))
-           (if (and (tree-atomic? t) (<= (cAr p) (string-length (tree->string t))))
-               (go-to-path p)
-               (tree-go-to t :end))))
+         (tree-go-to (path->tree (cDr p)) :end))
         ((<= (length p) (length (buffer-path)))
          (go-to-path (append (buffer-path) (list 0 0))))
-        (else (go-to-path-clamped (cDr p)))))
+        (else (go-to-path-near (cDr p)))))
+
+(define (go-to-path-clamped p)
+  ;; the cursor at @p, or as near as the new document allows
+  (if (cursor-path-valid? p)
+      (go-to-path p)
+      (go-to-path-near p)))
 
 (tm-define (disk-change-reload . l)
   (:synopsis "Read the buffer again from its file, which changed on disk")
@@ -200,8 +211,11 @@
         (let ((p (and (== u (current-buffer)) (cursor-path))))
           (revert-buffer-revert u)
           (if (buffer-changed-on-disk? u)
-              ;; the file could not be read (revert-buffer-revert said why)
-              #f
+              ;; the file could not be read (revert-buffer-revert said why):
+              ;; the buffer keeps its changes, the copy is not needed
+              (begin
+                (when (and copy (url-exists? copy)) (system-remove copy))
+                #f)
               (begin
                 (ahash-remove! disk-kept (url->string u))
                 (when (and p (== u (current-buffer)))
@@ -218,21 +232,18 @@
 (tm-define (disk-change-keep . l)
   (:synopsis "Keep the version of the buffer: forget this change on disk")
   (with u (if (null? l) (current-buffer) (car l))
-    (ahash-set! disk-kept (url->string u)
-                (if (url-exists? u) (url-last-modified u) 'removed))
+    (ahash-set! disk-kept (url->string u) (disk-state u))
     (disk-check-forget)))
 
 (tm-define (disk-change-compare . l)
   (:synopsis "Compare the buffer with its file, which changed on disk")
-  ;; the differences are marked in the buffer, the disk's version being the
-  ;; older one (Edit > Compare), and reviewed with the version tool
-  (with u (if (null? l) (current-buffer) (car l))
-    (url-cache-invalidate u)
-    (compare-with-older u)))
+  ;; the differences are marked in the buffer and reviewed with the version
+  ;; tool, as Version > Compare does (version-compare.scm)
+  (compare-with-file-on-disk (if (null? l) (current-buffer) (car l))))
 
-;; The watch: a look (one stat) at the file of the current buffer every
+;; The watch: a look (a few stats) at the file of the current buffer every
 ;; 1.5 s, from a timer of the event loop (none in a run without a window,
-;; -headless). A change is told when the file has been the same for two
+;; -headless, nor while the test suites run, disk-watch-pause). A change is told when the file has been the same for two
 ;; looks, which leaves a program that writes it in several steps (a
 ;; temporary file and a rename, a git checkout) the time to finish: the
 ;; footer and the File menu are made again then, without a keystroke. With
@@ -246,6 +257,7 @@
   (== (get-preference "reload documents changed on disk") "on"))
 
 (define disk-watch-prev #f)              ; (name state) at the last look
+(define disk-watch-paused? #f)
 (define disk-told (make-ahash-table))    ; name -> state told
 
 (tm-define (disk-watch-tick)
@@ -255,7 +267,12 @@
          (ch (and u (buffer-disk-change u)))
          (key (and u (url->string u)))
          (now (and ch (list key (disk-state u))))
-         (stable? (and now (== now disk-watch-prev))))
+         ;; (a file written more than 2 s ago is not being written: so after
+         ;; a switch to a buffer whose file changed earlier)
+         (stable? (and now
+                       (or (== now disk-watch-prev)
+                           (and (pair? (cadr now))
+                                (< (car (cadr now)) (- (current-time) 2)))))))
     (set! disk-watch-prev now)
     (cond ((and (not ch) key (ahash-ref disk-told key))
            ;; no longer: the footer and the menu forget it
@@ -285,6 +302,11 @@
            (notify-change 256)
            'told))))
 
+(tm-define (disk-watch-pause)
+  ;; the timer looks no more (the test suites, check-lib.scm: they call
+  ;; disk-watch-tick themselves, on their own buffers)
+  (set! disk-watch-paused? #t))
+
 (define disk-watch-started? #f)
 
 (tm-define (disk-watch-start)
@@ -293,8 +315,9 @@
     (set! disk-watch-started? #t)
     (exec-delayed-pause
      (lambda ()
-       (catch #t disk-watch-tick
-         (lambda args (noop)))
+       (when (not disk-watch-paused?)
+         (catch #t disk-watch-tick
+           (lambda args (noop))))
        1500))))
 
 

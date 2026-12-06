@@ -2249,6 +2249,37 @@
         (check-true (url-exists? f))
         (check-false (buffer-disk-change f))
         (check= (disk-watch-tick) 'cleared)
+        ;; with changes here too: the footer says both
+        (rewrite-later f '(document "one" "two"))
+        (edit (go-end) (insert "!"))
+        (disk-check-forget)
+        (with s (disk-change-footer-text)
+          (check-true (and (string? s) (string-contains? s "and here"))))
+        ;; Compare: the file as it is now is the newer version; a second
+        ;; change is read again (not the copy kept for the inclusions)
+        (edit (disk-change-reload f))
+        (rewrite-later f '(document "one" "two" "three"))
+        (edit (disk-change-compare f))
+        (check= (body) '(document "one" "two"
+                                  (version-both (document (version-suppressed))
+                                                (document "three"))))
+        (edit (disk-change-reload f))
+        (check= (body) '(document "one" "two" "three"))
+        (rewrite-later f '(document "one" "four"))
+        (edit (disk-change-compare f))
+        (check-true (string-contains? (object->string (body)) "four"))
+        (edit (disk-change-reload f))
+        (check= (body) '(document "one" "four"))
+        (for (x (recovered-files))
+          (when (string-contains? x "watch")
+            (system-remove (system->url x))))
+        ;; the cursor before an inline tag, which is still there: kept
+        (rewrite-later f '(document (concat "ab" (strong "cd") "ef")))
+        (edit (disk-change-reload f))
+        (go-to-path (at 0 1 0))
+        (rewrite-later f '(document (concat "ab" (strong "cd") "efgh")))
+        (edit (disk-change-reload f))
+        (check= (cursor) '(0 1 0))
         ;; a new document with a name that is not a file yet: not removed
         (check-false (buffer-removed-on-disk? (tmp-file "none.tm")))))))
 

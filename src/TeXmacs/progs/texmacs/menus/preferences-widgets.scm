@@ -1117,7 +1117,7 @@
             '("Once" "Twice" "Three times")
             (get-pretty-preference "document update times") 
             "12em"))
-    (meti (hlist // (text "Reload documents changed on disk (without changes here)"))
+    (meti (hlist // (text "Reload unmodified documents changed on disk"))
       (toggle (set-boolean-preference "reload documents changed on disk" answer)
               (get-boolean-preference "reload documents changed on disk")))
     (assuming (!= (shared-user-dir) "")
