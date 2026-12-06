@@ -1913,7 +1913,9 @@
   (check= (drop "<p></p><p> </p>" "a\nb") '(document "a" "b"))
   ;; a picture is something
   (check= (car (drop "<img src=\"a.png\">" "a")) 'image)
-  (check= (drop "" "a") "a"))
+  (check= (drop "" "a") "a")
+  ;; nothing at all: nothing is inserted
+  (check= (drop "<p></p><p></p>" "") ""))
 
 (define (test-other-encodings)
   (check-group "other encodings")
