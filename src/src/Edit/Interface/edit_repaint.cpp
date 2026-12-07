@@ -104,6 +104,9 @@ edit_interface_rep::draw_overflow (renderer ren) {
   color mark= rgb_color (208, 32, 32);
   if (full_screen) {
     SI s= 8 * zpixel, xm= (x1 + x2) >> 1;
+    // (only when the bottom of the page is out of the window: a window
+    // taller than the slide shows what is below the screen)
+    if (eb->y1 >= vy1 - s) return;
     ren->set_pencil (pencil (mark, zpixel));
     ren->set_brush (brush (mark));
     array<SI> xs (3), ys (3);
@@ -120,8 +123,10 @@ edit_interface_rep::draw_overflow (renderer ren) {
   for (SI x= x1; x < x2; x += dash + gap)
     ren->line (x, y, min (x + dash, x2), y);
   // the amount, above the line
+  // (with one decimal, as the footer and the menu say it)
   double cm= ((double) over) / ((double) max (as_length ("1cm"), 1));
-  string s= "+" * as_string (((double) ((int) (cm * 10.0 + 0.5))) / 10.0)
+  int tenths= (int) (cm * 10.0 + 0.5);
+  string s= "+" * as_string (tenths / 10) * "." * as_string (tenths % 10)
             * " cm";
   tree t= use_macos_fonts () ? tuple ("apple-lucida", "ss", "medium", "right")
                              : tuple ("pagella", "rm", "medium", "right");

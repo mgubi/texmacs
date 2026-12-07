@@ -764,7 +764,12 @@ edit_typeset_rep::get_page_height (bool deco) {
 SI
 edit_typeset_rep::get_page_overflow () {
   // by how much the content of the page (a slide, page medium beamer) is
-  // taller than the screen at the last typesetting, 0 when it fits (#819)
+  // taller than the screen at the last typesetting, 0 when it fits (#819).
+  // A presentation in its expanded form (a slideshow: all the slides one
+  // below the other on one long page) is not one screen: 0
+  tree t= subtree (et, rp);
+  if (is_document (t) && N(t) > 0 && is_compound (t[N(t)-1], "slideshow"))
+    return 0;
   return env->page_overflow;
 }
 

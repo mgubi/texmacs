@@ -1015,15 +1015,23 @@
 (define (overflow-cm over)
   (/ (round (* 10.0 (/ over (length-decode "1cm")))) 10.0))
 
+(define overflows-complete #t)
+
 (tm-define (presentation-overflows)
   (:synopsis "The steps of the presentation whose slide overflows the screen")
   ;; a list of (step slide sub cm): step counts the steps of the whole
   ;; presentation from 0 (dynamic-operate :first, then step times
   ;; dynamic-traverse :next), slide is the number of the slide, sub the
-  ;; number of the step in it (from 1), cm by how much it is too tall
+  ;; number of the step in it (from 1), cm by how much it is too tall.
+  ;; (presentation-overflows-complete?) says whether every step was seen.
+  ;; A limit: after an undo below a save, the check (its steps, then their
+  ;; cancellation) makes the undo history forget where the save was, so
+  ;; that a redo back to the saved document leaves it marked as modified
+  ;; (archiver_rep::confirm), as any change after an undo does.
   (let ((nr (mark-new))
         (p (cursor-path))
         (res '()))
+    (set! overflows-complete #f)
     (mark-start nr)
     (archive-state)
     (catch #t
@@ -1037,13 +1045,18 @@
             (when (> over 0)
               (set! res (cons (list step scr sub* (overflow-cm over)) res)))
             ;; (at most 2000 steps: a traversal which would not end)
-            (when (and (< step 2000) (dynamic-traverse (buffer-tree) :next))
-              (loop (+ step 1) scr sub*)))))
+            (cond ((not (dynamic-traverse (buffer-tree) :next))
+                   (set! overflows-complete #t))
+                  ((< step 2000)
+                   (loop (+ step 1) scr sub*))))))
       (lambda args #f))
     (mark-cancel nr)
     (update-forced)
     (catch #t (lambda () (go-to-path p)) (lambda args #f))
     (reverse res)))
+
+(tm-define (presentation-overflows-complete?)
+  overflows-complete)
 
 ;; the overflows found by the last check, by buffer
 (define presentation-overflows-table (make-ahash-table))
@@ -1069,19 +1082,57 @@
                        "")
                    ": +" (number->string cm) " cm")))
 
+(define (presentation-check-refused)
+  ;; why the check is not made in this buffer, or #f
+  (cond ((slideshow-buffer?)
+         "The slides are shown one below the other: show them as screens first")
+        ((and (shared-files-in-use?)
+              (with i (shared-file-info (current-buffer))
+                (and i (or (== (car i) 'participant) (> (caddr i) 0)))))
+         ;; (each step would go to the other windows of the file, and back)
+         "The document is shared with other windows: the check is not made")
+        (else #f)))
+
 (tm-define (presentation-check-overflows)
   (:synopsis "Look for the slides which overflow the screen, at every step")
-  (with l (presentation-overflows)
-    (ahash-set! presentation-overflows-table (url->string (current-buffer)) l)
-    (with r (presentation-overflow-list)
-      (set-message
-       (if (null? r)
-           (translate "No slide overflows the screen")
-           (string-append (translate "Overflow the screen:") " "
-                          (string-recompose
-                           (map presentation-overflow-name r) ", ")))
-       (translate "Check overflows"))
-      r)))
+  (with why (presentation-check-refused)
+    (if why
+        (begin
+          (set-message why "Check overflows")
+          #f)
+        (with l (presentation-overflows)
+          (ahash-set! presentation-overflows-table
+                      (url->string (current-buffer)) l)
+          (with r (presentation-overflow-list)
+            (set-message
+             (string-append
+              (if (null? r)
+                  (translate "No slide overflows the screen")
+                  (string-append (translate "Slides which overflow the screen:")
+                                 " " (string-recompose
+                                      (map presentation-overflow-name r)
+                                      ", ")))
+              (if (presentation-overflows-complete?) ""
+                  (string-append
+                   " (" (translate "the check stopped before the end") ")")))
+             "Check overflows")
+            r)))))
+
+(tm-define (presentation-go-to-overflow scr sub)
+  (:synopsis "Show the first step of the slide @scr from @sub which overflows")
+  ;; the document may have changed since the check: it is made again (it
+  ;; is cheap), and the step is found by its slide and its step in it
+  (when (not (presentation-check-refused))
+    (let* ((l (presentation-overflows))
+           (x (list-find l (lambda (x) (and (== (cadr x) scr)
+                                            (>= (caddr x) sub))))))
+      (ahash-set! presentation-overflows-table
+                  (url->string (current-buffer)) l)
+      (if x
+          (presentation-go-to-step (car x))
+          (set-message (replace "Slide %1 no longer overflows the screen"
+                                (if scr (number->string scr) ""))
+                       "Check overflows")))))
 
 (tm-define (presentation-go-to-step step)
   (:synopsis "Show the step number @step of the presentation (from 0)")

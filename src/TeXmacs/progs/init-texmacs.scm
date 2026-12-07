@@ -505,13 +505,11 @@
          (and (> over 0)
               (with cm (/ (round (* 10.0 (/ over (length-decode "1cm")))) 10.0)
                 (with n (and (screens-buffer?) (presentation-screen-number))
-                  (string-append
-                   (if n
-                       (string-append (translate "slide") " "
-                                      (number->string n) " "
-                                      (translate "overflows the screen by"))
-                       (translate "the slide overflows the screen by"))
-                   " " (number->string cm) " cm")))))))
+                  (if n
+                      (replace "slide %1 overflows the screen by %2 cm"
+                               (number->string n) (number->string cm))
+                      (replace "the slide overflows the screen by %1 cm"
+                               (number->string cm)))))))))
 (with previous footer-hook
   (set! footer-hook
         (lambda (t)

@@ -185,7 +185,7 @@
             (-> "Overflowing slides"
                 (for (x l)
                   ((eval (presentation-overflow-name x))
-                   (presentation-go-to-step (car x))))))))
+                   (presentation-go-to-overflow (cadr x) (caddr x))))))))
   ---
   (-> "Fold"
       ("All" (dynamic-operate-on-buffer :fold))
