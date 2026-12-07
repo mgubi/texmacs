@@ -808,6 +808,22 @@ edit_env_rep::stop_recording_formulas () {
 // which a new one starts, when as many of them have changed
 #define FORMULA_SEGMENT_WRITES 64
 
+static bool
+same_changes (hashmap<string,tree> a, hashmap<string,tree> b) {
+  // (the marker env_formula_base () by itself, not a value equal to it)
+  if (N(a) != N(b)) return false;
+  iterator<string> it= iterate (a);
+  while (it->busy ()) {
+    string s= it->next ();
+    tree* v= b->find (s);
+    if (v == NULL) return false;
+    bool ma= strong_equal (a[s], env_formula_base ());
+    bool mb= strong_equal (*v, env_formula_base ());
+    if (ma != mb || (!ma && a[s] != *v)) return false;
+  }
+  return true;
+}
+
 int
 edit_env_rep::record_formula () {
   // The variables which differ from formula_base (env_absent () for those
@@ -829,7 +845,7 @@ edit_env_rep::record_formula () {
     else if (in != NULL) diff (s)= env_formula_base ();
   }
   int n= N(formula_envs);
-  bool same= (n > 0 && formula_envs[n-1] == diff);
+  bool same= (n > 0 && same_changes (formula_envs[n-1], diff));
   if (N(env.touched) > FORMULA_SEGMENT_WRITES &&
       N(diff) <= FORMULA_SEGMENT_WRITES) {
     // many variables written, but few with another value than in the

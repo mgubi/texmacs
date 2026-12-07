@@ -49,12 +49,13 @@ public:
   array<hashmap<string,tree> > html_envs; // changes for each formula
   array<hashmap<string,tree> > html_segs; // and those before them
   array<int> html_seg_of;                 // (see edit_env_rep::formula_envs)
+  array<int> html_seg_uses;               // the formulas typeset in each
   void forget_html_envs ();
   // The prepared environment patched with html_base and with a segment,
   // made once for the formulas of the segment (as prep_env for pre), and
   // its active variables
   int html_made_version;                  // pre_version of html_made
-  int html_made_seg;                      // its segment
+  int html_made_seg;                      // its segment (-1: none)
   hashmap<string,tree> html_made;
   array<string> html_active;
   void html_prepare (int i);

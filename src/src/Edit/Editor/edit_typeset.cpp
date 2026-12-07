@@ -52,7 +52,7 @@ edit_typeset_rep::edit_typeset_rep ():
   // holds: the constructor makes bridges for an empty document only.
   ttt (new_typesetter (env, tree (DOCUMENT), reverse (rp))),
   html_first (0), html_base (UNINIT), html_made_version (-1),
-  html_made_seg (-1), html_made (UNINIT) {
+  html_made_seg (-2), html_made (UNINIT) {
     init_update ();
 }
 
@@ -1020,6 +1020,8 @@ edit_typeset_rep::exec_html (tree t, path p) {
   html_envs= env->formula_envs;
   html_segs= env->formula_segs;
   html_seg_of= env->formula_seg_of;
+  html_seg_uses= array<int> (N(html_segs));
+  for (int i=0; i<N(html_segs); i++) html_seg_uses[i]= 0;
   env->formula_envs= array<hashmap<string,tree> > ();
   env->formula_segs= array<hashmap<string,tree> > ();
   env->formula_seg_of= array<int> ();
@@ -1039,8 +1041,9 @@ edit_typeset_rep::forget_html_envs () {
   html_envs= array<hashmap<string,tree> > ();
   html_segs= array<hashmap<string,tree> > ();
   html_seg_of= array<int> ();
+  html_seg_uses= array<int> ();
   html_made_version= -1;
-  html_made_seg= -1;
+  html_made_seg= -2;
   html_made= hashmap<string,tree> (UNINIT);
   html_active= array<string> ();
   html_snippets= hashmap<tree,array<html_snippet> > ();
@@ -1071,7 +1074,20 @@ edit_typeset_rep::html_prepare (int i) {
     env->patch_env (html_base);
     env->patch_env (html_segs[seg]);
   }
-  else html_prepare_base (mode, seg);
+  else {
+    // The table of a segment is made when it is used by more than one
+    // formula (each one is typeset after its cache was looked up: twice);
+    // before, the segment is patched, as when each formula has its own
+    // (a with of many variables around each)
+    html_seg_uses[seg]++;
+    bool made= (html_made_version == pre_version && html_made_seg == seg);
+    if (made || (N(html_segs[seg]) != 0 && html_seg_uses[seg] > 2))
+      html_prepare_base (mode, seg);
+    else {
+      html_prepare_base (mode, -1);
+      env->patch_env (html_segs[seg]);
+    }
+  }
   hashmap<string,tree> patch= html_envs[i];
   if (N(patch) != 0) {
     // (a variable of the segment which has the value of the start again)
@@ -1094,7 +1110,8 @@ edit_typeset_rep::html_prepare (int i) {
 
 void
 edit_typeset_rep::html_prepare_base (int mode, int seg) {
-  // The prepared environment patched with html_base and with the segment:
+  // The prepared environment patched with html_base and with segment seg
+  // (none for -1):
   // the variables which the preamble of the document sets, thousands for a
   // document with many macros, would be written for each formula, and
   // written back after it. It is made once (html_made), and each formula is
@@ -1106,7 +1123,7 @@ edit_typeset_rep::html_prepare_base (int mode, int seg) {
   if (html_made_version != pre_version || html_made_seg != seg) {
     typeset_prepare ();
     env->patch_env (html_base);
-    env->patch_env (html_segs[seg]);
+    if (seg >= 0) env->patch_env (html_segs[seg]);
     env->read_env (html_made);
     html_active= array<string> ();
     env->active_vars (html_made, html_active);
@@ -1123,7 +1140,7 @@ edit_typeset_rep::html_prepare_base (int mode, int seg) {
     env->write_default_env ();
     env->patch_env (pre);
     env->patch_env (html_base);
-    env->patch_env (html_segs[seg]);
+    if (seg >= 0) env->patch_env (html_segs[seg]);
     env->read_env (made);
     if (kept != made) typeset_cache_mismatch ("environment of the formulas");
     env->put_back_table (table);
