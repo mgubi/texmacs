@@ -1012,6 +1012,10 @@ iconv_convert_all (iconv_t cd, char* in, size_t in_left, string& out) {
     int err= errno;
     out << string (buf, out_cursor - buf);
     if (r == (size_t) -1 && err != E2BIG) return err;
+    // (the iconv of musl, in the browser version, puts a '*' for a character
+    // which the target encoding does not have, and counts it, where glibc
+    // and libiconv fail: it was not converted)
+    if (r != (size_t) -1 && r > 0) return EILSEQ;
   }
   return 0;
 }
@@ -1071,13 +1075,13 @@ string apply (iconv_converter &conv, string input) {
     size_t out_left= max (int (in_left * expansion), 1024);
     c_string out_cp (out_left);
     char* out_cursor= out_cp;
+    char* chunk= in_cursor;
     size_t r = iconv_adaptor(iconv, conv.cd,
                              &in_cursor, &in_left, &out_cursor, &out_left);
     int err= errno;
     size_t used_out= out_cursor - out_cp;
-    result << string(out_cp, used_out);
-    out_counter += used_out;
-    if (r == (size_t)-1 && err != E2BIG) {
+    bool substituted= (r != (size_t)-1 && r > 0);
+    if ((r == (size_t)-1 && err != E2BIG) || substituted) {
       if (!failed) {
         if (conv.show_errors)
           convert_error << "Iconv conversion from " << conv.from
@@ -1087,6 +1091,27 @@ string apply (iconv_converter &conv, string input) {
         probe= iconv_open ("UTF-8", from_cp);
         failed= true;
       }
+    }
+    if (substituted) {
+      // the iconv of musl (the browser version) put a '*' for the
+      // characters which the target encoding does not have, and only counts
+      // them: the chunk is converted again, character by character, and
+      // those are replaced as where iconv fails
+      char* p= chunk;
+      while (p < in_cursor) {
+        size_t k= iconv_char_length (probe, p, in_cursor - p);
+        string out;
+        if (iconv_convert_all (conv.cd, p, k, out) == 0) result << out;
+        else result << replacement;
+        out_counter += N(out);
+        p += k;
+      }
+      expansion= max ((double) out_counter / (in_cursor - in_cp), 1.0) + 0.1;
+      continue;
+    }
+    result << string(out_cp, used_out);
+    out_counter += used_out;
+    if (r == (size_t)-1 && err != E2BIG) {
       // an incomplete character at the end (EINVAL) is replaced as a whole
       size_t skip= (err == EINVAL)? in_left:
                    iconv_char_length (probe, in_cursor, in_left);
