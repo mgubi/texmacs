@@ -151,9 +151,11 @@
 
 (tm-define (shared-file-dirty? name)
   (:synopsis "Has the host of the shared @name changes of its participants not saved?")
-  ;; (the patches applied in place do not make the buffer modified)
+  ;; (the patches of the participants applied in place do not make the
+  ;; buffer modified; 'dirty counts the host's own changes as well, even
+  ;; when they were undone)
   (and-with sf (sf-by-name name)
-    (and (sf-host? sf) (sf-get sf 'dirty) #t)))
+    (and (sf-host? sf) (sf-get sf 'peer-dirty) #t)))
 
 (tm-define (shared-file-participant? name)
   (:synopsis "Is the buffer @name shared, and hosted by another process?")
@@ -815,6 +817,7 @@
     (sf-put! sf 'roster '())      ; participant: (id interactive seq pid)
     (sf-put! sf 'seq-counter 0)
     (sf-put! sf 'dirty #f)
+    (sf-put! sf 'peer-dirty #f)
     (sf-put! sf 'conn #f)         ; participant: the link to the host
     (sf-put! sf 'host-id #f)
     (sf-put! sf 'seeking #f)
@@ -2460,6 +2463,9 @@
            (if (apply-in-place! sf p (author-of sf (peer-id peer)))
                (let ((to (live-apply-patch key p)))
                  (sf-notify-modified! sf)
+                 ;; (a change of a participant, which the buffer does not
+                 ;; count as a modification: shared-file-dirty?)
+                 (sf-put! sf 'peer-dirty #t)
                  (seen! sf id)
                  (cond (to
                          (stat! 'peer-patches)
@@ -2738,6 +2744,7 @@
     (when (sf-host? sf)
       (stat! 'saves)
       (sf-put! sf 'dirty #f)
+      (sf-put! sf 'peer-dirty #f)
       (send-peers sf (list 'saved (live-current-state (sf-key sf)))))))
 
 (tm-define (shared-file-reverted name)
@@ -2751,6 +2758,7 @@
     (when (sf-host? sf)
       (host-flush! sf)
       (sf-put! sf 'dirty #f)
+      (sf-put! sf 'peer-dirty #f)
       (send-peers sf (list 'saved (live-current-state (sf-key sf)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3101,7 +3109,8 @@
            (buffer-pretend-saved (sf-buffer sf))
            (when (or (sf-get sf 'inflight) (nnull? (sf-get sf 'pending)))
              (buffer-pretend-modified (sf-buffer sf)))
-           (sf-put! sf 'dirty #f))
+           (sf-put! sf 'dirty #f)
+           (sf-put! sf 'peer-dirty #f))
           ((func? msg 'welcome-reset)
            (with (tag state doc modified roster host-id) msg
              (sf-put! sf 'roster roster)
@@ -3256,7 +3265,7 @@
           (if (live-apply-patch key (car l))
               (loop (cdr l))
               (live-create key (sf-composite sf)))))
-      (when (nnull? pend) (sf-put! sf 'dirty #t))
+      (when (nnull? pend) (sf-put! sf 'dirty #t) (sf-put! sf 'peer-dirty #t))
       (host-write-entry! sf)
       (sf-put! sf 'touch-at (+ (texmacs-time) 3600000))
       (reconnect-ok! sf)

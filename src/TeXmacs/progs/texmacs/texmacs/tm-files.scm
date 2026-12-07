@@ -98,9 +98,6 @@
        (url-test? u "fr")
        (file-changed-since-save? u)))
 
-;; A file which was there and is no longer (removed or renamed by another
-;; program): the buffer had a file (its last save is a date: a new document
-;; given a name that is not a file yet has none) which is not there now.
 (tm-define (buffer-has-changes? u)
   (:synopsis "Has the buffer @u changes which its file has not?")
   ;; in the host of a shared file, the changes of the participants are
@@ -109,6 +106,9 @@
   (or (buffer-modified? u)
       (and (shared-files-in-use?) (shared-file-dirty? u))))
 
+;; A file which was there and is no longer (removed or renamed by another
+;; program): the buffer had a file (its last save is a date: a new document
+;; given a name that is not a file yet has none) which is not there now.
 (tm-define (buffer-removed-on-disk? u)
   (:synopsis "Was the file of the buffer @u removed from disk since it was read?")
   (and (url? u)

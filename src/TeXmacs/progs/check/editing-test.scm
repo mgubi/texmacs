@@ -2318,6 +2318,12 @@
         (rewrite-later f '(document "theirs"))
         (disk-check-forget)
         (check-false (buffer-has-changes? f))
+        ;; (an edit of its own which was undone is no change, also in the
+        ;; host of a shared file, which this buffer may be)
+        (edit (go-end) (insert "z"))
+        (edit (undo 0))
+        (check-false (buffer-modified? f))
+        (check-false (buffer-has-changes? f))
         (with-global shared-files-in-use? (lambda () #t)
           (with-global shared-file-dirty? (lambda (u) #t)
             (check-true (buffer-has-changes? f))
