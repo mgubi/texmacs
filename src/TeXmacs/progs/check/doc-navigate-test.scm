@@ -276,6 +276,64 @@
       (check= (column doc-entry-tag 'section) '(section section* section appendix))
       (check= (column doc-entry-level 'section) '(0 0 0 0)))))
 
+;; Titles with citations and footnotes, whose entries in the lists of
+;; the document hold them expanded; labels after the items of an
+;; enumeration or in a footnote, which have the number of those; a picture
+;; in a remark; a change of the numbering by a style package.
+(define cited
+  '(document
+     (section (concat "Related " (cite "a") " work"))
+     (subsection (concat "On " (footnote "note") " one"))
+     (subsection "Plain")
+     (big-figure "a" (concat "Data from " (cite "a")))
+     (big-figure "b" (concat "Data from " (cite "b")))
+     (big-figure "c" (concat "Data from " (cite "c")))
+     (big-figure "d" (concat "Data from " (cite "d")))
+     (big-figure "e" "Plain one")
+     (lemma (document "a"))
+     (theorem (document "Main."
+                        (enumerate (document (concat (item) "first" (label "it1"))))))
+     (lemma (document (concat "See" (footnote (concat "fn" (label "fl"))))))
+     (remark (document (concat "Picture " (image (tuple (raw-data "xxxx") "p.png")
+                                                 "1cm" "" "" ""))))
+     (section "Last")))
+
+(define (test-cited)
+  (check-group "titles with citations and footnotes")
+  (with-doc cited
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'section) '("1" "1.1" "1.2" "2"))
+      (check= (column doc-entry-title 'section)
+              '("Related [?] work" "On  one" "Plain" "Last"))
+      (check= (column doc-entry-number 'figure) '("1" "2" "3" "4" "5"))
+      ;; the labels of the enumeration and of the footnote are theirs
+      (check= (column doc-entry-number 'environment) '(#f #f #f #f))
+      (check= (column doc-entry-tag 'label) '(label label))
+      (check= (doc-entry-text (car (entries 'label))) "it1  not referred to")
+      ;; the picture is not in the title
+      (check= (doc-entry-title (cadddr (entries 'environment))) "Picture"))))
+
+(define (test-style-change)
+  (check-group "a change of the style")
+  (with-doc '(document (section "One") (lemma (document (concat "x" (label "l1")))))
+    (lambda ()
+      (update-forced)
+      ;; (with the panel, a change keeps the lists until idle time)
+      (toggle-navigation-panel)
+      (check= (column doc-entry-number 'environment) '("1"))
+      (with old (get-style-tree)
+        (add-style-package "number-long-article")
+        ;; (the new style applied and typeset, as the editor does)
+        (update-forced) (apply-changes) (update-forced) (apply-changes)
+        (check-true (doc-navigate-cached?))
+        ;; (no change of the tree: the lists are made again for the style)
+        (check= (column doc-entry-number 'environment) '("1.1"))
+        (set-style-tree old)
+        (update-forced) (apply-changes))
+      (toggle-navigation-panel))))
+
 ;; At most panel-max lines, around the item of the cursor.
 (define (test-long)
   (check-group "a long list")
@@ -506,6 +564,8 @@
   (test-empty)
   (test-odd)
   (test-walk)
+  (test-cited)
+  (test-style-change)
   (test-long)
   (test-refresh)
   (test-reopen)

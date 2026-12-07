@@ -159,6 +159,29 @@
 (define (label-number name)
   (number-string (get-reference name)))
 
+(define prune-tags
+  ;; the markup which is not shown in a title (pictures may be large)
+  '(raw-data image graphics label footnote footnote-anchor float))
+
+(define (pruned-stree t budget)
+  ;; the stree of the tree @t without the markup of prune-tags, and with
+  ;; about @budget characters of text: the rest is left out
+  (let ((left budget))
+    (define (conv t)
+      (cond ((<= left 0) "")
+            ((tree-atomic? t)
+             (let* ((s (tree->string t))
+                    (n (string-length s))
+                    (k (min n left)))
+               (set! left (- left n))
+               (if (= k n) s (substring s 0 k))))
+            ((tree-in? t prune-tags) "")
+            (else (cons (tree-label t)
+                        (map conv (tree-children t))))))
+    (conv t)))
+
+(define title-budget 400)
+
 (define (entry-title e)
   (let ((t (doc-entry-tree e))
         (kind (doc-entry-kind e)))
@@ -166,10 +189,12 @@
           ((tree-atomic? t) "")
           ((== kind 'section)
            (if (and (section-level (tree-label t)) (> (tree-arity t) 0))
-               (item-text (tree->stree (tree-ref t 0)))
+               (item-text (pruned-stree (tree-ref t 0) title-budget))
                (shorten (tm/section-get-title-string t #f))))
-          ((== (doc-entry-tag e) 'row) (item-text (tree->stree t)))
-          ((> (tree-arity t) 0) (item-text (tree->stree (tree-ref t :last))))
+          ((== (doc-entry-tag e) 'row)
+           (item-text (pruned-stree t title-budget)))
+          ((> (tree-arity t) 0)
+           (item-text (pruned-stree (tree-ref t :last) title-budget)))
           (else ""))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -243,11 +268,15 @@
 
 ;; The walk goes over the trees of the buffer once (the strings are not
 ;; converted). A label is given to the innermost item around it, which
-;; takes its number unless another numbered item came before the label
-;; inside it (the label would then have the number of that one).
+;; takes its number, unless something else which is numbered (an item, an
+;; item of an enumeration, a footnote) came before the label inside it:
+;; the label then has the number of that one, and labels nothing of the
+;; lists.
 
 (define walk-items '())      ; the items found, reversed
 (define walk-labels '())     ; the labels found, reversed: (name target tree)
+                             ; with target #f when the label is not that of
+                             ; the item around it
 (define walk-refs #f)        ; name -> number of references
 (define walk-ref-trees '())  ; the references, reversed: (name . tree)
 (define walk-kinds #f)       ; tag -> what the walk does with it
@@ -266,8 +295,17 @@
     (for (tag (numbered-unnumbered-append (section-tag-list)))
       (ahash-set! h tag 'section))
     (for (tag skip-tags) (ahash-set! h tag 'skip))
+    (for (tag numbering-tags) (ahash-set! h tag 'numbering))
     (ahash-set! h 'label 'label)
     h))
+
+;; numbered markup which is not an item of the lists: a label after it has
+;; its number
+(define numbering-tags '(item item* footnote))
+
+(define (taint! stack)
+  (for (x stack)
+    (when (vector? x) (ahash-set! walk-tainted x #t))))
 
 (define (atom-arg t i)
   (and (< i (tree-arity t)) (tree-atomic? (tree-ref t i))
@@ -285,9 +323,7 @@
   ;; an item, and the items around it in which a numbered one now came
   (with e (entry-new kind 0 tag #f #f t #f)
     (set! walk-items (cons e walk-items))
-    (when numbered?
-      (for (x stack)
-        (when (vector? x) (ahash-set! walk-tainted x #t))))
+    (when numbered? (taint! stack))
     e))
 
 (define (walk-children t stack)
@@ -319,13 +355,19 @@
             ((== kind 'skip) (noop))
             ((== kind 'label)
              (and-with name (atom-arg t 0)
-               (with target (and (pair? stack) (car stack))
-                 (set! walk-labels (cons (list name target t) walk-labels))
-                 (when (and (vector? target)
+               (let* ((target (and (pair? stack) (car stack)))
+                      (own? (not (and (vector? target)
+                                      (ahash-ref walk-tainted target)))))
+                 (set! walk-labels
+                       (cons (list name (and own? target) t) walk-labels))
+                 (when (and own? (vector? target)
                             (not (doc-entry-number target))
-                            (not (starred? (doc-entry-tag target)))
-                            (not (ahash-ref walk-tainted target)))
+                            (not (starred? (doc-entry-tag target))))
                    (entry-set-number! target (label-number name))))))
+            ((== kind 'numbering)
+             (taint! stack)
+             ;; (a label in a footnote is that of the footnote)
+             (walk-children t (cons 'numbering stack)))
             ((== kind 'reference)
              (for (i (.. 0 (tree-arity t)))
                (and-with name (atom-arg t i)
@@ -370,10 +412,14 @@
 ;; contents either.
 
 (define flat-skip
-  ;; the tags whose arguments are not text (or are the dots and the page
-  ;; of an entry of the table of contents)
-  '(label pageref reference eqref hidden-binding quote footnote
-    space hspace vspace vspace* htab datoms macro arg no-break))
+  ;; the tags whose arguments are not the text of a title: labels,
+  ;; references and citations (which the entries hold expanded),
+  ;; footnotes, and the dots and the page of an entry of the table of
+  ;; contents
+  (append '(label pageref reference eqref hidden-binding quote
+            footnote footnote-anchor float raw-data image graphics
+            space hspace vspace vspace* htab datoms macro arg no-break)
+          (citation-tag-list)))
 
 (define (flat-text x)
   ;; the strings of the stree @x which are text, as they follow each other
@@ -383,6 +429,16 @@
         ((== (car x) 'with) (flat-text (cAr x)))
         (else (apply string-append (map flat-text (cdr x))))))
 
+(define (normalize s)
+  ;; only the letters and digits of @s (the brackets of an expanded
+  ;; citation, the spaces, the punctuation and the markers of the Cork
+  ;; symbols differ between a title and its entry)
+  (list->string
+    (list-filter (string->list s)
+                 (lambda (c)
+                   (or (char-alphabetic? c) (char-numeric? c)
+                       (>= (char->integer c) 128))))))
+
 (define (page-label x)
   ;; the name of the first pageref of the stree @x
   (cond ((not (pair? x)) #f)
@@ -391,42 +447,67 @@
         (else (list-or (map page-label (cdr x))))))
 
 (define (aux-entries name)
-  ;; the entries (text . label) of the list @name of the auxiliary data
+  ;; the entries (text key label) of the list @name of the auxiliary data
   (with t (tree->stree (get-auxiliary name))
     (if (not (and (pair? t) (== (car t) 'document))) '()
         (list-filter
           (map (lambda (x)
-                 (and-with lab (page-label x) (cons (flat-text x) lab)))
+                 (and-with lab (page-label x)
+                   (with text (flat-text x)
+                     (list text (normalize text) lab))))
                (cdr t))
           identity))))
 
 (define pair-lookahead 4)
 
+(define (entry-inside? lab e)
+  ;; is the label @lab of an entry of the auxiliary data in the item of @e?
+  ;; (exact, but label->path walks the document: only when the texts do not
+  ;; tell)
+  (let ((p (label->path lab))
+        (q (doc-entry-path e)))
+    (and (pair? p) q (list-starts? p q))))
+
 (define (pair-entries! items aux key number-ok?)
-  ;; give the items the numbers of the entries @aux, paired in their order
+  ;; give the items the numbers of the entries @aux, paired in their order:
+  ;; an item takes the next entry whose text holds the text of its title;
+  ;; when none of the next few does, the one which is in the item (by the
+  ;; place of its label), and the entries before it are dropped (they are
+  ;; those of items which the walk does not see, made by a macro)
+  (define (take! e entry)
+    (let ((n (label-number (caddr entry))))
+      (when (and n (not (doc-entry-number e))
+                 (not (starred? (doc-entry-tag e)))
+                 (number-ok? (car entry) n))
+        (entry-set-number! e n))))
   (let loop ((items items) (aux aux))
     (when (and (pair? items) (pair? aux))
       (let* ((e (car items))
              (k (key e))
-             (found (let search ((l aux) (i 0))
-                      (cond ((or (null? l) (>= i pair-lookahead)) #f)
-                            ((>= (string-search-forwards k 0 (caar l)) 0) l)
-                            (else (search (cdr l) (+ i 1)))))))
+             (by-text (let search ((l aux) (i 0))
+                        (cond ((or (null? l) (>= i pair-lookahead)) #f)
+                              ((>= (string-search-forwards k 0 (cadar l)) 0) l)
+                              (else (search (cdr l) (+ i 1))))))
+             (found (or by-text
+                        (let search ((l aux) (i 0))
+                          (cond ((or (null? l) (>= i pair-lookahead)) #f)
+                                ((entry-inside? (caddr (car l)) e) l)
+                                (else (search (cdr l) (+ i 1))))))))
         (if (not found)
             (loop (cdr items) aux)
-            (let ((n (label-number (cdar found))))
-              (when (and n (not (doc-entry-number e))
-                         (not (starred? (doc-entry-tag e)))
-                         (number-ok? (caar found) n))
-                (entry-set-number! e n))
+            (begin
+              (take! e (car found))
               (loop (cdr items) (cdr found))))))))
 
 (define (entry-key e)
   (with t (doc-entry-tree e)
     (if (and (tree? t) (tree-compound? t))
-        (flat-text (tree->stree (tree-ref t (if (== (doc-entry-kind e) 'section)
-                                               0
-                                               (- (tree-arity t) 1)))))
+        (normalize
+          (flat-text (pruned-stree (tree-ref t (if (== (doc-entry-kind e)
+                                                       'section)
+                                                   0
+                                                   (- (tree-arity t) 1)))
+                                   title-budget)))
         "")))
 
 (define (number-sections! sections)
@@ -584,16 +665,24 @@
     (with r (doc-navigate-collect)
       (ahash-set! doc-cost key (- (texmacs-time) start))
       ;; (with the tree of the buffer, which a buffer loaded again replaces)
-      (ahash-set! doc-lists key (cons (buffer-tree) r))
+      (ahash-set! doc-lists key (list (buffer-tree) (style-stamp) r))
       r)))
 
+(define (style-stamp)
+  ;; the style and the initial environment, which number the items: a
+  ;; change of them is not a change of the tree (notify-buffer-changed)
+  (list (tree-copy (get-style-tree)) (tree-copy (get-all-inits))))
+
 (define (cached-lists)
-  ;; the lists of the current buffer, or #f if there are none or they are
-  ;; those of a former tree of the buffer
+  ;; the lists of the current buffer, or #f if there are none, or they are
+  ;; those of a former tree of the buffer or of another style
   (and-with x (ahash-ref doc-lists (buffer-key (current-buffer)))
-    (and (tree->path (car x))
-         (== (tree->path (car x)) (tree->path (buffer-tree)))
-         (cdr x))))
+    (with (root stamp lists) x
+      (and (tree->path root)
+           (== (tree->path root) (tree->path (buffer-tree)))
+           (== (car stamp) (get-style-tree))
+           (== (cadr stamp) (get-all-inits))
+           lists))))
 
 (tm-define (doc-navigate-cached? . opt-u)
   (:synopsis "Are the lists of a buffer (the current one by default) made?")

@@ -30,7 +30,7 @@ have the details, and the problems go to the
   of contents and of the lists of figures and tables, equations and
   theorems one only when they hold a label. The lists are made again
   when the typing pauses (a document of 1500 sections, equations and
-  theorems takes about 0.2 s); a list shows the 400 items around the
+  theorems takes 0.2 to 0.4 s); a list shows the 400 items around the
   cursor. The panel is made of the Scheme widgets of the side tools, so
   that it is the same in Qt, Cocoa, Vue and the browser.
 
