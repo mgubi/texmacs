@@ -490,6 +490,19 @@
           (check= (column doc-entry-label 'environment) '(#f #f #f #f))
           (check= (column doc-entry-label 'equation) '(#f #f))
           (check-true (in? "h" (column doc-entry-title 'label)))))
+      ;; the own labels of common documents: after a matrix or a bold
+      ;; letter in an equation, after the name of a theorem
+      (with-doc '(document
+                   (equation (document (concat (math-bf "x") "="
+                                               (matrix (tformat (table (row (cell "1")))))
+                                               (label "e"))))
+                   (theorem (document (concat (dueto "Cauchy") (label "t")
+                                              "Text"))))
+        (lambda ()
+          (update-forced)
+          (doc-navigate-update)
+          (check= (column doc-entry-label 'equation) '("e"))
+          (check= (column doc-entry-label 'environment) '("t"))))
       ;; a long formula is cut
       (with s (doc-entry-title (car (entries 'equation)))
         (check-true (<= (string-length s) 40))))))

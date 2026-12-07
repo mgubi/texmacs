@@ -307,9 +307,10 @@
 ;; equation in a theorem has the labels of the equation), or to the
 ;; section in whose title it is; but a label of an item after anything
 ;; which numbers something else in it (an item inside it, a footnote, an
-;; item of a list, a section, a macro which is not text or mathematics,
-;; which may hold such markup) has the number of that one: it labels
-;; nothing of the lists. A label of a row comes after its eq-number.
+;; item of a list, a section, and in a theorem or a figure a macro which
+;; is not text, which may hold such markup) has the number of that one: it
+;; labels nothing of the lists. A label of a row comes after its
+;; eq-number.
 
 ;; the markup which numbers nothing (text, formatting, mathematics, tables)
 (define plain-tags
@@ -319,7 +320,8 @@
     mid big lprime rprime space hspace vspace vspace* htab new-line
     next-line line-break no-break no-indent yes-indent tree
     table tformat row cell cwith twith surround with-attr flag specific
-    hidden locus id link url no-number))
+    hidden locus id link url no-number
+    dueto nbsp center TeXmacs LaTeX TeX))
 
 (define walk-items '())      ; the items found, reversed
 (define walk-labels '())     ; the labels found, reversed: (name target tree)
@@ -348,10 +350,13 @@
     (for (tag row-number-tags) (ahash-set! h tag 'row-number))
     h))
 
-(define (close! stack)
-  ;; something which numbers came in the items of @stack
+(define (close! stack . opt-kinds)
+  ;; something which numbers came in the items of @stack (those of the
+  ;; kinds @opt-kinds, all by default)
   (for (x stack)
-    (when (vector? x) (ahash-set! walk-closed x #t))))
+    (when (and (vector? x)
+               (or (null? opt-kinds) (in? (doc-entry-kind x) opt-kinds)))
+      (ahash-set! walk-closed x #t))))
 
 (define (atom-arg t i)
   (and (< i (tree-arity t)) (tree-atomic? (tree-ref t i))
@@ -399,7 +404,9 @@
            (kind (ahash-ref walk-kinds tag)))
       (cond ((== kind 'plain) (walk-children t stack))
             ((not kind)
-             (close! stack)
+             ;; (a macro of the formula of an equation, a matrix, a bold
+             ;; letter..., numbers nothing; in a theorem, a macro may)
+             (close! stack 'environment 'figure)
              (walk-children t stack))
             ((== kind 'skip) (noop))
             ((== kind 'label)
