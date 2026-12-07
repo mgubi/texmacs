@@ -2228,17 +2228,22 @@
     (check= (url->system (url-tail (system-literal->url "C:\\x\\$HOME")))
             "$HOME")
     (check= (url-suffix (system-literal->url "C:\\x\\a;b.png")) "png")
-    ;; files with such names are found, and open in a buffer of their name
+    ;; files with such names are found, and open in a buffer of their name;
+    ;; the recent files (stored by url->unix) give them back
+    (recent-file-list 0)  ; (loads the menus of files, and recent->url)
     (for (x (list "lit-a;b.tm" "~" "$TEMP" "lit a b.tm"
                   (string-append "lit-" eacute ";.tm")))
       (with u (lit x)
         (string-save (doc "w") u)
         (check-true (url-exists? u))
         (check= (url->system (url-tail u)) x)
+        (check= (recent->url (url->unix u)) u)
         (load-buffer u)
         (check= (current-buffer) u)
         (check= (tree->stree (buffer-get-body u)) '(document "w"))
         (buffer-close u)))
+    (check= (recent->url (url->unix (system->url "C:\\x\\a.tm")))
+            (system->url "C:\\x\\a.tm"))
     (for (x (buffer-list))
       (when (nin? x before) (buffer-close x)))
     (check-restore-buffer old)))
