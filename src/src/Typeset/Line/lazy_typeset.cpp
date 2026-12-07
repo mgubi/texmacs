@@ -229,6 +229,8 @@ lazy_hidden_rep::propagate () {}
 
 lazy
 make_lazy_formatting (edit_env env, tree t, path ip, string v) {
+  // (a format with no body: the concater shows it as an error, #817)
+  if (N(t) == 0) return make_lazy_paragraph (env, t, ip);
   int last= N(t)-1;
   tree new_format= env->read (v) * t (0, last);
   tree old_format= env->local_begin (v, new_format);

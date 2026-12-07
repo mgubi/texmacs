@@ -154,6 +154,35 @@ startup-e*f.tm star" \
     ;;
 esac
 
+# A file named with a semicolon, in a folder named ~, or whose name starts
+# with $, given by its full name (as the Explorer and the Finder do) is the
+# file of that name: on Windows a ; separated a list of paths, and ~ or $x
+# were expanded (#1030). On Windows, the names are given in the form of the
+# system (D:\...), without the conversions of the arguments by MSYS.
+mkdir -p "$out/~"
+printf '<TeXmacs|2.1.4>\n\n<\\body>\n  %s\n</body>\n' semicolon > "$out/startup-g;h.tm"
+printf '<TeXmacs|2.1.4>\n\n<\\body>\n  %s\n</body>\n' tilde > "$out/~/startup-i.tm"
+printf '<TeXmacs|2.1.4>\n\n<\\body>\n  %s\n</body>\n' dollar > "$out/\$startup-j.tm"
+body='(display* "CHECK " (url->string (url-tail (current-buffer))) " " (tree->stree (tree-ref (buffer-get-body (current-buffer)) 0)) "\n")'
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*|Windows*) sysname () { cygpath -w "$1"; }
+                        old_conv=${MSYS2_ARG_CONV_EXCL-unset}
+                        export MSYS2_ARG_CONV_EXCL='*' ;;
+  *) sysname () { printf '%s' "$1"; } ;;
+esac
+check "a full name with ; ~ or \$ is the file of that name (#1030)" \
+      "startup-g;h.tm semicolon
+startup-i.tm tilde
+\$startup-j.tm dollar" \
+      -headless "$(sysname "$out/startup-g;h.tm")" -x "$body" \
+      "$(sysname "$out/~/startup-i.tm")" -x "$body" \
+      "$(sysname "$out/\$startup-j.tm")" -x "$body"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*|Windows*)
+    if [ "$old_conv" = unset ]; then unset MSYS2_ARG_CONV_EXCL
+    else export MSYS2_ARG_CONV_EXCL="$old_conv"; fi ;;
+esac
+
 check "headless: -X does not quit" \
       "one ()
 two ()" \
@@ -713,6 +742,55 @@ check "an embedded buffer closed before its window, and one made again (#775)" \
 reused buffer kept #t
 reused buffer closed #f" \
       -x '(load "startup-embedded.scm")'
+
+# A script which closes the buffer of an embedded editor (texmacs-input)
+# while its window is shown deletes the view of the editor, which the
+# window still shows; that window is not in the window table and is deleted
+# later, with its widget, which keeps the editor without a buffer (#663).
+# The window is hidden, shown again and resized from the event loop with
+# that editor in it, then deleted. (The case passed before the fix as well:
+# a key in the field whose command closes its buffer, which crashed in
+# end_editing, cannot be sent to a widget from a script on this branch.)
+cat > "$out/startup-embedded-shown.scm" <<'EOF'
+(define done #f)
+(define (later f)
+  (exec-delayed
+    (lambda ()
+      (catch #t f
+        (lambda args (display* "CHECK error " args "\n") (set! done #t)))
+      (when done (exit 0)))))
+(define u (string->url "tmfs://aux/startup-embedded-shown"))
+(define w #f)
+(define (step1)
+  (set! w (alt-window-handle))
+  (alt-window-create-plain w (widget-texmacs-input '(document "one")
+                                                   '(style "generic") u)
+                           "startup-embedded-shown")
+  (alt-window-show w)
+  (later step2))
+(define (step2)
+  (buffer-close u)
+  (display* "CHECK buffer closed " (buffer-exists? u) "\n")
+  (alt-window-hide w)
+  (alt-window-show w)
+  (alt-window-set-size w 400 300)
+  (later step3))
+(define (step3)
+  (update-forced)
+  (later step4))
+(define (step4)
+  (alt-window-delete w)
+  (display* "CHECK window deleted " (buffer-exists? u) "\n")
+  (display* "CHECK views " (length (buffer->views u)) "\n")
+  (set! done #t))
+(later step1)
+EOF
+
+check "the buffer of an embedded editor closed while it is shown (#663)" \
+      "buffer closed #f
+window deleted #f
+views 0" \
+      -x '(load "startup-embedded-shown.scm")'
 
 # Side tools made again let their former widgets go: the cache of the
 # window kept every widget of the side tools, without ever using them, and

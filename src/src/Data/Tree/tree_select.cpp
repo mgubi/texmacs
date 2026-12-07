@@ -284,11 +284,46 @@ selection_compute (tree t, path start, path end) {
 * Selections in tables
 ******************************************************************************/
 
+bool
+is_malformed_table (tree t) {
+  // A table (with its formats) is made of rows, and a row of cells: the
+  // typesetter and the table editor index them without further checks. A
+  // table which is text, which has no row, a child which is not a row or a
+  // row with no cell is typeset as an error, and the table editor leaves it
+  // alone, as a tree which is not a table (#817)
+  while (is_compound (t) && L(t) == TFORMAT && N(t) > 0) t= t[N(t)-1];
+  if (!is_compound (t) || L(t) != TABLE || N(t) == 0) return true;
+  for (int i=0; i<N(t); i++)
+    if (!is_compound (t[i]) || L(t[i]) != ROW || N(t[i]) == 0) return true;
+  return false;
+}
+
+bool
+is_table_decoration (tree t) {
+  // A cell decoration is a table with a marker (tmarker) for the decorated
+  // cell; the typesetter ignores any other one (cell.cpp), and the table
+  // editor replaces it when it puts rows or columns into it (#817)
+  if (is_malformed_table (t)) return false;
+  while (is_func (t, TFORMAT)) t= t[N(t)-1];
+  for (int i=0; i<N(t); i++) {
+    tree r= t[i];
+    for (int j=0; j<N(r); j++) {
+      tree c= r[j];
+      while (is_func (c, TFORMAT) && N(c) > 0) c= c[N(c)-1];
+      if (c == tree (TMARKER)) return true;
+    }
+  }
+  return false;
+}
+
 path
 table_search_format (tree t, path p) {
+  // (nil for a malformed table, which is not edited as a table)
   tree st= subtree (t, p);
-  if (is_func (st, TFORMAT) && is_func (st[N(st)-1], TABLE)) return p;
+  if (is_func (st, TFORMAT) && N(st) > 0 && is_func (st[N(st)-1], TABLE))
+    return is_malformed_table (st)? path (): p;
   while ((!is_nil (p)) && (!is_func (subtree (t, p), TABLE))) p= path_up (p);
+  if (!is_nil (p) && is_malformed_table (subtree (t, p))) return path ();
   if ((!is_nil (p)) && (is_func (subtree (t, path_up (p)), TFORMAT)))
     p= path_up (p);
   return p;

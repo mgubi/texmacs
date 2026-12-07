@@ -1293,6 +1293,58 @@
           (check= (tree->stree (buffer-tree))
                   `(document "pz" ,ex "q")))))))
 
+;; Tables which are text, have no row, a child which is not a row or a
+;; row with no cell, at the block level, in a line, in math, in a surround,
+;; as a subtable of a cell (also of a cell with line breaking) or as the
+;; decoration of a cell, and formats with no body, are typeset as errors
+;; and the document is kept: they crashed the typesetter, which reset the
+;; document (#817; the editing of these tables is checked in table-test.scm)
+(define (test-malformed-tables)
+  (check-group "malformed tables")
+  (for (ex '((table "X")
+             (tformat (table "X"))
+             (table (row (cell "a") (cell "b")) "Z")
+             (table (row (cell "a")) (foo "Z"))
+             (table)
+             (table (row))
+             (tformat)
+             (concat "a" (table (row (cell "a")) "Z"))
+             (with "mode" "math"
+               (concat "a" (tformat (table (row (cell "a")) "Z"))))
+             (tformat (twith "table-width" "1par")
+                      (table (row (cell "a")) "Z"))
+             (surround "a" "b" (table "X"))
+             (table (row (cell (subtable "X"))))
+             (tformat (cwith "1" "1" "1" "1" "cell-hyphen" "t")
+                      (table (row (cell (subtable "X")))))
+             (tformat (cwith "1" "1" "1" "1" "cell-decoration" "X")
+                      (table (row (cell "a"))))
+             (table (row (cell (subtable
+                                 (table (row (cell (tabular
+                                                     (table (row (cell "a"))
+                                                            "Z")))))))))
+             (with "mode" "math" "math-table-limit" "1mm"
+               (table (row (cell "abc")) (row)))
+             (with "mode" "math" "math-table-limit" "1mm" (table))
+             (datoms)
+             (dlines)
+             (dpages)))
+    ;; as a paragraph and in a line
+    (for (par (list ex `(concat "a" ,ex)))
+      (let ((doc `(document "p" ,par "q")))
+        (with-typeset-body doc
+          (lambda ()
+            (check= (tree->stree (buffer-tree)) doc)
+            (check-false (typeset-failed-buffer? (current-buffer)))
+            ;; something is shown (a flattened math table was empty)
+            (with r (tree-bounding-rectangle (tree-ref (buffer-tree) 1))
+              (check-true (> (- (caddr r) (car r)) 1000)))
+            (go-to (append (tree->path (buffer-tree)) '(0 1)))
+            (insert "z")
+            (update-forced)
+            (check= (tree->stree (buffer-tree))
+                    `(document "pz" ,par "q"))))))))
+
 (define (test-typesetting-failure)
   (check-group "typesetting failure")
   (let* ((dir (url->url "$TEXMACS_HOME_PATH/system/recovered"))
@@ -4250,6 +4302,7 @@
   (test-long-document-without-pages)
   (test-typesetting-failure)
   (test-malformed-graphics)
+  (test-malformed-tables)
   (test-hidden-documents)
   (test-derived-state)
   (test-renumbering-labels)
