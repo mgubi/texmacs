@@ -37,6 +37,25 @@ have the details, and the problems go to the
   or their server (`\\server\share`), as the other systems do since #905;
   a dropped picture `a;b.png` also gets its size. (A dropped picture in a
   folder `~` or `$x` is still not found when the document is typeset.)
+- **Presentations: the slides which overflow the screen are marked, at
+  every step** ([#819](https://github.com/mgubi/texmacs/issues/819)):
+  after the footer's notice, the editor now marks a slide whose content
+  is taller than the screen (page medium beamer): a dashed red line at
+  the bottom of the screen, the part below it tinted, and the amount
+  ("+3.2 cm") at the right; in presentation mode, a small red triangle
+  at the bottom of the screen says that something is hidden (when the
+  bottom of the slide is out of the window). A presentation shown in its
+  expanded form (all the slides one below the other) is not marked. These marks
+  are drawn by the editor only: they are never printed nor exported. The
+  footer names the slide ("slide 7 overflows the screen by 3.2 cm").
+  **Dynamic › Check overflows** shows and typesets every step of the
+  presentation in turn, as presentation mode goes through them (so that
+  a later step of a switch or of overlays is checked too), then puts the
+  document back as it was (no change, no undo step, the cursor where it
+  was), and lists the slides which overflow ("Slide 12 (step 3): +2.1
+  cm") in **Dynamic › Overflowing slides**, where each entry shows that
+  step.
+
 - **Windows: the commands run in the background give their errors**
   (desktop application, Windows,
   [#665](https://github.com/mgubi/texmacs/issues/665), item 1): the

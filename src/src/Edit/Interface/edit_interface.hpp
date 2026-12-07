@@ -81,6 +81,7 @@ protected:
   array<color>      diagnostic_colors;
   rectangle     last_visible;
   rectangle     last_extents;
+  SI            last_overflow; // the overflow of the slide drawn (#819)
   rectangles    env_rects;
   rectangles    foc_rects;
   rectangles    sem_rects;
@@ -141,6 +142,7 @@ public:
   void draw_surround (renderer ren, rectangle r);
   void draw_context (renderer ren, rectangle r);
   void draw_env (renderer ren);
+  void draw_overflow (renderer ren);
   void draw_cursor (renderer ren);
   bool user_cursor_shape (int i, font& fn, string& name, SI& x1, SI& y1,
                           SI& x2, SI& y2, SI& fw, SI& fh);
