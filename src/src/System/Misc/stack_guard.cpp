@@ -16,37 +16,39 @@
 
 char* (*scheme_stack_low) () = NULL;
 
-thread_local const void* macro_work_spent= nullptr;
-static thread_local long macro_work_done= 0;
-static thread_local int macro_work_depth= 0;
-static thread_local std::unordered_map<const void*, int>* macro_active= NULL;
+namespace {
+struct macro_work_entry {
+  int  active; // applications of the macro under way
+  long done;   // its recursive applications, from its outermost one
+  bool spent;  // has it spent the budget?
+};
+}
+static thread_local std::unordered_map<const void*, macro_work_entry>*
+  macro_active= NULL;
 
 bool
-macro_work_enter (const void* key) {
+macro_work_enter (const void* key, int weight) {
   if (macro_active == NULL)
-    macro_active= new std::unordered_map<const void*, int> ();
-  if (macro_work_depth++ == 0) {
-    macro_work_done= 0;
-    macro_work_spent= nullptr;
-  }
-  int& k= (*macro_active)[key];
-  bool recursive= k++ > 0;
-  if (recursive) macro_work_done++;
-  if (macro_work_done <= MACRO_WORK_BUDGET) return false;
-  // (spent: an error for the macro which spent it; the others go on, as a
-  // macro used in the arguments of another, the recursive applications of
-  // which are counted against a second budget)
-  if (macro_work_spent == nullptr) macro_work_spent= key;
-  return key == macro_work_spent ||
-         (recursive && macro_work_done > 2 * MACRO_WORK_BUDGET);
+    macro_active= new std::unordered_map<const void*, macro_work_entry> ();
+  macro_work_entry& e= (*macro_active)[key];
+  if (e.active++ == 0) { e.done= 0; e.spent= false; return false; }
+  e.done += weight;
+  if (e.done <= MACRO_WORK_BUDGET) return false;
+  e.spent= true;
+  return true;
+}
+
+bool
+macro_work_is_spent (const void* key) {
+  auto it= macro_active->find (key);
+  return it != macro_active->end () && it->second.spent;
 }
 
 void
 macro_work_leave (const void* key) {
   auto it= macro_active->find (key);
-  if (it != macro_active->end () && --(it->second) == 0)
+  if (it != macro_active->end () && --(it->second.active) == 0)
     macro_active->erase (it);
-  macro_work_depth--;
 }
 
 static inline long
