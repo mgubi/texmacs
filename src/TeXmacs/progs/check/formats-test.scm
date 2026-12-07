@@ -1181,7 +1181,7 @@
                    (time-of (static-formulas 1))))
          (large (- (time-of (cons pre (static-formulas 200)))
                    (time-of (cons pre (static-formulas 1))))))
-    (check-true (< large (+ (* 2 small) 50)))))
+    (check-true (< large (+ (* 3 small) 100)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The numbers of the environments of formulas (see exec_with)

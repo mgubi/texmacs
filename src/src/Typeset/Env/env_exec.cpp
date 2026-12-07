@@ -805,7 +805,7 @@ edit_env_rep::stop_recording_formulas () {
 }
 
 // the number of variables written since the start of the segment above
-// which a new one starts
+// which a new one starts, when as many of them have changed
 #define FORMULA_SEGMENT_WRITES 64
 
 int
@@ -830,7 +830,17 @@ edit_env_rep::record_formula () {
   }
   int n= N(formula_envs);
   bool same= (n > 0 && formula_envs[n-1] == diff);
-  if (N(env.touched) > FORMULA_SEGMENT_WRITES) {
+  if (N(env.touched) > FORMULA_SEGMENT_WRITES &&
+      N(diff) <= FORMULA_SEGMENT_WRITES) {
+    // many variables written, but few with another value than in the
+    // segment (a with around each formula puts its values back): only
+    // those are followed from now on
+    env.touched= array<string> ();
+    env.touched_set= hashmap<string,bool> (false);
+    iterator<string> it= iterate (diff);
+    while (it->busy ()) env.touch (it->next ());
+  }
+  else if (N(env.touched) > FORMULA_SEGMENT_WRITES) {
     // a new segment, with all the changes now; the formula before is the
     // same in it when it has the same changes
     hashmap<string,tree> next= copy (seg);
