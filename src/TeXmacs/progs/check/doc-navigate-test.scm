@@ -596,6 +596,8 @@
         (check= (caddr (car (forms-of (body eq) 'action)))
                 (string-append "(doc-navigate-go-from "
                                (object->string (url->string (current-buffer)))
+                               " "
+                               (object->string (url->string (current-window)))
                                " 'equation 0)"))
         ;; an environment by its first paragraph, without its footnote and
         ;; with the name of the label of a reference; the item of the
@@ -605,13 +607,18 @@
                                   ,(string-append "(doc-navigate-go-from "
                                                   (object->string
                                                     (url->string (current-buffer)))
+                                                  " "
+                                                  (object->string
+                                                    (url->string (current-window)))
                                                   " 'environment 0)")))
                   (concat (concat "" "First " (R) "" " see " "e") " ...")))
         (check= (caddr eq) 0)
         ;; a click on a header: the item of the buffer named in it
-        (doc-navigate-go-from (url->string (current-buffer)) 'equation 1)
+        (doc-navigate-go-from (url->string (current-buffer))
+                              (url->string (current-window)) 'equation 1)
         (check= (list-head (rel (cursor-path)) 5) '(3 0 0 0 0))
-        (doc-navigate-go-from (url->string (current-buffer)) 'environment 0)
+        (doc-navigate-go-from (url->string (current-buffer))
+                              (url->string (current-window)) 'environment 0)
         (check= (list-head (rel (cursor-path)) 2) '(2 0)))))
   ;; an empty item, an algorithm inside a lemma (no number), a long
   ;; paragraph cut between two Cork characters
@@ -657,6 +664,55 @@
       (with body (cAr (car (doc-navigate-preview-document 'equation)))
         (check= (forms-of body 'table*) '())
         (check-true (pair? (forms-of body 'table)))))))
+
+;; The preview after an edit which removes an item, before the lists are
+;; made again: its headers name the places of doc-navigate-go-index. A cut
+;; leaves the attributes and the formats of tables whole; a preamble shown
+;; in the document is hidden in the previews; the name which new-theorem
+;; gives is the header.
+(define (test-preview-edits)
+  (check-group "previews after edits")
+  (with-doc `(document
+               (show-preamble (document (new-theorem "conj" "Conjecture")
+                                        (new-algorithm "proc" "Procedure")))
+               (equation (document "aa"))
+               (equation (document "bb"))
+               (equation (document "cc"))
+               (conj (document (specified-proc (document "In.")
+                                               (document "Out."))))
+               (lemma (document
+                       (concat ,(make-string 290 #\x)
+                               (with "font-shape" "italic" "font-size" "1.2"
+                                     "yyyyyyyyyyyyyyyyyyyy"))
+                       (tabular (tformat (cwith "1" "-1" "1" "-1" "cell-halign" "c")
+                                         (table (row (cell "a") (cell "b"))))))))
+    (lambda ()
+      (doc-navigate-update)
+      (go-to (at 6 0 0 0))
+      (doc-navigate-preview-document 'equation)
+      ;; the first equation removed: the second one is now the first
+      (tree-remove! (buffer-tree) 1 1)
+      (update-forced)
+      (with body (cAr (car (doc-navigate-preview-document 'equation)))
+        (check= (forms-of body 'equation*)
+                '((equation* (document "bb")) (equation* (document "cc")))))
+      (doc-navigate-go-from (url->string (current-buffer))
+                            (url->string (current-window)) 'equation 0)
+      (check= (list-head (rel (cursor-path)) 1) '(1))
+      (with body (cAr (car (doc-navigate-preview-document 'environment)))
+        ;; (the preamble hidden, the name of the environment)
+        (check= (forms-of body 'show-preamble) '())
+        (check-true (pair? (forms-of body 'hide-preamble)))
+        (check= (map cadr (forms-of body 'action))
+                '((strong "Conjecture") (strong "Lemma")))
+        ;; (an algorithm of the document inside, unnumbered)
+        (check-true (pair? (forms-of body 'specified-proc*)))
+        ;; (the attributes of a with whole, the second paragraph left out)
+        (with w (car (forms-of body 'with))
+          (check= (list-head w 5) '(with "font-shape" "italic" "font-size" "1.2")))
+        (check= (forms-of body 'tformat) '()))
+      (check-true (string-starts? (doc-entry-text (car (entries 'environment)))
+                                  "Conjecture")))))
 
 (define (test-style-change)
   (check-group "a change of the style")
@@ -949,5 +1005,6 @@
   (test-changes)
   (test-previews)
   (test-preview-aps)
+  (test-preview-edits)
   (test-panel)
   (check-end))

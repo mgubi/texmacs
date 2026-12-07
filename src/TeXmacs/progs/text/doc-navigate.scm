@@ -142,7 +142,8 @@
 (define (counted? tag)
   ;; is @tag numbered by a counter of the style (next-theorem for theorem,
   ;; next-figure for big-figure...)?  The starred forms of the other
-  ;; macros (frac*, matrix*, table*...) have another meaning.
+  ;; macros (frac*, matrix*...) have another meaning; table is counted by
+  ;; big-table, but it is a primitive (see starred-form).
   (let* ((s (symbol->string tag))
          (base (cond ((string-starts? s "big-") (string-drop s 4))
                      ((string-starts? s "small-") (string-drop s 6))
@@ -254,26 +255,55 @@
 
 (define (pruned-stree t budget)
   ;; the stree of the tree @t without the markup of prune-tags, and with
-  ;; about @budget characters of text: the rest is left out (between two
-  ;; Cork characters), and pruned-cut? says so
+  ;; about @budget characters of its text: once they are spent, the next
+  ;; paragraphs and pieces of text are left out whole (a string being cut
+  ;; between two Cork characters), and pruned-cut? says so. Only the text
+  ;; is counted and cut: the arguments of with, the formats of tables...
+  ;; are kept as they are.
   (let ((left budget))
     (set! pruned-cut? #f)
-    (define (conv t)
-      (cond ((<= left 0)
-             (when (not (and (tree-atomic? t) (== (tree->string t) "")))
-               (set! pruned-cut? #t))
-             "")
-            ((tree-atomic? t)
-             (let* ((s (tree->string t))
-                    (n (string-length s))
-                    (i (cork-cut s left)))
-               (set! left (- left n))
-               (if (not i) s
-                   (begin (set! pruned-cut? #t) (substring s 0 i)))))
+    (define (text-atom s)
+      (let* ((n (string-length s))
+             (i (cork-cut s left)))
+        (set! left (- left n))
+        (if (not i) s
+            (begin (set! pruned-cut? #t) (substring s 0 i)))))
+    (define (flow l)
+      ;; the children of a concat or a document: those after the budget
+      ;; are left out
+      (let loop ((l l) (acc '()))
+        (cond ((null? l) (reverse acc))
+              ((<= left 0)
+               (when (list-or (map (lambda (c) (not (empty-tree? c))) l))
+                 (set! pruned-cut? #t))
+               (reverse acc))
+              (else (loop (cdr l) (cons (conv (car l) #t) acc))))))
+    (define (conv t text?)
+      (cond ((tree-atomic? t)
+             (with s (tree->string t)
+               (if text? (text-atom s) s)))
             ((tree-in? t prune-tags) "")
-            (else (cons (tree-label t)
-                        (map conv (tree-children t))))))
-    (conv t)))
+            ((tree-in? t '(concat document))
+             (with l (flow (tree-children t))
+               (if (null? l) ""
+                   (cons (tree-label t) l))))
+            ((tree-is? t 'with)
+             ;; (the variables and their values, then the text)
+             (let* ((n (tree-arity t))
+                    (l (tree-children t)))
+               (cons 'with
+                     (append (map tree->stree (list-head l (- n 1)))
+                             (list (conv (tree-ref t (- n 1)) #t))))))
+            ((tree-in? t '(tformat table row cwith twith))
+             (cons (tree-label t)
+                   (map (lambda (c) (conv c #f)) (tree-children t))))
+            (else
+             (cons (tree-label t)
+                   (map (lambda (c) (conv c #t)) (tree-children t))))))
+    (conv t #t)))
+
+(define (empty-tree? t)
+  (and (tree-atomic? t) (== (tree->string t) "")))
 
 (define title-budget 400)
 
@@ -343,19 +373,28 @@
 (define (preamble-environments body)
   ;; the environments (new-theorem, new-remark, new-exercise...) and the
   ;; figures (new-figure) which the document @body (a tree) defines, in its
-  ;; paragraphs and in hide-preamble, as (envs . figs)
-  (let ((envs '()) (figs '()))
+  ;; paragraphs and in hide-preamble, as (envs . figs); their names
+  ;; (new-theorem "conj" "Conjecture") go to doc-env-names
+  (let ((envs '()) (figs '()) (names '()))
+    (define (name! tags x)
+      (when (and (pair? (cddr x)) (string? (caddr x)))
+        (for (tag tags) (set! names (cons (cons tag (caddr x)) names)))))
     (define (scan x)
       (when (pair? x)
         (cond ((and (in? (car x) new-environment-tags) (pair? (cdr x))
                     (string? (cadr x)))
-               (set! envs (cons (string->symbol (cadr x)) envs)))
+               (with tag (string->symbol (cadr x))
+                 (set! envs (cons tag envs))
+                 (name! (list tag (string->symbol
+                                    (string-append "specified-" (cadr x))))
+                        x)))
               ((and (== (car x) 'new-figure) (pair? (cdr x))
                     (string? (cadr x)))
-               (with name (cadr x)
-                 (set! figs (cons* (string->symbol (string-append "big-" name))
-                                   (string->symbol (string-append "small-" name))
-                                   figs))))
+               (let* ((name (cadr x))
+                      (l (list (string->symbol (string-append "big-" name))
+                               (string->symbol (string-append "small-" name)))))
+                 (set! figs (append l figs))
+                 (name! l x)))
               ((in? (car x) '(document concat hide-preamble show-preamble))
                (for-each scan (cdr x))))))
     (when (tree-is? body 'document)
@@ -364,7 +403,11 @@
           (when (tree-in? t (append '(hide-preamble show-preamble new-figure)
                                     new-environment-tags))
             (scan (tree->stree t))))))
+    (ahash-set! doc-env-names (url->string (current-buffer)) names)
     (cons envs figs)))
+
+(define doc-env-names (make-ahash-table))
+  ;; buffer -> the names of the environments which it defines (tag . name)
 
 (define (environment-tags extra)
   (numbered-unnumbered-append (append (enunciation-tag-list) extra)))
@@ -925,7 +968,9 @@
 
 (tm-define (notify-buffer-closed name)
   (former name)
-  (drop-lists (if (url? name) (url->string name) name)))
+  (drop-lists (if (url? name) (url->string name) name))
+  ;; (the previews keep entries, with the trees of their buffers)
+  (set! preview-cache (make-ahash-table)))
 
 (tm-define (doc-navigate-refresh name)
   (:synopsis "Make the lists of the buffer @name again, if they are out of date")
@@ -992,7 +1037,12 @@
 
 (define (kind-name e)
   (with tag (doc-entry-tag e)
-    (cond ((in? tag '(big-figure small-figure big-figure* small-figure*))
+    (cond ((assoc-ref (or (ahash-ref doc-env-names
+                                     (url->string (current-buffer)))
+                          '())
+                      (unstarred tag))
+           => identity)
+          ((in? tag '(big-figure small-figure big-figure* small-figure*))
            (translate "Figure"))
           ((in? tag '(big-table small-table big-table* small-table*))
            (translate "Table"))
@@ -1187,12 +1237,13 @@
   (string-append (kind-name e)
                  (with l (doc-entry-label e) (if l (string-append ", " l) ""))))
 
-(define (preview-item u kind x)
+(define (preview-item u win kind x)
   ;; the item (index entry current?) @x of the preview document of the
-  ;; buffer @u
+  ;; buffer @u in the window @win
   (with (i e cur?) x
     (let* ((cmd (string-append "(doc-navigate-go-from "
-                               (object->string (url->string u)) " '"
+                               (object->string (url->string u)) " "
+                               (object->string (url->string win)) " '"
                                (symbol->string kind) " "
                                (number->string i) ")"))
            (head `(action (strong ,(entry-header e)) ,cmd))
@@ -1203,7 +1254,11 @@
   ;; the paragraphs of the buffer which define its macros
   (with t (buffer-tree)
     (if (not (tree-is? t 'document)) '()
-        (map tree->stree
+        (map (lambda (c)
+               ;; (a preamble shown in the document is hidden in a preview)
+               (if (tree-is? c 'show-preamble)
+                   (cons 'hide-preamble (cdr (tree->stree c)))
+                   (tree->stree c)))
              (list-filter (tree-children t)
                           (lambda (c)
                             (tree-in? c '(hide-preamble show-preamble
@@ -1231,30 +1286,38 @@
   ;; kind -> (lists current style document): the document is made again
   ;; only for other lists, another item of the cursor or another style
 
-(tm-define (doc-navigate-preview-document kind)
+(define (same-entries? a b)
+  (and (== (length a) (length b))
+       (list-and (map eq? a b))))
+
+(tm-define (doc-navigate-preview-document kind . opt-win)
   (:synopsis "The preview document of the list @kind of the current buffer")
-  ;; (body style more), or #f while the lists are made
+  ;; (body style more), or #f while the lists are made. It is made again
+  ;; when the items of the list (those which are still in the buffer: the
+  ;; places of the headers are those of doc-navigate-go-index), the item
+  ;; of the cursor or the style change.
   (and-with lists (panel-lists)
-    (let* ((cur (current-in (list-filter (or (assoc-ref lists kind) '())
-                                         doc-entry-path)
-                            kind))
+    (let* ((win (if (null? opt-win) (current-window) (car opt-win)))
+           (key (list (url->string win) kind))
+           (alive (list-filter (or (assoc-ref lists kind) '()) doc-entry-path))
+           (cur (current-in alive kind))
            (st (get-style-tree))
-           (old (ahash-ref preview-cache kind)))
-      (if (and old (eq? (car old) lists) (eq? (cadr old) cur)
+           (old (ahash-ref preview-cache key)))
+      (if (and old (same-entries? (car old) alive) (eq? (cadr old) cur)
                (== (caddr old) st))
           (cadddr old)
-          (with r (make-preview-document lists kind)
-            (ahash-set! preview-cache kind (list lists cur (tree-copy st) r))
+          (with r (make-preview-document lists win kind)
+            (ahash-set! preview-cache key (list alive cur (tree-copy st) r))
             r)))))
 
-(define (make-preview-document lists kind)
+(define (make-preview-document lists win kind)
     (reset-starred!)
     (close-orphan-previews)
     (let* ((w (panel-window lists kind preview-max))
            (l (car w))
            (more (cdr w)))
       (let* ((u (current-buffer))
-             (items (append-map (lambda (x) (preview-item u kind x)) l))
+             (items (append-map (lambda (x) (preview-item u win kind x)) l))
              (body `(document ,@(preamble-paragraphs)
                               ,@(if (null? items) '("") items))))
         (list `(with ,@(preview-inits) "par-mode" "left" "par-first" "0fn"
@@ -1262,16 +1325,28 @@
               `(style ,(tree->stree (get-style-tree)))
               more))))
 
-(tm-define (doc-navigate-go-from buffer kind i)
-  (:synopsis "Go to the item @i of the list @kind of the buffer @buffer")
+(tm-define (doc-navigate-go-from buffer win kind i)
+  (:synopsis "Go to the item @i of the list @kind of @buffer in the window @win")
   (:secure #t)
-  ;; (a click in a preview, whose editor is then the current one)
-  ;; (the buffer by its name among the open ones: string->url would read
-  ;; a name with : or * as a list or a pattern)
-  (with u (list-find (buffer-list) (lambda (b) (== (url->string b) buffer)))
+  ;; (a click in a preview, whose editor is then the current one: the
+  ;; jump is in the window of the panel, also when another one shows the
+  ;; buffer; the buffer and the window by their names among the open
+  ;; ones: string->url would read a name with : or * as a list or a
+  ;; pattern)
+  (let ((u (list-find (buffer-list) (lambda (b) (== (url->string b) buffer))))
+        (w (list-find (window-list) (lambda (x) (== (url->string x) win)))))
     (when u
-      (buffer-focus* u)
+      (if (and w (== (window->buffer w) u))
+          (window-focus w)
+          (buffer-focus* u))
       (doc-navigate-go-index kind i))))
+
+(define (protect-preview win kind)
+  ;; the editor of a preview cannot be edited (its content is set by the
+  ;; panel all the same)
+  (with u (preview-url win kind)
+    (when (and (buffer-exists? u) (not (buffer-read-only? u)))
+      (buffer-set-read-only u #t))))
 
 (define (preview-url win kind)
   ;; (one editor per window and list: the panels of two windows show
@@ -1318,7 +1393,8 @@
 
 (tm-widget (doc-navigation-preview win kind)
   ;; (assuming, and not if, whose items are made also when it is false)
-  (with r (doc-navigate-preview-document kind)
+  (with r (begin (protect-preview win kind)
+                 (doc-navigate-preview-document kind win))
     (assuming (not r)
       (text "Updating..."))
     (assuming r
