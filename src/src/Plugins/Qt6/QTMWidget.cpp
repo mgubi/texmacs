@@ -965,14 +965,9 @@ QTMWidget::dropEvent (QDropEvent *event) {
           name= "/" * locase_all (name (0, 1)) * name (2, N(name));
 #endif
         // the suffix of the literal name too: suffix (string) parses it, so
-        // a:b.png or a*b.png had no suffix and was dropped as text (#905);
-        // not on Windows, where url_system_literal is url_system, which
-        // splits a;b.png at its ; (the /c/... form of name keeps it whole)
-#ifdef OS_MINGW
-        string extension = suffix (name);
-#else
+        // a:b.png or a*b.png had no suffix and was dropped as text (#905),
+        // and a;b.png on Windows (#1030)
         string extension = suffix (url_system_literal (orig_name));
-#endif
         if ((extension == "eps") || (extension == "ps")   ||
 #if (QT_VERSION >= 0x050000)
             (extension == "svg") ||
@@ -980,7 +975,8 @@ QTMWidget::dropEvent (QDropEvent *event) {
             (extension == "pdf") || (extension == "png")  ||
             (extension == "jpg") || (extension == "jpeg")) {
           string w, h;
-          // (a*b.png or a:b.png is one file, not a pattern nor a list, #905)
+          // (a*b.png, a:b.png or a;b.png is one file, not a pattern nor a
+          // list, #905, #1030)
           qt_pretty_image_size (url_system_literal (orig_name), w, h);
           tree im (IMAGE, name, w, h, "", "");
           doc << im;

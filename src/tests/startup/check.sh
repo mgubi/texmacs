@@ -154,6 +154,35 @@ startup-e*f.tm star" \
     ;;
 esac
 
+# A file named with a semicolon, in a folder named ~, or whose name starts
+# with $, given by its full name (as the Explorer and the Finder do) is the
+# file of that name: on Windows a ; separated a list of paths, and ~ or $x
+# were expanded (#1030). On Windows, the names are given in the form of the
+# system (D:\...), without the conversions of the arguments by MSYS.
+mkdir -p "$out/~"
+printf '<TeXmacs|2.1.4>\n\n<\\body>\n  %s\n</body>\n' semicolon > "$out/startup-g;h.tm"
+printf '<TeXmacs|2.1.4>\n\n<\\body>\n  %s\n</body>\n' tilde > "$out/~/startup-i.tm"
+printf '<TeXmacs|2.1.4>\n\n<\\body>\n  %s\n</body>\n' dollar > "$out/\$startup-j.tm"
+body='(display* "CHECK " (url->string (url-tail (current-buffer))) " " (tree->stree (tree-ref (buffer-get-body (current-buffer)) 0)) "\n")'
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*|Windows*) sysname () { cygpath -w "$1"; }
+                        old_conv=${MSYS2_ARG_CONV_EXCL-unset}
+                        export MSYS2_ARG_CONV_EXCL='*' ;;
+  *) sysname () { printf '%s' "$1"; } ;;
+esac
+check "a full name with ; ~ or \$ is the file of that name (#1030)" \
+      "startup-g;h.tm semicolon
+startup-i.tm tilde
+\$startup-j.tm dollar" \
+      -headless "$(sysname "$out/startup-g;h.tm")" -x "$body" \
+      "$(sysname "$out/~/startup-i.tm")" -x "$body" \
+      "$(sysname "$out/\$startup-j.tm")" -x "$body"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*|Windows*)
+    if [ "$old_conv" = unset ]; then unset MSYS2_ARG_CONV_EXCL
+    else export MSYS2_ARG_CONV_EXCL="$old_conv"; fi ;;
+esac
+
 check "headless: -X does not quit" \
       "one ()
 two ()" \
