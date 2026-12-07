@@ -404,8 +404,11 @@
            (kind (ahash-ref walk-kinds tag)))
       (cond ((== kind 'plain) (walk-children t stack))
             ((not kind)
-             ;; (a macro of the formula of an equation, a matrix, a bold
-             ;; letter..., numbers nothing; in a theorem, a macro may)
+             ;; (in a theorem or a figure, a macro may number something;
+             ;; in the formula of an equation, a macro, a matrix, a bold
+             ;; letter..., is taken for one which does not: a macro of the
+             ;; document which holds a footnote there gives its label to the
+             ;; equation, as the macros are not read)
              (close! stack 'environment 'figure)
              (walk-children t stack))
             ((== kind 'skip) (noop))
