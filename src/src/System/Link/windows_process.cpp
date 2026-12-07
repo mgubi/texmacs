@@ -1,6 +1,6 @@
 /******************************************************************************
 * MODULE     : windows_process.cpp
-* DESCRIPTION: child processes with pipes on Windows, for cmdline_link
+* DESCRIPTION: child processes with pipes on Windows (links, async commands)
 * COPYRIGHT  : (C) 2026  Massimiliano Gubinelli
 *******************************************************************************
 * This software falls under the GNU general public license version 3 or later.
@@ -21,7 +21,8 @@
 // - the process is put in a job of its own (it is started suspended until
 //   then, so that its children are in the job too), which ends it and all
 //   it started at once: the equivalent of the process group of the Unix
-//   code (killpg); the job is closed with the kill of what is left in it.
+//   code (killpg); terminate closes the job with the kill of what is left
+//   in it, release (the end of an asynchronous command) leaves it running.
 //   Windows has no SIGTERM: QProcess::terminate posts WM_CLOSE, which the
 //   programs of the console ignore, and then kills; here the process is
 //   given a grace period to end by itself (after the end of its output),
@@ -29,8 +30,9 @@
 
 #include "config.h"
 
-// (the Qt builds use QProcess: Plugins/Qt/qt_cmdline_link.cpp)
-#if defined (OS_MINGW) && !defined (QTTEXMACS)
+// (the links of the Qt builds use QProcess, Plugins/Qt/qt_cmdline_link.cpp;
+// the asynchronous commands of all builds use this, sys_utils.cpp)
+#if defined (OS_MINGW)
 
 #include "windows_process.hpp"
 #include <windows.h>
@@ -439,4 +441,26 @@ windows_process::terminate (int grace) {
   close_handle (rep->job);
 }
 
-#endif // defined (OS_MINGW) && !defined (QTTEXMACS)
+void
+windows_process::release () {
+  // as terminate, but what the process started and left running goes on
+  // (the job no longer ends it when it is closed)
+  close_input ();
+  if (rep->job != NULL) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
+    ZeroMemory (&li, sizeof (li));
+    if (!SetInformationJobObject (rep->job, JobObjectExtendedLimitInformation,
+                                  &li, sizeof (li)))
+      TerminateJobObject (rep->job, 1);  // (cannot be left: as terminate)
+  }
+  if (rep->process != NULL) {
+    (void) exit_code ();
+    close_handle (rep->process);
+    rep->id= 0;
+  }
+  close_channel (rep->out); rep->out= NULL;
+  close_channel (rep->err); rep->err= NULL;
+  close_handle (rep->job);
+}
+
+#endif // defined (OS_MINGW)

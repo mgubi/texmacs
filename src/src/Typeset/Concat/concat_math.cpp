@@ -12,6 +12,7 @@
 #include "concater.hpp"
 #include "analyze.hpp"
 #include "packrat.hpp"
+#include "tree_select.hpp"
 
 /******************************************************************************
 * Typesetting special mathematical symbols
@@ -684,6 +685,7 @@ void
 concater_rep::typeset_table (tree t, path ip) {
   box b= typeset_as_table (env, t, ip);
   if (b->w () <= env->table_max) { print (b); return; }
+  if (is_malformed_table (t)) { print (b); return; }  // (its error, #817)
   if (env->read (TABLE_WIDTH) != "") { print (b); return; }
   path ip1= ip;
   tree t1 = t;

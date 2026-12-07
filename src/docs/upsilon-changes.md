@@ -12,8 +12,62 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 7 December 2026
+
+- **Malformed tables no longer crash TeXmacs**
+  ([#817](https://github.com/mgubi/texmacs/issues/817)): a table whose
+  children are not all rows with cells (`<table|X>`, a row followed by
+  text, a table or a row with nothing in it, also as a subtable or a cell
+  decoration), from a file or a paste, crashed the typesetter, which
+  emptied the document, and Backspace or Delete inside or next to it
+  crashed the editor. Such a table is now shown as an error (its source,
+  in red), which can be edited as text; the Table menu leaves it alone.
+  An empty `tformat`, `datoms`, `dlines` or `dpages` inside a cell or a
+  surround no longer crashes either.
+
 ## 6 December 2026
 
+- **Windows: files named with `;`, `~` or `$`** (desktop application,
+  Windows, [#1030](https://github.com/mgubi/texmacs/issues/1030)): a
+  file given by the system (opened from the Explorer or the command line,
+  chosen in a dialog, reopened from the recent files) was split at a `;`,
+  the separator of lists of paths on Windows, and a folder named `~` or
+  `$Recycle.Bin` was taken for the home or a variable: `a;b.tm` did not
+  open. Such names are now taken as they are, with their drive (`C:\`)
+  or their server (`\\server\share`), as the other systems do since #905;
+  a dropped picture `a;b.png` also gets its size. (A dropped picture in a
+  folder `~` or `$x` is still not found when the document is typeset.)
+- **Presentations: the slides which overflow the screen are marked, at
+  every step** ([#819](https://github.com/mgubi/texmacs/issues/819)):
+  after the footer's notice, the editor now marks a slide whose content
+  is taller than the screen (page medium beamer): a dashed red line at
+  the bottom of the screen, the part below it tinted, and the amount
+  ("+3.2 cm") at the right; in presentation mode, a small red triangle
+  at the bottom of the screen says that something is hidden (when the
+  bottom of the slide is out of the window). A presentation shown in its
+  expanded form (all the slides one below the other) is not marked. These marks
+  are drawn by the editor only: they are never printed nor exported. The
+  footer names the slide ("slide 7 overflows the screen by 3.2 cm").
+  **Dynamic › Check overflows** shows and typesets every step of the
+  presentation in turn, as presentation mode goes through them (so that
+  a later step of a switch or of overlays is checked too), then puts the
+  document back as it was (no change, no undo step, the cursor where it
+  was), and lists the slides which overflow ("Slide 12 (step 3): +2.1
+  cm") in **Dynamic › Overflowing slides**, where each entry shows that
+  step.
+
+- **Windows: the commands run in the background give their errors**
+  (desktop application, Windows,
+  [#665](https://github.com/mgubi/texmacs/issues/665), item 1): the
+  commands run by `async-eval-system` and `async-eval-system-full` used
+  `popen`: their errors went to the console of TeXmacs, not to the
+  program which asked for them. They still run in `cmd.exe`, now as the
+  sessions do (without its AutoRun commands), with their errors in a
+  pipe of their own, and their output comes as the command writes it
+  (with CR LF); those still running when TeXmacs quits are ended. A
+  command stopped by TeXmacs (the request links, which the Windows
+  packages do not use: they make their requests with libcurl or Qt) is
+  now ended with all it started, instead of running on.
 - **Files changed on disk: told without a keystroke, and what to do about
   it** ([#818](https://github.com/mgubi/texmacs/issues/818), desktop):
   the footer said that the file of the document had been changed by
