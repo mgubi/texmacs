@@ -345,12 +345,13 @@
                       (lambda ()
                         (async-full "echo out& echo err>&2& exit 3"))
                       '(3 "out\r\n" "err\r\n"))
-    ;; (the message of cmd.exe is in the language of the system)
-    (glue-check "async" "a command which is not found (cmd.exe)"
-                (with r (async-full "tm-no-such-command-665")
-                  (and r (== (car r) 9009) (== (cadr r) "")
-                       (> (string-length (caddr r)) 0)))
-                "")
+    ;; (the message of cmd.exe is in the language of the system, and the
+    ;; code of cmd /c for a command not found is not 9009 everywhere)
+    (with r (async-full "tm-no-such-command-665")
+      (glue-check "async" "a command which is not found (cmd.exe)"
+                  (and r (!= (car r) 0) (== (cadr r) "")
+                       (> (string-length (caddr r)) 0))
+                  (object->string r)))
     (with a (make-string 100 #\a)
       (with b (make-string 100 #\b)
         (glue-check-equal "async" "a long output and long errors (cmd.exe)"
