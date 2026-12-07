@@ -14,6 +14,14 @@ have the details, and the problems go to the
 
 ## 7 December 2026
 
+- **Chez Scheme in the browser build** (experiment, build only): the
+  browser build compiles with Chez Scheme and its WebAssembly backend
+  (`SCHEME=chez` of `misc/wasm/Makefile`); it runs under node, with the
+  same PDF pages as S7, and is not yet packaged as a page
+  ([`docs/chez/08-browser.md`](chez/08-browser.md)). The desktop Chez
+  build now starts also when `TEXMACS_BOOT_PATH` is set (it skipped the
+  last file of its start-up).
+
 - **Malformed tables no longer crash TeXmacs**
   ([#817](https://github.com/mgubi/texmacs/issues/817)): a table whose
   children are not all rows with cells (`<table|X>`, a row followed by
