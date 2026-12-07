@@ -2168,12 +2168,85 @@
 ;; does not separate a list of paths (a:b.tm, shown as a/b.tm by the Finder,
 ;; opened the file a), and ~ or $x are names. The buffer of such a file is
 ;; found from the names of its views, never another buffer (a folder named
-;; $X next to the folder which $X names). Windows forbids these names, and
-;; system-literal->url is system->url there: the group is left out.
+;; $X next to the folder which $X names). Windows forbids a star or a colon
+;; in a name: the group is left out there, and the next one runs instead.
 (define (test-open-from-system-literal)
   (check-group "files from the system: names with a star or a colon")
   (unless (or (os-mingw?) (os-win32?))
     (test-open-from-system-literal*)))
+
+;; On Windows, a ; separates a list of paths in system->url, and ~ or $x are
+;; expanded; a name of the system (C:\x\a;b.png, a folder $Recycle.Bin)
+;; keeps them, with its drive or its server (\\server\share) (#1030). The
+;; parse of Windows only exists on Windows (MinGW): the group runs there.
+(define (test-open-from-system-literal-windows)
+  (check-group "files from the system on Windows: names with ; ~ or $")
+  (when (os-mingw?)
+    (test-open-from-system-literal-windows*)))
+
+(define (test-open-from-system-literal-windows*)
+  (let* ((old (current-buffer))
+         (before (buffer-list))
+         (sys (lambda (s) (url->system (system-literal->url s))))
+         (lit (lambda (name)
+                (with u (system-literal->url
+                         (string-append editing-dir "\\" name))
+                  (set! editing-files (cons u editing-files))
+                  u)))
+         (doc (lambda (s)
+                (string-append "<TeXmacs|2.1>\n\n<\\body>\n  " s
+                               "\n</body>\n")))
+         ;; e acute, in UTF-8
+         (eacute (string (integer->char 195) (integer->char 169))))
+    ;; the drive, the server and the separators are those of url_system
+    (check= (sys "C:\\x\\a;b.png") "C:\\x\\a;b.png")
+    (check= (sys "C:/x/a;b.png") "C:\\x\\a;b.png")
+    (check= (sys "C:\\x\\~\\$Recycle.Bin\\a b.tm")
+            "C:\\x\\~\\$Recycle.Bin\\a b.tm")
+    (check= (sys "C:\\") (url->system (system->url "C:\\")))
+    (check= (sys "C:\\x\\") "C:\\x")
+    (check= (sys "\\\\srv\\share\\a;b.tm") "\\\\srv\\share\\a;b.tm")
+    (check= (url->unix (system-literal->url "//srv/share/a;b.tm"))
+            "//srv/share/a;b.tm")
+    (check= (sys "d\\a;b.tm") "d\\a;b.tm")
+    (check= (sys "C:\\x\\a.tm") (url->system (system->url "C:\\x\\a.tm")))
+    ;; the same trees as system->url (the command line compares them)
+    (check-true (== (system-literal->url "C:\\x\\a.tm")
+                    (system->url "C:\\x\\a.tm")))
+    (check-true (== (system-literal->url "\\\\srv\\share\\a.tm")
+                    (system->url "\\\\srv\\share\\a.tm")))
+    (check-true (== (system-literal->url "//srv/share/a.tm")
+                    (system->url "//srv/share/a.tm")))
+    (check-true (== (system-literal->url "d\\a.tm") (system->url "d\\a.tm")))
+    (check-true (url-rooted? (system-literal->url "C:\\x\\a;b.png")))
+    (check-true (url-rooted? (system-literal->url "\\\\srv\\share\\a")))
+    (check-false (url-rooted? (system-literal->url "d\\a;b.tm")))
+    (check-false (url-or? (system-literal->url "C:\\x\\a;b.png")))
+    (check= (url->system (url-tail (system-literal->url "C:\\x\\a;b.png")))
+            "a;b.png")
+    (check= (url->system (url-tail (system-literal->url "C:\\x\\~"))) "~")
+    (check= (url->system (url-tail (system-literal->url "C:\\x\\$HOME")))
+            "$HOME")
+    (check= (url-suffix (system-literal->url "C:\\x\\a;b.png")) "png")
+    ;; files with such names are found, and open in a buffer of their name;
+    ;; the recent files (stored by url->unix) give them back
+    (recent-file-list 0)  ; (loads the menus of files, and recent->url)
+    (for (x (list "lit-a;b.tm" "~" "$TEMP" "lit a b.tm"
+                  (string-append "lit-" eacute ";.tm")))
+      (with u (lit x)
+        (string-save (doc "w") u)
+        (check-true (url-exists? u))
+        (check= (url->system (url-tail u)) x)
+        (check= (recent->url (url->unix u)) u)
+        (load-buffer u)
+        (check= (current-buffer) u)
+        (check= (tree->stree (buffer-get-body u)) '(document "w"))
+        (buffer-close u)))
+    (check= (recent->url (url->unix (system->url "C:\\x\\a.tm")))
+            (system->url "C:\\x\\a.tm"))
+    (for (x (buffer-list))
+      (when (nin? x before) (buffer-close x)))
+    (check-restore-buffer old)))
 
 (define (test-open-from-system-literal*)
   (let* ((old (current-buffer))
@@ -2607,6 +2680,7 @@
   (test-save-as-window)
   (test-open-from-system)
   (test-open-from-system-literal)
+  (test-open-from-system-literal-windows)
   (test-views-init)
   (test-views-style)
   (test-style-list-names)
