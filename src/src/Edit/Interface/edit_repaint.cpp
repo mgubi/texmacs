@@ -549,6 +549,8 @@ edit_interface_rep::handle_clear (renderer win, SI x1, SI y1, SI x2, SI y2) {
 
 void
 edit_interface_rep::handle_repaint (renderer win, SI x1, SI y1, SI x2, SI y2) {
+  // (an editor whose view was deleted while its widget is shown, #663)
+  if (buf == NULL) return;
   if (is_nil (eb)) apply_changes ();
   if (env_change != 0) {
     std_warning << "Invalid situation (" << env_change << ")"
