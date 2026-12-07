@@ -652,7 +652,7 @@ edit_table_rep::back_table (path p, bool forward) {
   while (true) {
     tree st= subtree (et, p);
     if (!is_func (st, TFORMAT)) break;
-    if (!is_func (st [N(st)-1], TABLE)) {
+    if (N(st) == 0 || !is_func (st [N(st)-1], TABLE)) {
       back_general (p, forward);
       return;
     }

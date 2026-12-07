@@ -1546,7 +1546,8 @@
     (table (row))
     (table (row (cell (subtable "X"))))
     (table (row (cell (subtable (table (row (cell "a")) "Z")))))
-    (tabular (tformat (table (row (cell "a") (cell "b")) "Z")))))
+    (tabular (tformat (table (row (cell "a") (cell "b")) "Z")))
+    (strong (tformat))))
 
 (define (string-paths t p)
   ;; the paths of the strings of @t at @p, the formats of a tformat aside
@@ -1640,6 +1641,21 @@
                      "q"))
           (check-false (typeset-failed-buffer? (current-buffer))))))))
 
+;; Numbered in a malformed eqnarray does nothing: the cell of the number
+;; is not found (table-cell-tree is #f), and the number went to the start
+;; of the document (#817)
+(define (test-malformed-numbering)
+  (check-group "numbering a malformed eqnarray")
+  (with doc '(document "p"
+               (eqnarray* (tformat (table (row (cell "a") (cell "=")
+                                               (cell "b"))
+                                          (foo "Z"))))
+               "q")
+    (with-table-body doc '(1 0 0 0 0 0 0)
+      (lambda ()
+        (edit (numbered-toggle (tree-innermost '(eqnarray eqnarray*))))
+        (check= (body) doc)))))
+
 (tm-define (table-test-failures)
   (:synopsis "Run the tests of table editing and return the number of failures")
   (check-suite "table")
@@ -1665,4 +1681,5 @@
   (test-typeset)
   (test-malformed-tables)
   (test-malformed-decorations)
+  (test-malformed-numbering)
   (check-end))
