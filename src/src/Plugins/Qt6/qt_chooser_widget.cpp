@@ -97,8 +97,8 @@ qt_chooser_widget_rep::send (slot s, blackbox val) {
       // expanded, #905, #1030; "." is the current one)
       {
         url lit= url_system_literal (directory);
-        directory= as_string (url_pwd () * (is_rooted (lit, "default")?
-                                            lit: url_system (directory)));
+        bool rooted= is_rooted (lit, "default") || is_rooted (lit, "blank");
+        directory= as_string (url_pwd () * (rooted? lit: url_system (directory)));
       }
       break;
       

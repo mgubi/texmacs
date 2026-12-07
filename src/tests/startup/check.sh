@@ -151,6 +151,7 @@ printf '<TeXmacs|2.1.4>\n\n<\\body>\n  %s\n</body>\n' dollar > "$out/\$startup-j
 body='(display* "CHECK " (url->string (url-tail (current-buffer))) " " (tree->stree (tree-ref (buffer-get-body (current-buffer)) 0)) "\n")'
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*|Windows*) sysname () { cygpath -w "$1"; }
+                        old_conv=${MSYS2_ARG_CONV_EXCL-unset}
                         export MSYS2_ARG_CONV_EXCL='*' ;;
   *) sysname () { printf '%s' "$1"; } ;;
 esac
@@ -161,7 +162,11 @@ startup-i.tm tilde
       -headless "$(sysname "$out/startup-g;h.tm")" -x "$body" \
       "$(sysname "$out/~/startup-i.tm")" -x "$body" \
       "$(sysname "$out/\$startup-j.tm")" -x "$body"
-unset MSYS2_ARG_CONV_EXCL
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*|Windows*)
+    if [ "$old_conv" = unset ]; then unset MSYS2_ARG_CONV_EXCL
+    else export MSYS2_ARG_CONV_EXCL="$old_conv"; fi ;;
+esac
 
 check "headless: -X does not quit" \
       "one ()
