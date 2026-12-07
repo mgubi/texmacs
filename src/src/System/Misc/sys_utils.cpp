@@ -286,8 +286,8 @@ tm_poll (struct tm_pollfd* fds, int nfds, int timeout_ms) {
 // which a kill ends with all it started (the output then comes with CR LF,
 // as the command writes it). With popen (MSVC, Android, the browser), its
 // errors are not read, and a kill does not stop it (its result is only
-// dropped). The output is read as it comes: a request
-// link shows the output so far (a streamed answer, see async_eval_pending).
+// dropped). The output is read as it comes: a request link shows the
+// output so far (a streamed answer, see async_eval_pending).
 // A command of a request link which is no longer wanted (async_eval_cancel)
 // is stopped like a killed one, and writes nothing more into the link.
 
@@ -455,7 +455,8 @@ async_launch (string cmd, async_handle* handle) {
 static void
 async_stop (async_handle* handle) {
   // (called with the lock: the thread has not yet freed the process)
-  // the command and all it started, as by Ctrl+C
+  // the command and all it started, at once (TerminateJobObject, with the
+  // exit code of Ctrl+C; no console event is sent)
   if (handle->proc != NULL) handle->proc->kill (0xC000013A);
 }
 

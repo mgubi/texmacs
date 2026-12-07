@@ -20,13 +20,12 @@ have the details, and the problems go to the
   commands run by `async-eval-system` and `async-eval-system-full` used
   `popen`: their errors went to the console of TeXmacs, not to the
   program which asked for them. They still run in `cmd.exe`, now as the
-  sessions do (without its AutoRun commands), with their errors in a pipe
-  of their own, and their output comes as the command writes it (with
-  CR LF); those still running when TeXmacs quits are ended. A command stopped by TeXmacs
-  (the request links, which the Windows packages do not use: they make
-  their requests with libcurl or Qt) is now ended with all it started,
-  instead of running on.
-
+  sessions do (without its AutoRun commands), with their errors in a
+  pipe of their own, and their output comes as the command writes it
+  (with CR LF); those still running when TeXmacs quits are ended. A
+  command stopped by TeXmacs (the request links, which the Windows
+  packages do not use: they make their requests with libcurl or Qt) is
+  now ended with all it started, instead of running on.
 - **Drops of HTML and of long texts on a picture**
   ([#927](https://github.com/mgubi/texmacs/issues/927),
   [#926](https://github.com/mgubi/texmacs/issues/926)): a selection

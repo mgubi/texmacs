@@ -346,7 +346,7 @@
                         (async-full "echo out& echo err>&2& exit 3"))
                       '(3 "out\r\n" "err\r\n"))
     ;; (the message of cmd.exe is in the language of the system, and the
-    ;; code of cmd /c for a command not found is not 9009 everywhere)
+    ;; code of cmd /c for a command not found may not be 9009)
     (with r (async-full "tm-no-such-command-665")
       (glue-check "async" "a command which is not found (cmd.exe)"
                   (and r (!= (car r) 0) (== (cadr r) "")
@@ -363,8 +363,9 @@
                           (list 0 (lines 1000 a) (lines 1000 b)))))))
 
 (define (test-glue-async)
-  (if (or (os-mingw?) (os-win32?))
-      (test-glue-async-windows)
+  (cond ((os-mingw?) (test-glue-async-windows))
+        ((os-win32?) (display "  Windows without MinGW (popen), skipped\n"))
+        (else
       (let ((out #f))
         (glue-check "async" "the output of async-eval-system"
                     (and (not (async-eval-system "printf abc"
@@ -395,7 +396,7 @@
                                   "printf " (make-string 100 #\a) "; "
                                   "printf " (make-string 100 #\b) " >&2; "
                                   "i=$((i+1)); done")))
-                            (list 0 long (make-string 100000 #\b)))))))
+                            (list 0 long (make-string 100000 #\b))))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The test suite
