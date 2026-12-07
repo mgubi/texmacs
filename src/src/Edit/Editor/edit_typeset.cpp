@@ -768,8 +768,9 @@ edit_typeset_rep::get_page_overflow () {
   // A presentation in its expanded form (a slideshow: all the slides one
   // below the other on one long page) is not one screen: 0
   tree t= subtree (et, rp);
-  if (is_document (t) && N(t) > 0 && is_compound (t[N(t)-1], "slideshow"))
-    return 0;
+  if (is_document (t))
+    for (int i=0; i<N(t); i++)
+      if (is_compound (t[i], "slideshow")) return 0;
   return env->page_overflow;
 }
 

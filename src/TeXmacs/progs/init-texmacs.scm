@@ -503,8 +503,9 @@
   (and (== (get-init "page-medium") "beamer")
        (with over (get-page-overflow)
          (and (> over 0)
-              (with cm (/ (round (* 10.0 (/ over (length-decode "1cm")))) 10.0)
-                (with n (and (screens-buffer?) (presentation-screen-number))
+              (with cm (/ (floor (+ 0.5 (* 10.0 (/ over (length-decode "1cm")))))
+                          10.0)
+                (with n (presentation-screen-number)
                   (if n
                       (replace "slide %1 overflows the screen by %2 cm"
                                (number->string n) (number->string cm))

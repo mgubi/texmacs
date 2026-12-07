@@ -4014,11 +4014,26 @@
           (update-forced)
           (check= (presentation-screen-number) 2)
           (check-true (> (get-page-overflow) 0))
-          ;; the entry of a slide, after the document changed: checked again
+          ;; the entry of a slide: the check is made again
           (presentation-go-to-overflow 3 1)
           (update-forced)
           (check= (presentation-screen-number) 3)
           (check-true (> (get-page-overflow) 0))
+          ;; after the slide was made shorter: it says so and stays
+          (with t (tree-ref (buffer-tree) 0 2 0 0 2 0)
+            (check= (tree->stree t) '(document "s3" (vspace "20cm") "end"))
+            (tree-assign t '(document "s3" "end"))
+            (update-forced)
+            (presentation-go-to-step 1)
+            (update-forced)
+            (presentation-go-to-overflow 3 1)
+            (update-forced)
+            (check= (presentation-screen-number) 2)
+            (check= (map (lambda (x) (list-head x 3)) (presentation-overflow-list))
+                    '((1 2 1)))
+            (tree-assign (tree-ref (buffer-tree) 0 2 0 0 2 0)
+                         '(document "s3" (vspace "20cm") "end"))
+            (update-forced))
           (presentation-go-to-step 0)
           (update-forced)
           (check= (get-page-overflow) 0)
@@ -4062,8 +4077,8 @@
       (check= (presentation-overflows) '())
       (check-false (presentation-screen-number))))
   ;; the expanded form of a presentation (slideshow) is one long page, not
-  ;; one screen: no overflow (the same slides as screens overflow), and the
-  ;; check is not made
+  ;; one screen: no overflow (as the same slides as screens, each of which
+  ;; fits), and the check is not made
   (system-mkdir (system->url overflow-dir))
   (for (form '(slideshow screens))
     (tree-export
@@ -4087,13 +4102,44 @@
     (check= r '(0 #f)))
   (let* ((old (current-buffer))
          (u (overflow-file "slideshow.tm")))
-    (load-buffer u)
-    (switch-to-buffer* u)
-    (update-forced)
-    (check-true (slideshow-buffer?))
-    (check-false (presentation-check-overflows))
-    (buffer-close u)
-    (check-restore-buffer old))
+    (dynamic-wind
+      (lambda () (noop))
+      (lambda ()
+        (load-buffer u)
+        (switch-to-buffer* u)
+        (update-forced)
+        (check-true (slideshow-buffer?))
+        (check-false (presentation-check-overflows))
+        ;; a paragraph after the slides changes nothing
+        (tree-insert! (buffer-tree) (tree-arity (buffer-tree)) '(""))
+        (update-forced)
+        (check= (get-page-overflow) 0)
+        (check-false (presentation-check-overflows)))
+      (lambda ()
+        (when (buffer-exists? u)
+          (buffer-pretend-saved u)
+          (buffer-close u))
+        (check-restore-buffer old))))
+  ;; screens followed by a paragraph: each slide has its number
+  (let* ((old (current-buffer))
+         (u (overflow-file "steps.tm")))
+    (overflow-steps-write "steps.tm")
+    (dynamic-wind
+      (lambda () (noop))
+      (lambda ()
+        (load-buffer u)
+        (switch-to-buffer* u)
+        (update-forced)
+        (tree-insert! (buffer-tree) (tree-arity (buffer-tree)) '("after"))
+        (update-forced)
+        (check= (presentation-screen-number) 1)
+        (check= (map (lambda (x) (list-head x 3)) (presentation-overflows))
+                '((1 2 1) (4 3 3))))
+      (lambda ()
+        (when (buffer-exists? u)
+          (buffer-pretend-saved u)
+          (buffer-close u))
+        (check-restore-buffer old))))
   (overflow-clear-dir))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

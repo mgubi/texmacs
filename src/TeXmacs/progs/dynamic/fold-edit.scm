@@ -1004,16 +1004,21 @@
 ;; state and the cursor are those of before. It costs a typesetting of every
 ;; step, so it is a command (Dynamic > Check overflows), not a background job.
 
-(tm-define (presentation-screen-number)
-  ;; the number of the slide which is shown (1, 2...), or #f
+(define (presentation-screens)
+  ;; the screens of the body (also when a paragraph follows them), or #f
   (with t (buffer-tree)
     (and (tree-is? t 'document)
-         (tree-is? t :last 'screens)
-         (with i (switch-last-visible (tree-ref t :last))
-           (and (>= i 0) (+ i 1))))))
+         (list-find (tree-children t) (lambda (c) (tree-is? c 'screens))))))
+
+(tm-define (presentation-screen-number)
+  ;; the number of the slide which is shown (1, 2...), or #f
+  (and-with scr (presentation-screens)
+    (with i (switch-last-visible scr)
+      (and (>= i 0) (+ i 1)))))
 
 (define (overflow-cm over)
-  (/ (round (* 10.0 (/ over (length-decode "1cm")))) 10.0))
+  ;; (with one decimal, the half up, as the label of the editor)
+  (/ (floor (+ 0.5 (* 10.0 (/ over (length-decode "1cm"))))) 10.0))
 
 (define overflows-complete #t)
 
@@ -1049,7 +1054,8 @@
                    (set! overflows-complete #t))
                   ((< step 2000)
                    (loop (+ step 1) scr sub*))))))
-      (lambda args #f))
+      (lambda args
+        (display* "Check overflows: stopped by " args "\n")))
     (mark-cancel nr)
     (update-forced)
     (catch #t (lambda () (go-to-path p)) (lambda args #f))
@@ -1084,7 +1090,10 @@
 
 (define (presentation-check-refused)
   ;; why the check is not made in this buffer, or #f
-  (cond ((slideshow-buffer?)
+  (cond ((with t (buffer-tree)
+           (and (tree-is? t 'document)
+                (list-find (tree-children t)
+                           (lambda (c) (tree-is? c 'slideshow)))))
          "The slides are shown one below the other: show them as screens first")
         ((and (shared-files-in-use?)
               (with i (shared-file-info (current-buffer))
@@ -1120,9 +1129,11 @@
 
 (tm-define (presentation-go-to-overflow scr sub)
   (:synopsis "Show the first step of the slide @scr from @sub which overflows")
-  ;; the document may have changed since the check: it is made again (it
-  ;; is cheap), and the step is found by its slide and its step in it
-  (when (not (presentation-check-refused))
+  ;; the document may have changed since the check: it is made again (a
+  ;; typesetting of every step: some 40 ms a step, seconds for a long
+  ;; presentation), and the step is found by its slide and its step in it
+  (with why (presentation-check-refused)
+   (if why (set-message why "Check overflows")
     (let* ((l (presentation-overflows))
            (x (list-find l (lambda (x) (and (== (cadr x) scr)
                                             (>= (caddr x) sub))))))
@@ -1132,7 +1143,7 @@
           (presentation-go-to-step (car x))
           (set-message (replace "Slide %1 no longer overflows the screen"
                                 (if scr (number->string scr) ""))
-                       "Check overflows")))))
+                       "Check overflows"))))))
 
 (tm-define (presentation-go-to-step step)
   (:synopsis "Show the step number @step of the presentation (from 0)")

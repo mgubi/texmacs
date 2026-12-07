@@ -104,9 +104,11 @@ edit_interface_rep::draw_overflow (renderer ren) {
   color mark= rgb_color (208, 32, 32);
   if (full_screen) {
     SI s= 8 * zpixel, xm= (x1 + x2) >> 1;
-    // (only when the bottom of the page is out of the window: a window
-    // taller than the slide shows what is below the screen)
+    // only when the bottom of the page is out of the window (a window
+    // taller than the slide shows what is below the screen), at the
+    // bottom of the window, where the hidden part begins
     if (eb->y1 >= vy1 - s) return;
+    y= vy1;
     ren->set_pencil (pencil (mark, zpixel));
     ren->set_brush (brush (mark));
     array<SI> xs (3), ys (3);
