@@ -1319,6 +1319,13 @@
                       (table (row (cell (subtable "X")))))
              (tformat (cwith "1" "1" "1" "1" "cell-decoration" "X")
                       (table (row (cell "a"))))
+             (table (row (cell (subtable
+                                 (table (row (cell (tabular
+                                                     (table (row (cell "a"))
+                                                            "Z")))))))))
+             (with "mode" "math" "math-table-limit" "1mm"
+               (table (row (cell "abc")) (row)))
+             (with "mode" "math" "math-table-limit" "1mm" (table))
              (datoms)
              (dlines)
              (dpages)))
@@ -1329,6 +1336,9 @@
           (lambda ()
             (check= (tree->stree (buffer-tree)) doc)
             (check-false (typeset-failed-buffer? (current-buffer)))
+            ;; the error is shown (a flattened math table was empty)
+            (with r (tree-bounding-rectangle (tree-ref (buffer-tree) 1))
+              (check-true (> (- (caddr r) (car r)) 1000)))
             (go-to (append (tree->path (buffer-tree)) '(0 1)))
             (insert "z")
             (update-forced)
