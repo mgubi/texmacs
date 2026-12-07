@@ -199,13 +199,14 @@ test_ancestor_moved () {
   CHECK (file_watch (url_system (in_folder ("b.tm"))));
   string old= top * "/P.old";
   CHECK (rename ((char*) c_string (p), (char*) c_string (old)) == 0);
+  std::this_thread::sleep_for (std::chrono::milliseconds (200));
+  // (the re-watch of one file renews the watch of the folder; here while
+  // the folder is gone: it is then looked for, and found when made again)
+  file_unwatch (url_system (in_folder ("a.tm")));
+  file_watch (url_system (in_folder ("a.tm")));
   CHECK (mkdir ((char*) c_string (p), 0700) == 0);
   CHECK (mkdir ((char*) c_string (d), 0700) == 0);
-  std::this_thread::sleep_for (std::chrono::milliseconds (200));
-  file_watch_drain ();
-  // (the re-watch of one file renews the watch of the folder)
-  file_unwatch (url_system (in_folder ("a.tm")));
-  CHECK (file_watch (url_system (in_folder ("a.tm"))));
+  std::this_thread::sleep_for (std::chrono::milliseconds (3000));
   file_watch_drain ();
   write_file ("a.tm.tmp", "two");
   CHECK (rename ((char*) c_string (in_folder ("a.tm.tmp")),

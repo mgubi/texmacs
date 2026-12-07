@@ -78,6 +78,15 @@ class kqueue_file_watch: public file_watch_backend {
   int dead;                                 // folders which are gone
   bool started;
 
+  // the thread waits again, with the time limit if a folder is gone
+  void wake () {
+#ifdef EVFILT_USER
+    struct kevent ev;
+    EV_SET (&ev, 0, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
+    kevent (kq, &ev, 1, NULL, 0, NULL);
+#endif
+  }
+
   void arm (int fd, unsigned int flags) {
     struct kevent ev;
     EV_SET (&ev, fd, EVFILT_VNODE, EV_ADD | EV_CLEAR, flags, 0, NULL);
@@ -126,6 +135,9 @@ class kqueue_file_watch: public file_watch_backend {
       close (it->second);
       it->second= -1;
       dead++;
+      // (the thread may wait without a time limit: it looks for the gone
+      // folders from now on; from the thread itself, harmless)
+      wake ();
     }
     // (true if it went away now; a folder which stays gone is not told
     // again at each look)
@@ -162,7 +174,13 @@ class kqueue_file_watch: public file_watch_backend {
       {
         bool any_dead;
         { std::lock_guard<std::mutex> guard (lock); any_dead= (dead > 0); }
+#ifdef EVFILT_USER
         n= kevent (kq, NULL, 0, evs, 32, any_dead? &two: NULL);
+#else
+        // (no way to wake it: it looks every 2 s)
+        (void) any_dead;
+        n= kevent (kq, NULL, 0, evs, 32, &two);
+#endif
       }
       if (n < 0) {
         if (errno == EINTR) continue;
@@ -180,6 +198,9 @@ class kqueue_file_watch: public file_watch_backend {
             if (rearm_folder (folder)) tell_folder (folder, told);
         }
         for (int i=0; i<n; i++) {
+#ifdef EVFILT_USER
+          if (evs[i].filter == EVFILT_USER) continue; // (woken)
+#endif
           int fd= (int) evs[i].ident;
           auto f= fd_file.find (fd);
           if (f != fd_file.end ()) {
@@ -207,6 +228,13 @@ class kqueue_file_watch: public file_watch_backend {
 public:
   kqueue_file_watch (): kq (kqueue ()), dead (0), started (false) {
     if (kq >= 0) fcntl (kq, F_SETFD, FD_CLOEXEC);
+#ifdef EVFILT_USER
+    if (kq >= 0) {
+      struct kevent ev;
+      EV_SET (&ev, 0, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
+      kevent (kq, &ev, 1, NULL, 0, NULL);
+    }
+#endif
   }
   const char* name () { return "kqueue"; }
 
@@ -296,6 +324,7 @@ name_of (const std::string& file) {
 
 class inotify_file_watch: public file_watch_backend {
   int fd;
+  int waker[2];   // a pipe: the thread waits again (a folder now gone)
   std::mutex lock;
   std::map<std::string, int> folder_wd;          // folder -> watch, -1: gone
   // watch -> folders (two names of one folder, through a link, share it)
@@ -316,8 +345,27 @@ class inotify_file_watch: public file_watch_backend {
   // be another one, an ancestor having moved); true if watched
   bool watch_folder (const std::string& folder) {
     int wd= inotify_add_watch (fd, folder.c_str (), mask);
-    if (wd < 0) return false; // (gone, too many watches, no notifications)
     auto it= folder_wd.find (folder);
+    if (wd < 0) {
+      // (gone, too many watches, no notifications); a folder watched for
+      // other files is gone now: its old watch, which followed it
+      // elsewhere, is dropped for this name, and the name looked for
+      if (it != folder_wd.end () && it->second >= 0) {
+        int old= it->second;
+        auto fs= wd_folders.find (old);
+        if (fs != wd_folders.end ()) {
+          fs->second.erase (folder);
+          if (fs->second.empty ()) {
+            inotify_rm_watch (fd, old);
+            wd_folders.erase (fs);
+          }
+        }
+        it->second= -1;
+        dead++;
+        wake ();
+      }
+      return false;
+    }
     if (it != folder_wd.end ()) {
       if (it->second < 0) dead--;
       else if (it->second != wd) {
@@ -335,6 +383,14 @@ class inotify_file_watch: public file_watch_backend {
     folder_wd[folder]= wd;
     wd_folders[wd].insert (folder);
     return true;
+  }
+
+  void wake () {
+    if (waker[1] >= 0) {
+      char c= 0;
+      ssize_t r= write (waker[1], &c, 1);
+      (void) r; // (full: the thread will wake anyway)
+    }
   }
 
   // (with the lock) the folders of a watch are gone: looked for every 2 s
@@ -369,13 +425,19 @@ class inotify_file_watch: public file_watch_backend {
     while (true) {
       int timeout;
       { std::lock_guard<std::mutex> guard (lock); timeout= (dead > 0? 2000: -1); }
-      struct pollfd p;
-      p.fd= fd; p.events= POLLIN; p.revents= 0;
-      int r= poll (&p, 1, timeout);
+      struct pollfd pw[2];
+      pw[0].fd= fd; pw[0].events= POLLIN; pw[0].revents= 0;
+      pw[1].fd= waker[0]; pw[1].events= POLLIN; pw[1].revents= 0;
+      int r= poll (pw, waker[0] >= 0? 2: 1, timeout);
       if (r < 0) {
         if (errno == EINTR) continue;
         return;
       }
+      if (waker[0] >= 0 && (pw[1].revents & POLLIN)) {
+        char drain[64];
+        while (read (waker[0], drain, sizeof (drain)) > 0) {}
+      }
+      struct pollfd& p= pw[0];
       std::vector<std::string> told;
       {
         // (a folder which was gone: made again? every 2 s, whatever else
@@ -441,7 +503,16 @@ class inotify_file_watch: public file_watch_backend {
 
 public:
   inotify_file_watch (): fd (inotify_init1 (IN_CLOEXEC | IN_NONBLOCK)),
-                         dead (0), started (false) {}
+                         dead (0), started (false) {
+    waker[0]= waker[1]= -1;
+    if (fd >= 0 && pipe (waker) == 0) {
+      for (int i=0; i<2; i++) {
+        fcntl (waker[i], F_SETFL, fcntl (waker[i], F_GETFL) | O_NONBLOCK);
+        fcntl (waker[i], F_SETFD, FD_CLOEXEC);
+      }
+    }
+    else waker[0]= waker[1]= -1;
+  }
   const char* name () { return "inotify"; }
 
   bool add (const std::string& f) {

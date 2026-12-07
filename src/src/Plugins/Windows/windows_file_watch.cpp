@@ -51,7 +51,9 @@ struct watched_folder {
   OVERLAPPED ov;
   bool pending;    // a read is under way
   int failures;    // reads which failed in a row
-  bool given_up;   // its reads keep failing: Scheme polls its files
+  bool given_up;   // its reads keep failing: left to the safety net of
+                   // Scheme, which looks at its files every 3 or 6 s
+  int empty;       // reads which told nothing (an overflow) in a row
   ULONGLONG retry_at; // when to look for it again, while it is gone
   bool closing;    // removed: the thread cancels it and frees it
   alignas (DWORD) char buf[16384];
@@ -114,7 +116,8 @@ class windows_file_watch: public file_watch_backend {
 
   // (with the lock) the folder cannot be watched now: looked for again in
   // 2 s; after 5 failures in a row of a folder which is there (a share
-  // which does not tell its changes but accepts the request), given up
+  // which does not tell its changes but accepts the request), given up to
+  // the safety net of Scheme
   void lose (watched_folder* w) {
     if (w->pending) {
       CancelIoEx (w->dir, &w->ov);
@@ -211,9 +214,13 @@ class windows_file_watch: public file_watch_backend {
           // (the buffer overflowed, or the folder went away: every file)
           for (auto& f: w->files) told.push_back (f.second);
           if (!ok) lose (w);
+          // (a share may answer every read so, at once: after 3 in a row,
+          // as a failure, so that it is not read again before 2 s)
+          else if (++w->empty >= 3) { w->empty= 0; lose (w); }
         }
         else {
           w->failures= 0;
+          w->empty= 0;
           char* q= w->buf;
           while (true) {
             FILE_NOTIFY_INFORMATION* info= (FILE_NOTIFY_INFORMATION*) q;
@@ -259,6 +266,7 @@ public:
         w->closing= false;
         w->failures= 0;
         w->given_up= false;
+        w->empty= 0;
         w->retry_at= 0;
         // (the first read now: a file system which does not tell changes,
         // as some network drives, is refused here and polled instead)
