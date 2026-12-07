@@ -323,8 +323,18 @@
   ;; again, not the copy kept for the inclusions, which a change made by
   ;; another program does not update), the file being the newer version:
   ;; what another program wrote shows as added (#818)
-  (let* ((doc (tree->stree (tree-import u (url-format u))))
-         (b (and (tm-is? doc 'document)
+  (let* ((t (tree-import u (url-format u)))
+         ;; (a file which could not be read gives "error", or (error ...)
+         ;; when it could not be converted: tm-files.scm, import-failed?)
+         (doc (and (not (== t (tm->tree "error")))
+                   (not (tm-func? t 'error))
+                   (tree->stree t))))
+    (if (not doc)
+        (set-message "The file could not be read" "Compare")
+        (compare-with-file-on-disk* doc))))
+
+(define (compare-with-file-on-disk* doc)
+  (let* ((b (and (tm-is? doc 'document)
                  (list-find (cdr doc) (lambda (x) (tm-is? x 'body)))))
          (x1 (if b (cadr b) doc))
          (u2 (tree->stree (buffer-tree)))

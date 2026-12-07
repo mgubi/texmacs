@@ -2248,7 +2248,8 @@
         (save-buffer f)
         (check-true (url-exists? f))
         (check-false (buffer-disk-change f))
-        (check= (disk-watch-tick) 'cleared)
+        ;; (the save forgot what the watch had told: nothing to clear)
+        (check-false (disk-watch-tick))
         ;; with changes here too: the footer says both
         (rewrite-later f '(document "one" "two"))
         (edit (go-end) (insert "!"))
@@ -2288,6 +2289,28 @@
         (check-true (url-exists? f))
         (check-false (buffer-modified? f))
         (check-false (buffer-disk-change f))
+        ;; removed again after that save: said again, even after a Keep
+        ;; mine of the first removal; plain Save writes it
+        (system-remove f)
+        (disk-change-keep f)
+        (check-false (buffer-disk-change f))
+        (save-buffer f)
+        (check-true (url-exists? f))
+        (check-false (buffer-disk-change f))
+        (system-remove f)
+        (check= (buffer-disk-change f) 'removed)
+        (save-buffer f)
+        (check-true (url-exists? f))
+        (check-false (buffer-modified? f))
+        ;; a file which cannot be read: Compare and Reload do nothing
+        (when (and (not (os-mingw?)) (not (os-win32?)))
+          (rewrite-later f '(document "unreadable"))
+          (with b (body)
+            (eval-system (string-append "chmod 000 " (raw-quote (url->system f))))
+            (check-false (disk-change-reload f))
+            (disk-change-compare f)
+            (check= (body) b)
+            (eval-system (string-append "chmod 644 " (raw-quote (url->system f))))))
         ;; an encrypted document is not reloaded (Revert would show its
         ;; cipher text) nor compared, without asking anything
         (rewrite-later f '(document "plain"))

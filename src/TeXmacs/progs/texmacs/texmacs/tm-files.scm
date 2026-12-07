@@ -113,16 +113,18 @@
          (> save-t 0))
        (not (url-exists? u))))
 
-;; "Keep mine": the state of the file the person chose to ignore ((date .
-;; size), or 'removed), by buffer; the notice comes back when the file changes
+;; "Keep mine": the state of the file the person chose to ignore
+;; (disk-state), by buffer; the notice comes back when the file changes
 ;; again. The save still asks "Really save?" (save-buffer-check-permissions).
 (define disk-kept (make-ahash-table))
 
 (define (disk-state u)
-  ;; what the file of @u is now: (date . size), or 'removed
+  ;; what the file of @u is now: (date . size), or (removed . date of the
+  ;; last save of the buffer), so that a removal after a later save is a
+  ;; new one
   (if (url-exists? u)
       (cons (url-last-modified u) (url-size u))
-      'removed))
+      (cons 'removed (buffer-last-save u))))
 
 (tm-define (buffer-disk-change u)
   (:synopsis "'changed or 'removed when the file of @u changed on disk, else #f")
@@ -131,7 +133,7 @@
     (cond ((buffer-changed-on-disk? u)
            (and (!= kept (disk-state u)) 'changed))
           ((buffer-removed-on-disk? u)
-           (and (!= kept 'removed) 'removed))
+           (and (!= kept (disk-state u)) 'removed))
           (else #f))))
 
 ;; the last check, kept for a second: the footer asks at each update, and a
@@ -164,6 +166,11 @@
            (translate "changed on disk (and here): see File > Changed on disk"))
           (else
            (translate "changed on disk: File > Changed on disk > Reload")))))
+
+(tm-define (disk-change-forget u)
+  ;; the file of @u is that of the buffer again (a save, a reload)
+  (ahash-remove! disk-kept (url->string u))
+  (ahash-remove! disk-told (url->string u)))
 
 (tm-define (disk-check-forget)
   ;; the next footer looks at the file again
@@ -226,14 +233,14 @@
       (else
         (let ((p (and (== u (current-buffer)) (cursor-path))))
           (revert-buffer-revert u)
-          (if (buffer-changed-on-disk? u)
+          (if (or (not (url-test? u "fr")) (buffer-changed-on-disk? u))
               ;; the file could not be read (revert-buffer-revert said why):
               ;; the buffer keeps its changes, the copy is not needed
               (begin
                 (when (and copy (url-exists? copy)) (system-remove copy))
                 #f)
               (begin
-                (ahash-remove! disk-kept (url->string u))
+                (disk-change-forget u)
                 (when (and p (== u (current-buffer)))
                   (catch #t (lambda () (go-to-path-clamped p))
                     (lambda args #f)))
@@ -253,10 +260,9 @@
 
 (tm-define (disk-change-save . l)
   (:synopsis "Write the buffer to its file, which was removed on disk")
-  ;; (a buffer without changes is not saved otherwise)
-  (with u (if (null? l) (current-buffer) (car l))
-    (buffer-pretend-modified u)
-    (save-buffer u)))
+  ;; (Save writes a buffer whose file was removed also without changes,
+  ;; save-buffer-check-permissions)
+  (save-buffer (if (null? l) (current-buffer) (car l))))
 
 (tm-define (disk-change-compare . l)
   (:synopsis "Compare the buffer with its file, which changed on disk")
@@ -298,6 +304,7 @@
          (stable? (and now
                        (or (== now disk-watch-prev)
                            (and (pair? (cadr now))
+                                (number? (car (cadr now)))
                                 (< (car (cadr now)) (- (current-time) 2)))))))
     (set! disk-watch-prev now)
     (cond ((and (not ch) key (ahash-ref disk-told key))
@@ -555,8 +562,10 @@
 (define (save-buffer-save name opts)
   ;;(display* "save-buffer-save " name "\n")
   (save-buffer-save* name opts)
-  ;; (the footer looks at the file again: it is ours now, #818)
+  ;; (the footer looks at the file again: it is ours now, and what was
+  ;; kept or told of it no longer holds, #818)
   (disk-check-forget)
+  (disk-change-forget name)
   (when (shared-files-in-use?) (shared-file-saved name)))
 
 (define (save-buffer-save* name opts)
@@ -684,6 +693,11 @@
           ((not (buffer-exists? name))
            (with msg `(concat "The buffer " ,vname " does not exist")
              (set-message msg "Save file")))
+          ((and (not (buffer-modified? name))
+                (buffer-removed-on-disk? name))
+           ;; its file was removed on disk (#818): written again
+           (buffer-pretend-modified name)
+           (save-buffer-check-permissions name opts))
           ((not (buffer-modified? name))
            (with msg "No changes need to be saved"
              (set-message msg "Save file"))
