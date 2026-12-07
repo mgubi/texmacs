@@ -758,6 +758,7 @@ edit_select_rep::selection_paste (string key) {
         int row, col;
         path fp= search_format (row, col);
         if (is_nil (fp)) insert_tree (compound (copy (TABULAR), t[1]));
+        else if (is_malformed_table (t[1])) insert_tree (t[1]);  // (#817)
         else table_write_subtable (fp, row, col, t[1]);
       }
       else insert_tree (t[1]);
@@ -854,6 +855,11 @@ edit_select_rep::raw_cut (path p1, path p2) {
 
   if (is_func (t, TFORMAT) || is_func (t, TABLE) || is_func (t, ROW)) {
     path fp= ::table_search_format (et, p);
+    if (is_nil (fp)) {
+      // (not in a table which can be edited, as a malformed one, #817)
+      assign (p, "");
+      return;
+    }
     tree st= subtree (et, fp);
     int row1, col1, row2, col2, nr_rows, nr_cols;
     table_search_coordinates (st, tail (p1, N(fp)), row1, col1);

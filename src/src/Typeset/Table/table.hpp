@@ -12,6 +12,7 @@
 #ifndef TABLE_H
 #define TABLE_H
 #include "typesetter.hpp"
+#include "tree_select.hpp"
 #include "formatter.hpp"
 #include "Format/line_item.hpp"
 #include "Format/page_item.hpp"

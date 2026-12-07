@@ -12,8 +12,31 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 7 December 2026
+
+- **Malformed tables no longer crash TeXmacs**
+  ([#817](https://github.com/mgubi/texmacs/issues/817)): a table whose
+  children are not all rows with cells (`<table|X>`, a row followed by
+  text, a table or a row with nothing in it, also as a subtable or a cell
+  decoration), from a file or a paste, crashed the typesetter, which
+  emptied the document, and Backspace or Delete inside or next to it
+  crashed the editor. Such a table is now shown as an error (its source,
+  in red), which can be edited as text; the Table menu leaves it alone.
+  An empty `tformat`, `datoms`, `dlines` or `dpages` inside a cell or a
+  surround no longer crashes either.
+
 ## 6 December 2026
 
+- **Windows: files named with `;`, `~` or `$`** (desktop application,
+  Windows, [#1030](https://github.com/mgubi/texmacs/issues/1030)): a
+  file given by the system (opened from the Explorer or the command line,
+  chosen in a dialog, reopened from the recent files) was split at a `;`,
+  the separator of lists of paths on Windows, and a folder named `~` or
+  `$Recycle.Bin` was taken for the home or a variable: `a;b.tm` did not
+  open. Such names are now taken as they are, with their drive (`C:\`)
+  or their server (`\\server\share`), as the other systems do since #905;
+  a dropped picture `a;b.png` also gets its size. (A dropped picture in a
+  folder `~` or `$x` is still not found when the document is typeset.)
 - **Windows: the commands run in the background give their errors**
   (desktop application, Windows,
   [#665](https://github.com/mgubi/texmacs/issues/665), item 1): the

@@ -632,11 +632,23 @@ set_global_options  (int argc, char** argv)  {
       url u= url_system (s);
       if (!is_rooted (u)) u= resolve (url_pwd (), "") * u;
       string b= scm_quote (as_string (u));
-      // an existing file is named as it is: a*b.tm or a:b.tm is not a
-      // pattern nor a list of paths (#905); other arguments are parsed
-      // (a url, a file still to be made)
-#ifndef OS_MINGW
+      // an existing file is named as it is: a*b.tm or a:b.tm (a;b.tm on
+      // Windows) is not a pattern nor a list of paths, and ~ or $x in it is
+      // not expanded (#905, #1030); other arguments are parsed (a url, a
+      // file still to be made)
       string path= s;
+#ifdef OS_MINGW
+      // (a name from the Explorer is absolute: C:\... or \\server\...; a
+      // relative one is in the directory of url_pwd, as u)
+      bool is_abs= N(path) >= 2 &&
+        ((is_alpha (path[0]) && path[1] == ':') ||
+         ((path[0] == '\\' || path[0] == '/') &&
+          (path[1] == '\\' || path[1] == '/')));
+      if (!is_abs) {
+        string pwd= get_env ("PWD");
+        path= (pwd == ""? string ("."): pwd) * "\\" * path;
+      }
+#else
       if (N(path) > 0 && path[0] != '/') {
         // (get_env gives HOME for an unset PWD, as url_pwd: the directory
         // of the process is the one where the name was typed)
@@ -648,10 +660,11 @@ set_global_options  (int argc, char** argv)  {
         }
         path= (pwd == ""? string ("."): pwd) * "/" * path;
       }
-      url lit= url_system_literal (path);
-      if (u != lit && is_rooted (lit, "default") && is_regular (lit))
-        b= "(system-literal->url " * scm_quote (as_system_string (lit)) * ")";
 #endif
+      url lit= url_system_literal (path);
+      if (u != lit && (is_rooted (lit, "default") || is_rooted (lit, "blank"))
+          && is_regular (lit))
+        b= "(system-literal->url " * scm_quote (as_system_string (lit)) * ")";
       string cmd= "(load-buffer " * b * " " * where * ")";
       where= " :new-window";
       // with the commands of -x and -c, in the order of the command line
