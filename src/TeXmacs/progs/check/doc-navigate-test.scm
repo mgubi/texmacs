@@ -526,7 +526,17 @@
         (check= (assoc-ref l "t") '("1"))
         (check= (assoc-ref l "p") '(#f))
         (check= (assoc-ref l "b") '(#f))
-        (check= (assoc-ref l "g") '(#f))))))
+        (check= (assoc-ref l "g") '(#f)))))
+  ;; a section inside a theorem sets the number of a label after it
+  (with-doc '(document (section "A") (section "B") (section "C")
+                       (theorem (document "x" (subsection "Inner")
+                                          (concat "t" (label "e"))))
+                       (theorem (document (concat "plain" (label "f")))))
+    (lambda ()
+      (set-main-style "article")
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'environment) '(#f "2")))))
 
 (define (test-style-change)
   (check-group "a change of the style")

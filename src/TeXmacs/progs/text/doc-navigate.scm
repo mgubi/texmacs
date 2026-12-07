@@ -433,6 +433,8 @@
             ((== kind 'rows)
              (walk-rows t stack))
             ((== kind 'section)
+             ;; (a section sets the number of the labels after it)
+             (taint! stack)
              (walk-children t (cons (list 'section tag t) stack)))
             (else
              (with e (open-item! kind tag t stack (not (starred? tag)))
@@ -995,7 +997,13 @@
             (:idle 1)
             (set! collecting? #f)
             (when (and (navigation-panel-shown?) (not (cached-lists)))
-              (doc-navigate-update)
+              (catch #t
+                (lambda () (doc-navigate-update))
+                ;; (no lists: the panel says there are none, rather than
+                ;; making them again after each change of the menus)
+                (lambda args
+                  (ahash-set! doc-lists (buffer-key (current-buffer))
+                              (list (buffer-tree) (style-stamp) '()))))
               (refresh-panels))))
         #f)))
 
