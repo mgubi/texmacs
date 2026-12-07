@@ -453,7 +453,23 @@
       (doc-navigate-update)
       (check= (column doc-entry-title 'equation) '("z" "yy=22"))
       (check= (column doc-entry-number 'equation) '("1" "2"))
-      (check= (column doc-entry-number 'environment) '(#f #f #f)))))
+      (check= (column doc-entry-number 'environment) '(#f #f #f))))
+  ;; a label of a row before its eq-number (as Numbered puts it), and an
+  ;; eq-number in a theorem, outside of a row
+  (with-doc '(document
+               (equation (document (concat "z" (label "a"))))
+               (eqnarray* (document (tformat (table
+                 (row (cell "x") (cell "=")
+                      (cell (concat "1" (label "b") (eq-number))))
+                 (row (cell "y") (cell "=")
+                      (cell (concat "2" (eq-number) (label "c"))))))))
+               (theorem (document (concat "T " (math (concat "x" (eq-number))))
+                                  (concat "more" (label "t")))))
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'equation) '("1" #f "3"))
+      (check= (column doc-entry-number 'environment) '(#f)))))
 
 (define (test-update)
   (check-group "Document > Update")
@@ -496,9 +512,11 @@
       (check= (column doc-entry-number 'environment) '("1"))
       (with old (get-style-tree)
         (add-style-package "number-long-article")
-        ;; (the new style applied and typeset, as the editor does)
+        ;; (the new style applied and typeset, as the editor does, then
+        ;; what it does at idle time)
         (update-forced) (apply-changes) (update-forced) (apply-changes)
         (check-true (doc-navigate-cached?))
+        (doc-navigate-refresh (url->string (current-buffer)))
         ;; (no change of the tree: the lists are made again for the style)
         (check= (column doc-entry-number 'environment) '("1.1"))
         (set-style-tree old)
@@ -537,6 +555,9 @@
       (update-forced)
       (notify-buffer-changed (url->string (current-buffer)))
       (check-true (doc-navigate-cached?))
+      ;; until then, the panel shows the former lists (not "Updating...")
+      (check-true (pair? (doc-navigate-panel-lines 'section)))
+      (check= (length (cDr (doc-navigate-panel-lines 'section))) 4)
       (doc-navigate-refresh (url->string (current-buffer)))
       (check= (column doc-entry-title 'section)
               '("First" "Intro" "Sub one" "Unnumbered" "Second"))

@@ -107,7 +107,7 @@
   ;; footnotes and the numbers of equations (which the export would count
   ;; again outside of the document)
   (cond ((not (pair? x)) x)
-        ((in? (car x) '(label eq-number leq-number next-number no-number
+        ((in? (car x) '(label eq-number leq-number req-number next-number no-number
                         footnote footnote-anchor))
          "")
         ((in? (car x) '(equation eqnarray align alignat flalign gather
@@ -224,7 +224,7 @@
 (define row-equation-tags
   '(eqnarray align alignat flalign gather multline
     eqnarray* align* alignat* flalign* gather* multline*))
-(define row-number-tags '(eq-number leq-number next-number))
+(define row-number-tags '(eq-number leq-number req-number next-number))
 
 ;; the markup whose content is not text of the document: the definitions
 ;; of macros (in the preamble), and pictures, which may be large
@@ -285,6 +285,7 @@
 (define walk-ref-trees '())  ; the references, reversed: (name . tree)
 (define walk-kinds #f)       ; tag -> what the walk does with it
 (define walk-tainted #f)     ; the items in which a numbered item came
+(define walk-numbered #f)    ; the rows whose number came (eq-number)
 
 (define (make-walk-kinds new-tags)
   (with h (make-ahash-table)
@@ -302,6 +303,7 @@
     (for (tag (append plain-tags (textual-tag-list)))
       (ahash-set! h tag 'plain))
     (for (tag numbering-tags) (ahash-set! h tag 'numbering))
+    (for (tag row-number-tags) (ahash-set! h tag 'row-number))
     (ahash-set! h 'label 'label)
     h))
 
@@ -322,7 +324,7 @@
     mid big lprime rprime space hspace vspace vspace* htab new-line
     next-line line-break no-break no-indent yes-indent tree
     table tformat row cell cwith twith surround with-attr flag specific
-    hidden locus id link url eq-number leq-number next-number no-number))
+    hidden locus id link url no-number))
 
 (define (taint! stack . opt-kinds)
   ;; the items of @stack (those of the kinds @opt-kinds, all by default)
@@ -356,7 +358,7 @@
     (do ((i 0 (+ i 1))) ((= i n))
       (walk (tree-ref t i) stack))))
 
-(define (walk-rows t stack numbered?)
+(define (walk-rows t stack)
   ;; the rows of a multi-line equation: each is an item when it is numbered
   (cond ((tree-atomic? t) (noop))
         ((tree-is? t 'row)
@@ -367,7 +369,7 @@
         (else
           (with n (tree-arity t)
             (do ((i 0 (+ i 1))) ((= i n))
-              (walk-rows (tree-ref t i) stack numbered?))))))
+              (walk-rows (tree-ref t i) stack))))))
 
 (define (walk t stack)
   ;; @t a tree of the buffer, @stack the open items (entries, or
@@ -384,13 +386,28 @@
              (and-with name (atom-arg t 0)
                (let* ((target (and (pair? stack) (car stack)))
                       (own? (not (and (vector? target)
-                                      (ahash-ref walk-tainted target)))))
+                                      (or (ahash-ref walk-tainted target)
+                                          ;; (a label of a row before its
+                                          ;; number has the one before)
+                                          (and (== (doc-entry-tag target)
+                                                   'row)
+                                               (not (ahash-ref walk-numbered
+                                                               target))))))))
                  (set! walk-labels
                        (cons (list name (and own? target) t) walk-labels))
                  (when (and own? (vector? target)
                             (not (doc-entry-number target))
                             (not (starred? (doc-entry-tag target))))
                    (entry-set-number! target (label-number name))))))
+            ((== kind 'row-number)
+             ;; (the number of the row: its labels after it are its own,
+             ;; and the items around it have a numbered item in them)
+             (if (and (pair? stack) (vector? (car stack))
+                      (== (doc-entry-tag (car stack)) 'row))
+                 (begin
+                   (ahash-set! walk-numbered (car stack) #t)
+                   (taint! (cdr stack)))
+                 (taint! stack)))
             ((== kind 'numbering)
              (taint! stack)
              ;; (a label in a footnote is that of the footnote)
@@ -414,7 +431,7 @@
                  (count-ref! (string-drop u 1))))
              (walk-children t stack))
             ((== kind 'rows)
-             (walk-rows t stack (not (starred? tag))))
+             (walk-rows t stack))
             ((== kind 'section)
              (walk-children t (cons (list 'section tag) stack)))
             (else
@@ -633,6 +650,7 @@
   (set! walk-refs (make-ahash-table))
   (set! walk-ref-trees '())
   (set! walk-tainted (make-ahash-table))
+  (set! walk-numbered (make-ahash-table))
   (set! walk-kinds (make-walk-kinds (document-new-tags (buffer-tree))))
   (walk (buffer-tree) '())
   (let* ((items (reverse walk-items))
@@ -654,6 +672,7 @@
     (set! walk-refs #f)
     (set! walk-ref-trees '())
     (set! walk-tainted #f)
+    (set! walk-numbered #f)
     result))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -703,36 +722,66 @@
            (if (tree-atomic? t) '() (tree-children t)))
       identity)))
 
+(define (label-epochs)
+  ;; the epochs of the numbers of the labels of the buffer (that of the
+  ;; buffer, then those of its parts), which Document > Update changes; not
+  ;; the next numbers, which a new section or index entry changes
+  (with ids (tree-auto-ids (buffer-tree))
+    (if (null? ids) '()
+        (cons (car ids)
+              (let loop ((l (if (> (length ids) 2) (cddr ids) '())))
+                (if (< (length l) 3) '()
+                    (cons (cadr l) (loop (cdddr l)))))))))
+
+(define (stamp-aux-names)
+  ;; the lists of the document which give numbers (see entry-heads)
+  (list-filter (list-auxiliaries)
+               (lambda (name)
+                 (not (or (string-starts? name "idx")
+                          (string-starts? name "gly")
+                          (string-starts? name "bib"))))))
+
 (define (style-stamp)
   ;; what numbers the items, but is not a change of the tree, which
   ;; notify-buffer-changed tells: the style, the initial environment, the
-  ;; epoch of the labels (Document > Update numbers them again) and the
-  ;; lists of the document (which it writes again)
-  (list (tree-copy (get-style-tree)) (numbering-inits)
-        (tree-auto-ids (buffer-tree))
-        (map (lambda (name) (cons name (tree-copy (get-auxiliary name))))
-             (list-auxiliaries))))
+  ;; epochs of the labels (Document > Update numbers them again) and the
+  ;; lists of the document (which it writes again): (name tree copy)
+  (list (tree-copy (get-style-tree)) (numbering-inits) (label-epochs)
+        (map (lambda (name)
+               (with t (get-auxiliary name)
+                 (list name t (tree-copy t))))
+             (stamp-aux-names))))
+
+(define (same-aux? x)
+  ;; the list of the stamp @x is the one of the document: the same tree
+  ;; (most often), or an equal one, which the stamp then keeps
+  (with (name t copy) x
+    (with now (get-auxiliary name)
+      (or (tree-eq? t now)
+          (and (== copy now)
+               (begin (set-car! (cdr x) now) #t))))))
 
 (define (same-stamp? stamp)
-  ;; (the trees of the document are compared with the copies, without
-  ;; copying them again)
-  (with (style inits ids aux) stamp
+  (with (style inits epochs aux) stamp
     (and (== style (get-style-tree))
-         (== ids (tree-auto-ids (buffer-tree)))
-         (== (map car aux) (list-auxiliaries))
-         (list-and (map (lambda (x) (== (cdr x) (get-auxiliary (car x))))
-                        aux))
+         (== epochs (label-epochs))
+         (== (map car aux) (stamp-aux-names))
+         (list-and (map same-aux? aux))
          (== inits (numbering-inits)))))
 
 (define (cached-lists)
   ;; the lists of the current buffer, or #f if there are none, or they are
-  ;; those of a former tree of the buffer or of another style
-  (and-with x (ahash-ref doc-lists (buffer-key (current-buffer)))
-    (with (root stamp lists) x
-      (and (tree->path root)
-           (== (tree->path root) (tree->path (buffer-tree)))
-           (same-stamp? stamp)
-           lists))))
+  ;; those of a former tree of the buffer or of another style, labels or
+  ;; lists of the document; after a change of the tree, the lists are kept
+  ;; until they are made again at idle time (notify-buffer-changed)
+  (let* ((key (buffer-key (current-buffer)))
+         (x (ahash-ref doc-lists key)))
+    (and x
+         (with (root stamp lists) x
+           (and (tree->path root)
+                (== (tree->path root) (tree->path (buffer-tree)))
+                (or (ahash-ref doc-pending key) (same-stamp? stamp))
+                lists)))))
 
 (tm-define (doc-navigate-cached? . opt-u)
   (:synopsis "Are the lists of a buffer (the current one by default) made?")
