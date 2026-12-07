@@ -165,7 +165,7 @@ printf '<TeXmacs|2.1.4>\n\n<\\body>\n  %s\n</body>\n' tilde > "$out/~/startup-i.
 printf '<TeXmacs|2.1.4>\n\n<\\body>\n  %s\n</body>\n' dollar > "$out/\$startup-j.tm"
 body='(display* "CHECK " (url->string (url-tail (current-buffer))) " " (tree->stree (tree-ref (buffer-get-body (current-buffer)) 0)) "\n")'
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) sysname () { cygpath -w "$1"; }
+  MINGW*|MSYS*|CYGWIN*|Windows*) sysname () { cygpath -w "$1"; }
                         export MSYS2_ARG_CONV_EXCL='*' ;;
   *) sysname () { printf '%s' "$1"; } ;;
 esac

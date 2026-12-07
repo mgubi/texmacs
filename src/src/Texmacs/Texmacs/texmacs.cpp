@@ -640,11 +640,11 @@ set_global_options  (int argc, char** argv)  {
 #ifdef OS_MINGW
       // (a name from the Explorer is absolute: C:\... or \\server\...; a
       // relative one is in the directory of url_pwd, as u)
-      bool abs= N(path) >= 2 &&
+      bool is_abs= N(path) >= 2 &&
         ((is_alpha (path[0]) && path[1] == ':') ||
          ((path[0] == '\\' || path[0] == '/') &&
           (path[1] == '\\' || path[1] == '/')));
-      if (!abs) {
+      if (!is_abs) {
         string pwd= get_env ("PWD");
         path= (pwd == ""? string ("."): pwd) * "\\" * path;
       }
