@@ -20,7 +20,9 @@ have the details, and the problems go to the
   is taller than the screen (page medium beamer): a dashed red line at
   the bottom of the screen, the part below it tinted, and the amount
   ("+3.2 cm") at the right; in presentation mode, a small red triangle
-  at the bottom of the screen says that something is hidden. These marks
+  at the bottom of the screen says that something is hidden (when the
+  bottom of the slide is out of the window). A presentation shown in its
+  expanded form (all the slides one below the other) is not marked. These marks
   are drawn by the editor only: they are never printed nor exported. The
   footer names the slide ("slide 7 overflows the screen by 3.2 cm").
   **Dynamic › Check overflows** shows and typesets every step of the
