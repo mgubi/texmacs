@@ -1550,14 +1550,15 @@
 
 (define (string-paths t p)
   ;; the paths of the strings of @t at @p, the formats of a tformat aside
+  ;; (not with a named let whose arguments call string-paths: s7 then gives
+  ;; (1 2) for the third child of (document "p" (table "X") "q"))
   (cond ((string? t) (list p))
         ((and (== (car t) 'tformat) (pair? (cdr t)))
          (string-paths (cAr t) (rcons p (- (length t) 2))))
         (else
-          (let loop ((l (cdr t)) (i 0) (r '()))
-            (if (null? l) r
-                (loop (cdr l) (+ i 1)
-                      (append r (string-paths (car l) (rcons p i)))))))))
+          (append-map (lambda (i) (string-paths (list-ref (cdr t) i)
+                                                (rcons p i)))
+                      (.. 0 (length (cdr t)))))))
 
 (define (string-at t p)
   (if (null? p) t (string-at (list-ref (cdr t) (car p)) (cdr p))))
