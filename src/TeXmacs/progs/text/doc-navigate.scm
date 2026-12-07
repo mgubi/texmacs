@@ -112,11 +112,16 @@
 (define (title-markup x)
   ;; the markup @x (an stree) as it is shown in a title: without labels,
   ;; footnotes, the numbers of equations and of the items of lists (which
-  ;; the export would count again outside of the document)
+  ;; the export would count again outside of the document), references by
+  ;; the names of their labels
   (cond ((not (pair? x)) x)
         ((in? (car x) '(label eq-number leq-number req-number next-number no-number
                         footnote footnote-anchor item item*))
          "")
+        ;; (a reference by the name of its label, not the number which it
+        ;; prints: that of an equation or a theorem)
+        ((in? (car x) (reference-tag-list))
+         (if (and (pair? (cdr x)) (string? (cadr x))) (cadr x) ""))
         ((or (in? (car x) '(equation eqnarray align alignat flalign gather
                             multline))
              (in? (car x) (numbered-tag-list)))
@@ -302,6 +307,7 @@
 (define walk-refs #f)        ; name -> number of references
 (define walk-ref-trees '())  ; the references, reversed: (name . tree)
 (define walk-kinds #f)       ; tag -> what the walk does with it
+(define walk-listed #f)      ; the items in which a list item came
 
 (define (make-walk-kinds new-tags)
   (with h (make-ahash-table)
@@ -317,6 +323,9 @@
       (ahash-set! h tag 'section))
     (for (tag skip-tags) (ahash-set! h tag 'skip))
     (ahash-set! h 'label 'label)
+    (ahash-set! h 'footnote 'footnote)
+    (ahash-set! h 'item 'item)
+    (ahash-set! h 'item* 'item)
     h))
 
 (define (atom-arg t i)
@@ -364,10 +373,21 @@
             ((== kind 'skip) (noop))
             ((== kind 'label)
              (and-with name (atom-arg t 0)
-               (with target (and (pair? stack) (car stack))
+               ;; (a label after an item of a list is that of the item, one
+               ;; in a footnote that of the footnote: they label nothing of
+               ;; the lists)
+               (with target (and (pair? stack) (car stack)
+                                 (not (and (vector? (car stack))
+                                           (ahash-ref walk-listed (car stack))))
+                                 (car stack))
                  (set! walk-labels (cons (list name target t) walk-labels))
                  (when (and (vector? target) (not (doc-entry-label target)))
                    (entry-set-label! target name)))))
+            ((== kind 'footnote)
+             (walk-children t (cons 'footnote stack)))
+            ((== kind 'item)
+             (when (and (pair? stack) (vector? (car stack)))
+               (ahash-set! walk-listed (car stack) #t)))
             ((== kind 'reference)
              (for (i (.. 0 (tree-arity t)))
                (and-with name (atom-arg t i)
@@ -525,8 +545,7 @@
           (lambda (e lab)
             ;; (a tag copied with its numbers, until it is typeset again,
             ;; shares the label of another: neither has a number)
-            (when (and lab (== (ahash-ref count lab) 1)
-                       (not (doc-entry-number e)))
+            (when (and lab (== (ahash-ref count lab) 1))
               (and-with n (shown-number (ahash-ref heads lab) lab)
                 (entry-set-number! e n))))
           items labs)))))
@@ -601,6 +620,7 @@
   (set! walk-labels '())
   (set! walk-refs (make-ahash-table))
   (set! walk-ref-trees '())
+  (set! walk-listed (make-ahash-table))
   (set! walk-kinds (make-walk-kinds (preamble-environments (buffer-tree))))
   (walk (buffer-tree) '())
   (let* ((items (reverse walk-items))
@@ -621,6 +641,7 @@
     (set! walk-labels '())
     (set! walk-refs #f)
     (set! walk-ref-trees '())
+    (set! walk-listed #f)
     result)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

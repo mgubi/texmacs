@@ -442,18 +442,28 @@
                (theorem (document (concat "T" (label "t"))))
                (theorem (document (concat "S" (fn) (label "u"))))
                (lemma (document (enumerate (document (concat (item) "x"
-                                                             (label "i")))))))
+                                                             (label "i"))))))
+               (lemma (document (concat "Text" (footnote (concat "n" (label "f")))
+                                        " see " (eqref "z") " and "
+                                        (reference "t")))))
     (lambda ()
       (set-main-style "article")
       (update-forced)
       (doc-navigate-update)
       (check= (column doc-entry-title 'equation) '("z" "yy=22"))
       (check= (column doc-entry-number 'equation) '(#f #f))
-      (check= (column doc-entry-number 'environment) '(#f #f #f))
+      (check= (column doc-entry-number 'environment) '(#f #f #f #f))
       (check= (column doc-entry-text 'equation)
               '("Equation, z: z" "Equation, b: yy=22"))
+      ;; (the labels of an item of a list and of a footnote are not those
+      ;; of the lemma, and a reference shows the name of its label)
       (check= (column doc-entry-text 'environment)
-              '("Theorem, t: T" "Theorem, u: S" "Lemma, i: x"))
+              '("Theorem, t: T" "Theorem, u: S" "Lemma: x"
+                "Lemma: Text see z and t"))
+      (check= (map doc-entry-tag
+                   (list-filter (entries 'label)
+                                (lambda (e) (in? (doc-entry-title e) '("i" "f")))))
+              '(label label))
       ;; (no digit anywhere in the lines of the environments)
       (check-true
         (list-and
