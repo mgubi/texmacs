@@ -3728,6 +3728,23 @@
     ;; in a line, the box is the error text alone
     (check= (box `(concat ,def (d "a")) "w")
             (box "[macro expansion too large]" "w")))
+  ;; the count is for each macro: a macro which recurses 150 deep, used 200
+  ;; times in another one, is not cut (it was, when all the recursive
+  ;; applications within the outermost macro were counted together)
+  (let ((rep '(assign "rep" (macro "n" (if (greater (arg "n") "0")
+                                            (concat "x" (rep (minus (arg "n") "1")))
+                                            ""))))
+        (w '(assign "w" (macro "y" (concat "[" (arg "y") "]")))))
+    (with r (tree->stree
+             (texmacs-expand
+              `(concat ,rep ,w (w (concat ,@(make-list 200 '(rep "150")))))))
+      (check= (cAr r) (string-append "[" (make-string 30000 #\x) "]"))))
+  ;; as blocks, its applications cost more: a few pages, not hundreds
+  (with-typeset-body
+   '(document (assign "db" (macro "x" (document (db (arg "x")) (db (arg "x")))))
+              (db "a") "end")
+   (lambda ()
+     (check-true (< 0 (get-page-count) 100))))
   ;; a macro which doubles 10 times is not cut (1024 leaves), nor are two
   ;; outermost ones of 16382 recursive applications each (together past
   ;; the budget, 20000: the count starts again at each)

@@ -202,7 +202,10 @@ bridge_compound_rep::my_typeset (int desired_status) {
   // A macro that calls itself several times would take all the memory (each
   // branch is stopped by the guard above, but there are 2^800 of them): an
   // error box once the budget of recursive applications is spent (#813).
-  macro_work_scope work (is_applicable (f)? (const void*) inside (f): nullptr);
+  // A bridge costs more than a box, and what it made is not dropped (its
+  // items are already in the stack of the typesetter): it counts more.
+  macro_work_scope work (is_applicable (f)? (const void*) inside (f): nullptr,
+                         MACRO_WORK_BLOCK);
   if (work.over)
     f= tree (_ERROR, "macro expansion too large");
 
