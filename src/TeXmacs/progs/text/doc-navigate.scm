@@ -400,16 +400,17 @@
 
 ;; A section, a figure and a table write an entry into the table of
 ;; contents or the list of figures or tables (the auxiliary data of the
-;; last typesetting), with a label auto-n whose reference holds the number
-;; of the item. The entries are in the order in which they were written: a
-;; section when its title is typeset, a figure when its caption is, after
-;; the figures inside it. They are paired with the items in that order,
-;; each with the next entry whose text holds the text of its title or
-;; caption; an item which finds none within a few entries keeps no number,
-;; and the next ones go on from where the last pairing was. A section
-;; takes the number only when its entry starts with it: a level whose
-;; numbers are not shown (paragraph) has no number in the table of
-;; contents either.
+;; last typesetting), which holds its number as the document shows it: in
+;; the table of contents before the space which separates it from the
+;; title ("2", "Appendix B"), in the lists of figures as the binding of
+;; the caption. The entries are in the order in which they were written:
+;; a section when its title is typeset, a figure when its caption is,
+;; after the figures inside it. They are paired with the items in that
+;; order: one by one when there are as many entries as items, else each
+;; item with the next entry whose text holds the text of its title or
+;; caption; when none of the next few does, the entry whose label (auto-n)
+;; is inside the item, found by label->path (which walks the document: a
+;; few times at most per list), or else the next entry.
 
 (define flat-skip
   ;; the tags whose arguments are not the text of a title: labels,
@@ -446,15 +447,48 @@
          (cadr x))
         (else (list-or (map page-label (cdr x))))))
 
-(define (aux-entries name)
-  ;; the entries (text key label) of the list @name of the auxiliary data
+(define (spaced-text x)
+  ;; the text of the stree @x, with the spaces of the markup
+  (cond ((string? x) x)
+        ((not (pair? x)) "")
+        ((in? (car x) '(space hspace)) " ")
+        ((in? (car x) flat-skip) "")
+        ((== (car x) 'with) (spaced-text (cAr x)))
+        (else (apply string-append (map spaced-text (cdr x))))))
+
+(define (toc-number x)
+  ;; the number in the entry @x of the table of contents: the text before
+  ;; the space in the first concat which has one (#f for an unnumbered
+  ;; section, whose entry is only the title)
+  (cond ((not (pair? x)) #f)
+        ((in? (car x) '(pageref datoms macro)) #f)
+        ((and (== (car x) 'concat)
+              (list-find-index (cdr x)
+                               (lambda (y) (and (pair? y) (== (car y) 'space)))))
+         => (lambda (i)
+              (with s (title-trim (spaced-text (cons 'concat
+                                                     (list-head (cdr x) i))))
+                (and (!= s "") s))))
+        (else (list-or (map toc-number (cdr x))))))
+
+(define (binding-number x)
+  ;; the number in the entry @x of a list of figures (hidden-binding)
+  (cond ((not (pair? x)) #f)
+        ((and (== (car x) 'hidden-binding) (= (length x) 3))
+         (with s (title-trim (spaced-text (caddr x)))
+           (and (!= s "") s)))
+        (else (list-or (map binding-number (cdr x))))))
+
+(define (aux-entries name number)
+  ;; the entries (text key label number) of the list @name of the auxiliary
+  ;; data, @number giving the number of an entry
   (with t (tree->stree (get-auxiliary name))
     (if (not (and (pair? t) (== (car t) 'document))) '()
         (list-filter
           (map (lambda (x)
                  (and-with lab (page-label x)
                    (with text (flat-text x)
-                     (list text (normalize text) lab))))
+                     (list text (normalize text) lab (number x)))))
                (cdr t))
           identity))))
 
@@ -468,36 +502,41 @@
         (q (doc-entry-path e)))
     (and (pair? p) q (list-starts? p q))))
 
-(define (pair-entries! items aux key number-ok?)
-  ;; give the items the numbers of the entries @aux, paired in their order:
-  ;; an item takes the next entry whose text holds the text of its title;
-  ;; when none of the next few does, the one which is in the item (by the
-  ;; place of its label), and the entries before it are dropped (they are
-  ;; those of items which the walk does not see, made by a macro)
+(define pair-fallbacks 8)
+
+(define (pair-entries! items aux key)
+  ;; give the items the numbers of the entries @aux, paired in their order
   (define (take! e entry)
-    (let ((n (label-number (caddr entry))))
+    (with n (cadddr entry)
       (when (and n (not (doc-entry-number e))
-                 (not (starred? (doc-entry-tag e)))
-                 (number-ok? (car entry) n))
+                 (not (starred? (doc-entry-tag e))))
         (entry-set-number! e n))))
-  (let loop ((items items) (aux aux))
-    (when (and (pair? items) (pair? aux))
-      (let* ((e (car items))
-             (k (key e))
-             (by-text (let search ((l aux) (i 0))
-                        (cond ((or (null? l) (>= i pair-lookahead)) #f)
-                              ((>= (string-search-forwards k 0 (cadar l)) 0) l)
-                              (else (search (cdr l) (+ i 1))))))
-             (found (or by-text
-                        (let search ((l aux) (i 0))
-                          (cond ((or (null? l) (>= i pair-lookahead)) #f)
-                                ((entry-inside? (caddr (car l)) e) l)
-                                (else (search (cdr l) (+ i 1))))))))
-        (if (not found)
-            (loop (cdr items) aux)
-            (begin
-              (take! e (car found))
-              (loop (cdr items) (cdr found))))))))
+  (if (== (length items) (length aux))
+      (for-each take! items aux)
+      (let loop ((items items) (aux aux) (fallbacks pair-fallbacks))
+        (when (and (pair? items) (pair? aux))
+          (let* ((e (car items))
+                 (k (key e))
+                 (by-text (let search ((l aux) (i 0))
+                            (cond ((or (null? l) (>= i pair-lookahead)) #f)
+                                  ((>= (string-search-forwards k 0 (cadar l))
+                                       0) l)
+                                  (else (search (cdr l) (+ i 1))))))
+                 (by-place (and (not by-text) (> fallbacks 0)
+                                (let search ((l aux) (i 0))
+                                  (cond ((or (null? l) (>= i pair-lookahead))
+                                         #f)
+                                        ((entry-inside? (caddr (car l)) e) l)
+                                        (else (search (cdr l) (+ i 1)))))))
+                 (found (or by-text by-place
+                            ;; (no more walks: the next entry)
+                            (and (<= fallbacks 0) aux))))
+            (if (not found)
+                (loop (cdr items) aux (- fallbacks 1))
+                (begin
+                  (take! e (car found))
+                  (loop (cdr items) (cdr found)
+                        (if by-text fallbacks (- fallbacks 1))))))))))
 
 (define (entry-key e)
   (with t (doc-entry-tree e)
@@ -513,8 +552,7 @@
 (define (number-sections! sections)
   (pair-entries! (list-filter sections
                               (lambda (e) (section-level (doc-entry-tag e))))
-                 (aux-entries "toc") entry-key
-                 (lambda (text n) (string-starts? text n))))
+                 (aux-entries "toc" toc-number) entry-key))
 
 (define (figure-list-name tag)
   ;; big-figure -> figure, small-table* -> table
@@ -550,8 +588,7 @@
                                   (lambda (e)
                                     (== (figure-list-name (doc-entry-tag e))
                                         name)))
-                     (aux-entries name) entry-key
-                     (lambda (text n) #t)))))
+                     (aux-entries name binding-number) entry-key))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Making the lists
@@ -668,10 +705,30 @@
       (ahash-set! doc-lists key (list (buffer-tree) (style-stamp) r))
       r)))
 
+(define view-inits
+  ;; the variables of the initial environment which the view sets (the
+  ;; size of the window for an automatic page, the full screen mode...)
+  '("page-screen" "full-screen" "zoom" "magnification" "window"))
+
+(define (numbering-inits)
+  ;; the initial environment (as copies of its trees, which are compared
+  ;; without converting them), but the variables of the view
+  (with t (get-all-inits)
+    (list-filter
+      (map (lambda (x)
+             (and (tree-is? x 'associate) (= (tree-arity x) 2)
+                  (tree-atomic? (tree-ref x 0))
+                  (with key (tree->string (tree-ref x 0))
+                    (and (not (list-or (map (lambda (p) (string-starts? key p))
+                                            view-inits)))
+                         (cons key (tree-copy (tree-ref x 1)))))))
+           (if (tree-atomic? t) '() (tree-children t)))
+      identity)))
+
 (define (style-stamp)
   ;; the style and the initial environment, which number the items: a
   ;; change of them is not a change of the tree (notify-buffer-changed)
-  (list (tree-copy (get-style-tree)) (tree-copy (get-all-inits))))
+  (list (tree-copy (get-style-tree)) (numbering-inits)))
 
 (define (cached-lists)
   ;; the lists of the current buffer, or #f if there are none, or they are
@@ -680,8 +737,7 @@
     (with (root stamp lists) x
       (and (tree->path root)
            (== (tree->path root) (tree->path (buffer-tree)))
-           (== (car stamp) (get-style-tree))
-           (== (cadr stamp) (get-all-inits))
+           (== stamp (style-stamp))
            lists))))
 
 (tm-define (doc-navigate-cached? . opt-u)
@@ -885,7 +941,10 @@
   ;; #f while the lists are made; then at most panel-max lines, around the
   ;; item of the cursor, and the number of the others as a last element
   (and-with lists (panel-lists)
-    (let* ((all (list-filter (or (assoc-ref lists kind) '()) doc-entry-path))
+    (panel-lines lists kind)))
+
+(define (panel-lines lists kind)
+  (let* ((all (list-filter (or (assoc-ref lists kind) '()) doc-entry-path))
            (n (length all))
            (cur (current-in all kind))
            (ci (or (and cur (list-find-index all (lambda (e) (eq? e cur)))) 0))
@@ -895,38 +954,46 @@
            (l (list-head (list-tail all start) (min n panel-max))))
       (rcons (map (lambda (e i) (list i (doc-entry-text e) (eq? e cur)))
                   l (.. start (+ start (length l))))
-             (- n (length l))))))
+             (- n (length l)))))
 
 (tm-define (doc-navigate-go-index kind i)
   (:synopsis "Go to the item @i of the list @kind of the current buffer")
   ;; NOTE: the menus compare their expansions, in which the actions are
   ;; replaced by their source: the action of a line names its place in the
   ;; list, which is the same in the lists made again, not the entry
-  (with l (doc-navigate-entries kind)
+  ;; (only in the lists which the panel shows: lists made again since
+  ;; could have other items at that place)
+  (with l (list-filter (or (assoc-ref (or (cached-lists) '()) kind) '())
+                       doc-entry-path)
     (and (< i (length l))
          (doc-navigate-go (list-ref l i)))))
 
 (define (more-text n)
   (string-append (number->string n) " " (translate "more items")))
 
-(tm-widget (doc-navigation-list win kind)
+(define (panel-state kind)
+  ;; (ready? lines more) for the widget, whose items are all evaluated
+  ;; (an if of a widget only hides them)
   (with r (doc-navigate-panel-lines kind)
-    (if (not r)
+    (if r (list #t (cDr r) (cAr r)) (list #f '() 0))))
+
+(tm-widget (doc-navigation-list win kind)
+  (with (ready? lines more) (panel-state kind)
+    (if (not ready?)
         (text "Updating..."))
-    (if (and r (null? (cDr r)))
+    (if (and ready? (null? lines))
         (text "None"))
-    (if r
-        (division "plain"
-          (for (x (cDr r))
-            (assuming (caddr x)
-              (bold
-                ((eval `(verbatim ,(cadr x)))
-                 (doc-navigate-go-index kind (car x)))))
-            (assuming (not (caddr x))
-              ((eval `(verbatim ,(cadr x)))
-               (doc-navigate-go-index kind (car x))))))
-        (if (> (cAr r) 0)
-            (text (eval (more-text (cAr r))))))))
+    (division "plain"
+      (for (x lines)
+        (assuming (caddr x)
+          (bold
+            ((eval `(verbatim ,(cadr x)))
+             (doc-navigate-go-index kind (car x)))))
+        (assuming (not (caddr x))
+          ((eval `(verbatim ,(cadr x)))
+           (doc-navigate-go-index kind (car x))))))
+    (if (> more 0)
+        (text (eval (more-text more))))))
 
 (tm-widget (doc-navigation-contents win)
   ;; NOTE: the side tools are made again whenever the menus are updated and

@@ -315,6 +315,29 @@
       ;; the picture is not in the title
       (check= (doc-entry-title (cadddr (entries 'environment))) "Picture"))))
 
+(define (count-sections n)
+  (map (lambda (i) `(section ,(string-append "S" (number->string i))))
+       (.. 1 (+ n 1))))
+
+;; The numbers as the table of contents shows them: those of appendices,
+;; and that of a section with a footnote (whose label has the number of the
+;; footnote).
+(define (test-toc-numbers)
+  (check-group "the numbers of the table of contents")
+  (with-doc `(document
+               ,@(count-sections 11)
+               (section (concat "Twelve" (footnote "fn") " end"))
+               (appendix "Proofs")
+               (subsection "Lemma")
+               (appendix "Code")
+               (appendix "Data"))
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      (check= (list-tail (column doc-entry-number 'section) 10)
+              '("11" "12" "Appendix A" "A.1" "Appendix B" "Appendix C"))
+      (check= (doc-entry-text (list-ref (entries 'section) 11)) "12  Twelve end"))))
+
 (define (test-style-change)
   (check-group "a change of the style")
   (with-doc '(document (section "One") (lemma (document (concat "x" (label "l1")))))
@@ -546,6 +569,11 @@
         (with x (expand)
           (check= (labels-of x) '("Theorem 1: Every x." "Lemma: Hello."))
           (check= (labels-of (bold-items x)) '("Theorem 1: Every x.")))
+        ;; while the lists are made again: no lines, and no error
+        (doc-navigate-forget)
+        (doc-navigate-set-tab win 'section)
+        (with x (expand)
+          (check= (labels-of x) '()))
         (doc-navigate-set-tab win old))
       (check-false (navigation-panel-shown?)))))
 
@@ -566,6 +594,7 @@
   (test-walk)
   (test-cited)
   (test-style-change)
+  (test-toc-numbers)
   (test-long)
   (test-refresh)
   (test-reopen)
