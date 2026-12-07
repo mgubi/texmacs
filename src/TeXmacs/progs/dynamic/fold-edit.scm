@@ -1081,7 +1081,10 @@
 (tm-define (presentation-overflow-name x)
   ;; "Slide 7" or "Slide 12 (step 3)", and by how much
   (with (step scr sub cm) x
-    (string-append (translate "Slide") " " (if scr (number->string scr) "")
+    (string-append (if scr
+                       (string-append (translate "Slide") " "
+                                      (number->string scr))
+                       (translate "The slide"))
                    (if (> sub 1)
                        (string-append " (" (translate "step") " "
                                       (number->string sub) ")")
@@ -1141,8 +1144,10 @@
                   (url->string (current-buffer)) l)
       (if x
           (presentation-go-to-step (car x))
-          (set-message (replace "Slide %1 no longer overflows the screen"
-                                (if scr (number->string scr) ""))
+          (set-message (if scr
+                           (replace "Slide %1 no longer overflows the screen"
+                                    (number->string scr))
+                           "The slide no longer overflows the screen")
                        "Check overflows"))))))
 
 (tm-define (presentation-go-to-step step)

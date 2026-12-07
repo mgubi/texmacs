@@ -81,6 +81,7 @@ protected:
   array<color>      diagnostic_colors;
   rectangle     last_visible;
   rectangle     last_extents;
+  SI            last_overflow; // the overflow of the slide drawn (#819)
   rectangles    env_rects;
   rectangles    foc_rects;
   rectangles    sem_rects;

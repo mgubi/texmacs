@@ -4000,6 +4000,9 @@
                     (list (string-append "Slide 2: +" (number->string (list-ref (car l) 3)) " cm")
                           (string-append "Slide 3 (step 3): +" (number->string (list-ref (cadr l) 3)) " cm"))))
           (check= (length (presentation-overflow-list)) 2)
+          ;; (a presentation without screens: the slide has no number)
+          (check= (presentation-overflow-name '(3 #f 2 1.5))
+                  "The slide (step 2): +1.5 cm")
           (check-false (buffer-modified? u))
           ;; the jump to the step of an entry: the slide is shown as in the
           ;; presentation, and the footer says it
