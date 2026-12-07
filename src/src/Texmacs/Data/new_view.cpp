@@ -403,6 +403,20 @@ delete_view (url u) {
     else window_set_view (abstract_window (vw->win), other,
                           the_view == vw || the_view == NULL);
   }
+  else if (vw->win != NULL) {
+    // The view of an embedded editor which is still shown: TeXmacs ends
+    // its field first (end_field clears the links below), so this is Scheme
+    // code closing the buffer of a shown field (#663). The window and its
+    // widget stay, and are deleted by close_embedded_command_rep, which
+    // finds no view then; the widget keeps the editor, without a buffer,
+    // which ignores the events. The widget is not detached here: this may
+    // run under an event of that very editor (a key whose command closes
+    // its buffer), whose widget would be destroyed under its handler.
+    debug_widgets << "delete_view: the view of a shown embedded editor, "
+                  << u << "\n";
+    vw->win= NULL;
+    vw->ed->cvw= NULL;
+  }
   tm_buffer buf= vw->buf;
   int i, j, n= N(buf->vws);
   for (i=0; i<n; i++)
