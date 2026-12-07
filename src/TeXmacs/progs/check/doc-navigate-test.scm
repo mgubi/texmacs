@@ -643,6 +643,21 @@
                                                   "<alpha>bc")
                                    " ...")))))))
 
+;; In aps, table* is a macro of its own, and table (a primitive, which
+;; next-table counts for big-table) keeps its form in a preview.
+(define (test-preview-aps)
+  (check-group "previews in aps")
+  (with-doc '(document
+               (equation (document (matrix (tformat (table (row (cell "1")
+                                                                (cell "2"))))))))
+    (lambda ()
+      (set-main-style "aps")
+      (update-forced)
+      (doc-navigate-update)
+      (with body (cAr (car (doc-navigate-preview-document 'equation)))
+        (check= (forms-of body 'table*) '())
+        (check-true (pair? (forms-of body 'table)))))))
+
 (define (test-style-change)
   (check-group "a change of the style")
   (with-doc '(document (section "One") (lemma (document (concat "x" (label "l1")))))
@@ -933,5 +948,6 @@
   (test-edits)
   (test-changes)
   (test-previews)
+  (test-preview-aps)
   (test-panel)
   (check-end))

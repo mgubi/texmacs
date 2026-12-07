@@ -123,7 +123,13 @@
   (set! document-starred (make-ahash-table))
   (with r (preamble-environments (buffer-tree))
     (for (tag (append (car r) (cdr r)))
-      (ahash-set! document-starred tag #t))))
+      (ahash-set! document-starred tag #t))
+    ;; (new-algorithm also defines specified-<name>)
+    (for (tag (car r))
+      (ahash-set! document-starred
+                  (string->symbol (string-append "specified-"
+                                                 (symbol->string tag)))
+                  #t))))
 
 (define unstarrable
   ;; (tags whose starred form is not an unnumbered one: the primitives
@@ -140,6 +146,7 @@
   (let* ((s (symbol->string tag))
          (base (cond ((string-starts? s "big-") (string-drop s 4))
                      ((string-starts? s "small-") (string-drop s 6))
+                     ((string-starts? s "specified-") (string-drop s 10))
                      (else s))))
     (style-has? (string-append "next-" base))))
 
@@ -153,7 +160,10 @@
         (with v (and (nin? tag unstarrable)
                      (not (starred? tag))
                      (or (ahash-ref document-starred tag)
-                         (and (style-has? (string-append (symbol->string tag)
+                         ;; (a macro of the style, not a primitive: table
+                         ;; is counted by big-table, and aps has a table*)
+                         (and (style-has? (symbol->string tag))
+                              (style-has? (string-append (symbol->string tag)
                                                          "*"))
                               (counted? tag)))
                      (symbol-append tag '*))
