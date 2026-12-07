@@ -302,6 +302,8 @@
 
   ;; routines for images and animations
   (image->psdoc image_to_psdoc (string url))
+  (supports-native-image->pdf? supports_native_image_to_pdf (bool))
+  (native-image->pdf native_image_to_pdf (bool url url))
   (anim-control-times get_control_times (array_double content))
 
   ;; routines for trees

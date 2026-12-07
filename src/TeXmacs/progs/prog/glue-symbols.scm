@@ -292,6 +292,8 @@
 "logical-font-substitute"
 "font-family-main"
 "image->psdoc"
+"supports-native-image->pdf?"
+"native-image->pdf"
 "anim-control-times"
 "tree->stree"
 "stree->tree"

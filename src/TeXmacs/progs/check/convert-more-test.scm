@@ -4335,8 +4335,9 @@
               (system-remove abs)))))
   (check-group "export: a linked image next to the document")
   (string-save (export-png) (url-append (temp-dir) "export-linked.png"))
-  (if (not (url-exists-in-path? "gs"))
-      (images-skip "linked image" "gs is needed to convert the png")
+  (if (not (or (url-exists-in-path? "gs") (supports-native-image->pdf?)))
+      (images-skip "linked image"
+                   "gs or MuPDF is needed to convert the png")
       (let* ((buffer-exporter*
               (lambda (u) (buffer-export (current-buffer) u "latex")))
              (tree-exporter

@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1408 routines.
+* 1410 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -441,6 +441,8 @@ extern tmscm tmg_logical_font_patch (tmscm, tmscm);
 extern tmscm tmg_logical_font_substitute (tmscm);
 extern tmscm tmg_font_family_main (tmscm);
 extern tmscm tmg_image_2psdoc (tmscm);
+extern tmscm tmg_supports_native_image_2pdfP ();
+extern tmscm tmg_native_image_2pdf (tmscm, tmscm);
 extern tmscm tmg_anim_control_times (tmscm);
 extern tmscm tmg_tree_2stree (tmscm);
 extern tmscm tmg_stree_2tree (tmscm);
@@ -1953,6 +1955,8 @@ TMG_GUARDED_2 ("logical-font-patch", tmg_logical_font_patch)
 TMG_GUARDED_1 ("logical-font-substitute", tmg_logical_font_substitute)
 TMG_GUARDED_1 ("font-family-main", tmg_font_family_main)
 TMG_GUARDED_1 ("image->psdoc", tmg_image_2psdoc)
+TMG_GUARDED_0 ("supports-native-image->pdf?", tmg_supports_native_image_2pdfP)
+TMG_GUARDED_2 ("native-image->pdf", tmg_native_image_2pdf)
 TMG_GUARDED_1 ("anim-control-times", tmg_anim_control_times)
 TMG_GUARDED_1 ("tree->stree", tmg_tree_2stree)
 TMG_GUARDED_1 ("stree->tree", tmg_stree_2tree)
@@ -3478,6 +3482,8 @@ static const tmg_entry tmg_entries[]= {
   { "logical-font-substitute", 1, (void*) tmgc_tmg_logical_font_substitute },
   { "font-family-main", 1, (void*) tmgc_tmg_font_family_main },
   { "image->psdoc", 1, (void*) tmgc_tmg_image_2psdoc },
+  { "supports-native-image->pdf?", 0, (void*) tmgc_tmg_supports_native_image_2pdfP },
+  { "native-image->pdf", 2, (void*) tmgc_tmg_native_image_2pdf },
   { "anim-control-times", 1, (void*) tmgc_tmg_anim_control_times },
   { "tree->stree", 1, (void*) tmgc_tmg_tree_2stree },
   { "stree->tree", 1, (void*) tmgc_tmg_stree_2tree },

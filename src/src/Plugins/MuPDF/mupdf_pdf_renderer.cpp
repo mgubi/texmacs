@@ -2131,6 +2131,53 @@ mupdf_svg_to_pdf (fz_context* ctx, url svg, url pdf) {
   return ok;
 }
 
+// A raster image as a PDF of one page of its size (at the resolution which
+// the image gives, 72 dpi without one), drawn by MuPDF: what the converters
+// of TeXmacs did with programs (ps2pdf, convert) which a web browser does
+// not have, as for the images of a LaTeX export. Its contents are read with
+// load_string, so that an image of the ramdisc is read too.
+bool
+mupdf_image_to_pdf (url image, url pdf) {
+  string data;
+  if (load_string (image, data, false) || N(data) == 0) return false;
+  fz_context* ctx= mupdf_context ();
+  // made before fz_try: a throw is a longjmp, which skips destructors
+  c_string out (concretize (pdf));
+  const unsigned char* bytes= (const unsigned char*) &(data[0]);
+  size_t len= N(data);
+  bool ok= false;
+  fz_buffer* buf= NULL;
+  fz_image* img= NULL;
+  fz_document_writer* w= NULL;
+  fz_var (buf); fz_var (img); fz_var (w); fz_var (ok);
+  fz_try (ctx) {
+    buf= fz_new_buffer_from_copied_data (ctx, bytes, len);
+    img= fz_new_image_from_buffer (ctx, buf);
+    int xres= 72, yres= 72;
+    fz_image_resolution (img, &xres, &yres);
+    if (xres <= 0) xres= 72;
+    if (yres <= 0) yres= 72;
+    float pw= img->w * 72.0f / xres, ph= img->h * 72.0f / yres;
+    w= fz_new_pdf_writer (ctx, out, NULL);
+    fz_device* dev= fz_begin_page (ctx, w, fz_make_rect (0, 0, pw, ph));
+    fz_fill_image (ctx, dev, img, fz_make_matrix (pw, 0, 0, ph, 0, 0),
+                   1.0f, fz_default_color_params);
+    fz_end_page (ctx, w);
+    fz_close_document_writer (ctx, w);
+    ok= true;
+  }
+  fz_always (ctx) {
+    fz_drop_document_writer (ctx, w);
+    fz_drop_image (ctx, img);
+    fz_drop_buffer (ctx, buf);
+  }
+  fz_catch (ctx) {
+    cout << "TeXmacs] image to PDF: " << fz_caught_message (ctx) << LF;
+    ok= false;
+  }
+  return ok;
+}
+
 // The XObject for a file, added once and used as often as it occurs.
 // A PDF goes in as a form -- its own drawing, kept as drawing -- and a
 // raster image as an image; anything else (EPS, PostScript, SVG) is
