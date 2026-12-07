@@ -566,8 +566,35 @@
       (set-main-style "article")
       (update-forced)
       (doc-navigate-update)
+      ;; (its labels do not number it: the macro may number something else)
       (check= (column doc-entry-tag 'environment) '(theorem proposition lemma))
-      (check= (column doc-entry-tag 'label) '(proposition))))
+      (check= (column doc-entry-number 'environment) '(#f #f #f))
+      (check= (column doc-entry-tag 'label) '(label))))
+  ;; two definitions of a macro (the last one numbers something), a
+  ;; redefinition of a tag of the lists which numbers nothing, a counter
+  ;; primitive, and a macro defined late in the document
+  (with-doc '(document (assign "foo" (macro "x" (arg "x")))
+                       (assign "foo" (macro "x" (concat (arg "x") (footnote "n"))))
+                       (assign "cnt" (macro (next-footnote)))
+                       (assign "proposition"
+                               (macro "body" (theorem* (arg "body"))))
+                       (lemma (document "l"))
+                       (proposition (document (concat "p" (label "p"))))
+                       (equation (document "y"))
+                       (equation (document (concat "x" (foo "s") (label "a"))))
+                       (equation (document (concat "x" (cnt) (label "b"))))
+                       (equation (document (concat "x" (late) (label "c"))))
+                       "text" "text" "text" "text" "text" "text" "text" "text"
+                       "text" "text" "text" "text" "text" "text" "text" "text"
+                       "text" "text" "text" "text" "text" "text" "text" "text"
+                       (assign "late" (macro (footnote "z"))))
+    (lambda ()
+      (set-main-style "article")
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-tag 'environment) '(lemma proposition))
+      (check= (column doc-entry-number 'environment) '(#f #f))
+      (check= (column doc-entry-number 'equation) '(#f #f #f #f))))
   ;; a formatting tag redefined with a footnote, and a call through
   ;; compound, number something
   (with-doc '(document (assign "strong" (macro "x" (concat (arg "x")

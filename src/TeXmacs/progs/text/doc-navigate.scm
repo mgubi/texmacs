@@ -239,9 +239,9 @@
 
 (define (document-new-tags body)
   ;; the environments (new-theorem, new-remark, new-exercise), the figures
-  ;; (new-figure) and the macros which hold numbered markup, defined in the
-  ;; preamble of the document @body (a tree): its first paragraphs, also
-  ;; inside hide-preamble, as (envs figs numbering-macros)
+  ;; (new-figure) and the macros defined by the document @body (a tree), in
+  ;; its paragraphs and in hide-preamble, as (envs figs defined numbering):
+  ;; all the macros it defines, and those which number something
   (let ((envs '()) (figs '()) (defs '()))
     (define (scan x)
       (when (pair? x)
@@ -260,13 +260,14 @@
               ((in? (car x) '(document hide-preamble show-preamble))
                (for-each scan (cdr x))))))
     (when (tree-is? body 'document)
-      (for (i (.. 0 (min 20 (tree-arity body))))
+      (for (i (.. 0 (tree-arity body)))
         (with t (tree-ref body i)
           (when (tree-in? t (append '(hide-preamble show-preamble new-figure
                                       assign)
                                     new-environment-tags))
             (scan (tree->stree t))))))
-    (list envs figs (numbering-macros defs))))
+    (list envs figs (list-remove-duplicates (map car defs))
+          (numbering-macros defs))))
 
 (define (body-tags x h)
   ;; the tags of the stree @x, into the table @h
@@ -274,46 +275,40 @@
     (when (symbol? (car x)) (ahash-set! h (car x) #t))
     (for-each (lambda (y) (body-tags y h)) (cdr x))))
 
+(define (numbering-tag? t base)
+  ;; does the tag @t number something (a counter: next-..., inc-...)?
+  (or (in? t base)
+      (with s (symbol->string t)
+        (or (string-starts? s "next-") (string-starts? s "inc-")))))
+
 (define (numbering-macros defs)
   ;; the macros of @defs (name . body) whose body holds numbered markup,
   ;; also through the other macros of @defs (or through compound, which is
-  ;; not followed), as (name own . tags): own is #t when the markup is in
-  ;; the body itself, @tags the numbered tags of the body
+  ;; not followed); all the definitions of a name count
   (let* ((base (append '(footnote item item* eq-number leq-number req-number
-                         next-number next-counter compound)
+                         compound)
                        (numbered-tag-list)))
          (names (make-ahash-table))
-         (info (make-ahash-table))      ; name -> (direct-tags . called)
+         (direct (make-ahash-table))    ; name -> numbered markup in a body
          (callers (make-ahash-table))   ; name -> the macros which call it
          (marked (make-ahash-table)))
     (for (d defs) (ahash-set! names (car d) #t))
     (for (d defs)
       (with h (make-ahash-table)
         (body-tags (cdr d) h)
-        (let* ((tags (map car (ahash-table->list h)))
-               (direct (list-filter tags (lambda (t) (in? t base))))
-               (called (list-filter tags (lambda (t) (ahash-ref names t)))))
-          (ahash-set! info (car d) (cons direct called))
-          (for (c called)
-            (ahash-set! callers c (cons (car d) (or (ahash-ref callers c) '())))))))
+        (for (t (map car (ahash-table->list h)))
+          (when (numbering-tag? t base) (ahash-set! direct (car d) #t))
+          (when (ahash-ref names t)
+            (ahash-set! callers t (cons (car d) (or (ahash-ref callers t) '())))))))
     ;; (the macros with numbered markup, then those which call them)
-    (let loop ((todo (list-filter (map car defs)
-                                  (lambda (n) (pair? (car (ahash-ref info n)))))))
+    (let loop ((todo (map car (ahash-table->list direct))))
       (when (pair? todo)
         (with n (car todo)
           (if (ahash-ref marked n) (loop (cdr todo))
               (begin
                 (ahash-set! marked n #t)
                 (loop (append (or (ahash-ref callers n) '()) (cdr todo))))))))
-    (map (lambda (n)
-           (with (direct . called) (ahash-ref info n)
-             (cons n (cons (and (nin? 'compound direct)
-                                (not (list-or (map (lambda (c)
-                                                     (ahash-ref marked c))
-                                                   called))))
-                           direct))))
-         (list-filter (list-remove-duplicates (map car defs))
-                      (lambda (n) (ahash-ref marked n))))))
+    (map car (ahash-table->list marked))))
 
 (define (environment-tags extra)
   (numbered-unnumbered-append (append (enunciation-tag-list) extra)))
@@ -341,6 +336,7 @@
 (define walk-kinds #f)       ; tag -> what the walk does with it
 (define walk-tainted #f)     ; the items in which a numbered item came
 (define walk-numbered #f)    ; the rows whose number came (eq-number)
+(define walk-redefined #f)   ; the tags which the document defines
 
 (define (make-walk-kinds new-tags)
   (with h (make-ahash-table)
@@ -358,19 +354,13 @@
     (for (tag (append plain-tags (textual-tag-list)))
       (ahash-set! h tag 'plain))
     (for (tag numbering-tags) (ahash-set! h tag 'numbering))
-    ;; a macro of the document with numbered markup numbers something;
-    ;; one which redefines a tag of the lists keeps its kind when the
-    ;; markup is of that kind only (a proposition made of a theorem)
-    (for (x (caddr new-tags))
-      (let* ((tag (car x))
-             (own? (cadr x))
-             (kind (ahash-ref h tag)))
-        (when (not (and own?
-                        (in? kind '(environment figure equation rows))
-                        (pair? (cddr x))
-                        (list-and (map (lambda (t) (== (ahash-ref h t) kind))
-                                       (cddr x)))))
-          (ahash-set! h tag 'numbering))))
+    ;; a macro of the document with numbered markup numbers something; a
+    ;; tag of the lists which the document redefines stays in the lists,
+    ;; but has no number from its labels (see walk-redefined)
+    (for (tag (cadddr new-tags))
+      (when (not (in? (ahash-ref h tag)
+                      '(environment figure equation rows section)))
+        (ahash-set! h tag 'numbering)))
     (for (tag row-number-tags) (ahash-set! h tag 'row-number))
     (ahash-set! h 'label 'label)
     h))
@@ -419,6 +409,8 @@
   (with e (entry-new kind 0 tag #f #f t #f)
     (set! walk-items (cons e walk-items))
     (when numbered? (taint! stack))
+    ;; (a tag which the document redefines may number something else)
+    (when (ahash-ref walk-redefined tag) (ahash-set! walk-tainted e #t))
     e))
 
 (define (walk-children t stack)
@@ -734,7 +726,9 @@
   (set! walk-ref-trees '())
   (set! walk-tainted (make-ahash-table))
   (set! walk-numbered (make-ahash-table))
-  (set! walk-kinds (make-walk-kinds (document-new-tags (buffer-tree))))
+  (with new-tags (document-new-tags (buffer-tree))
+    (set! walk-redefined (list->ahash-set (caddr new-tags)))
+    (set! walk-kinds (make-walk-kinds new-tags)))
   (walk (buffer-tree) '())
   (let* ((items (reverse walk-items))
          (sections (section-entries))
@@ -756,6 +750,7 @@
     (set! walk-ref-trees '())
     (set! walk-tainted #f)
     (set! walk-numbered #f)
+    (set! walk-redefined #f)
     result)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
