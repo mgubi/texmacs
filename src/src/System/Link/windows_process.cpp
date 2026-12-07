@@ -440,4 +440,26 @@ windows_process::terminate (int grace) {
   close_handle (rep->job);
 }
 
+void
+windows_process::release () {
+  // as terminate, but what the process started and left running goes on
+  // (the job no longer ends it when it is closed)
+  close_input ();
+  if (rep->job != NULL) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
+    ZeroMemory (&li, sizeof (li));
+    if (!SetInformationJobObject (rep->job, JobObjectExtendedLimitInformation,
+                                  &li, sizeof (li)))
+      TerminateJobObject (rep->job, 1);  // (cannot be left: as terminate)
+  }
+  if (rep->process != NULL) {
+    (void) exit_code ();
+    close_handle (rep->process);
+    rep->id= 0;
+  }
+  close_channel (rep->out); rep->out= NULL;
+  close_channel (rep->err); rep->err= NULL;
+  close_handle (rep->job);
+}
+
 #endif // defined (OS_MINGW)

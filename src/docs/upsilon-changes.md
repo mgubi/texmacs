@@ -14,16 +14,17 @@ have the details, and the problems go to the
 
 ## 6 December 2026
 
-- **Windows: the commands run in the background give their errors and
-  can be stopped** (desktop application, Windows,
+- **Windows: the commands run in the background give their errors**
+  (desktop application, Windows,
   [#665](https://github.com/mgubi/texmacs/issues/665), item 1): the
-  commands which TeXmacs runs without waiting for them (the requests of
-  the web and of the AI plug-ins through curl, `async-eval-system`) were
-  run with `popen`: their errors went to the console of TeXmacs, not to
-  the program which asked for them, and stopping one only dropped its
-  result while it kept running. They now run as the sessions do, with
-  their errors in a pipe of their own, and a stop ends the command and
-  all it started.
+  commands run by `async-eval-system` and `async-eval-system-full` used
+  `popen`: their errors went to the console of TeXmacs, not to the
+  program which asked for them. They now run in `cmd.exe` as the sessions
+  do, with their errors in a pipe of their own, and their output comes
+  as the command writes it (with CR LF). A command stopped by TeXmacs
+  (the request links, which the Windows packages do not use: they make
+  their requests with libcurl or Qt) is now ended with all it started,
+  instead of running on.
 
 - **Drops of HTML and of long texts on a picture**
   ([#927](https://github.com/mgubi/texmacs/issues/927),

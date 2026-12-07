@@ -64,6 +64,10 @@ public:
   // and frees all: pipes, threads, handles. The object can start again.
   void kill (unsigned code);
   void terminate (int grace);
+  // release, once the process has ended, frees all as terminate does, but
+  // leaves running what it started (as popen and the Unix process groups
+  // do), e.g. a program started by "start" in the command interpreter.
+  void release ();
 };
 
 #endif // WINDOWS_PROCESS_H

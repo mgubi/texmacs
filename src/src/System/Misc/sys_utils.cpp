@@ -274,16 +274,19 @@ tm_poll (struct tm_pollfd* fds, int nfds, int timeout_ms) {
 * Asynchroneous execution of commands
 ******************************************************************************/
 
-// The command runs in the shell; a thread reads its output (and, on Unix,
-// its errors) as it comes and waits for its end, and the main loop
+// The command runs in the shell; a thread reads its output and its errors
+// (not with popen) as it comes and waits for its end, and the main loop
 // (async_eval_pending) hands over the result once the thread is done.
 // The thread and the main loop share the buffers, the done flag and the
 // process under the lock of the handle; the pointers given by the caller
 // (status, outbuf, errbuf, kill) are only used by the main loop.
 // On Unix, the command is the leader of its own process group, so that a
-// kill reaches the commands which the shell runs (curl...); on Windows, it
-// is run by popen: its errors are not read, and a kill does not stop it
-// (its result is only dropped). The output is read as it comes: a request
+// kill reaches the commands which the shell runs (curl...); on Windows
+// (MinGW), it runs in cmd.exe with windows_process, in a job of its own,
+// which a kill ends with all it started (the output then comes with CR LF,
+// as the command writes it). With popen (MSVC, Android, the browser), its
+// errors are not read, and a kill does not stop it (its result is only
+// dropped). The output is read as it comes: a request
 // link shows the output so far (a streamed answer, see async_eval_pending).
 // A command of a request link which is no longer wanted (async_eval_cancel)
 // is stopped like a killed one, and writes nothing more into the link.
@@ -419,13 +422,13 @@ async_read_output (void* arg) {
   }
   // (a process may still run a little after the end of its output)
   while (proc->running ()) usleep (10000);
-  // the main loop no longer kills it, then it is freed (with the job of
-  // what it started)
+  // the main loop no longer kills it, then it is freed (what it started
+  // and left running goes on, as with popen and on Unix)
   pthread_mutex_lock (&handle->lock);
   int code= proc->exit_code ();
   handle->proc= NULL;
   pthread_mutex_unlock (&handle->lock);
-  proc->terminate (0);
+  proc->release ();
   delete proc;
   async_finish (handle, code);
   return NULL;
@@ -435,9 +438,12 @@ static bool
 async_launch (string cmd, async_handle* handle) {
   // runs cmd in the command interpreter (cmd.exe /c), as popen did, with
   // the errors in a pipe of their own; true if it was not launched
+  handle->proc= NULL;
   windows_process* proc= new windows_process ();
   c_string cmd_ (cmd);
   if (!proc->start (std::string ((char*) cmd_), true, true)) {
+    std_warning << "async command not started: " << cmd << " ("
+             << string (proc->error ().c_str ()) << ")\n";
     delete proc;
     return true;
   }
@@ -626,7 +632,7 @@ bool
 async_eval_system_full (string cmd, object call_back) {
   // call_back gets the exit code of the command (128 + the signal number if
   // a signal stopped it, -1 if it could not be waited for), its output and
-  // its errors (empty on Windows)
+  // its errors (empty with popen)
   return async_start (cmd, tm_new<async_handle> (ASYNC_FULL, call_back));
 }
 
@@ -800,7 +806,7 @@ string get_user_name () {
 
 // The commands of a request link (the curl program, see web_files.cpp)
 // which write into outbuf are no longer wanted: an interrupted answer, or
-// a link which asks again or is destroyed. They are stopped (on Unix), they
+// a link which asks again or is destroyed. They are stopped (not with popen), they
 // write nothing more into the link (its status, its output, its errors),
 // and their output is dropped: nothing of an interrupted answer reaches the
 // next one.
