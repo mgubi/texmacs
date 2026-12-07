@@ -101,8 +101,8 @@
 (tm-define (buffer-has-changes? u)
   (:synopsis "Has the buffer @u changes which its file has not?")
   ;; in the host of a shared file, the changes of the participants are
-  ;; applied in place and do not make the buffer modified
-  ;; (docs/shared-files.md)
+  ;; applied in place, and the modified flag is not to be relied on for
+  ;; them (docs/shared-files.md)
   (or (buffer-modified? u)
       (and (shared-files-in-use?) (shared-file-dirty? u))))
 

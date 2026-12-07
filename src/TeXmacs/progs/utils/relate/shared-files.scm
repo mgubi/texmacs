@@ -151,9 +151,10 @@
 
 (tm-define (shared-file-dirty? name)
   (:synopsis "Has the host of the shared @name changes of its participants not saved?")
-  ;; (the patches of the participants applied in place do not make the
-  ;; buffer modified; 'dirty counts the host's own changes as well, even
-  ;; when they were undone)
+  ;; (the patches of the participants are applied in place, and the
+  ;; modified flag of the buffer is not to be relied on for them,
+  ;; docs/shared-files.md; 'dirty counts the host's own changes as well,
+  ;; even when they were undone)
   (and-with sf (sf-by-name name)
     (and (sf-host? sf) (sf-get sf 'peer-dirty) #t)))
 
@@ -3265,7 +3266,10 @@
           (if (live-apply-patch key (car l))
               (loop (cdr l))
               (live-create key (sf-composite sf)))))
-      (when (nnull? pend) (sf-put! sf 'dirty #t) (sf-put! sf 'peer-dirty #t))
+      ;; (the unsaved changes of the old host and of the others, and its
+      ;; own pending ones, are now changes of this host)
+      (when (or (nnull? pend) (sf-get sf 'dirty)) (sf-put! sf 'peer-dirty #t))
+      (when (nnull? pend) (sf-put! sf 'dirty #t))
       (host-write-entry! sf)
       (sf-put! sf 'touch-at (+ (texmacs-time) 3600000))
       (reconnect-ok! sf)
