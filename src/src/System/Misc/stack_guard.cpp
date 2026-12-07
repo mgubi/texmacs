@@ -99,6 +99,25 @@ stack_remaining () {
 #  if defined (__OpenBSD__)
 #    include <signal.h>
 #  endif
+#  if defined (__APPLE__)
+#    include <mach-o/dyld.h>
+#    include <mach-o/loader.h>
+static size_t
+main_stack_linked () {
+  // the size of the stack of the main thread set by the linker (LC_MAIN), or 0
+  const struct mach_header_64* h=
+    (const struct mach_header_64*) _dyld_get_image_header (0);
+  if (h == NULL || h->magic != MH_MAGIC_64) return 0;
+  const struct load_command* lc= (const struct load_command*) (h + 1);
+  for (uint32_t i=0; i<h->ncmds; i++) {
+    if (lc->cmd == LC_MAIN)
+      return (size_t) ((const struct entry_point_command*) lc)->stacksize;
+    lc= (const struct load_command*) (((const char*) lc) + lc->cmdsize);
+  }
+  return 0;
+}
+#  endif
+
 long
 stack_remaining () {
   // (the low end of the stack of the thread is asked once for each thread)
@@ -111,15 +130,20 @@ stack_remaining () {
     pthread_t t= pthread_self ();
     char* high= (char*) pthread_get_stackaddr_np (t);
     size_t size= pthread_get_stacksize_np (t);
-    // (for the main thread, the system says 64 MB, the hard limit, or the
-    // size set when the program was linked, 16 MB with -stack_size in
-    // tm_platform.m4; the soft limit, 8 MB by default, is counted: below
-    // it, stack_remaining says that nothing is left, see there)
+    // (for the main thread, the system says the size set when the program
+    // was linked, 16 MB with -stack_size in tm_platform.m4, or the soft
+    // limit, 8 MB by default; it said 64 MB, the hard limit, on some
+    // systems: it is taken at most as the larger of the two. The soft limit
+    // alone was counted, 8 MB of a stack of 16 MB, while Guile goes down to
+    // 16 MB: the guards cut all that C++ called from Scheme below 8 MB,
+    // #803)
     if (pthread_main_np () != 0) {
       struct rlimit rl;
-      if (getrlimit (RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY &&
-          (size_t) rl.rlim_cur < size)
-        size= (size_t) rl.rlim_cur;
+      size_t linked= main_stack_linked ();
+      if (getrlimit (RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY) {
+        size_t most= linked > (size_t) rl.rlim_cur? linked: (size_t) rl.rlim_cur;
+        if (most < size) size= most;
+      }
     }
     low= high - size;
 #  elif defined (__linux__) || defined (__NetBSD__) || defined (__GLIBC__)
@@ -144,10 +168,9 @@ stack_remaining () {
 #  endif
     // (on other systems the depth of the stack is not known: no check)
   }
-  // (below the low end, where a recursion which no guard stopped may go when
-  // the stack is larger than counted, as on macOS, #803: none is left, so
-  // that the guards stop it there; it was a negative number, taken as
-  // unknown, and the guards stopped nothing)
+  // (below the low end, if the stack is larger than counted: none is left,
+  // so that the guards stop a recursion there; it was a negative number,
+  // taken as unknown, and the guards stopped nothing, #803)
   return scheme_remaining (&here, low == NULL ? -1L :
                                   (&here > low ? (long) (&here - low) : 0L));
 }
