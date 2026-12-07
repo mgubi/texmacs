@@ -751,6 +751,10 @@ edit_env_rep::exec_compound (tree t) {
     // (a macro that calls itself: an error tree, not a stack overflow)
     if (stack_nearly_full ())
       return tree (_ERROR, "macro nesting too deep");
+    // (a macro that calls itself several times: an error once the budget of
+    // recursive applications is spent, not all the memory, #813)
+    macro_work_scope work (inside (f));
+    if (work.over) return tree (_ERROR, "macro expansion too large");
     int i, n=N(f)-1, m=N(t)-d;
     macro_arg= list<hashmap<string,tree> > (
       hashmap<string,tree> (UNINIT), macro_arg);
@@ -769,6 +773,10 @@ edit_env_rep::exec_compound (tree t) {
     tree r= exec (f[n]);
     macro_arg= macro_arg->next;
     macro_src= macro_src->next;
+    // (spent by this macro, within: what was made is dropped, and each of its
+    // applications under way gives the error, the outermost one too; else
+    // the result, as large as the budget, would be copied at each of them)
+    if (work.spent ()) return tree (_ERROR, "macro expansion too large");
     return r;
   }
   else return exec (f);

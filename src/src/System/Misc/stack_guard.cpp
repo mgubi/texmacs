@@ -12,8 +12,42 @@
 #include "config.h"
 #include <stdint.h>
 #include <stddef.h>
+#include <unordered_map>
 
 char* (*scheme_stack_low) () = NULL;
+
+thread_local const void* macro_work_spent= nullptr;
+static thread_local long macro_work_done= 0;
+static thread_local int macro_work_depth= 0;
+static thread_local std::unordered_map<const void*, int>* macro_active= NULL;
+
+bool
+macro_work_enter (const void* key) {
+  if (macro_active == NULL)
+    macro_active= new std::unordered_map<const void*, int> ();
+  if (macro_work_depth++ == 0) {
+    macro_work_done= 0;
+    macro_work_spent= nullptr;
+  }
+  int& k= (*macro_active)[key];
+  bool recursive= k++ > 0;
+  if (recursive) macro_work_done++;
+  if (macro_work_done <= MACRO_WORK_BUDGET) return false;
+  // (spent: an error for the macro which spent it; the others go on, as a
+  // macro used in the arguments of another, the recursive applications of
+  // which are counted against a second budget)
+  if (macro_work_spent == nullptr) macro_work_spent= key;
+  return key == macro_work_spent ||
+         (recursive && macro_work_done > 2 * MACRO_WORK_BUDGET);
+}
+
+void
+macro_work_leave (const void* key) {
+  auto it= macro_active->find (key);
+  if (it != macro_active->end () && --(it->second) == 0)
+    macro_active->erase (it);
+  macro_work_depth--;
+}
 
 static inline long
 scheme_remaining (char* here, long n) {

@@ -3694,6 +3694,103 @@
       (system-rmdir-recursive dir))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; A macro which calls itself twice
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Each branch of <d|a> below is stopped by the guard of the stack, but
+;; there are 2^800 of them: the expansion and the typesetting took all the
+;; memory (#813, item 3). The applications of macros within an outermost one
+;; are counted (MACRO_WORK_BUDGET, stack_guard.hpp): past the budget, an
+;; error in place of the outermost macro.
+
+(define (test-doubling-macro)
+  (check-group "macro which calls itself twice")
+  (let ((def '(assign "d" (macro "x" (concat (d (arg "x")) (d (arg "x")))))))
+    ;; the evaluator: one error, what was made is dropped
+    (check= (tree->stree (texmacs-expand `(concat ,def "b" (d "a") "e")))
+            `(concat ,def "b" (error "macro expansion too large") "e"))
+    ;; a macro around it keeps the rest of its content, and the macros
+    ;; after it are expanded
+    (let ((w '(assign "w" (macro "y" (concat "[" (arg "y") "]")))))
+      (check= (tree->stree
+               (texmacs-expand `(concat ,def ,w (w (concat "k" (d "a") (w "m"))))))
+              `(concat ,def ,w "[k" (error "macro expansion too large")
+                       "[m]]")))
+    ;; the typesetter, in a paragraph and as a block of its own
+    (with-typeset-body
+     `(document ,def (concat "before " (d "a") " after") (d "b") "end")
+     (lambda ()
+       (check-false (typeset-failed-buffer? (current-buffer)))
+       (check= (tree->stree (buffer-tree))
+               `(document ,def (concat "before " (d "a") " after")
+                          (d "b") "end"))
+       (check-true (> (get-page-count) 0))))
+    ;; in a line, the box is the error text alone
+    (check= (box `(concat ,def (d "a")) "w")
+            (box "[macro expansion too large]" "w")))
+  ;; a macro which doubles 10 times is not cut (1024 leaves), nor are two
+  ;; outermost ones of 16382 recursive applications each (together past
+  ;; the budget, 20000: the count starts again at each)
+  (let ((def '(assign "dd" (macro "n" (if (greater (arg "n") "0")
+                                          (concat (dd (minus (arg "n") "1"))
+                                                  (dd (minus (arg "n") "1")))
+                                          "x")))))
+    (with r (tree->stree (texmacs-expand `(concat ,def (dd "10"))))
+      (check= (cAr r) (make-string 1024 #\x)))
+    (with r (tree->stree (texmacs-expand `(concat ,def (dd "13") (dd "13"))))
+      (check= (cAr r) (make-string 16384 #\x)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Very deep nesting in the typesetter
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The typesetter recurses on the levels of the tree: 3000 nested brackets
+;; (as the import of LaTeX makes them) or 20000 nested <with> made level by
+;; level by a program overflowed the stack (#803). In a line, the concater
+;; gives "[nesting too deep]" in place of what is too deep; the bridges of
+;; blocks stop nesting there too, and typeset the rest in a line.
+
+(define (deep-brackets-tree n)
+  (let loop ((i 0) (t (stree->tree "x")))
+    (if (= i n) (tree 'math t)
+        (loop (+ i 1) (tree 'around* "(" (tree 'concat "a+" t) ")")))))
+
+(define (box-width t)
+  ;; the width of the box of the tree @t (deep: not made from a list)
+  (with r (tree->stree (texmacs-expand (tree 'box-info t "w")))
+    (and (pair? r) (string->number (cadr r)))))
+
+(define (test-deep-typesetting)
+  (check-group "deep nesting in the typesetter")
+  ;; with Guile stopping at 3 MB of stack, the guard of the concater stops
+  ;; before: what is too deep is the error text (it was the leaf, or a
+  ;; crash); a shallow tree is whole
+  (in-buffer
+    (lambda ()
+      (with r (with-guile-stack-limit 375000
+                (lambda ()
+                  (list (box-width (deep-with-tree 20000 "x"))
+                        (box-width (deep-with-tree 10 "x")))))
+        (when r
+          (check= r (list (width "[nesting too deep]") (width "x")))))))
+  ;; brackets nested 10000 deep in a line, and 40000 nested <with> as
+  ;; blocks (under the limit of Guile, which keeps the bridges fewer: the
+  ;; time of their paths grows as the square of their depth) are typeset
+  (with-typeset-body '(document "before" "" "after")
+    (lambda ()
+      (tree-set (buffer-tree) 1 (deep-brackets-tree 10000))
+      (update-forced)
+      (check-true (> (get-page-count) 0))
+      (with r (with-guile-stack-limit 375000
+                (lambda ()
+                  (tree-set (buffer-tree) 1 (deep-with-tree 40000 "x"))
+                  (update-forced)
+                  (get-page-count)))
+        (when r (check-true (and (number? r) (> r 0)))))
+      (tree-set (buffer-tree) 1 "")
+      (update-forced))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Lists of Scheme nested very deep, made into trees
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -4059,7 +4156,9 @@
   (test-zoom)
   (test-included-files)
   (test-runaway-macro-recursion)
+  (test-doubling-macro)
   (test-deep-nesting)
+  (test-deep-typesetting)
   (test-image-names)
   (test-deep-scheme-lists)
   (check-end))

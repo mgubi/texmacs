@@ -62,4 +62,38 @@ tree_too_deep (int depth, int max) {
 // Guile stopped at 8 MB, in the message of the reader of a deep file)
 extern char* (*scheme_stack_low) ();
 
+// The work of a macro. The guards above stop a macro which calls itself
+// before the stack is full, but one which calls itself twice, as
+// <assign|d|<macro|x|<d|<arg|x>><d|<arg|x>>>>, is stopped at each of its
+// 2^800 branches: its expansion took all the memory (#813, item 3). The
+// evaluator (exec_compound) and the typesetter (concat_macro.cpp,
+// bridge_compound.cpp) count the applications of a macro made while the
+// same macro is being applied (the recursive ones), from the outermost
+// application of a macro, which starts the count again: past
+// MACRO_WORK_BUDGET, a macro gives an error, and the applications of the
+// same macro under way drop what they made and give the error too; other
+// macros go on (as a theorem in which it is used), with an error for their
+// recursive applications past twice the budget. A macro which only calls
+// itself once is stopped by the guards of the stack before (at most about
+// 1000 levels); in the documents of the tests and all the documentation,
+// at most 47 applications are recursive. A macro which doubles spends the
+// budget in about 0.05 s and 50 MB.
+#define MACRO_WORK_BUDGET 20000L
+
+// enter the application of the macro @key (its tree): is it past the budget?
+bool macro_work_enter (const void* key);
+void macro_work_leave (const void* key);
+// the macro which spent the budget, or nullptr
+extern thread_local const void* macro_work_spent;
+
+struct macro_work_scope {
+  const void* key; // the macro applied, or nullptr
+  bool over;       // is this application past the budget?
+  inline macro_work_scope (const void* key2):
+    key (key2), over (key2 != nullptr && macro_work_enter (key2)) {}
+  // has the budget been spent by this macro, here or within?
+  inline bool spent () { return key != nullptr && key == macro_work_spent; }
+  inline ~macro_work_scope () { if (key != nullptr) macro_work_leave (key); }
+};
+
 #endif // STACK_GUARD_H
