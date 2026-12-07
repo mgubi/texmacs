@@ -15,8 +15,8 @@
 ;; asks once Scheme is loaded, with the command line as data: the files to
 ;; open, the commands of -x (the user's code) and the conversions, in the
 ;; order given; the manual or the test suite to make; whether TeXmacs was
-;; just installed or upgraded; whether to quit at the end (docs/tau-design.md,
-;; stage M).
+;; just installed or upgraded; the options which decide whether to quit at
+;; the end (docs/tau-design.md, stage M).
 
 (texmacs-module (kernel texmacs tm-session))
 
@@ -86,16 +86,30 @@
   (with code (car (session-command-line (car (session-line line))))
     (if (== code "") "" (string-append "(begin" code ")"))))
 
-(tm-define (session-start line install arguments? quit?)
+(define (session-quit? items tasks quit-asked? headless? keep? server?)
+  ;; whether to quit after the commands and the files: when -q asks it, and
+  ;; in headless mode unless -X asks to stay, a server runs, MCP is served
+  ;; (it ends with its input) or the manual or a suite is made (they quit
+  ;; when done)
+  (or quit-asked?
+      (and headless? (not keep?) (not server?) (null? tasks)
+           (not (assoc "mcp" items)))))
+
+(tm-define (session-start line install arguments? quit-asked? headless?
+                          keep? server?)
   (:synopsis "Start the session of the command line")
   ;; @line: (tuple items tasks); @items: the files and the commands of the
   ;; command line, tuples (file url), (literal path), (code string),
   ;; (convert in out), (build-website in out), (update-website in out),
   ;; (mcp), which the C++ has queued already (session-code); @tasks: the
   ;; tuples (build-manual dir), (reference-suite dir), (test-suite dir);
-  ;; @install: 1 after an install, 2 after an upgrade, else 0
+  ;; @install: 1 after an install, 2 after an upgrade, else 0;
+  ;; @arguments?: whether the command line has arguments; @quit-asked?: -q;
+  ;; @headless?: -headless and the like; @keep?: -X; @server?: -server
   (let* ((l (session-line line))
          (tasks (cdr l))
+         (quit? (session-quit? (car l) tasks quit-asked? headless? keep?
+                               server?))
          (new-window? (cdr (session-command-line (car l))))
          ;; Tau: the home directory is new at each visit, until the page
          ;; keeps it: no welcome message over a document which was asked for

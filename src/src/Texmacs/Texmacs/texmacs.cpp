@@ -81,8 +81,8 @@ static array<tree> start_tasks;
 static bool compile_modules_mode= false;
 static string compile_modules_script= "";
 #endif
-bool exec_exit= true;
-bool quit_at_end= false;
+bool keep_running= false;  // -X (whether to quit: session-start, tm-session.scm)
+bool quit_at_end= false;   // -q
 void server_start ();
 
 #ifdef QTTEXMACS
@@ -519,12 +519,11 @@ set_global_options  (int argc, char** argv)  {
         if (i<argc) start_items << tree (TUPLE, "code", string (argv[i]));
       }
       else if ((s == "-X")) {
-        exec_exit= false;
+        keep_running= true;
       }
       else if (s == "-mcp") {
         // a headless TeXmacs which serves MCP on its standard input and
         // output (progs/agents/mcp-server.scm); it ends with its input
-        exec_exit= false;
         start_items << tree (TUPLE, "mcp");
       }
       else if (s == "-server") set_server ();
@@ -569,17 +568,14 @@ set_global_options  (int argc, char** argv)  {
 #endif
       else if (s == "-build-manual") {
         // the manual and the test suites quit when they are done
-        if (i+1<argc) exec_exit= false;
         if ((++i)<argc)
           start_tasks << tree (TUPLE, "build-manual", string (argv[i]));
       }
       else if (s == "-reference-suite") {
-        if (i+1<argc) exec_exit= false;
         if ((++i)<argc)
           start_tasks << tree (TUPLE, "reference-suite", string (argv[i]));
       }
       else if (s == "-test-suite") {
-        if (i+1<argc) exec_exit= false;
         if ((++i)<argc)
           start_tasks << tree (TUPLE, "test-suite", string (argv[i]));
       }
@@ -647,9 +643,6 @@ set_global_options  (int argc, char** argv)  {
   } // for (int i...)
   if (flag) debug (DEBUG_FLAG_AUTO, true);
   // End parse command line options
-
-  // in headless mode quit after processing of the command line
-  if (headless_mode && exec_exit && !is_server ()) quit_at_end= true;
 
   // Further options via environment variables
 #if QT_VERSION < 0x060000
@@ -746,7 +739,11 @@ TeXmacs_main (int argc, char** argv) {
     tree line (TUPLE, tree (TUPLE, start_items), tree (TUPLE, start_tasks));
     string code= as_string (call ("session-code", line));
     if (code != "") exec_delayed (scheme_cmd (code));
-    call ("session-start", line, install_status, argc > 1, quit_at_end);
+    array<object> start;
+    start << object (line) << object (install_status) << object (argc > 1)
+          << object (quit_at_end) << object (headless_mode)
+          << object (keep_running) << object (is_server ());
+    call ("session-start", start);
     bench_print ();
     bench_reset ("initialize texmacs");
     bench_reset ("initialize plugins");

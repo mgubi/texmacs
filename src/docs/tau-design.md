@@ -2230,6 +2230,25 @@ its body sets none (`output-box-background`). The C++ makes the editor
 and typesets the box. A probe of 7 contents gives the same documents and
 zooms before and after.
 
+M5: the bibliographies and the end of a session. What makes the
+bibliography of a document is `compile-bibliography`
+(`kernel/texmacs/tm-bibliography.scm`, was `Texmacs/Data/new_bibliography.cpp`):
+the .bib file found (as named, next to the document, or in a folder
+above it) or else the .bbl file, the style of a BibTeX style when BibTeX
+is not installed, the entries of `*`, the styles of TeXmacs, of CSL, the
+database or BibTeX itself, the dashes of the entries; the C++ runs BibTeX
+and reads its .bbl (`bibtex-run`, `bibtex-load-bbl`, and
+`bib-select-entries` for the entries of the .bib file, which are glue).
+A probe of 14 bibliographies (a missing file, a .bbl, the styles of
+BibTeX, of TeXmacs and of CSL, `*`, unknown keys, relative names, a .bst
+next to the document) gives the same before and after. Whether to quit
+at the end of the start of a session is decided by `session-start` too:
+when `-q` asks it, and in headless mode unless `-X` asks to stay, a
+server runs, MCP is served or the manual or a suite is made; the C++
+gives the options. The rest of the command line stays in C++: it is read
+before Scheme starts (the debugging, the files of initialisation, the
+font, the geometry).
+
 The stages, each tested by the suites, the browser check, the native core
 and the shell:
 - A: the check and its baseline.
@@ -2250,7 +2269,8 @@ and the shell:
   life of the buffers and the fields of the dialogs).
 - M: more of the interface in Scheme (M1: how the shortcuts are shown;
   M2: the start of a session; M3: the zoom and presentation mode; M4: the
-  documents of the fields and boxes of dialogs).
+  documents of the fields and boxes of dialogs; M5: the bibliographies,
+  and when a session quits).
 
 ## Order of the work
 
