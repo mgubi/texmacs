@@ -563,6 +563,52 @@
       (check= (column doc-entry-tag 'environment) '(theorem proposition lemma))
       (check= (column doc-entry-number 'environment) '(#f #f #f)))))
 
+;; The typeset previews of the equations and the environments: one small
+;; document per list, typeset with the style and the preamble of the
+;; buffer: a header (the kind and the own label) which goes to the item,
+;; and the preview, without numbers; the item of the cursor marked.
+(define (test-previews)
+  (check-group "the typeset previews")
+  (with-doc '(document
+               (hide-preamble (document (assign "R" (macro "RR"))))
+               (equation (document (concat (R) "=y" (label "e"))))
+               (theorem (document (concat (label "t") "First " (R)
+                                          (footnote "f") " see " (eqref "e"))
+                                  "Second paragraph."))
+               (eqnarray* (document (tformat (table
+                 (row (cell "a") (cell "=") (cell (concat "b" (eq-number)))))))))
+    (lambda ()
+      (doc-navigate-update)
+      (go-to (at 2 0 0 2))
+      (let* ((eq (doc-navigate-preview-document 'equation))
+             (env (doc-navigate-preview-document 'environment))
+             (body (lambda (r) (cAr (car r)))))
+        ;; the style and the preamble of the buffer
+        (check= (cadr eq) `(style ,(tree->stree (get-style-tree))))
+        (check= (cadr (body eq))
+                '(hide-preamble (document (assign "R" (macro "RR")))))
+        ;; the equations as unnumbered display formulas, with their headers
+        (check= (forms-of (body eq) 'equation*)
+                '((equation* (document (concat (R) "=y" "")))
+                  (equation* (document (concat "a" " " "=" " " (concat "b" "") " ")))))
+        (check= (map cadr (forms-of (body eq) 'action))
+                '((strong "Equation, e") (strong "Equation")))
+        (check= (caddr (car (forms-of (body eq) 'action)))
+                (string-append "(doc-navigate-go-from "
+                               (object->string (url->string (current-buffer)))
+                               " 'equation 0)"))
+        ;; an environment by its first paragraph, without its footnote and
+        ;; with the name of the label of a reference; the item of the
+        ;; cursor marked
+        (check= (cddr (body env))
+                `((marked (action (strong "Theorem, t")
+                                  ,(string-append "(doc-navigate-go-from "
+                                                  (object->string
+                                                    (url->string (current-buffer)))
+                                                  " 'environment 0)")))
+                  (concat (concat "" "First " (R) "" " see " "e") " ...")))
+        (check= (caddr eq) 0)))))
+
 (define (test-style-change)
   (check-group "a change of the style")
   (with-doc '(document (section "One") (lemma (document (concat "x" (label "l1")))))
@@ -766,6 +812,11 @@
          (list (cadr x)))
         (else (append-map labels-of x))))
 
+(define (forms-of x tag)
+  (cond ((not (pair? x)) '())
+        ((== (car x) tag) (list x))
+        (else (append-map (lambda (y) (forms-of y tag)) x))))
+
 (define (bold-items x)
   (cond ((not (pair? x)) '())
         ((and (== (car x) 'style) (pair? (cdr x)) (== (cadr x) 128)) (list x))
@@ -797,8 +848,17 @@
         (doc-navigate-set-tab win 'environment)
         (check= (doc-navigate-tab win) 'environment)
         (with x (expand)
-          (check= (labels-of x) '("Theorem, thm-1: Every x." "Lemma: Hello."))
-          (check= (labels-of (bold-items x)) '("Theorem, thm-1: Every x.")))
+          (if (doc-navigate-previews?)
+              ;; (one typeset document, which follows the cursor)
+              (begin
+                (check-true (pair? (forms-of x 'texmacs-input)))
+                (go-to (at 10 0 0 0))
+                (check-false (== x (expand))))
+              (begin
+                (check= (labels-of x)
+                        '("Theorem, thm-1: Every x." "Lemma: Hello."))
+                (check= (labels-of (bold-items x))
+                        '("Theorem, thm-1: Every x.")))))
         ;; while the lists are made again: no lines, and no error
         (doc-navigate-forget)
         (doc-navigate-set-tab win 'section)
@@ -838,5 +898,6 @@
   (test-jumps)
   (test-edits)
   (test-changes)
+  (test-previews)
   (test-panel)
   (check-end))

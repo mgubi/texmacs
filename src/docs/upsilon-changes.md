@@ -23,9 +23,12 @@ have the details, and the problems go to the
   defines with `new-theorem`), its figures and tables (with their
   numbers), and its labels, each with its number, what it labels and the
   number of references to it, and the references to labels which do not
-  exist. Equations and environments are shown by their kind, their label
-  and their first words, without a number: their numbers are not known
-  without typesetting them again. A click goes to the item and is
+  exist. Equations and environments are shown by their kind and their
+  label, without a number (their numbers are not known without
+  typesetting them again), and with a preview: in the Qt application,
+  the formula and the start of the body typeset with the style and the
+  macros of the document (a click on the header of an item goes to it);
+  elsewhere, their first words. A click goes to the item and is
   recorded in the history of the cursor (Browse back and forward,
   `Alt+Left`/`Alt+Right`); the item of the cursor is in bold and follows
   it. The numbers of sections, figures and tables are those of the last

@@ -309,7 +309,7 @@
     document in a panel on the left; a click goes there, and the item of
     the cursor is in bold. Sections, figures and labels have their
     numbers; equations and theorems are shown by their kind, their label
-    and their first words.
+    and their first words (the desktop application shows them typeset).
   </itemize>
 
   <paragraph|5 December 2026>

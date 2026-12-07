@@ -1021,18 +1021,26 @@
   (and-with lists (panel-lists)
     (panel-lines lists kind)))
 
-(define (panel-lines lists kind)
+(define (panel-window lists kind limit)
+  ;; the entries (index entry current?) of at most @limit items of the list
+  ;; @kind around the item of the cursor, and the number of the others
   (let* ((all (list-filter (or (assoc-ref lists kind) '()) doc-entry-path))
-           (n (length all))
-           (cur (current-in all kind))
-           (ci (or (and cur (list-find-index all (lambda (e) (eq? e cur)))) 0))
-           ;; (a window of the list around the item of the cursor)
-           (start (if (<= n panel-max) 0
-                      (max 0 (min (- n panel-max) (- ci (quotient panel-max 2))))))
-           (l (list-head (list-tail all start) (min n panel-max))))
-      (rcons (map (lambda (e i) (list i (doc-entry-text e) (eq? e cur)))
-                  l (.. start (+ start (length l))))
-             (- n (length l)))))
+         (n (length all))
+         (cur (current-in all kind))
+         (ci (or (and cur (list-find-index all (lambda (e) (eq? e cur)))) 0))
+         (start (if (<= n limit) 0
+                    (max 0 (min (- n limit) (- ci (quotient limit 2))))))
+         (l (list-head (list-tail all start) (min n limit))))
+    (cons (map (lambda (e i) (list i e (eq? e cur)))
+               l (.. start (+ start (length l))))
+          (- n (length l)))))
+
+(define (panel-lines lists kind)
+  (let* ((w (panel-window lists kind panel-max))
+         (l (car w)))
+    (rcons (map (lambda (x) (list (car x) (doc-entry-text (cadr x)) (caddr x)))
+                l)
+           (cdr w))))
 
 (tm-define (doc-navigate-go-index kind i)
   (:synopsis "Go to the item @i of the list @kind of the current buffer")
@@ -1048,6 +1056,160 @@
 
 (define (more-text n)
   (string-append (number->string n) " " (translate "more items")))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Typeset previews of the equations and the environments
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The lists of equations and environments are shown as one small document
+;; each, in a texmacs-input of the panel, typeset with the style, the
+;; preamble and the initial environment of the buffer: for each item a
+;; header (its kind and its own label), which goes to it when clicked (an
+;; action), and its preview, without numbers: an equation as an unnumbered
+;; display formula, an environment by the start of its body (its first
+;; paragraph, cut after some text, without footnotes, labels, the numbers
+;; of the items of lists and the numbered environments inside it). Only the
+;; items around the one of the cursor are shown (typesetting costs), and
+;; the document changes only when the lists or the item of the cursor do.
+
+(define preview-max 40)        ; the items of a preview document
+(define preview-budget 300)    ; the characters of text of a preview
+
+(define (preview-markup t)
+  ;; the stree of the tree @t, as a preview shows it
+  (title-markup (pruned-stree t preview-budget)))
+
+(define (row-formula t)
+  ;; the cells of the row @t, one after the other
+  (cons 'concat
+        (append-map (lambda (c)
+                      (if (and (tree-is? c 'cell) (> (tree-arity c) 0))
+                          (list (preview-markup (tree-ref c 0)) " ")
+                          '()))
+                    (tree-children t))))
+
+(define (first-paragraphs x)
+  ;; the first paragraph of the stree @x (a body), and whether there is more
+  (cond ((and (pair? x) (== (car x) 'document) (pair? (cdr x)))
+         (cons (cadr x) (pair? (cddr x))))
+        (else (cons x #f))))
+
+(define (entry-preview e)
+  ;; the preview of the entry @e (an equation or an environment)
+  (let ((t (doc-entry-tree e)))
+    (cond ((not (and (tree? t) (tree->path t))) "")
+          ((== (doc-entry-tag e) 'row)
+           `(equation* (document ,(row-formula t))))
+          ((== (doc-entry-kind e) 'equation)
+           `(equation* ,(preview-markup (tree-ref t :last))))
+          (else
+           (let* ((r (first-paragraphs (preview-markup (tree-ref t :last))))
+                  (par (car r)))
+             (if (cdr r) `(concat ,par " ...") par))))))
+
+(define (entry-header e)
+  (string-append (kind-name e)
+                 (with l (doc-entry-label e) (if l (string-append ", " l) ""))))
+
+(define (preview-item u kind x)
+  ;; the item (index entry current?) @x of the preview document of the
+  ;; buffer @u
+  (with (i e cur?) x
+    (let* ((cmd (string-append "(doc-navigate-go-from "
+                               (object->string (url->string u)) " '"
+                               (symbol->string kind) " "
+                               (number->string i) ")"))
+           (head `(action (strong ,(entry-header e)) ,cmd))
+           (head* (if cur? `(marked ,head) head)))
+      (list head* (entry-preview e)))))
+
+(define (preamble-paragraphs)
+  ;; the paragraphs of the buffer which define its macros
+  (with t (buffer-tree)
+    (if (not (tree-is? t 'document)) '()
+        (map tree->stree
+             (list-filter (tree-children t)
+                          (lambda (c)
+                            (tree-in? c '(hide-preamble show-preamble
+                                          assign))))))))
+
+(define (preview-inits)
+  ;; the initial environment of the buffer, but its page and view
+  (with t (get-all-inits)
+    (append-map (lambda (x)
+                  (if (and (tree-is? x 'associate) (= (tree-arity x) 2)
+                           (tree-atomic? (tree-ref x 0))
+                           (not (string-starts? (tree->string (tree-ref x 0))
+                                                "page-"))
+                           (not (list-or
+                                  (map (lambda (p)
+                                         (string-starts?
+                                           (tree->string (tree-ref x 0)) p))
+                                       view-inits))))
+                      (list (tree->string (tree-ref x 0))
+                            (tree->stree (tree-ref x 1)))
+                      '()))
+                (if (tree-atomic? t) '() (tree-children t)))))
+
+(tm-define (doc-navigate-preview-document kind)
+  (:synopsis "The preview document of the list @kind of the current buffer")
+  ;; (body style more), or #f while the lists are made
+  (and-with lists (panel-lists)
+    (let* ((w (panel-window lists kind preview-max))
+           (l (car w))
+           (more (cdr w)))
+      (let* ((u (current-buffer))
+             (items (append-map (lambda (x) (preview-item u kind x)) l))
+             (body `(document ,@(preamble-paragraphs)
+                              ,@(if (null? items) '("") items))))
+        (list `(with ,@(preview-inits) "par-mode" "left" "par-first" "0fn"
+                     ,body)
+              `(style ,(tree->stree (get-style-tree)))
+              more)))))
+
+(tm-define (doc-navigate-go-from buffer kind i)
+  (:synopsis "Go to the item @i of the list @kind of the buffer @buffer")
+  (:secure #t)
+  ;; (a click in a preview, whose editor is then the current one)
+  (with u (string->url buffer)
+    (when (buffer-exists? u)
+      (buffer-focus* u)
+      (doc-navigate-go-index kind i))))
+
+(define (preview-url kind)
+  (string->url (string-append "tmfs://aux/doc-navigate-"
+                              (symbol->string kind))))
+
+(tm-define (doc-navigate-previews?)
+  (:synopsis "Are the equations and the environments shown typeset?")
+  ;; (the Qt interface; the others show the lines of text)
+  (qt-gui?))
+
+(define preview-last (make-ahash-table))   ; kind -> (document . flip)
+
+(define (preview-flip kind r)
+  ;; 0 or 1, which changes when the preview document @r changes
+  ;; NOTE: the menus compare their expansions, in which the arguments of a
+  ;; texmacs-input are the source of their procedures, always the same: an
+  ;; invisible glue of 0 or 1 pixel makes the expansion change with the
+  ;; document, so that the panel is made again
+  (with old (ahash-ref preview-last kind)
+    (if (and old (== (car old) r)) (cdr old)
+        (with flip (if (and old (== (cdr old) 0)) 1 0)
+          (ahash-set! preview-last kind (cons r flip))
+          flip))))
+
+(tm-widget (doc-navigation-preview win kind)
+  ;; (assuming, and not if, whose items are made also when it is false)
+  (with r (doc-navigate-preview-document kind)
+    (assuming (not r)
+      (text "Updating..."))
+    (assuming r
+      (glue #f #f 0 (preview-flip kind r))
+      (resize '("250px" "350px" "9999px") '("300px" "600px" "9999px")
+        (texmacs-input (car r) (cadr r) (preview-url kind)))
+      (assuming (> (caddr r) 0)
+        (text (eval (more-text (caddr r))))))))
 
 (define (panel-state kind)
   ;; (ready? lines more) for the widget, whose items are all evaluated
@@ -1087,7 +1249,11 @@
             ((eval (tab-title k)) (doc-navigate-set-tab win k))))
         >>))
     ===
-    (dynamic (doc-navigation-list win cur))))
+    (assuming (and (in? cur '(equation environment)) (doc-navigate-previews?))
+      (dynamic (doc-navigation-preview win cur)))
+    (assuming (not (and (in? cur '(equation environment))
+                        (doc-navigate-previews?)))
+      (dynamic (doc-navigation-list win cur)))))
 
 (tm-tool* (doc-navigation-tool win)
   (:name "Navigation")
