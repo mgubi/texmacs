@@ -21,7 +21,8 @@
 // - the process is put in a job of its own (it is started suspended until
 //   then, so that its children are in the job too), which ends it and all
 //   it started at once: the equivalent of the process group of the Unix
-//   code (killpg); the job is closed with the kill of what is left in it.
+//   code (killpg); terminate closes the job with the kill of what is left
+//   in it, release (the end of an asynchronous command) leaves it running.
 //   Windows has no SIGTERM: QProcess::terminate posts WM_CLOSE, which the
 //   programs of the console ignore, and then kills; here the process is
 //   given a grace period to end by itself (after the end of its output),

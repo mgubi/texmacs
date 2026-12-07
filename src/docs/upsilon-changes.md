@@ -19,9 +19,10 @@ have the details, and the problems go to the
   [#665](https://github.com/mgubi/texmacs/issues/665), item 1): the
   commands run by `async-eval-system` and `async-eval-system-full` used
   `popen`: their errors went to the console of TeXmacs, not to the
-  program which asked for them. They now run in `cmd.exe` as the sessions
-  do, with their errors in a pipe of their own, and their output comes
-  as the command writes it (with CR LF). A command stopped by TeXmacs
+  program which asked for them. They still run in `cmd.exe`, now as the
+  sessions do (without its AutoRun commands), with their errors in a pipe
+  of their own, and their output comes as the command writes it (with
+  CR LF); those still running when TeXmacs quits are ended. A command stopped by TeXmacs
   (the request links, which the Windows packages do not use: they make
   their requests with libcurl or Qt) is now ended with all it started,
   instead of running on.

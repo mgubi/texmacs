@@ -630,9 +630,10 @@ async_eval_system (string cmd, object call_back) {
 
 bool
 async_eval_system_full (string cmd, object call_back) {
-  // call_back gets the exit code of the command (128 + the signal number if
-  // a signal stopped it, -1 if it could not be waited for), its output and
-  // its errors (empty with popen)
+  // call_back gets the exit code of the command (on Unix, 128 + the signal
+  // number if a signal stopped it; on Windows, an NTSTATUS as a negative
+  // number if it crashed or was killed; -1 if it could not be waited for),
+  // its output and its errors (empty with popen)
   return async_start (cmd, tm_new<async_handle> (ASYNC_FULL, call_back));
 }
 
@@ -806,10 +807,10 @@ string get_user_name () {
 
 // The commands of a request link (the curl program, see web_files.cpp)
 // which write into outbuf are no longer wanted: an interrupted answer, or
-// a link which asks again or is destroyed. They are stopped (not with popen), they
-// write nothing more into the link (its status, its output, its errors),
-// and their output is dropped: nothing of an interrupted answer reaches the
-// next one.
+// a link which asks again or is destroyed. They are stopped (not with
+// popen), they write nothing more into the link (its status, its output,
+// its errors), and their output is dropped: nothing of an interrupted
+// answer reaches the next one.
 void
 async_eval_cancel (string* outbuf) {
   for (int i=0; i<N(async_busy); i++) {

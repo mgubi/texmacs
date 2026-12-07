@@ -66,7 +66,10 @@ public:
   void terminate (int grace);
   // release, once the process has ended, frees all as terminate does, but
   // leaves running what it started (as popen and the Unix process groups
-  // do), e.g. a program started by "start" in the command interpreter.
+  // do): a child which does not hold the pipes of the process, e.g. a
+  // document opened by start "" file.pdf (through the shell of Windows).
+  // (A child which holds them is waited for anyway, as the output ends
+  // only with it.)
   void release ();
 };
 
