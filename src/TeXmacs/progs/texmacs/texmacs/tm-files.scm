@@ -243,7 +243,7 @@
           ;; (not shown if it was not: the watch reloads any buffer)
           (revert-buffer-from-file u)
           (if (or (not (url-test? u "fr")) (buffer-changed-on-disk? u))
-              ;; the file could not be read (revert-buffer-revert said why):
+              ;; the file could not be read (revert-buffer-from-file said why):
               ;; the buffer keeps its changes, the copy is not needed
               (begin
                 (when (and copy (url-exists? copy)) (system-remove copy))
