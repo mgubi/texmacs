@@ -258,8 +258,8 @@
   ;; about @budget characters of its text: once they are spent, the next
   ;; paragraphs and pieces of text are left out whole (a string being cut
   ;; between two Cork characters), and pruned-cut? says so. Only the text
-  ;; is counted and cut: the arguments of with, the formats of tables...
-  ;; are kept as they are.
+  ;; (the accessible arguments) is counted and cut: the arguments of with,
+  ;; the formats of tables, lengths... are kept as they are.
   (let ((left budget))
     (set! pruned-cut? #f)
     (define (text-atom s)
@@ -287,19 +287,17 @@
              (with l (flow (tree-children t))
                (if (null? l) ""
                    (cons (tree-label t) l))))
-            ((tree-is? t 'with)
-             ;; (the variables and their values, then the text)
-             (let* ((n (tree-arity t))
-                    (l (tree-children t)))
-               (cons 'with
-                     (append (map tree->stree (list-head l (- n 1)))
-                             (list (conv (tree-ref t (- n 1)) #t))))))
-            ((tree-in? t '(tformat table row cwith twith))
-             (cons (tree-label t)
-                   (map (lambda (c) (conv c #f)) (tree-children t))))
             (else
+             ;; (only the accessible arguments are text: the variables of
+             ;; with, a size of font-magnify, a length, a file name are
+             ;; kept whole)
              (cons (tree-label t)
-                   (map (lambda (c) (conv c #t)) (tree-children t))))))
+                   (map (lambda (i)
+                          (with c (tree-ref t i)
+                            (if (tree-accessible-child? t i)
+                                (conv c #t)
+                                (tree->stree c))))
+                        (.. 0 (tree-arity t)))))))
     (conv t #t)))
 
 (define (empty-tree? t)
@@ -969,6 +967,7 @@
 (tm-define (notify-buffer-closed name)
   (former name)
   (drop-lists (if (url? name) (url->string name) name))
+  (ahash-remove! doc-env-names (if (url? name) (url->string name) name))
   ;; (the previews keep entries, with the trees of their buffers)
   (set! preview-cache (make-ahash-table)))
 
@@ -977,7 +976,8 @@
   ;; (what the editor does at idle time after a change)
   (cond ((not (ahash-ref doc-pending name)) (noop))
         ((and (== (buffer-key (current-buffer)) name)
-              (navigation-panel-shown?))
+              (list-or (map navigation-panel-shown?
+                            (buffer->windows (current-buffer)))))
          (catch #t
            (lambda () (doc-navigate-update))
            (lambda args (drop-lists name)))
@@ -989,7 +989,8 @@
 (tm-define (notify-buffer-changed name)
   (former name)
   (when (and (ahash-ref doc-lists name) (not (ahash-ref doc-pending name)))
-    (if (not (navigation-panel-shown?))
+    (if (not (list-or (map navigation-panel-shown?
+                           (buffer->windows (string->url name)))))
         ;; (made again when the panel is shown)
         (drop-lists name)
         (begin
@@ -1041,7 +1042,7 @@
                                      (url->string (current-buffer)))
                           '())
                       (unstarred tag))
-           => identity)
+           => translate)
           ((in? tag '(big-figure small-figure big-figure* small-figure*))
            (translate "Figure"))
           ((in? tag '(big-table small-table big-table* small-table*))
@@ -1339,7 +1340,14 @@
       (if (and w (== (window->buffer w) u))
           (window-focus w)
           (buffer-focus* u))
-      (doc-navigate-go-index kind i))))
+      ;; (the entry of the preview which was clicked, also when the lists
+      ;; were dropped since)
+      (let* ((old (ahash-ref preview-cache (list win kind)))
+             (l (and old (car old)))
+             (e (and l (< i (length l)) (list-ref l i))))
+        (if (and e (doc-entry-path e))
+            (doc-navigate-go e)
+            (doc-navigate-go-index kind i))))))
 
 (define (protect-preview win kind)
   ;; the editor of a preview cannot be edited (its content is set by the

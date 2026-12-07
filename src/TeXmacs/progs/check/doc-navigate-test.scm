@@ -683,7 +683,8 @@
                (lemma (document
                        (concat ,(make-string 290 #\x)
                                (with "font-shape" "italic" "font-size" "1.2"
-                                     "yyyyyyyyyyyyyyyyyyyy"))
+                                     "yyyyyyyyy")
+                               (font-magnify "0.8" "zzzzzzzzzz"))
                        (tabular (tformat (cwith "1" "-1" "1" "-1" "cell-halign" "c")
                                          (table (row (cell "a") (cell "b"))))))))
     (lambda ()
@@ -710,7 +711,16 @@
         ;; (the attributes of a with whole, the second paragraph left out)
         (with w (car (forms-of body 'with))
           (check= (list-head w 5) '(with "font-shape" "italic" "font-size" "1.2")))
-        (check= (forms-of body 'tformat) '()))
+        (check= (forms-of body 'tformat) '())
+        ;; (an argument which is not text is not cut)
+        (check= (map cadr (forms-of body 'font-magnify)) '("0.8")))
+      ;; a click on a header after the lists were dropped (another window
+      ;; showed the buffer): the entry of the preview
+      (doc-navigate-preview-document 'equation)
+      (doc-navigate-forget)
+      (doc-navigate-go-from (url->string (current-buffer))
+                            (url->string (current-window)) 'equation 1)
+      (check= (list-head (rel (cursor-path)) 1) '(2))
       (check-true (string-starts? (doc-entry-text (car (entries 'environment)))
                                   "Conjecture")))))
 
