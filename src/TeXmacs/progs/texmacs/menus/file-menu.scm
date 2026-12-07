@@ -213,9 +213,24 @@
       ("New window" (new-document*))))
   ("Clone window" (clone-window)))
 
+(menu-bind disk-change-menu
+  ;; the file of the document changed on disk (#818, tm-files.scm)
+  (with ch (current-buffer-disk-change)
+    (if (== ch 'changed)
+        ("Reload" (disk-change-reload))
+        ("Keep mine" (disk-change-keep))
+        (if (and (== (url-format (current-buffer)) "texmacs")
+                 (not (buffer-encrypted? (current-buffer))))
+            ("Compare" (disk-change-compare))))
+    (if (== ch 'removed)
+        ("Keep mine" (disk-change-keep))
+        ("Save" (disk-change-save)))))
+
 (menu-bind load-menu
   ("Load" (open-document))
   ("Revert" (revert-buffer))
+  (if (current-buffer-disk-change)
+      (-> "Changed on disk" (link disk-change-menu)))
   ;; the browser build: the files kept in the page (web-files is defined
   ;; by the Vue plugin there)
   (if (defined? 'web-files)
@@ -336,6 +351,8 @@
   ("New" (new-document))
   ("Load" (open-document))
   ("Revert" (revert-buffer))
+  (if (current-buffer-disk-change)
+      (-> "Changed on disk" (link disk-change-menu)))
   (-> "Recent"
       (link recent-file-menu)
       (if (nnull? (recent-file-list 1)) ---)

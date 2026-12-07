@@ -310,6 +310,13 @@
     the cursor is in bold. Sections, figures and labels have their
     numbers; equations and theorems are shown by their kind, their label
     and their first words (the desktop application with Qt shows them typeset).
+
+    <item>Raster images (PNG, JPEG, GIF, TIFF, PNM) are made into PDF by
+    the browser version itself: the images linked by a document are
+    exported with LaTeX.
+
+    <item>A character which the target encoding does not have (a Euro
+    sign into Latin-1) is replaced, not written as a star.
   </itemize>
 
   <paragraph|5 December 2026>

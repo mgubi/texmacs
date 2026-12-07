@@ -42,6 +42,27 @@ have the details, and the problems go to the
   a list of text shows the 400 items around the cursor. The panel is made
   of the Scheme widgets of the side tools, the same in Qt, Cocoa, Vue and
   the browser, but for the typeset previews (Qt only).
+- **Raster images as PDF without another program** (also in the browser):
+  a PNG, JPEG, GIF, TIFF or PNM image becomes a PDF of one page of its
+  size by MuPDF itself, in builds with MuPDF, after Ghostscript and Qt
+  and before the external converters. The images linked by a document
+  are so exported with LaTeX in the browser version, which has no
+  `ps2pdf`: none was written before.
+
+- **Conversion to an encoding which lacks a character** (browser): the
+  `iconv` of the browser version (musl) wrote `*` for a character which
+  the target encoding does not have (a Euro sign into Latin-1 gave
+  `a*b`); it is now replaced as with glibc (U+FFFD, or `?` when the
+  encoding has none).
+
+- **Chez Scheme in the browser build** (experiment, build only): the
+  browser build compiles with Chez Scheme and its WebAssembly backend
+  (`SCHEME=chez` of `misc/wasm/Makefile`); it runs under node, with the
+  same PDF pages as S7, and is not yet packaged as a page
+  ([`docs/chez/08-browser.md`](chez/08-browser.md)). The desktop Chez
+  build now starts also when `TEXMACS_BOOT_PATH` is set (it skipped the
+  last file of its start-up).
+
 - **Malformed tables no longer crash TeXmacs**
   ([#817](https://github.com/mgubi/texmacs/issues/817)): a table whose
   children are not all rows with cells (`<table|X>`, a row followed by
@@ -96,6 +117,36 @@ have the details, and the problems go to the
   command stopped by TeXmacs (the request links, which the Windows
   packages do not use: they make their requests with libcurl or Qt) is
   now ended with all it started, instead of running on.
+- **Files changed on disk: told without a keystroke, and what to do about
+  it** ([#818](https://github.com/mgubi/texmacs/issues/818), desktop):
+  the footer said that the file of the document had been changed by
+  another program only at its next update. The files of all the open
+  documents are now watched by the system (kqueue on macOS, inotify on
+  Linux, `ReadDirectoryChangesW` on Windows: the folder of each file as
+  well, so that a file replaced by a rename, as editors and git save, or
+  removed, is seen), which wakes TeXmacs (Qt, Cocoa and Vue) without any
+  timer; where the system cannot (the browser, or a folder it cannot
+  watch), the files are looked at every 1.5 s (the current document) or
+  3 s (the others). A change is told as soon as the file has stayed the
+  same for two looks (a program writing it in several steps, a `git
+  checkout`, has finished), also for a document which is not shown.
+  **File › Changed on
+  disk** then offers **Reload** (the cursor stays where it was; the
+  changes of the document, if any, are first saved in the folder
+  `system/recovered` of the TeXmacs home, and the message says where),
+  **Keep mine** (the notice goes until the file changes again; Save
+  still asks before overwriting it) and **Compare** (the differences
+  with the file as it is now, which counts as the newer version, marked
+  in the document and reviewed, as Version › Compare does). A
+  file removed or renamed on disk is said too, and File › Changed on disk
+  › Save writes it again. In a document shared by several windows, the
+  changes of the other windows count as changes here: they are saved in
+  the recovered folder before a Reload, and never reloaded away. With **Preferences › Other › Reload documents
+  changed on disk** (off by default), a document without changes is
+  reloaded at once, where it is (it is not brought forward). Nothing is
+  asked in a dialog, and nothing runs in a TeXmacs without a window
+  (`-headless`) nor while the test suites run.
+
 - **Drops of HTML and of long texts on a picture**
   ([#927](https://github.com/mgubi/texmacs/issues/927),
   [#926](https://github.com/mgubi/texmacs/issues/926)): a selection

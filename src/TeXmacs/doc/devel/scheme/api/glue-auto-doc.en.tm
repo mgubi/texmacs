@@ -5659,6 +5659,46 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(file-watch <scm-arg|url>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|file_watch> which returns
+    <scm|bool>.
+  </explain>
+
+  <\explain>
+    <scm|(file-unwatch <scm-arg|url>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|file_unwatch> which returns
+    <scm|void>.
+  </explain>
+
+  <\explain>
+    <scm|(file-watch-drain)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|file_watch_drain> which returns
+    <scm|array_string>.
+  </explain>
+
+  <\explain>
+    <scm|(file-watch-backend)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|file_watch_backend_name> which returns
+    <scm|string>.
+  </explain>
+
+  <\explain>
+    <scm|(file-watch-available?)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|file_watch_available> which returns
+    <scm|bool>.
+  </explain>
+
+  <\explain>
     <scm|(url-declare-out-of-date <scm-arg|url>)>
 <explain-synopsis|no synopsis>
   <|explain>

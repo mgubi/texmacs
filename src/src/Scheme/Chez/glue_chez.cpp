@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1413 routines.
+* 1420 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -438,6 +438,8 @@ extern tmscm tmg_logical_font_patch (tmscm, tmscm);
 extern tmscm tmg_logical_font_substitute (tmscm);
 extern tmscm tmg_font_family_main (tmscm);
 extern tmscm tmg_image_2psdoc (tmscm);
+extern tmscm tmg_supports_native_image_2pdfP ();
+extern tmscm tmg_native_image_2pdf (tmscm, tmscm);
 extern tmscm tmg_anim_control_times (tmscm);
 extern tmscm tmg_tree_2stree (tmscm);
 extern tmscm tmg_stree_2tree (tmscm);
@@ -878,6 +880,11 @@ extern tmscm tmg_url_linkP (tmscm);
 extern tmscm tmg_url_newerP (tmscm, tmscm);
 extern tmscm tmg_url_size (tmscm);
 extern tmscm tmg_url_last_modified (tmscm);
+extern tmscm tmg_file_watch (tmscm);
+extern tmscm tmg_file_unwatch (tmscm);
+extern tmscm tmg_file_watch_drain ();
+extern tmscm tmg_file_watch_backend ();
+extern tmscm tmg_file_watch_availableP ();
 extern tmscm tmg_url_declare_out_of_date (tmscm);
 extern tmscm tmg_url_temp ();
 extern tmscm tmg_url_temp_dir ();
@@ -1957,6 +1964,8 @@ TMG_GUARDED_2 ("logical-font-patch", tmg_logical_font_patch)
 TMG_GUARDED_1 ("logical-font-substitute", tmg_logical_font_substitute)
 TMG_GUARDED_1 ("font-family-main", tmg_font_family_main)
 TMG_GUARDED_1 ("image->psdoc", tmg_image_2psdoc)
+TMG_GUARDED_0 ("supports-native-image->pdf?", tmg_supports_native_image_2pdfP)
+TMG_GUARDED_2 ("native-image->pdf", tmg_native_image_2pdf)
 TMG_GUARDED_1 ("anim-control-times", tmg_anim_control_times)
 TMG_GUARDED_1 ("tree->stree", tmg_tree_2stree)
 TMG_GUARDED_1 ("stree->tree", tmg_stree_2tree)
@@ -2397,6 +2406,11 @@ TMG_GUARDED_1 ("url-link?", tmg_url_linkP)
 TMG_GUARDED_2 ("url-newer?", tmg_url_newerP)
 TMG_GUARDED_1 ("url-size", tmg_url_size)
 TMG_GUARDED_1 ("url-last-modified", tmg_url_last_modified)
+TMG_GUARDED_1 ("file-watch", tmg_file_watch)
+TMG_GUARDED_1 ("file-unwatch", tmg_file_unwatch)
+TMG_GUARDED_0 ("file-watch-drain", tmg_file_watch_drain)
+TMG_GUARDED_0 ("file-watch-backend", tmg_file_watch_backend)
+TMG_GUARDED_0 ("file-watch-available?", tmg_file_watch_availableP)
 TMG_GUARDED_1 ("url-declare-out-of-date", tmg_url_declare_out_of_date)
 TMG_GUARDED_0 ("url-temp", tmg_url_temp)
 TMG_GUARDED_0 ("url-temp-dir", tmg_url_temp_dir)
@@ -3489,6 +3503,8 @@ static const tmg_entry tmg_entries[]= {
   { "logical-font-substitute", 1, (void*) tmgc_tmg_logical_font_substitute },
   { "font-family-main", 1, (void*) tmgc_tmg_font_family_main },
   { "image->psdoc", 1, (void*) tmgc_tmg_image_2psdoc },
+  { "supports-native-image->pdf?", 0, (void*) tmgc_tmg_supports_native_image_2pdfP },
+  { "native-image->pdf", 2, (void*) tmgc_tmg_native_image_2pdf },
   { "anim-control-times", 1, (void*) tmgc_tmg_anim_control_times },
   { "tree->stree", 1, (void*) tmgc_tmg_tree_2stree },
   { "stree->tree", 1, (void*) tmgc_tmg_stree_2tree },
@@ -3929,6 +3945,11 @@ static const tmg_entry tmg_entries[]= {
   { "url-newer?", 2, (void*) tmgc_tmg_url_newerP },
   { "url-size", 1, (void*) tmgc_tmg_url_size },
   { "url-last-modified", 1, (void*) tmgc_tmg_url_last_modified },
+  { "file-watch", 1, (void*) tmgc_tmg_file_watch },
+  { "file-unwatch", 1, (void*) tmgc_tmg_file_unwatch },
+  { "file-watch-drain", 0, (void*) tmgc_tmg_file_watch_drain },
+  { "file-watch-backend", 0, (void*) tmgc_tmg_file_watch_backend },
+  { "file-watch-available?", 0, (void*) tmgc_tmg_file_watch_availableP },
   { "url-declare-out-of-date", 1, (void*) tmgc_tmg_url_declare_out_of_date },
   { "url-temp", 0, (void*) tmgc_tmg_url_temp },
   { "url-temp-dir", 0, (void*) tmgc_tmg_url_temp_dir },

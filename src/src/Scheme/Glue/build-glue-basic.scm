@@ -300,6 +300,8 @@
 
   ;; routines for images and animations
   (image->psdoc image_to_psdoc (string url))
+  (supports-native-image->pdf? supports_native_image_to_pdf (bool))
+  (native-image->pdf native_image_to_pdf (bool url url))
   (anim-control-times get_control_times (array_double content))
 
   ;; routines for trees
@@ -783,6 +785,11 @@
   (url-newer? is_newer (bool url url))
   (url-size file_size (int url))
   (url-last-modified last_modified (int url))
+  (file-watch file_watch (bool url))
+  (file-unwatch file_unwatch (void url))
+  (file-watch-drain file_watch_drain (array_string))
+  (file-watch-backend file_watch_backend_name (string))
+  (file-watch-available? file_watch_available (bool))
   (url-declare-out-of-date declare_out_of_date (void url))
   (url-temp url_temp (url))
   (url-temp-dir url_temp_dir (url))

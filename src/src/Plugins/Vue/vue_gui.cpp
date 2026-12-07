@@ -8,6 +8,7 @@
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 ******************************************************************************/
 
+#include "file_watch.hpp"
 #include "vue_gui.hpp"
 #include "vue_widget.hpp"
 #include "vue_gpu.hpp"
@@ -3753,11 +3754,21 @@ bool char_clip= true;
 
 void initialize_keyboard ();
 extern Uint32 vue_dialog_event; // the results of the file dialogs (below)
+static Uint32 vue_file_watch_event= 0; // a file changed on disk
+
+static void
+vue_file_watch_wakeup () {
+  // (any thread: no TeXmacs object here)
+  SDL_Event ev;
+  SDL_zero (ev);
+  ev.type= vue_file_watch_event;
+  SDL_PushEvent (&ev);
+}
 
 #if defined(__EMSCRIPTEN__)
 // The functions of Scheme for the page (web-files, web-javascript...), on
-// the interface of the Scheme interpreters (tmscm), for S7, femtolisp and
-// guile_cpp
+// the interface of the Scheme interpreters (tmscm), for S7, femtolisp,
+// guile_cpp and Chez
 #include "Scheme/object.hpp"
 
 // (web-files): the panel of the files of the page (misc/wasm/files.js)
@@ -3879,7 +3890,14 @@ static bool wheel_watch (void* userdata, SDL_Event* event);
 
 void gui_open (int& argc, char** argv) {
   // start the gui
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) && defined(USE_CHEZ)
+  // Chez: defined once the heap is built (chez_tm.hpp), after gui_open
+  chez_install_procedure ("web-files", (void*) web_files_tm, 0);
+  chez_install_procedure ("web-open-pdf", (void*) web_open_pdf_tm, 2);
+  chez_install_procedure ("web-open-external", (void*) web_open_external_tm, 3);
+  chez_install_procedure ("web-javascript", (void*) web_javascript_tm, 1);
+  chez_install_procedure ("web-paste-dialog", (void*) web_paste_dialog_tm, 2);
+#elif defined(__EMSCRIPTEN__)
   tmscm_install_procedure ("web-files", web_files_tm, 0, 0, 0);
   tmscm_install_procedure ("web-open-pdf", web_open_pdf_tm, 2, 0, 0);
   tmscm_install_procedure ("web-open-external", web_open_external_tm, 3, 0, 0);
@@ -3906,6 +3924,9 @@ void gui_open (int& argc, char** argv) {
 #endif
 #ifdef USE_GUILE_CPP
     info << ",\"scheme\":\"guile_cpp\"";
+#endif
+#ifdef USE_CHEZ
+    info << ",\"scheme\":\"Chez\"";
 #endif
 #ifdef USE_THORVG
     // the GPU renderer (vue_gpu.cpp): whether the page draws with it is
@@ -3951,6 +3972,11 @@ void gui_open (int& argc, char** argv) {
 
   SDL_SetHint (SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
   vue_dialog_event= SDL_RegisterEvents (1); // results of the file dialogs
+  // the files changed on disk (file_watch.hpp): the thread of the watch of
+  // the system pushes an event (SDL_PushEvent may be called from any
+  // thread), which the main loop dispatches
+  vue_file_watch_event= SDL_RegisterEvents (1);
+  if (vue_file_watch_event != 0) set_file_watch_wakeup (vue_file_watch_wakeup);
   
   // The layout works in device pixels (SDL_GetWindowSizeInPixels) while
   // the pointer comes in points: the factor between them is the pixel
@@ -3984,6 +4010,7 @@ void gui_close () {
   // cleanly close the gui; the widgets let go from now on queue no command
   // in cmd_list (their drop commands, #776), which is not run again
   vue_commands_open= false;
+  set_file_watch_wakeup (NULL); // (no event pushed once SDL quits)
   retire_windows (true);
   if (!is_headless ()) SDL_Quit();
 }
@@ -7066,6 +7093,10 @@ process_event (SDL_Event *event) {
   if (touch_filter (event)) return;
   if (DEBUG_VUE_EVENTS && event->type != SDL_EVENT_MOUSE_MOTION)
     sdl_log_event (event);
+  if (vue_file_watch_event != 0 && event->type == vue_file_watch_event) {
+    if (vue_commands_open) file_watch_dispatch ();
+    return;
+  }
   if (vue_dialog_event != 0 && event->type == vue_dialog_event) {
     // the result of a file dialog, pushed by its callback (which may run
     // on another thread): the command runs here, on the main thread

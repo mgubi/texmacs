@@ -31,6 +31,7 @@ typedef unsigned int uint;
 #include "convert.hpp"
 #include "stack_guard.hpp"
 #include "file.hpp"
+#include "file_watch.hpp"
 #ifdef USE_GS
 #include "Ghostscript/gs_utilities.hpp"
 #endif

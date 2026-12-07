@@ -111,6 +111,9 @@
   (set! check-count 0)
   (set! check-failure-count 0)
   (preferences-note-start)
+  ;; (the watch of the files on disk does not act on the buffers of the
+  ;; tests behind their back, tm-files.scm)
+  (disk-watch-pause)
   (display* "Test suite of " name "\n")
   (force-output))
 

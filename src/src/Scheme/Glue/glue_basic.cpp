@@ -3185,6 +3185,30 @@ tmg_image_2psdoc (tmscm arg1) {
 }
 
 tmscm
+tmg_supports_native_image_2pdfP () {
+  // TMSCM_DEFER_INTS;
+  bool out= supports_native_image_to_pdf ();
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
+tmg_native_image_2pdf (tmscm arg1, tmscm arg2) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "native-image->pdf");
+  TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "native-image->pdf");
+
+  url in1= tmscm_to_url (arg1);
+  url in2= tmscm_to_url (arg2);
+
+  // TMSCM_DEFER_INTS;
+  bool out= native_image_to_pdf (in1, in2);
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
 tmg_anim_control_times (tmscm arg1) {
   TMSCM_ASSERT_CONTENT (arg1, TMSCM_ARG1, "anim-control-times");
 
@@ -9421,6 +9445,59 @@ tmg_url_last_modified (tmscm arg1) {
 }
 
 tmscm
+tmg_file_watch (tmscm arg1) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "file-watch");
+
+  url in1= tmscm_to_url (arg1);
+
+  // TMSCM_DEFER_INTS;
+  bool out= file_watch (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
+tmg_file_unwatch (tmscm arg1) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "file-unwatch");
+
+  url in1= tmscm_to_url (arg1);
+
+  // TMSCM_DEFER_INTS;
+  file_unwatch (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return TMSCM_UNSPECIFIED;
+}
+
+tmscm
+tmg_file_watch_drain () {
+  // TMSCM_DEFER_INTS;
+  array_string out= file_watch_drain ();
+  // TMSCM_ALLOW_INTS;
+
+  return array_string_to_tmscm (out);
+}
+
+tmscm
+tmg_file_watch_backend () {
+  // TMSCM_DEFER_INTS;
+  string out= file_watch_backend_name ();
+  // TMSCM_ALLOW_INTS;
+
+  return string_to_tmscm (out);
+}
+
+tmscm
+tmg_file_watch_availableP () {
+  // TMSCM_DEFER_INTS;
+  bool out= file_watch_available ();
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
 tmg_url_declare_out_of_date (tmscm arg1) {
   TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "url-declare-out-of-date");
 
@@ -13541,6 +13618,8 @@ initialize_glue_basic () {
   tmscm_install_procedure ("logical-font-substitute",  tmg_logical_font_substitute, 1, 0, 0);
   tmscm_install_procedure ("font-family-main",  tmg_font_family_main, 1, 0, 0);
   tmscm_install_procedure ("image->psdoc",  tmg_image_2psdoc, 1, 0, 0);
+  tmscm_install_procedure ("supports-native-image->pdf?",  tmg_supports_native_image_2pdfP, 0, 0, 0);
+  tmscm_install_procedure ("native-image->pdf",  tmg_native_image_2pdf, 2, 0, 0);
   tmscm_install_procedure ("anim-control-times",  tmg_anim_control_times, 1, 0, 0);
   tmscm_install_procedure ("tree->stree",  tmg_tree_2stree, 1, 0, 0);
   tmscm_install_procedure ("stree->tree",  tmg_stree_2tree, 1, 0, 0);
@@ -13983,6 +14062,11 @@ initialize_glue_basic () {
   tmscm_install_procedure ("url-newer?",  tmg_url_newerP, 2, 0, 0);
   tmscm_install_procedure ("url-size",  tmg_url_size, 1, 0, 0);
   tmscm_install_procedure ("url-last-modified",  tmg_url_last_modified, 1, 0, 0);
+  tmscm_install_procedure ("file-watch",  tmg_file_watch, 1, 0, 0);
+  tmscm_install_procedure ("file-unwatch",  tmg_file_unwatch, 1, 0, 0);
+  tmscm_install_procedure ("file-watch-drain",  tmg_file_watch_drain, 0, 0, 0);
+  tmscm_install_procedure ("file-watch-backend",  tmg_file_watch_backend, 0, 0, 0);
+  tmscm_install_procedure ("file-watch-available?",  tmg_file_watch_availableP, 0, 0, 0);
   tmscm_install_procedure ("url-declare-out-of-date",  tmg_url_declare_out_of_date, 1, 0, 0);
   tmscm_install_procedure ("url-temp",  tmg_url_temp, 0, 0, 0);
   tmscm_install_procedure ("url-temp-dir",  tmg_url_temp_dir, 0, 0, 0);

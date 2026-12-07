@@ -264,6 +264,7 @@ Plugins/TreeSitter/ts_highlight.cpp
 Plugins/TreeSitter/ts_tables.cpp
 Plugins/TreeSitter/ts_xz.c
 Plugins/Unix/unix_entrypoint.cpp
+Plugins/Unix/unix_file_watch.cpp
 Plugins/Unix/unix_server_log.cpp
 Plugins/Unix/unix_stacktrace.cpp
 Plugins/Unix/unix_sys_utils.cpp
@@ -287,6 +288,7 @@ System/Boot/preferences.cpp
 System/Classes/tm_timer.cpp
 System/Classes/url.cpp
 System/Files/file.cpp
+System/Files/file_watch.cpp
 System/Files/image_files.cpp
 System/Files/make_file.cpp
 System/Files/tm_ostream.cpp

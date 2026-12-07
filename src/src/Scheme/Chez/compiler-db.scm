@@ -50,18 +50,33 @@
   ;; A digest of all the content of a string or a bytevector: two 32-bit
   ;; FNV-1a lanes. Not string-hash nor equal-hash, which in Chez look at a few
   ;; dozen positions only, so that most edits of a long file keep the hash.
+  ;; Each lane is kept as two 16-bit halves, so that every intermediate value
+  ;; is a fixnum also where fixnums have 30 bits (32-bit machines: the
+  ;; browser build, machine type wasm32); the multiplication by the FNV prime
+  ;; 16777619 = #x0100 * 2^16 + #x0193 is done modulo 2^32 on the halves. The
+  ;; values are those of the plain 32-bit FNV-1a.
   (define (content-hash x)
     (let ((n (if (string? x) (string-length x) (bytevector-length x)))
           (ref (if (string? x)
                    (lambda (i) (char->integer (string-ref x i)))
                    (lambda (i) (bytevector-u8-ref x i)))))
-      (let loop ((i 0) (h1 2166136261) (h2 3735928559))
+      (define-syntax fnv-step   ; (hi, lo) <- ((hi, lo) xor c) * prime mod 2^32
+        (syntax-rules ()
+          ((_ hi lo c k)
+           (let* ((h (fxlogxor hi (fxsrl c 16)))
+                  (l (fxlogxor lo (fxand c #xFFFF)))
+                  (p (fx* l #x0193)))
+             (k (fxand (fx+ (fxsrl p 16) (fx* h #x0193) (fx* l #x0100)) #xFFFF)
+                (fxand p #xFFFF))))))
+      (let loop ((i 0) (a1 #x811C) (b1 #x9DC5) (a2 #xDEAD) (b2 #xBEEF))
         (if (fx= i n)
-            (+ (* h1 4294967296) h2)
+            (+ (* (+ (* a1 65536) b1) 4294967296) (+ (* a2 65536) b2))
             (let ((c (ref i)))
-              (loop (fx+ i 1)
-                    (fxand (fx* (fxlogxor h1 c) 16777619) #xFFFFFFFF)
-                    (fxand (fx* (fxlogxor h2 c) 16777619) #xFFFFFFFF)))))))
+              (fnv-step a1 b1 c
+                (lambda (na1 nb1)
+                  (fnv-step a2 b2 c
+                    (lambda (na2 nb2)
+                      (loop (fx+ i 1) na1 nb1 na2 nb2))))))))))
 
   ;; The content hash of a file, or #f when it does not exist.
   (define (file-content-hash path)
