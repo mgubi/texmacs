@@ -26,6 +26,9 @@ have the details, and the problems go to the
   the target encoding does not have (a Euro sign into Latin-1 gave
   `a*b`); it is now replaced as with glibc (U+FFFD, or `?` when the
   encoding has none).
+- **Files changed on disk, Windows** ([#818](https://github.com/mgubi/texmacs/issues/818)):
+  the file of a document which was closed stayed watched by the system,
+  which kept telling its changes for nothing; it is no longer watched.
 
 - **Chez Scheme in the browser build** (experiment, build only): the
   browser build compiles with Chez Scheme and its WebAssembly backend
