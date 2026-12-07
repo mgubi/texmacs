@@ -767,6 +767,7 @@ edit_typeset_rep::get_page_overflow () {
   // taller than the screen at the last typesetting, 0 when it fits (#819).
   // A presentation in its expanded form (a slideshow: all the slides one
   // below the other on one long page) is not one screen: 0
+  if (env->page_overflow <= 0) return 0;
   tree t= subtree (et, rp);
   if (is_document (t))
     for (int i=0; i<N(t); i++)
