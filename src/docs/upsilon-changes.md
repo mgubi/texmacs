@@ -30,8 +30,8 @@ have the details, and the problems go to the
   macros of the document (a click on the header of an item goes to it);
   elsewhere, their first words. A click goes to the item and is
   recorded in the history of the cursor (Browse back and forward,
-  `Alt+Left`/`Alt+Right`); the item of the cursor is in bold and follows
-  it. The numbers of sections, figures and tables are those of the last
+  `Alt+Left`/`Alt+Right`); the item of the cursor is in bold (marked
+  in a preview) and follows it. The numbers of sections, figures and tables are those of the last
   typesetting: each has the number of the label which it makes for the
   table of contents or the list of figures (a new primitive,
   `tree-auto-ids`, gives the labels which a tag keeps), when its entry

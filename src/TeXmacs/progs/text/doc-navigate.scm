@@ -129,7 +129,7 @@
         ((in? (car x) (reference-tag-list))
          (if (and (pair? (cdr x)) (string? (cadr x))) (cadr x) ""))
         ((or (in? (car x) '(equation eqnarray align alignat flalign gather
-                            multline))
+                            multline algorithm specified-algorithm))
              (in? (car x) (numbered-tag-list)))
          ;; (the numbers of the items inside, counted again, are not those
          ;; of the document)
@@ -185,18 +185,23 @@
   ;; the markup which is not shown in a title (pictures may be large)
   '(raw-data image graphics label footnote footnote-anchor float))
 
+(define pruned-cut? #f)       ; was the text of the last pruned-stree cut?
+
 (define (pruned-stree t budget)
   ;; the stree of the tree @t without the markup of prune-tags, and with
-  ;; about @budget characters of text: the rest is left out
+  ;; about @budget characters of text: the rest is left out (between two
+  ;; Cork characters), and pruned-cut? says so
   (let ((left budget))
+    (set! pruned-cut? #f)
     (define (conv t)
-      (cond ((<= left 0) "")
+      (cond ((<= left 0) (set! pruned-cut? #t) "")
             ((tree-atomic? t)
              (let* ((s (tree->string t))
                     (n (string-length s))
-                    (k (min n left)))
+                    (i (cork-cut s left)))
                (set! left (- left n))
-               (if (= k n) s (substring s 0 k))))
+               (if (not i) s
+                   (begin (set! pruned-cut? #t) (substring s 0 i)))))
             ((tree-in? t prune-tags) "")
             (else (cons (tree-label t)
                         (map conv (tree-children t))))))
@@ -282,7 +287,7 @@
                  (set! figs (cons* (string->symbol (string-append "big-" name))
                                    (string->symbol (string-append "small-" name))
                                    figs))))
-              ((in? (car x) '(document hide-preamble show-preamble))
+              ((in? (car x) '(document concat hide-preamble show-preamble))
                (for-each scan (cdr x))))))
     (when (tree-is? body 'document)
       (for (i (.. 0 (tree-arity body)))
@@ -1100,12 +1105,13 @@
     (cond ((not (and (tree? t) (tree->path t))) "")
           ((== (doc-entry-tag e) 'row)
            `(equation* (document ,(row-formula t))))
+          ((== (tree-arity t) 0) "")
           ((== (doc-entry-kind e) 'equation)
            `(equation* ,(preview-markup (tree-ref t :last))))
           (else
            (let* ((r (first-paragraphs (preview-markup (tree-ref t :last))))
                   (par (car r)))
-             (if (cdr r) `(concat ,par " ...") par))))))
+             (if (or (cdr r) pruned-cut?) `(concat ,par " ...") par))))))
 
 (define (entry-header e)
   (string-append (kind-name e)
@@ -1151,10 +1157,27 @@
                       '()))
                 (if (tree-atomic? t) '() (tree-children t)))))
 
+(define preview-cache (make-ahash-table))
+  ;; kind -> (lists current style document): the document is made again
+  ;; only for other lists, another item of the cursor or another style
+
 (tm-define (doc-navigate-preview-document kind)
   (:synopsis "The preview document of the list @kind of the current buffer")
   ;; (body style more), or #f while the lists are made
   (and-with lists (panel-lists)
+    (let* ((cur (current-in (list-filter (or (assoc-ref lists kind) '())
+                                         doc-entry-path)
+                            kind))
+           (st (get-style-tree))
+           (old (ahash-ref preview-cache kind)))
+      (if (and old (eq? (car old) lists) (eq? (cadr old) cur)
+               (== (caddr old) st))
+          (cadddr old)
+          (with r (make-preview-document lists kind)
+            (ahash-set! preview-cache kind (list lists cur (tree-copy st) r))
+            r)))))
+
+(define (make-preview-document lists kind)
     (let* ((w (panel-window lists kind preview-max))
            (l (car w))
            (more (cdr w)))
@@ -1165,38 +1188,45 @@
         (list `(with ,@(preview-inits) "par-mode" "left" "par-first" "0fn"
                      ,body)
               `(style ,(tree->stree (get-style-tree)))
-              more)))))
+              more))))
 
 (tm-define (doc-navigate-go-from buffer kind i)
   (:synopsis "Go to the item @i of the list @kind of the buffer @buffer")
   (:secure #t)
   ;; (a click in a preview, whose editor is then the current one)
-  (with u (string->url buffer)
-    (when (buffer-exists? u)
+  ;; (the buffer by its name among the open ones: string->url would read
+  ;; a name with : or * as a list or a pattern)
+  (with u (list-find (buffer-list) (lambda (b) (== (url->string b) buffer)))
+    (when u
       (buffer-focus* u)
       (doc-navigate-go-index kind i))))
 
-(define (preview-url kind)
+(define (preview-url win kind)
+  ;; (one editor per window and list: the panels of two windows show
+  ;; their own buffers)
   (string->url (string-append "tmfs://aux/doc-navigate-"
-                              (symbol->string kind))))
+                              (symbol->string kind) "-"
+                              (string-replace
+                                (string-replace (url->string win) "/" "-")
+                                ":" "-"))))
 
 (tm-define (doc-navigate-previews?)
   (:synopsis "Are the equations and the environments shown typeset?")
   ;; (the Qt interface; the others show the lines of text)
   (qt-gui?))
 
-(define preview-last (make-ahash-table))   ; kind -> (document . flip)
+(define preview-last (make-ahash-table))   ; (win kind) -> (document . flip)
 
-(define (preview-flip kind r)
+(define (preview-flip win kind r)
   ;; 0 or 1, which changes when the preview document @r changes
   ;; NOTE: the menus compare their expansions, in which the arguments of a
   ;; texmacs-input are the source of their procedures, always the same: an
   ;; invisible glue of 0 or 1 pixel makes the expansion change with the
   ;; document, so that the panel is made again
-  (with old (ahash-ref preview-last kind)
+  (with old (ahash-ref preview-last (list (url->string win) kind))
     (if (and old (== (car old) r)) (cdr old)
         (with flip (if (and old (== (cdr old) 0)) 1 0)
-          (ahash-set! preview-last kind (cons r flip))
+          (ahash-set! preview-last (list (url->string win) kind) (cons r flip))
           flip))))
 
 (tm-widget (doc-navigation-preview win kind)
@@ -1205,9 +1235,9 @@
     (assuming (not r)
       (text "Updating..."))
     (assuming r
-      (glue #f #f 0 (preview-flip kind r))
+      (glue #f #f 0 (preview-flip win kind r))
       (resize '("250px" "350px" "9999px") '("300px" "600px" "9999px")
-        (texmacs-input (car r) (cadr r) (preview-url kind)))
+        (texmacs-input (car r) (cadr r) (preview-url win kind)))
       (assuming (> (caddr r) 0)
         (text (eval (more-text (caddr r))))))))
 

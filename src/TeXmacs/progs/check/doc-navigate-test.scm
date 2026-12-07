@@ -607,7 +607,29 @@
                                                     (url->string (current-buffer)))
                                                   " 'environment 0)")))
                   (concat (concat "" "First " (R) "" " see " "e") " ...")))
-        (check= (caddr eq) 0)))))
+        (check= (caddr eq) 0)
+        ;; a click on a header: the item of the buffer named in it
+        (doc-navigate-go-from (url->string (current-buffer)) 'equation 1)
+        (check= (list-head (rel (cursor-path)) 5) '(3 0 0 0 0))
+        (doc-navigate-go-from (url->string (current-buffer)) 'environment 0)
+        (check= (list-head (rel (cursor-path)) 2) '(2 0)))))
+  ;; an empty item, an algorithm inside a lemma (no number), a long
+  ;; paragraph cut between two Cork characters
+  (with-doc `(document
+               (lemma (document (algorithm (document "doit"))))
+               (theorem)
+               (remark (document ,(string-append (make-string 297 #\a)
+                                                 "<alpha>bcdef"))))
+    (lambda ()
+      (doc-navigate-update)
+      (with body (cAr (car (doc-navigate-preview-document 'environment)))
+        (check= (length (forms-of body 'action)) 3)
+        (check= (forms-of body 'algorithm) '())
+        (check-true (pair? (forms-of body 'algorithm*)))
+        (with last (cAr body)
+          (check= last `(concat ,(string-append (make-string 297 #\a)
+                                                  "<alpha>bc")
+                                   " ...")))))))
 
 (define (test-style-change)
   (check-group "a change of the style")
