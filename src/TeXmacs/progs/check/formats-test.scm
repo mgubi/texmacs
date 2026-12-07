@@ -1117,6 +1117,72 @@
       (check-true (contains? back "(math "))
       (check-true (contains? back "(frac \"a\" \"b\")")))))
 
+;; Many macros in the preamble (#779): the formulas are typeset in their
+;; environment, which is not written again for each of them, so that the
+;; time of the export does not grow with the size of the preamble.
+(define (static-macros prefix n)
+  ;; n macros prefix<i>, each a fraction over i
+  (map (lambda (i)
+         `(assign ,(string-append prefix (number->string i))
+                  (macro "x" (frac (arg "x") ,(number->string i)))))
+       (... 0 (- n 1))))
+
+(define (static-formulas n)
+  (map (lambda (i)
+         `(concat "F " (with "mode" "math"
+                         (concat "x" (rsub ,(number->string i))
+                                 "+" ,(number->string i)))))
+       (... 0 (- n 1))))
+
+(define (static-export-time doc)
+  (let ((start (texmacs-time)))
+    (export (tmfile doc) "html-document" (static-on))
+    (- (texmacs-time) start)))
+
+(define (test-html-static-preambles)
+  (check-group "html static formulas: large preambles")
+  ;; the environment of the formulas is kept in parts (segments) after many
+  ;; variables were written: the macros of the preamble, then those which
+  ;; the text defines, and a formula after a with which held such a part
+  ;; is typeset without the value of the with
+  (let* ((math-of (lambda (x) `(with "mode" "math" ,x)))
+         (doc `(document
+                (hide-preamble (document ,@(static-macros "pm" 100)))
+                (concat "Lbl-A " ,(math-of '(pm7 "w")))
+                (with "math-font-series" "bold"
+                  (document
+                   (concat ,@(static-macros "bm" 80))
+                   (concat "Lbl-B " ,(math-of '(bm3 "y")))))
+                (concat "Lbl-C " ,(math-of '(concat (bm3 "y") "+" (pm9 "q"))))
+                (concat (assign "pm7" (macro "x" (sqrt (arg "x"))))
+                        "Lbl-D " ,(math-of '(pm7 "w")))))
+         (s (export (tmfile doc) "html-document" (static-on)))
+         (parts (lambda (what)
+                  ;; the formulas, cut where the text says what
+                  (let* ((i (string-search-forwards what 0 s))
+                         (e (string-search-forwards "</svg>" i s)))
+                    (substring s i e)))))
+    ;; the macros of the preamble and of the text are drawn: the w, the y,
+    ;; the q (the codes of the letters), and the root of the new pm7
+    (check-true (contains? (parts "Lbl-A") "-119\""))
+    (check-true (contains? (parts "Lbl-B") "-121\""))
+    (check-true (contains? (parts "Lbl-C") "-113\""))
+    (check-true (contains? (parts "Lbl-B") "#tm-cmmib"))
+    (check-false (contains? (parts "Lbl-C") "#tm-cmmib"))
+    (check-false (== (parts "Lbl-A") (parts "Lbl-D")))
+    (check-true (contains? (parts "Lbl-D") "-119\"")))
+  ;; the time which the formulas take does not grow with the number of
+  ;; macros of the preamble: 200 formulas took 4 times longer with 4000
+  ;; macros (only that time is compared: that of the preamble itself, once,
+  ;; is left out)
+  (let* ((pre `(hide-preamble (document ,@(static-macros "lm" 4000))))
+         (time-of (lambda (l) (static-export-time `(document ,@l))))
+         (small (- (time-of (static-formulas 200))
+                   (time-of (static-formulas 1))))
+         (large (- (time-of (cons pre (static-formulas 200)))
+                   (time-of (cons pre (static-formulas 1))))))
+    (check-true (< large (+ (* 2 small) 50)))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The numbers of the environments of formulas (see exec_with)
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1656,6 +1722,7 @@
   (test-html-static-writer)
   (test-html-static-punctuation)
   (test-html-static-document)
+  (test-html-static-preambles)
   (test-html-static-numbers)
   (test-html-document)
   (test-html-import)

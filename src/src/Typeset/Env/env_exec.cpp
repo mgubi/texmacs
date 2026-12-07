@@ -787,6 +787,9 @@ edit_env_rep::start_recording_formulas (hashmap<string,tree> base,
   formula_first= first;
   formula_base= base;
   formula_envs= array<hashmap<string,tree> > ();
+  formula_segs= array<hashmap<string,tree> > ();
+  formula_segs << hashmap<string,tree> (UNINIT);
+  formula_seg_of= array<int> ();
   // the variables written from now on: env_table::touch
   env.follow= true;
   env.touched= array<string> ();
@@ -801,22 +804,54 @@ edit_env_rep::stop_recording_formulas () {
   env.touched_set= hashmap<string,bool> (false);
 }
 
+// the number of variables written since the start of the segment above
+// which a new one starts
+#define FORMULA_SEGMENT_WRITES 64
+
 int
 edit_env_rep::record_formula () {
-  // the variables which differ from formula_base, env_absent () for those
-  // which went; the same number as the formula before when they are the
-  // same (equal formulas elsewhere share their images, see tmhtml-png)
+  // The variables which differ from formula_base (env_absent () for those
+  // which went): those of the segment, and those written since it started
+  // whose value is not the one which they have in it. The same number as
+  // the formula before when they are the same (equal formulas elsewhere
+  // share their images, see tmhtml-png).
+  int last= N(formula_segs) - 1;
+  hashmap<string,tree> seg= formula_segs[last];
   hashmap<string,tree> diff (UNINIT);
   for (int i=0; i<N(env.touched); i++) {
     string s= env.touched[i];
     tree v= env.value (s);
     tree* b= formula_base->find (s);
-    if (b == NULL? !strong_equal (v, env_absent ()): !strong_equal (v, *b))
-      diff (s)= v;
+    bool changed= (b == NULL? !strong_equal (v, env_absent ()):
+                              !strong_equal (v, *b));
+    tree* in= seg->find (s);
+    if (changed) { if (in == NULL || *in != v) diff (s)= v; }
+    else if (in != NULL) diff (s)= env_formula_base ();
   }
   int n= N(formula_envs);
-  if (n > 0 && formula_envs[n-1] == diff) return formula_first + n-1;
+  bool same= (n > 0 && formula_envs[n-1] == diff);
+  if (N(env.touched) > FORMULA_SEGMENT_WRITES) {
+    // a new segment, with all the changes now; the formula before is the
+    // same in it when it has the same changes
+    hashmap<string,tree> next= copy (seg);
+    iterator<string> it= iterate (diff);
+    while (it->busy ()) {
+      string s= it->next ();
+      if (strong_equal (diff[s], env_formula_base ())) next->reset (s);
+      else next (s)= diff[s];
+    }
+    formula_segs << next;
+    env.touched= array<string> ();
+    env.touched_set= hashmap<string,bool> (false);
+    diff= hashmap<string,tree> (UNINIT);
+    if (same) {
+      formula_envs[n-1]= diff;
+      formula_seg_of[n-1]= last + 1;
+    }
+  }
+  if (same) return formula_first + n-1;
   formula_envs << diff;
+  formula_seg_of << N(formula_segs) - 1;
   return formula_first + n;
 }
 

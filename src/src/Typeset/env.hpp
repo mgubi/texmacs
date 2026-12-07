@@ -157,6 +157,7 @@ int typeset_inputs_mode ();
 // in the values before writes and in the changes of a bridge (when the
 // inputs are used), a variable which was not there
 tree env_absent ();
+tree env_formula_base ();
 // a hash of a variable and its value, of 64 bits (see env_table::fp)
 unsigned long long env_entry_hash (string var, tree val);
 // the same for an input of a bridge (by env_var_id: see inputs_hash)
@@ -353,12 +354,19 @@ public:
   link_repository              link_env;    // current links
   // The formulas of the HTML export, typeset apart: exec_with records the
   // environment of each, as the variables changed since formula_base; the
-  // number of formula_envs[i] is formula_first + i
+  // number of formula_envs[i] is formula_first + i. These changes are
+  // those of a segment (formula_segs[formula_seg_of[i]], made when the
+  // variables written since the one before are many: those of a preamble),
+  // patched with formula_envs[i], where env_formula_base () is a variable
+  // which has the value of formula_base, so that each formula does not
+  // carry all of them (#779)
   bool                         record_formulas;
   int                          formula_depth;
   int                          formula_first;
   hashmap<string,tree>         formula_base;
   array<hashmap<string,tree> > formula_envs;
+  array<hashmap<string,tree> > formula_segs;
+  array<int>                   formula_seg_of;
   array<array<int> >           size_cache;  // math font size cache
   array<rectangle>             white_zones; // text exclusion zones for curves
 
@@ -926,6 +934,29 @@ public:
     env.h= t; env.follow= true; env.refingerprint (); }
   unsigned long long prep_fp, prep_sfp;
   int prep_sfp_version;
+  // A second table made by write_prepared_env from another one, set aside
+  // with the variables written since and its fingerprints, while the
+  // current one is used: going from one to the other writes back what was
+  // written in it, as for one table (the formulas of the HTML export, which
+  // are typeset one after the other in the environment of the document and
+  // in the one of the buffer: edit_typeset_rep::html_prepare)
+  struct kept_table {
+    hashmap<string,tree> h;
+    bool stale, follow;
+    unsigned long long fp, sfp;
+    int sfp_version;
+    array<string> dirty, touched;
+    hashmap<string,bool> dirty_set, touched_set;
+    hashmap<string,tree> pre, made;
+    unsigned long long pre_fp, pre_sfp;
+    int pre_sfp_version;
+    inline kept_table ():
+      h (UNINIT), stale (true), follow (false), fp (0), sfp (0),
+      sfp_version (-1), dirty_set (false), touched_set (false), pre (UNINIT),
+      made (UNINIT), pre_fp (0), pre_sfp (0), pre_sfp_version (-1) {}
+  };
+  kept_table kept;
+  void swap_kept_table ();
   void local_end (hashmap<string,tree>& prev_back);
 
   /* updating environment variables */

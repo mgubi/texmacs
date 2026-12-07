@@ -14,6 +14,14 @@ have the details, and the problems go to the
 
 ## 7 December 2026
 
+- **HTML export with static formulas: faster for documents with many
+  macros** ([#779](https://github.com/mgubi/texmacs/issues/779)): each
+  formula was typeset after writing again all the macros of the preamble,
+  so that the export took the number of formulas times the size of the
+  preamble (3000 macros and 3000 formulas: 12 to 16 s, now 3.5 s, as
+  without the macros). The environment of the formulas is now made once and
+  kept, and the expansion of the document no longer records the whole
+  preamble with each formula. The pages are the same as before.
 - **Malformed tables no longer crash TeXmacs**
   ([#817](https://github.com/mgubi/texmacs/issues/817)): a table whose
   children are not all rows with cells (`<table|X>`, a row followed by

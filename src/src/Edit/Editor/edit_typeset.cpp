@@ -51,7 +51,8 @@ edit_typeset_rep::edit_typeset_rep ():
   // creation of an editor (get_new_view) and replaces whatever the typesetter
   // holds: the constructor makes bridges for an empty document only.
   ttt (new_typesetter (env, tree (DOCUMENT), reverse (rp))),
-  html_first (0), html_base (UNINIT) {
+  html_first (0), html_base (UNINIT), html_made_version (-1),
+  html_made_seg (-1), html_made (UNINIT) {
     init_update ();
 }
 
@@ -379,7 +380,8 @@ edit_typeset_rep::typeset_bind_project () {
 }
 
 void
-edit_typeset_rep::typeset_prepare () {
+edit_typeset_rep::typeset_prepare_buffer () {
+  // what the environment takes from the buffer, apart from its variables
   if (env->base_file_name != buf->buf->master) {
     // the buffer was renamed: its trust is the one of its new name
     env->base_file_name= buf->buf->master;
@@ -388,6 +390,11 @@ edit_typeset_rep::typeset_prepare () {
   }
   typeset_bind_project ();
   env->read_only= buf->buf->read_only;
+}
+
+void
+edit_typeset_rep::typeset_prepare () {
+  typeset_prepare_buffer ();
   // pre is the complete environment after the style and the initial
   // settings, so patching the default environment with it rewrites thousands
   // of variables; this happens at every typesetting pass and every get-env.
@@ -1011,7 +1018,11 @@ edit_typeset_rep::exec_html (tree t, path p) {
   t= exec (t, H);
   recording_html= false;
   html_envs= env->formula_envs;
+  html_segs= env->formula_segs;
+  html_seg_of= env->formula_seg_of;
   env->formula_envs= array<hashmap<string,tree> > ();
+  env->formula_segs= array<hashmap<string,tree> > ();
+  env->formula_seg_of= array<int> ();
   html_count += N(html_envs);
   html_recorders << this;
   return t;
@@ -1026,7 +1037,97 @@ edit_typeset_rep::forget_html_envs () {
   html_recorders= a;
   html_base= hashmap<string,tree> (UNINIT);
   html_envs= array<hashmap<string,tree> > ();
+  html_segs= array<hashmap<string,tree> > ();
+  html_seg_of= array<int> ();
+  html_made_version= -1;
+  html_made_seg= -1;
+  html_made= hashmap<string,tree> (UNINIT);
+  html_active= array<string> ();
   html_snippets= hashmap<tree,array<html_snippet> > ();
+}
+
+static void
+html_reserved_tags (edit_env env) {
+  // the tags which the export keeps for itself (tmhtml-expand.scm)
+  env->write ("html-display",
+              tree (MACRO, "x", compound ("equation*", tree (ARG, "x"))));
+  env->write ("html-equations-base",
+              tree (MACRO, "x", compound ("equations-base", tree (ARG, "x"))));
+  env->write ("html-equation-lab",
+              tree (MACRO, "x", "n",
+                    compound ("equation-lab", tree (ARG, "x"),
+                              tree (ARG, "n"))));
+}
+
+void
+edit_typeset_rep::html_prepare (int i) {
+  // The environment of formula html_first + i of the export: the prepared
+  // one patched with html_base, with its segment and then with
+  // html_envs[i], and the tags which the export keeps for itself
+  int mode= typeset_caches_mode ();
+  int seg= html_seg_of[i];
+  if (mode == 0) {
+    typeset_prepare ();
+    env->patch_env (html_base);
+    env->patch_env (html_segs[seg]);
+  }
+  else html_prepare_base (mode, seg);
+  hashmap<string,tree> patch= html_envs[i];
+  if (N(patch) != 0) {
+    // (a variable of the segment which has the value of the start again)
+    hashmap<string,tree> h (UNINIT);
+    iterator<string> it= iterate (patch);
+    while (it->busy ()) {
+      string var= it->next ();
+      tree val= patch[var];
+      if (strong_equal (val, env_formula_base ())) {
+        if (html_base->contains (var)) val= html_base[var];
+        else if (prep_env->contains (var)) val= prep_env[var];
+        else val= env_absent ();
+      }
+      h (var)= val;
+    }
+    env->patch_env (h);
+  }
+  html_reserved_tags (env);
+}
+
+void
+edit_typeset_rep::html_prepare_base (int mode, int seg) {
+  // The prepared environment patched with html_base and with the segment:
+  // the variables which the preamble of the document sets, thousands for a
+  // document with many macros, would be written for each formula, and
+  // written back after it. It is made once (html_made), and each formula is
+  // typeset in a table made from it, which edit_env sets aside while the
+  // prepared one is used (edit_env_rep::write_prepared_env): going from
+  // one to the other only writes back what the typesetting of a formula
+  // changed (#779). TEXMACS_TYPESET_CACHES "off" patches it each time
+  // (html_prepare), and "check" also patches it and compares.
+  if (html_made_version != pre_version || html_made_seg != seg) {
+    typeset_prepare ();
+    env->patch_env (html_base);
+    env->patch_env (html_segs[seg]);
+    env->read_env (html_made);
+    html_active= array<string> ();
+    env->active_vars (html_made, html_active);
+    html_made_version= pre_version;
+    html_made_seg= seg;
+  }
+  else typeset_prepare_buffer ();
+  env->write_prepared_env (html_made, html_made);
+  for (int i=0; i<N(html_active); i++) env->update (html_active[i]);
+  if (mode == 2) {
+    hashmap<string,tree> table= env->prepared_table ();
+    hashmap<string,tree> kept (UNINIT), made (UNINIT);
+    env->read_env (kept);
+    env->write_default_env ();
+    env->patch_env (pre);
+    env->patch_env (html_base);
+    env->patch_env (html_segs[seg]);
+    env->read_env (made);
+    if (kept != made) typeset_cache_mismatch ("environment of the formulas");
+    env->put_back_table (table);
+  }
 }
 
 tree
