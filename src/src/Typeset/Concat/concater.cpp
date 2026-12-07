@@ -13,6 +13,7 @@
 #include "concater.hpp"
 #include "analyze.hpp"
 #include "file.hpp"
+#include "stack_guard.hpp"
 
 /******************************************************************************
 * Printing items
@@ -195,6 +196,17 @@ concater_rep::typeset_main (tree t, path ip) {
     //if (ip2 != ip) cout << t << ", " << ip << " -> " << ip2 << "\n";
     if (ip2 != path (DETACHED))
       ip= ip2;
+  }
+
+  // (a tree nested very deep, as 3000 nested brackets made by the import of
+  // LaTeX: an error box, not a stack overflow, #803; the guard of the macros
+  // in typeset_compound comes first for them, with the larger margin, as in
+  // edit_env_rep::exec)
+  long left= stack_remaining ();
+  if (left >= 0 && left < STACK_MARGIN / 2) {
+    if (is_atomic (t) && N(t->label) == 0) return;
+    typeset_text_string (tree ("[nesting too deep]"), decorate (ip), 0, 18);
+    return;
   }
 
   if (env->hl_lan != 0)

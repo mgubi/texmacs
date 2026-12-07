@@ -201,6 +201,12 @@ bridge_compound_rep::my_typeset (int desired_status) {
   // process overflows: past a depth, an error box is shown instead.
   if (is_applicable (f) && stack_nearly_full ())
     f= tree (_ERROR, "macro nesting too deep");
+  // A macro that calls itself several times would take all the memory (each
+  // branch is stopped by the guard above, but there are 2^800 of them): an
+  // error box once the budget of recursive applications is spent (#813).
+  macro_work_scope work (is_applicable (f)? (const void*) inside (f): nullptr);
+  if (work.over)
+    f= tree (_ERROR, "macro expansion too large");
 
   if (is_applicable (f)) {
     int i, n=N(f)-1, m=N(st)-d;

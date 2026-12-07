@@ -16,6 +16,7 @@
 #include "sys_utils.hpp" // get_env
 #include "Boxes/construct.hpp"
 #include "Stack/stacker.hpp"
+#include "stack_guard.hpp"
 #include <stdint.h>
 #include <unordered_map>
 #include <algorithm>
@@ -89,6 +90,13 @@ bridge
 make_bridge (typesetter ttt, tree st, path ip) {
   // cout << "Make bridge " << st << ", " << ip << LF;
   // cout << "Preamble mode= " << ttt->env->preamble << LF;
+  // (a tree nested very deep, as 20000 nested <with> made level by level by
+  // a program: the bridges nest by recursion, and their construction
+  // overflowed the stack, #803; below this depth, the rest of the tree has
+  // a bridge of its own, which typesets it in a line, where the guard of
+  // concater_rep::typeset gives an error box)
+  if (stack_nearly_full ())
+    return bridge_default (ttt, st, ip);
   if (ttt->env->preamble)
     return make_inactive_bridge (ttt, st, ip);
   // A `with' with no argument (or with the wrong number) is indexed by its
