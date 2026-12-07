@@ -301,6 +301,13 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|7 December 2026>
+
+  <\itemize>
+    <item>A character which the target encoding does not have (a Euro
+    sign into Latin-1) is replaced, not written as a star.
+  </itemize>
+
   <paragraph|5 December 2026>
 
   <\itemize>

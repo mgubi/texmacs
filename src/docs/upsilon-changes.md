@@ -14,6 +14,12 @@ have the details, and the problems go to the
 
 ## 7 December 2026
 
+- **Conversion to an encoding which lacks a character** (browser): the
+  `iconv` of the browser version (musl) wrote `*` for a character which
+  the target encoding does not have (a Euro sign into Latin-1 gave
+  `a*b`); it is now replaced as with glibc (U+FFFD, or `?` when the
+  encoding has none).
+
 - **Chez Scheme in the browser build** (experiment, build only): the
   browser build compiles with Chez Scheme and its WebAssembly backend
   (`SCHEME=chez` of `misc/wasm/Makefile`); it runs under node, with the
