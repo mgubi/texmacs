@@ -209,11 +209,12 @@
     (if (== ch 'changed)
         ("Reload" (disk-change-reload))
         ("Keep mine" (disk-change-keep))
-        (if (== (url-format (current-buffer)) "texmacs")
+        (if (and (== (url-format (current-buffer)) "texmacs")
+                 (not (buffer-encrypted? (current-buffer))))
             ("Compare" (disk-change-compare))))
     (if (== ch 'removed)
         ("Keep mine" (disk-change-keep))
-        ("Save" (save-buffer)))))
+        ("Save" (disk-change-save)))))
 
 (menu-bind load-menu
   ("Load" (open-document))

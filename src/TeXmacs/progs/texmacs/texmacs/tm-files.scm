@@ -197,6 +197,12 @@
       (go-to-path p)
       (go-to-path-near p)))
 
+(tm-define (buffer-encrypted? u)
+  ;; a document encrypted with a passphrase (security gpg): Revert would
+  ;; show its cipher text, and a copy of it elsewhere asks for a passphrase
+  (with e (with-buffer u (get-init "encryption"))
+    (and (string? e) (!= e ""))))
+
 (tm-define (disk-change-reload . l)
   (:synopsis "Read the buffer again from its file, which changed on disk")
   ;; the changes of the buffer which are thrown away are first saved in the
@@ -204,10 +210,20 @@
   ;; shared file does; the cursor stays where it was when it can. Returns
   ;; the copy, #t without one, or #f when nothing was reloaded
   (let* ((u (if (null? l) (current-buffer) (car l)))
-         (copy (and (buffer-modified? u) (save-recovered-copy u))))
-    (if (and (buffer-modified? u) (not copy))
-        (set-message "The changes of the document could not be saved: not reloaded"
-                     "Changed on disk")
+         (copy #f)
+         (save-recovered-copy* (lambda (u)
+                                 (set! copy (save-recovered-copy u))
+                                 copy)))
+    (cond
+      ((buffer-encrypted? u)
+       (set-message "An encrypted document is not reloaded: close it and open it again"
+                    "Changed on disk")
+       #f)
+      ((and (buffer-modified? u) (not (save-recovered-copy* u)))
+       (set-message "The changes of the document could not be saved: not reloaded"
+                    "Changed on disk")
+       #f)
+      (else
         (let ((p (and (== u (current-buffer)) (cursor-path))))
           (revert-buffer-revert u)
           (if (buffer-changed-on-disk? u)
@@ -227,7 +243,7 @@
                               (verbatim ,(url->system copy)))
                      "Changed on disk")
                     (set-message "Reloaded from disk" "Changed on disk"))
-                (or copy #t)))))))
+                (or copy #t))))))))
 
 (tm-define (disk-change-keep . l)
   (:synopsis "Keep the version of the buffer: forget this change on disk")
@@ -235,11 +251,21 @@
     (ahash-set! disk-kept (url->string u) (disk-state u))
     (disk-check-forget)))
 
+(tm-define (disk-change-save . l)
+  (:synopsis "Write the buffer to its file, which was removed on disk")
+  ;; (a buffer without changes is not saved otherwise)
+  (with u (if (null? l) (current-buffer) (car l))
+    (buffer-pretend-modified u)
+    (save-buffer u)))
+
 (tm-define (disk-change-compare . l)
   (:synopsis "Compare the buffer with its file, which changed on disk")
   ;; the differences are marked in the buffer and reviewed with the version
   ;; tool, as Version > Compare does (version-compare.scm)
-  (compare-with-file-on-disk (if (null? l) (current-buffer) (car l))))
+  (with u (if (null? l) (current-buffer) (car l))
+    (if (buffer-encrypted? u)
+        (set-message "An encrypted document is not compared" "Changed on disk")
+        (compare-with-file-on-disk u))))
 
 ;; The watch: a look (a few stats) at the file of the current buffer every
 ;; 1.5 s, from a timer of the event loop (none in a run without a window,
@@ -290,10 +316,11 @@
                  (set! disk-watch-prev #f)
                  (notify-change 256)
                  'reloaded)
-               ;; (not readable yet: said once, not tried again until the
-               ;; file changes again)
+               ;; (not readable yet, or encrypted: said once, not tried
+               ;; again until the file changes again)
                (begin
                  (ahash-set! disk-told key (cadr now))
+                 (disk-check-forget)
                  (notify-change 256)
                  'told)))
           (else

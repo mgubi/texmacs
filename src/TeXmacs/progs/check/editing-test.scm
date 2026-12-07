@@ -2280,6 +2280,24 @@
         (rewrite-later f '(document (concat "ab" (strong "cd") "efgh")))
         (edit (disk-change-reload f))
         (check= (cursor) '(0 1 0))
+        ;; a removed file and a buffer without changes: Save writes it
+        (system-remove f)
+        (check= (buffer-disk-change f) 'removed)
+        (check-false (buffer-modified? f))
+        (disk-change-save f)
+        (check-true (url-exists? f))
+        (check-false (buffer-modified? f))
+        (check-false (buffer-disk-change f))
+        ;; an encrypted document is not reloaded (Revert would show its
+        ;; cipher text) nor compared, without asking anything
+        (rewrite-later f '(document "plain"))
+        (init-env "encryption" "gpg-passphrase")
+        (let ((b (body)))
+          (check-false (disk-change-reload f))
+          (disk-change-compare f)
+          (check= (body) b))
+        (init-default "encryption")
+        (buffer-pretend-saved f)
         ;; a new document with a name that is not a file yet: not removed
         (check-false (buffer-removed-on-disk? (tmp-file "none.tm")))))))
 
