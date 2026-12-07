@@ -133,17 +133,31 @@
     no-break-here no-indent no-page-break page-break repeat spline
     style-only style-with unquote vspace wide yes-indent))
 
+(define (counted? tag)
+  ;; is @tag numbered by a counter of the style (next-theorem for theorem,
+  ;; next-figure for big-figure...)?  The starred forms of the other
+  ;; macros (frac*, matrix*, table*...) have another meaning.
+  (let* ((s (symbol->string tag))
+         (base (cond ((string-starts? s "big-") (string-drop s 4))
+                     ((string-starts? s "small-") (string-drop s 6))
+                     (else s))))
+    (style-has? (string-append "next-" base))))
+
 (define (starred-form tag)
-  ;; the unnumbered form of @tag, if it has one (a theorem, a figure, an
-  ;; algorithm, also those of new-theorem and of the style packages)
-  (with r (ahash-ref starred-table tag)
+  ;; the unnumbered form of @tag, if it has one: a numbered environment,
+  ;; figure or algorithm, also those of new-theorem and of the style
+  ;; packages (for the current buffer)
+  (let* ((key (list (url->string (current-buffer)) tag))
+         (r (ahash-ref starred-table key)))
     (if r (and (!= r 'none) r)
         (with v (and (nin? tag unstarrable)
                      (not (starred? tag))
                      (or (ahash-ref document-starred tag)
-                         (style-has? (string-append (symbol->string tag) "*")))
+                         (and (style-has? (string-append (symbol->string tag)
+                                                         "*"))
+                              (counted? tag)))
                      (symbol-append tag '*))
-          (ahash-set! starred-table tag (or v 'none))
+          (ahash-set! starred-table key (or v 'none))
           v))))
 
 (define (title-markup x)
@@ -168,7 +182,7 @@
         ((in? (car x) (reference-tag-list))
          (if (and (pair? (cdr x)) (string? (cadr x))) (cadr x) ""))
         ((or (in? (car x) '(equation eqnarray align alignat flalign gather
-                            multline algorithm specified-algorithm))
+                            multline leqnarray algorithm specified-algorithm))
              (in? (car x) (numbered-tag-list)))
          ;; (the numbers of the items inside, counted again, are not those
          ;; of the document)
