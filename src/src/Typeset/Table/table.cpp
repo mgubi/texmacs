@@ -86,6 +86,21 @@ table_rep::typeset (tree t, path iq) {
 void
 table_rep::typeset_table (tree fm, tree t, path ip) {
   int i;
+  if (is_malformed_table (t)) {
+    // (the callers show a malformed table as an error before, #817; should
+    // one come here, it is the only cell of a table, where it is typeset as
+    // any other tree, a malformed table as an error)
+    nr_rows= nr_cols= 1;
+    T= tm_new_array<cell*> (1);
+    T[0]= tm_new_array<cell> (1);
+    T[0][0]= cell (env);
+    T[0][0]->border_flags += 3;
+    T[0][0]->typeset (tree (TFORMAT), t, ip);
+    mw= tm_new_array<SI> (1);
+    lw= tm_new_array<SI> (1);
+    rw= tm_new_array<SI> (1);
+    return;
+  }
   nr_rows= N(t);
   nr_cols= 0;
   T= tm_new_array<cell*> (nr_rows);
@@ -211,7 +226,9 @@ table_rep::typeset_subtable (tree t, path iq, hashmap<string,tree> cvar) {
       st = st[0];
     }
     array<tree> xfm;
-    if (is_subtable_macro (env, st, xfm)) {
+    // (a macro around a malformed table is typeset as a cell, where the
+    // table is shown as an error, #817)
+    if (is_subtable_macro (env, st, xfm) && !is_malformed_table (st[0])) {
       new_format << xfm;
       iq= descend (siq, 0);
       t = st[0];
@@ -1050,6 +1067,11 @@ lazy_table_rep::produce (lazy_type request, format fm) {
 
 lazy
 make_lazy_table (edit_env env, tree t, path ip) {
+  if (is_malformed_table (t)) {
+    array<box> bs;
+    bs << typeset_as_error (env, t, ip);
+    return make_lazy_paragraph (env, bs, ip);
+  }
   table T (env);
   T->typeset (t, ip);
   T->handle_decorations ();
@@ -1064,6 +1086,7 @@ make_lazy_table (edit_env env, tree t, path ip) {
 
 box
 typeset_as_table (edit_env env, tree t, path ip) {
+  if (is_malformed_table (t)) return typeset_as_error (env, t, ip);
   table T (env);
   T->typeset (t, ip);
   T->handle_decorations ();
@@ -1078,6 +1101,11 @@ typeset_as_table (edit_env env, tree t, path ip) {
 
 array<box>
 typeset_as_var_table (edit_env env, tree t, path ip) {
+  if (is_malformed_table (t)) {
+    array<box> bs;
+    bs << typeset_as_error (env, t, ip);
+    return bs;
+  }
   table T (env);
   T->typeset (t, ip);
   T->handle_decorations ();

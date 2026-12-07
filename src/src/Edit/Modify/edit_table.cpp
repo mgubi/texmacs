@@ -58,6 +58,7 @@ static void
 table_get_extents (tree T, int& nr_rows, int& nr_cols) {
   while (is_func (T, TFORMAT)) T= T[N(T)-1];
   nr_rows= N(T);
+  if (is_atomic (T) || nr_rows == 0) { nr_rows= nr_cols= 0; return; }
   T= T[0];
   while (is_func (T, TFORMAT)) T= T[N(T)-1];
   nr_cols= N(T);
@@ -116,7 +117,10 @@ edit_table_rep::search_format (int& row, int& col, bool create) {
 
 path
 edit_table_rep::search_table () {
-  return search_upwards (TABLE);
+  // a malformed table (#817) is edited as a tree which is not a table
+  path p= search_upwards (TABLE);
+  if (!is_nil (p) && is_malformed_table (subtree (et, p))) return path ();
+  return p;
 }
 
 path
@@ -613,6 +617,7 @@ edit_table_rep::table_go_to (path fp, int row, int col, bool at_start) {
   int nr_rows, nr_cols;
   fp= search_format (fp);
   table_get_extents (fp, nr_rows, nr_cols);
+  if (nr_rows <= 0 || nr_cols <= 0) return;  // (no cell to go to)
   if (row<0) row= 0;
   if (col<0) col= 0;
   if (row>=nr_rows) row= nr_rows-1;
@@ -643,10 +648,11 @@ edit_table_rep::table_go_to_border (path fp, bool right) {
 
 void
 edit_table_rep::back_table (path p, bool forward) {
+  path p0= p;
   while (true) {
     tree st= subtree (et, p);
     if (!is_func (st, TFORMAT)) break;
-    if (!is_func (st [N(st)-1], TABLE)) {
+    if (N(st) == 0 || !is_func (st [N(st)-1], TABLE)) {
       back_general (p, forward);
       return;
     }
@@ -658,6 +664,11 @@ edit_table_rep::back_table (path p, bool forward) {
     p= path_up (p);
   }
   if (!(rp < p)) return;
+  if (is_malformed_table (subtree (et, p))) {
+    // (#817: not a table for the editor)
+    back_general (p0, forward);
+    return;
+  }
 
   if (forward) table_go_to (p, 0, 0, true);
   else {
@@ -675,6 +686,13 @@ edit_table_rep::back_in_table (tree t, path p, bool forward) {
       remove_empty_argument (p, forward);
       return;
     }
+
+  path tp0= search_upwards (TABLE);
+  if (!is_nil (tp0) && is_malformed_table (subtree (et, tp0))) {
+    // (#817: not a table for the editor)
+    back_in_general (t, p, forward);
+    return;
+  }
 
   int i, j, row, col, nr_rows, nr_cols;
   p= search_table (row, col);
@@ -810,6 +828,7 @@ edit_table_rep::table_write_subtable (
 {
   int nr_rows, nr_cols, sub_rows, sub_cols;
   int min_rows, min_cols, max_rows, max_cols;
+  if (is_malformed_table (subt)) return;  // (its rows cannot be read, #817)
   table_get_extents (fp, nr_rows, nr_cols);
   ::table_get_extents (subt, sub_rows, sub_cols);
   table_get_limits (fp, min_rows, min_cols, max_rows, max_cols);
@@ -854,6 +873,7 @@ edit_table_rep::table_write_subtable (
 void
 edit_table_rep::table_hor_insert_subtable (path fp, int col, tree subt) {
   int nr_rows, nr_cols, sub_rows, sub_cols;
+  if (is_malformed_table (subt)) return;  // (#817)
   table_get_extents (fp, nr_rows, nr_cols);
   ::table_get_extents (subt, sub_rows, sub_cols);
   if (sub_rows != nr_rows) return;
@@ -864,6 +884,7 @@ edit_table_rep::table_hor_insert_subtable (path fp, int col, tree subt) {
 void
 edit_table_rep::table_ver_insert_subtable (path fp, int row, tree subt) {
   int nr_rows, nr_cols, sub_rows, sub_cols;
+  if (is_malformed_table (subt)) return;  // (#817)
   table_get_extents (fp, nr_rows, nr_cols);
   ::table_get_extents (subt, sub_rows, sub_cols);
   if (sub_cols != nr_cols) return;
@@ -879,7 +900,10 @@ void
 edit_table_rep::table_force_decoration (path fp, int row, int col) {
   row++; col++;
   tree old= table_get_format (fp, row, col, row, col, CELL_DECORATION);
-  if (old == "") {
+  // (a decoration which is malformed or has no marker is ignored by the
+  // typesetter: it is replaced, so that the cells moved into it are not
+  // lost, and the marker is found, #817)
+  if (old == "" || !is_table_decoration (old)) {
     tree f (TFORMAT, tree (TABLE, tree (ROW, tree (TMARKER))));
     table_set_format (fp, row, col, row, col, CELL_DECORATION, f);
   }
