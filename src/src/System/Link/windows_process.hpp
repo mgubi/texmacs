@@ -1,6 +1,6 @@
 /******************************************************************************
 * MODULE     : windows_process.hpp
-* DESCRIPTION: child processes with pipes on Windows, for cmdline_link
+* DESCRIPTION: child processes with pipes on Windows (links, async commands)
 * COPYRIGHT  : (C) 2026  Massimiliano Gubinelli
 *******************************************************************************
 * This software falls under the GNU general public license version 3 or later.
@@ -12,8 +12,8 @@
 #define WINDOWS_PROCESS_H
 
 // NOTE: no TeXmacs types and no <windows.h> here: the module is used by
-// cmdline_link.cpp (where <windows.h> would clash with the names of
-// TeXmacs) and can be tested on its own. Strings are in UTF-8.
+// cmdline_link.cpp and sys_utils.cpp (where <windows.h> would clash with
+// the names of TeXmacs) and can be tested on its own. Strings are in UTF-8.
 
 #include <string>
 
@@ -64,6 +64,13 @@ public:
   // and frees all: pipes, threads, handles. The object can start again.
   void kill (unsigned code);
   void terminate (int grace);
+  // release, once the process has ended, frees all as terminate does, but
+  // leaves running what it started (as popen and the Unix process groups
+  // do): a child which does not hold the pipes of the process, e.g. a
+  // document opened by start "" file.pdf (through the shell of Windows).
+  // (A child which holds them is waited for anyway, as the output ends
+  // only with it.)
+  void release ();
 };
 
 #endif // WINDOWS_PROCESS_H

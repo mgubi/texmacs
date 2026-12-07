@@ -82,7 +82,7 @@ test_long_output () {
 void
 test_kill () {
 #ifdef OS_MINGW
-  SKIP ("no kill on Windows");
+  SKIP ("the command is for sh (Windows: a kill ends the job, not tested here)");
 #else
   // (the command would leave a mark after 2 s: once killed, it does not)
   url mark= url_temp (".mark");

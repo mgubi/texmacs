@@ -306,8 +306,9 @@
 ;; over once the command is done. async-eval-system gives the output only;
 ;; async-eval-system-full also gives the exit code and the errors, which
 ;; used to be dropped (exit code always 0, errors to /dev/null, #437).
-;; (Unix only: on Windows, the command runs in cmd.exe and its errors are
-;; not read)
+;; On Windows, the command runs in cmd.exe (cmd /c), and its errors are read
+;; too (they went to the console of TeXmacs, #665): the checks there are
+;; written for cmd.exe.
 (define (async-wait ok? msecs)
   (let ((start (texmacs-time)))
     (let loop ()
@@ -324,9 +325,47 @@
          (async-wait (lambda () r) 10000)
          r)))
 
+(define (test-glue-async-windows)
+  (let ((out #f)
+        (lines (lambda (n s)
+                 ;; n lines s, as cmd.exe ends them
+                 (let loop ((n n) (acc '()))
+                   (if (<= n 0) (apply string-append acc)
+                       (loop (- n 1) (cons s (cons "\r\n" acc))))))))
+    (glue-check "async" "the output of async-eval-system (cmd.exe)"
+                (and (not (async-eval-system "echo abc"
+                                             (lambda (s) (set! out s))))
+                     (async-wait (lambda () out) 30000)
+                     (== out "abc\r\n"))
+                (object->string out))
+    (glue-check-equal "async" "a command which succeeds (cmd.exe)"
+                      (lambda () (async-full "echo abc"))
+                      '(0 "abc\r\n" ""))
+    (glue-check-equal "async" "the exit code and the errors (cmd.exe)"
+                      (lambda ()
+                        (async-full "echo out& echo err>&2& exit 3"))
+                      '(3 "out\r\n" "err\r\n"))
+    ;; (the message of cmd.exe is in the language of the system, and the
+    ;; code of cmd /c for a command not found may not be 9009)
+    (with r (async-full "tm-no-such-command-665")
+      (glue-check "async" "a command which is not found (cmd.exe)"
+                  (and r (!= (car r) 0) (== (cadr r) "")
+                       (> (string-length (caddr r)) 0))
+                  (object->string r)))
+    (with a (make-string 100 #\a)
+      (with b (make-string 100 #\b)
+        (glue-check-equal "async" "a long output and long errors (cmd.exe)"
+                          (lambda ()
+                            (async-full
+                              (string-append
+                                "(for /l %i in (1,1,1000) do @echo " a ")& "
+                                "(for /l %i in (1,1,1000) do @echo " b ">&2)")))
+                          (list 0 (lines 1000 a) (lines 1000 b)))))))
+
 (define (test-glue-async)
-  (if (or (os-mingw?) (os-win32?))
-      (display "  Windows, skipped\n")
+  (cond ((os-mingw?) (test-glue-async-windows))
+        ((os-win32?) (display "  Windows without MinGW (popen), skipped\n"))
+        (else
       (let ((out #f))
         (glue-check "async" "the output of async-eval-system"
                     (and (not (async-eval-system "printf abc"
@@ -357,7 +396,7 @@
                                   "printf " (make-string 100 #\a) "; "
                                   "printf " (make-string 100 #\b) " >&2; "
                                   "i=$((i+1)); done")))
-                            (list 0 long (make-string 100000 #\b)))))))
+                            (list 0 long (make-string 100000 #\b))))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The test suite
