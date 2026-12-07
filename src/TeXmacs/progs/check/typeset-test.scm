@@ -1336,7 +1336,7 @@
           (lambda ()
             (check= (tree->stree (buffer-tree)) doc)
             (check-false (typeset-failed-buffer? (current-buffer)))
-            ;; the error is shown (a flattened math table was empty)
+            ;; something is shown (a flattened math table was empty)
             (with r (tree-bounding-rectangle (tree-ref (buffer-tree) 1))
               (check-true (> (- (caddr r) (car r)) 1000)))
             (go-to (append (tree->path (buffer-tree)) '(0 1)))

@@ -298,6 +298,24 @@ is_malformed_table (tree t) {
   return false;
 }
 
+bool
+is_table_decoration (tree t) {
+  // A cell decoration is a table with a marker (tmarker) for the decorated
+  // cell; the typesetter ignores any other one (cell.cpp), and the table
+  // editor replaces it when it puts rows or columns into it (#817)
+  if (is_malformed_table (t)) return false;
+  while (is_func (t, TFORMAT)) t= t[N(t)-1];
+  for (int i=0; i<N(t); i++) {
+    tree r= t[i];
+    for (int j=0; j<N(r); j++) {
+      tree c= r[j];
+      while (is_func (c, TFORMAT) && N(c) > 0) c= c[N(c)-1];
+      if (c == tree (TMARKER)) return true;
+    }
+  }
+  return false;
+}
+
 path
 table_search_format (tree t, path p) {
   // (nil for a malformed table, which is not edited as a table)
