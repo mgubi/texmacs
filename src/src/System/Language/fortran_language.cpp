@@ -14,6 +14,74 @@
 #include "impl_language.hpp"
 #include "services.hpp"
 
+/******************************************************************************
+* The dotted operators and constants (.eq., .and., .true., ...)
+******************************************************************************/
+
+static hashmap<string, string>
+fortran_dotted_words () {
+  static hashmap<string, string> t ("");
+  if (N(t) == 0) {
+    const char* ops[]= {
+      ".eq.", ".ne.", ".lt.", ".le.", ".gt.", ".ge.",
+      ".and.", ".or.", ".not.", ".eqv.", ".neqv.", NULL };
+    for (int i=0; ops[i] != NULL; i++) t (ops[i])= "operator";
+    t (".true.")= "constant";
+    t (".false.")= "constant";
+  }
+  return t;
+}
+
+static int
+fortran_dotted_word (string s, int pos, string& type) {
+  // the end of the dotted operator or constant at pos (case-insensitive,
+  // as Fortran: .EQ., .And.), or pos if there is none
+  if (pos >= N(s) || s[pos] != '.') return pos;
+  int i= pos + 1;
+  while (i < N(s) && is_alpha (s[i])) i++;
+  if (i == pos + 1 || i >= N(s) || s[i] != '.') return pos;
+  string w= locase_all (s (pos, i + 1));
+  hashmap<string, string> t= fortran_dotted_words ();
+  if (!t->contains (w)) return pos;
+  type= t[w];
+  return i + 1;
+}
+
+static int
+fortran_number (string s, int pos) {
+  // the end of the number at pos, or pos if there is none: digits, at most
+  // one '.' (not one which starts a dotted word: 1.eq.2 is 1 .eq. 2, and
+  // 1.e5.and.x is 1.e5 .and. x), digits, an exponent [eEdDqQ][+-]digits
+  // and a kind suffix (1.0_dp, 10_int64)
+  int i= pos, n= N(s);
+  string type;
+  while (i < n && is_digit (s[i])) i++;
+  bool digits= (i > pos);
+  if (i < n && s[i] == '.' && fortran_dotted_word (s, i, type) == i) {
+    int j= i + 1;
+    while (j < n && is_digit (s[j])) j++;
+    if (digits || j > i + 1) {
+      digits= true;
+      i= j;
+    }
+  }
+  if (!digits) return pos;
+  if (i < n && (s[i] == 'e' || s[i] == 'E' || s[i] == 'd' || s[i] == 'D' ||
+                s[i] == 'q' || s[i] == 'Q')) {
+    int j= i + 1;
+    if (j < n && (s[j] == '+' || s[j] == '-')) j++;
+    int k= j;
+    while (k < n && is_digit (s[k])) k++;
+    if (k > j) i= k;
+  }
+  if (i + 1 < n && s[i] == '_' &&
+      (is_alpha (s[i+1]) || is_digit (s[i+1]))) {
+    i++;
+    while (i < n && (is_alpha (s[i]) || is_digit (s[i]) || s[i] == '_')) i++;
+  }
+  return i;
+}
+
 fortran_language_rep::fortran_language_rep (string name):
   abstract_language_rep (name)
 {
@@ -30,8 +98,15 @@ fortran_language_rep::advance (tree t, int& pos) {
 
   if (blanks_parser.parse (s, pos))
     return &tp_space_rep;
-  if (number_parser.parse (s, pos))
+  // 1.eq.2: the tokens 1, .eq. and 2, not 1.e or .2; 1.e5.and.x: the
+  // tokens 1.e5, .and. and x
+  string type;
+  int end= fortran_dotted_word (s, pos, type);
+  if (end == pos) end= fortran_number (s, pos);
+  if (end > pos) {
+    pos= end;
     return &tp_normal_rep;
+  }
   if (identifier_parser.parse (s, pos))
     return &tp_normal_rep;
 
@@ -337,11 +412,6 @@ fortran_color_setup_operator (hashmap<string, string>& t) {
   t ("<less>=")= c;
   t ("<gtr>=")= c;
   t ("=<gtr>")= c;
-  t (".and.")= c;
-  t (".or.")= c;
-  t (".not.")= c;
-  t (".eqv.")= c;
-  t (".neqv.")= c;
   t ("//")= c;
 }
 
@@ -527,11 +597,16 @@ fortran_language_rep::get_color (tree t, int start, int end) {
         if (opos < pos) {
           break;
         }
+        pos= fortran_dotted_word (s, pos, type);
+        if (opos < pos) {
+          break;
+        }
         type= parse_operators (colored, s, pos);
         if (opos < pos) {
           break;
         }
-        if (number_parser.parse (s, pos)) {
+        pos= fortran_number (s, pos);
+        if (opos < pos) {
           type= "constant_number";
           break;
         }

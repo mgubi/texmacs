@@ -9,8 +9,13 @@
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 ******************************************************************************/
 
+/* The paragraphs are justified through BODY (and .tmdoc-body), not by a
+   rule on P, so that they follow the alignment of a CENTER, of a cell or of
+   a DIV with a TEXT-ALIGN around them (#934), as with the CSS header of the
+   HTML export (tmhtml.scm) */
 BODY
 {
+    TEXT-ALIGN: justify;
     PADDING-RIGHT: 1px;
     PADDING-LEFT: 1px;
     BACKGROUND: #e7e7e7;
@@ -222,14 +227,10 @@ CENTER
 {
     MARGIN: 10px 0px
 }
-P
-{
-    TEXT-ALIGN: justify
-}
 /* div:where(.tmhtml-p): the <div> of a paragraph which holds blocks in the
    HTML export (tmhtml.scm); it gets the default margins of P and
    the rules of TBODY P and .compact-block P, with the specificity of P
-   (:where); not the TEXT-ALIGN of P, which would beat a CENTER */
+   (:where) */
 DIV:where(.tmhtml-p)
 {
     MARGIN-TOP: 1em;

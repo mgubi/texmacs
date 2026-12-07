@@ -13,6 +13,7 @@
 #include "iterator.hpp"
 #include "sys_utils.hpp" // get_env
 #include "image_files.hpp"
+#include "file.hpp" // is_regular
 #include "analyze.hpp"
 #include <unordered_map>
 extern hashmap<string,int> default_var_type;
@@ -196,7 +197,19 @@ typeset_pictures_used () {
 
 url
 edit_env_rep::image_file (url base, string label) {
-  url im= cork_to_utf8 (label);
+  string name= cork_to_utf8 (label);
+#ifndef OS_MINGW
+  // A file whose name has a ':' or a '*' (a dropped a:b.png, #905): the
+  // parse below makes it a list of paths or a pattern, which named another
+  // file (a:b.png gave the file a). The file of that name, if it exists,
+  // is the image. (Not a url of the web; on Windows such names do not
+  // exist, and C: is a drive.)
+  if ((occurs (":", name) || occurs ("*", name)) && !occurs ("://", name)) {
+    url lit= relative (base, url_system_literal (name));
+    if (is_rooted (lit, "default") && is_regular (lit)) return lit;
+  }
+#endif
+  url im= name;
   url image= resolve (relative (base, im));
   if (is_none (image) && suffix (im) == "")
     image= resolve (relative (base, ::glue (im, ".eps")));

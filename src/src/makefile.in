@@ -8,10 +8,13 @@
 
 default: all
 
-vpath %.cpp $(shell find . -type d '!' -name Deps '!' -name Objects|tr '\n' ' ')
-vpath %.m $(shell find . -type d '!' -name Deps '!' -name Objects|tr '\n' ' ')
-vpath %.mm $(shell find . -type d '!' -name Deps '!' -name Objects|tr '\n' ' ')
-vpath %.c $(shell find . -type d '!' -name Deps '!' -name Objects|tr '\n' ' ')
+# the sources of the vendored guile_cpp (Scheme/guile_cpp/guile_cpp) are not
+# found through vpath: some have the names of sources of TeXmacs (list.cpp)
+vpath_prune = -path ./Scheme/guile_cpp/guile_cpp -prune -o
+vpath %.cpp $(shell find . $(vpath_prune) -type d '!' -name Deps '!' -name Objects -print|tr '\n' ' ')
+vpath %.m $(shell find . $(vpath_prune) -type d '!' -name Deps '!' -name Objects -print|tr '\n' ' ')
+vpath %.mm $(shell find . $(vpath_prune) -type d '!' -name Deps '!' -name Objects -print|tr '\n' ' ')
+vpath %.c $(shell find . $(vpath_prune) -type d '!' -name Deps '!' -name Objects -print|tr '\n' ' ')
 
 ###############################################################################
 # Configuration variables
@@ -97,6 +100,20 @@ else ifeq ($(SCHEME_DIR),Chez)
 GLUE_BIN = $(CURDIR)/Objects/s7-run
 GLUE_DEPS = Objects/s7-run
 GLUE_CHEZ = Scheme/Chez/glue_chez.cpp
+else ifeq ($(SCHEME_DIR),guile_cpp)
+# the glue generators also run on the S7 interpreter of Scheme/Glue/s7-run.c;
+# guile_cpp itself is vendored in Scheme/guile_cpp/guile_cpp (see its
+# README), compiled below (gcpp_obj), and its headers are only seen by the
+# objects of Scheme/guile_cpp (the rest of TeXmacs includes value.hpp alone)
+GLUE_BIN = $(CURDIR)/Objects/s7-run
+GLUE_DEPS = Objects/s7-run
+GCPP_DIR = Scheme/guile_cpp/guile_cpp
+SCHEME_CXX_FLAGS = -std=c++17 -I$(GCPP_DIR)/include
+gcpp_src := $(notdir $(wildcard $(GCPP_DIR)/src/*.cpp))
+# -O3 as guile_cpp's own build, when TeXmacs is built with its default
+# optimisation (-O2) and no other -O flag (user CXXFLAGS -O0, -O1, -Og...):
+# not with --disable-optimize or another --enable-optimize
+GCPP_OPT = $(if $(filter-out -O2,$(filter -O%,$(CXXFLAGS))),,$(if $(findstring -O2,@CONFIG_CXXOPTIMIZE@),-O3,))
 else
 GLUE_BIN = $(GUILE_BIN)
 GLUE_DEPS =
@@ -337,6 +354,7 @@ data_obj     := $(call makeobj,$(data_src))
 edit_obj     := $(call makeobj,$(edit_src))
 scheme_obj   := $(call makeobj,$(scheme_src))
 scheme_c_obj := $(call makeobj_c,$(scheme_c_src))
+gcpp_obj     := $(patsubst %.cpp,Objects/gcpp_%.o,$(gcpp_src))
 graphics_obj := $(call makeobj,$(graphics_src))
 x11_obj      := $(call makeobj,$(x11_src))
 cocoa_m_obj  := $(call makeobj_m,$(cocoa_m_src))
@@ -404,7 +422,12 @@ $(data_obj): Objects/%.o: %.cpp
 $(edit_obj): Objects/%.o: %.cpp
 	$(call cxx_incl,$(edit_incl) $(CXXGUI))
 $(scheme_obj): Objects/%.o: %.cpp
-	$(call cxx_incl,$(scheme_incl) $(CXXGUILE) $(CXXGUI))
+	$(call cxx_incl,$(scheme_incl) $(SCHEME_CXX_FLAGS) $(CXXGUILE) $(CXXGUI))
+# guile_cpp: its objects are named gcpp_<source>.o, and so are their
+# dependency files
+$(gcpp_obj): Objects/gcpp_%.o: $(GCPP_DIR)/src/%.cpp
+	$(strip $(CXX) $(kernel_incl) $(SCHEME_CXX_FLAGS) $(CPPFLAGS) $(CXXFLAGS) \
+	  $(GCPP_OPT) -MMD -MP -MF Deps/gcpp_$*.d -MT $@ -c $< -o $@)
 $(scheme_c_obj): Objects/%.o: %.c
 	$(call cc_incl,$(scheme_incl) $(SCHEME_C_FLAGS))
 $(graphics_obj): Objects/%.o: %.cpp
@@ -525,7 +548,7 @@ uses_cocoa    := $(cocoa_m_obj) $(cocoa_mm_obj) $(cocoa_gpu_obj) $(cocoa_gpu_mm_
 uses_typeset  := $(typeset_obj)
 uses_style    := $(style_obj)
 uses_edit     := $(edit_obj)
-uses_scheme   := $(scheme_obj) $(scheme_c_obj)
+uses_scheme   := $(scheme_obj) $(scheme_c_obj) $(gcpp_obj)
 uses_texmacs  := $(texmacs_obj)
 uses_pdf      := $(pdf_obj)
 uses_freetype := $(freetype_obj) $(html_math_obj)

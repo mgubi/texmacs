@@ -341,18 +341,38 @@ url_system (string dir, string name) {
 
 url
 url_system_literal (string name) {
-  // The path of a file given by the system (the Finder, the Dock, the
-  // command line, the dialogs of files): it names one file, which may have
-  // any name. Unlike url_system, a '*' is not a wildcard (a*b.tm), a ':'
-  // does not separate a list of paths (a:b.tm is shown as a/b.tm by the
-  // Finder), and '~' and '$x' are not expanded (#905). On Windows, whose
-  // file names have none of these characters, it is url_system.
-#ifdef WINPATHS
-  return url_system (name);
-#else
+  // The path of a file given by the system (the Finder, the Explorer, the
+  // Dock, the command line, the dialogs of files): it names one file, which
+  // may have any name. Unlike url_system, a '*' is not a wildcard (a*b.tm),
+  // a ':' (';' on Windows) does not separate a list of paths (a:b.tm is
+  // shown as a/b.tm by the Finder, a;b.png is a name on Windows), and '~'
+  // and '$x' are not expanded (#905, #1030).
   if (name == "") return url_system (name);
   url u= url_here ();
   int i= 0, n= N(name);
+#ifdef WINPATHS
+  // The separators are '\\' and '/'. The roots are those of url_system,
+  // so that a name gives the same url both ways when it has none of the
+  // special characters: C:\... (or C:) starts with its drive and
+  // \\server\share\... with its server, both rooted in "default", and
+  // //server/share/... (the form of Qt) is rooted in "blank" (which is
+  // "default" once concretized); \x without drive is relative, as in
+  // url_system. Every other component is a plain name.
+  bool unc  = n >= 2 && name[0] == '\\' && name[1] == '\\';
+  bool blank= n >= 2 && name[0] == '/' && name[1] == '/';
+  bool drive= n >= 2 && is_alpha (name[0]) && name[1] == ':' &&
+              (n == 2 || name[2] == '\\' || name[2] == '/');
+  if (drive) { u= as_url (tree (name (0, 1))); i= 2; }
+  while (i < n) {
+    int start= i;
+    while (i < n && name[i] != '\\' && name[i] != '/') i++;
+    if (i > start) u= u * as_url (tree (name (start, i)));
+    i++;
+  }
+  if (blank) return url_root ("blank") * u;
+  if (drive || unc) return url_root ("default") * u;
+  return u;
+#else
   while (i < n) {
     int start= i;
     while (i < n && name[i] != '/') i++;
@@ -907,12 +927,13 @@ reroot (url u, string protocol) {
 
 url
 url_entry (string name) {
-  // The url of an entry of a directory. A name with a star is a plain name
-  // here, not the wildcard which url (string) makes of it: a file a*b.scm
-  // would match the pattern a*.scm, and complete again and again with
-  // itself as pattern, until the stack overflows (#790).
-  if (occurs ("*", name)) return as_url (tree (name));
-  return url (name);
+  // The url of an entry of a directory: a plain name, never parsed as
+  // url (string) does. A star is not a wildcard (a file a*b.scm would match
+  // the pattern a*.scm, and complete again and again with itself as
+  // pattern, until the stack overflows: #790), a colon does not separate a
+  // list of paths (a:b.tm gave the entries a and b.tm: #922), and a name ~
+  // or $x is not expanded.
+  return as_url (tree (name));
 }
 
 static url

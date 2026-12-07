@@ -992,6 +992,178 @@
   (dynamic-traverse (tree-innermost 'slide) mode))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The slides which overflow the screen (#819)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Only the step of a slide which is shown is typeset (screens, switch and
+;; overlays hide the others), and the pager records by how much it is taller
+;; than the screen (get-page-overflow). To know the other steps, each one is
+;; shown and typeset in turn, the way presentation mode goes through them
+;; (dynamic-traverse :next), inside an editing transaction which is then
+;; cancelled (mark-cancel): the document, its undo history, its modified
+;; state and the cursor are those of before. It costs a typesetting of every
+;; step, so it is a command (Dynamic > Check overflows), not a background job.
+
+(define (presentation-screens)
+  ;; the screens of the body (also when a paragraph follows them), or #f
+  (with t (buffer-tree)
+    (and (tree-is? t 'document)
+         (list-find (tree-children t) (lambda (c) (tree-is? c 'screens))))))
+
+(tm-define (presentation-screen-number)
+  ;; the number of the slide which is shown (1, 2...), or #f
+  (and-with scr (presentation-screens)
+    (with i (switch-last-visible scr)
+      (and (>= i 0) (+ i 1)))))
+
+(define (overflow-cm over)
+  ;; (with one decimal, the half up, as the label of the editor)
+  (/ (floor (+ 0.5 (* 10.0 (/ over (length-decode "1cm"))))) 10.0))
+
+(define overflows-complete #t)
+
+(tm-define (presentation-overflows)
+  (:synopsis "The steps of the presentation whose slide overflows the screen")
+  ;; a list of (step slide sub cm): step counts the steps of the whole
+  ;; presentation from 0 (dynamic-operate :first, then step times
+  ;; dynamic-traverse :next), slide is the number of the slide, sub the
+  ;; number of the step in it (from 1), cm by how much it is too tall.
+  ;; (presentation-overflows-complete?) says whether every step was seen.
+  ;; A limit: after an undo below a save, the check (its steps, then their
+  ;; cancellation) makes the undo history forget where the save was, so
+  ;; that a redo back to the saved document leaves it marked as modified
+  ;; (archiver_rep::confirm), as any change after an undo does.
+  (let ((nr (mark-new))
+        (p (cursor-path))
+        (res '()))
+    (set! overflows-complete #f)
+    (mark-start nr)
+    (archive-state)
+    (catch #t
+      (lambda ()
+        (dynamic-operate (buffer-tree) :first)
+        (let loop ((step 0) (prev #f) (sub 0))
+          (update-forced)
+          (let* ((scr (presentation-screen-number))
+                 (sub* (if (and (> step 0) (== scr prev)) (+ sub 1) 1))
+                 (over (get-page-overflow)))
+            (when (> over 0)
+              (set! res (cons (list step scr sub* (overflow-cm over)) res)))
+            ;; (at most 2000 steps: a traversal which would not end)
+            (cond ((not (dynamic-traverse (buffer-tree) :next))
+                   (set! overflows-complete #t))
+                  ((< step 2000)
+                   (loop (+ step 1) scr sub*))))))
+      (lambda args
+        (display* "Check overflows: stopped by " args "\n")))
+    (mark-cancel nr)
+    (update-forced)
+    (catch #t (lambda () (go-to-path p)) (lambda args #f))
+    (reverse res)))
+
+(tm-define (presentation-overflows-complete?)
+  overflows-complete)
+
+;; the overflows found by the last check, by buffer
+(define presentation-overflows-table (make-ahash-table))
+
+(tm-define (presentation-overflow-list)
+  ;; the overflows of the current buffer found by the last check: one entry
+  ;; per slide, its first step which overflows
+  (with l (or (ahash-ref presentation-overflows-table
+                         (url->string (current-buffer))) '())
+    (let loop ((l l) (seen '()) (acc '()))
+      (cond ((null? l) (reverse acc))
+            ((in? (cadr (car l)) seen) (loop (cdr l) seen acc))
+            (else (loop (cdr l) (cons (cadr (car l)) seen)
+                        (cons (car l) acc)))))))
+
+(tm-define (presentation-overflow-name x)
+  ;; "Slide 7" or "Slide 12 (step 3)", and by how much
+  (with (step scr sub cm) x
+    (string-append (if scr
+                       (string-append (translate "Slide") " "
+                                      (number->string scr))
+                       (translate "The slide"))
+                   (if (> sub 1)
+                       (string-append " (" (translate "step") " "
+                                      (number->string sub) ")")
+                       "")
+                   ": +" (number->string cm) " cm")))
+
+(define (presentation-check-refused)
+  ;; why the check is not made in this buffer, or #f
+  (cond ((with t (buffer-tree)
+           (and (tree-is? t 'document)
+                (list-find (tree-children t)
+                           (lambda (c) (tree-is? c 'slideshow)))))
+         "The slides are shown one below the other: show them as screens first")
+        ((and (shared-files-in-use?)
+              (with i (shared-file-info (current-buffer))
+                (and i (or (== (car i) 'participant) (> (caddr i) 0)))))
+         ;; (each step would go to the other windows of the file, and back)
+         "The document is shared with other windows: the check is not made")
+        (else #f)))
+
+(tm-define (presentation-check-overflows)
+  (:synopsis "Look for the slides which overflow the screen, at every step")
+  (with why (presentation-check-refused)
+    (if why
+        (begin
+          (set-message why "Check overflows")
+          #f)
+        (with l (presentation-overflows)
+          (ahash-set! presentation-overflows-table
+                      (url->string (current-buffer)) l)
+          (with r (presentation-overflow-list)
+            (set-message
+             (string-append
+              (if (null? r)
+                  (translate "No slide overflows the screen")
+                  (string-append (translate "Slides which overflow the screen:")
+                                 " " (string-recompose
+                                      (map presentation-overflow-name r)
+                                      ", ")))
+              (if (presentation-overflows-complete?) ""
+                  (string-append
+                   " (" (translate "the check stopped before the end") ")")))
+             "Check overflows")
+            r)))))
+
+(tm-define (presentation-go-to-overflow scr sub)
+  (:synopsis "Show the first step of the slide @scr from @sub which overflows")
+  ;; the document may have changed since the check: it is made again (a
+  ;; typesetting of every step: some 40 ms a step, seconds for a long
+  ;; presentation), and the step is found by its slide and its step in it
+  (with why (presentation-check-refused)
+   (if why (set-message why "Check overflows")
+    (let* ((l (presentation-overflows))
+           (x (list-find l (lambda (x) (and (== (cadr x) scr)
+                                            (>= (caddr x) sub))))))
+      (ahash-set! presentation-overflows-table
+                  (url->string (current-buffer)) l)
+      (if x
+          (presentation-go-to-step (car x))
+          (set-message (if scr
+                           (replace "Slide %1 no longer overflows the screen"
+                                    (number->string scr))
+                           "The slide no longer overflows the screen")
+                       "Check overflows"))))))
+
+(tm-define (presentation-go-to-step step)
+  (:synopsis "Show the step number @step of the presentation (from 0)")
+  (dynamic-operate (buffer-tree) :first)
+  (let loop ((i 0))
+    (when (and (< i step) (dynamic-traverse (buffer-tree) :next))
+      (loop (+ i 1))))
+  ;; the cursor in the slide which is shown
+  (with t (buffer-tree)
+    (when (and (tree-is? t :last 'screens)
+               (not (tree-innermost 'shown)))
+      (with i (switch-last-visible (tree-ref t :last))
+        (when (>= i 0) (tree-go-to (tree-ref t :last i) :start))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Specific behaviour for switches inside list environments
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

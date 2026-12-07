@@ -109,17 +109,27 @@
            (load-buffer-in-new-place name :confirm-large)
            (load-buffer name :confirm-large))))))
 
-(define (recent->url s)
-  ;; a file whose name the parser would change is named as it is (#905): a
-  ;; star (a*b.tm, not a pattern), a colon (a:b.tm, not a list of paths), a
-  ;; folder named ~ or $X (not expanded); the names are stored by url->unix,
-  ;; so an ordinary path reads back the same (and Windows has none of these)
-  (with u (unix->url s)
+(define (recent-system-name s)
+  ;; the name of the system of a name stored by url->unix: on Windows, the
+  ;; drive is its first component (/C/x/a.tm is C:/x/a.tm)
+  (if (and (os-mingw?) (>= (string-length s) 2)
+           (string-starts? s "/") (char-alphabetic? (string-ref s 1))
+           (or (== (string-length s) 2) (== (string-ref s 2) #\/)))
+      (string-append (substring s 1 2) ":" (substring s 2 (string-length s)))
+      s))
+
+(tm-define (recent->url s)
+  ;; a file whose name the parser would change is named as it is (#905,
+  ;; #1030): a star (a*b.tm, not a pattern), a colon (a:b.tm, not a list of
+  ;; paths), a folder named ~ or $X (not expanded, also on Windows); the
+  ;; names are stored by url->unix, so an ordinary path reads back the same
+  (let* ((u (unix->url s))
+         (lit (system-literal->url (recent-system-name s))))
     (if (and (string-starts? s "/")
-             (not (or (os-mingw?) (os-win32?)))
-             (!= u (system-literal->url s))
-             (url-exists? (system-literal->url s)))
-        (system-literal->url s)
+             (not (os-win32?))
+             (!= u lit)
+             (url-exists? lit))
+        lit
         u)))
 
 (tm-define (recent-file-list nr)

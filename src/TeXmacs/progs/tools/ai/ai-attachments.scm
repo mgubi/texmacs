@@ -14,7 +14,9 @@
 ;; A question of a session carries its files as (ai-attachment name file)
 ;; (session.ts: the name in a frame; file the path on this system, Cork as
 ;; every string of a document). They stay with the question: an earlier
-;; question sends them again with the conversation.
+;; question sends them again with the conversation. The path names one
+;; file, it is read with system-literal->url (a:b.png is not the list of
+;; a and b.png, a*b.png not a pattern: #922).
 ;;
 ;; The text files (sources, LaTeX, Markdown, BibTeX, TeXmacs documents as
 ;; LaTeX) are put after the text of the question (ai-serialize); the
@@ -39,7 +41,7 @@
     "sage" "mac" "gp" "mpl" "asy" "mp" "ts"))
 
 (define (ai-file-suffix file)
-  (locase-all (url-suffix (system->url file))))
+  (locase-all (url-suffix (system-literal->url file))))
 
 ;; "image", "pdf", "text" or "texmacs" (a document, sent as LaTeX), #f
 (tm-define (ai-attachment-kind file)
@@ -97,7 +99,7 @@
 ;; text (a NUL byte: a binary file with a suffix of text) or cannot be
 ;; converted; ai.cpp makes it valid UTF-8 (a file in Latin-1)
 (define (ai-file-text file)
-  (with u (system->url file)
+  (with u (system-literal->url file)
     (if (== (ai-attachment-kind file) "texmacs")
         (catch #t
           (lambda ()
@@ -126,7 +128,7 @@
                 (let* ((name (car a)) (file (cadr a))
                        (kind (ai-attachment-kind file)))
                   (with s (and (in? kind '("text" "texmacs"))
-                               (url-exists? (system->url file))
+                               (url-exists? (system-literal->url file))
                                (ai-file-text file))
                     (if (not s) ""
                         (string-append
@@ -165,15 +167,15 @@
                     (car opt-model) ""))
          (bin (list-filter l (lambda (a)
                                (and (ai-binary? a)
-                                    (url-exists? (system->url (cadr a)))))))
-         (total (apply + (map (lambda (a) (url-size (system->url (cadr a))))
+                                    (url-exists? (system-literal->url (cadr a)))))))
+         (total (apply + (map (lambda (a) (url-size (system-literal->url (cadr a))))
                               bin))))
     (or
      (list-or
       (map (lambda (a)
              (let* ((n (car a)) (file (cadr a))
                     (kind (ai-attachment-kind file))
-                    (u (system->url file)))
+                    (u (system-literal->url file)))
                (cond ((not (url-exists? u))
                       (string-append "the attached file " n " is not there any more ("
                                      file ")"))
@@ -309,7 +311,7 @@
                                                 (== (tm-string-trim-both y) "")))))))
          (files (map (lambda (f)
                        (and f
-                            (with u (url-relative (current-buffer) (system->url f))
+                            (with u (url-relative (current-buffer) (system-literal->url f))
                               (and (url-exists? u) (not (url-directory? u))
                                    (url->system u)))))
                      names)))
@@ -319,5 +321,5 @@
 
 (tm-define (mouse-drop-event x y obj)
   (:require (and (ai-cursor-input) (ai-dropped-files (tm->stree obj))))
-  (for-each (lambda (f) (ai-insert-attachment (system->url f)))
+  (for-each (lambda (f) (ai-insert-attachment (system-literal->url f)))
             (ai-dropped-files (tm->stree obj))))

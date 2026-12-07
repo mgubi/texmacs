@@ -26,6 +26,8 @@ htable_t *htable_new(htable_t *h, size_t size)
         h->table = (void**)LLT_ALLOC(size*sizeof(void*));
     }
     if (h->table == NULL) return NULL;
+    h->kind = 0;
+    h->epoch = 0;
     size_t i;
     for(i=0; i < size; i++)
         h->table[i] = HT_NOTFOUND;

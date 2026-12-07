@@ -36,7 +36,10 @@
 
 import gzip, hashlib, json, os, re, subprocess, sys, fnmatch
 
-EXCLUDE = ['bin', 'plugins/*/bin', 'plugins/*/doc', 'misc/images/windows',
+# (boot: what a desktop build leaves there, the compiled modules of Chez,
+# the Scheme library of guile_cpp, which the build with guile_cpp adds as
+# an extra directory)
+EXCLUDE = ['bin', 'boot', 'plugins/*/bin', 'plugins/*/doc', 'misc/images/windows',
            '*.DS_Store', 'CMakeLists.txt']
 
 # the documentation of the plugins which work in the browser, kept although
@@ -44,8 +47,9 @@ EXCLUDE = ['bin', 'plugins/*/bin', 'plugins/*/doc', 'misc/images/windows',
 PLUGIN_DOCS = ['plugins/tikz/doc', 'plugins/javascript/doc', 'plugins/asymptote/doc',
                'plugins/ai/doc', 'plugins/python/doc', 'plugins/r/doc']
 
-# (cache/: the compiled code of femtolisp, read when the Scheme code loads)
-BOOT_GROUPS = ['progs/', 'styles/', 'packages/', 'texts/', 'plugins/', 'cache/',
+# (cache/: the compiled code of femtolisp, read when the Scheme code loads;
+# boot/: the Scheme library of guile_cpp)
+BOOT_GROUPS = ['progs/', 'styles/', 'packages/', 'texts/', 'plugins/', 'cache/', 'boot/',
                'langs/encoding/', 'fonts/tfm/', 'fonts/enc/', 'fonts/virtual/',
                'misc/pixmaps/neoclassical/light/']
 BOOT_FILES = ['fonts/font-database.scm', 'fonts/font-characteristics.scm',

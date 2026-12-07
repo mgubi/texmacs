@@ -266,6 +266,9 @@ public:
   virtual void layout_size (int& w, int& h) = 0; // of the layout, in its pixels
   virtual void process_layout () = 0;
   virtual void process_redraw () = 0;
+  // the system asks for a new frame of the window (SDL_EVENT_WINDOW_EXPOSED),
+  // even if it would draw what the last one drew (see vue_sdl_gpu_window_rep)
+  virtual void exposed () {}
   virtual void draw_picture (void *data, picture pic) = 0;
   virtual void get_viewport_size (void *data, int& w, int& h) = 0;
 };

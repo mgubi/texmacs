@@ -544,7 +544,8 @@ ai_question_files (int i) {
 static string
 ai_file_base64 (string file) {
   string s;
-  if (load_string (url_system (file), s, false)) return "";
+  // the path is taken as it is: c:d.png or c*d.png is one file (#922)
+  if (load_string (url_system_literal (file), s, false)) return "";
   return replace (encode_base64 (s), "\n", "");
 }
 

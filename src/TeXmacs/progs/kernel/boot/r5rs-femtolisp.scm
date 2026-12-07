@@ -72,7 +72,11 @@
 (define-override symbol? %symbol?) ;; in C
 (define (unspecified? x) (eq? x (if #f #f)))
 
-(define (symbol->string s) (%fl-string s))
+;; (string writes any value: a list given for a symbol was written, where
+;; Guile and s7 raise an error, which the HTML export catches)
+(define (symbol->string s)
+  (if (%fl-symbol? s) (%fl-string s)
+      (raise (list 'type-error 'symbol->string 'symbol s))))
 (define (string->symbol s) (symbol s))
 (define (symbol-append . l) (symbol (apply %fl-string l)))
 (define (keyword->symbol k) (symbol (substring (%fl-string k) 1)))

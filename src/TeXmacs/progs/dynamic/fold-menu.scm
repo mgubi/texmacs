@@ -177,6 +177,15 @@
   (if (in-screens?)
       ("Next screen" (screens-switch-to :next)))
   ("Last" (dynamic-operate-on-buffer :last))
+  (if (== (get-init "page-medium") "beamer")
+      ---
+      ("Check overflows" (presentation-check-overflows))
+      (with l (presentation-overflow-list)
+        (if (nnull? l)
+            (-> "Overflowing slides"
+                (for (x l)
+                  ((eval (presentation-overflow-name x))
+                   (presentation-go-to-overflow (cadr x) (caddr x))))))))
   ---
   (-> "Fold"
       ("All" (dynamic-operate-on-buffer :fold))

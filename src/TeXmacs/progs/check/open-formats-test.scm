@@ -335,6 +335,26 @@
       (buffer-close scratch)
       (when old (check-restore-buffer old)))))
 
+(define (test-accented-names)
+  ;; The names of files given by the system are in UTF-8, the names in a
+  ;; document (a drop) in Cork. A file of the Finder was made a url of its
+  ;; Cork name by the Vue port, which named no file: the document opened
+  ;; empty, under a wrong name (#905). The C++ side is not reachable
+  ;; without a window (SDL's events); here is what it relies on.
+  (check-group "names with an accent")
+  (unless (or (os-mingw?) (os-win32?))
+    (let* ((e (string (integer->char #xc3) (integer->char #xa9))) ; UTF-8
+           (path (string-append (url->system (tmp-dir)) "/" e "t" e ".md"))
+           (u (system-literal->url path)))
+      (string-save "Accent\n" u)
+      (check-true (url-exists? u))
+      (check-false (url-exists? (system-literal->url (utf8->cork path))))
+      ;; opened by its UTF-8 name, with its content
+      (open-and-check u "Accent")
+      ;; dropped: the name in Cork, as the interfaces insert it
+      (check= (dropped-documents (utf8->cork path)) (list u))
+      (when (url-exists? u) (system-remove u)))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; texmacs -c
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -437,6 +457,7 @@
     (run-group test-no-converter)
     (run-group test-failing-reloads)
     (run-group test-drops)
+    (run-group test-accented-names)
     (run-group test-convert-file)
     (run-group test-plist)
     ;; no buffer is left open

@@ -84,7 +84,8 @@ TeXmacs/doc/about/welcome/texmacs-vue-build.en.tm
 /build-tau/
 /build-tau-native/
 /build-tau-shell/
-# compiled Chez Scheme modules and boot image (./TeXmacs/bin/texmacs.bin -recompile-modules)
+# compiled Chez Scheme modules and boot image (./TeXmacs/bin/texmacs.bin
+# -recompile-modules); the Scheme library of guile_cpp (make GUILE_CPP_DATA)
 TeXmacs/boot/
 # the home of TeXmacs while make compiles the Chez modules
 .chez-compile-home/

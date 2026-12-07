@@ -274,17 +274,20 @@ tm_poll (struct tm_pollfd* fds, int nfds, int timeout_ms) {
 * Asynchroneous execution of commands
 ******************************************************************************/
 
-// The command runs in the shell; a thread reads its output (and, on Unix,
-// its errors) as it comes and waits for its end, and the main loop
+// The command runs in the shell; a thread reads its output and its errors
+// (not with popen) as it comes and waits for its end, and the main loop
 // (async_eval_pending) hands over the result once the thread is done.
 // The thread and the main loop share the buffers, the done flag and the
 // process under the lock of the handle; the pointers given by the caller
 // (status, outbuf, errbuf, kill) are only used by the main loop.
 // On Unix, the command is the leader of its own process group, so that a
-// kill reaches the commands which the shell runs (curl...); on Windows, it
-// is run by popen: its errors are not read, and a kill does not stop it
-// (its result is only dropped). The output is read as it comes: a request
-// link shows the output so far (a streamed answer, see async_eval_pending).
+// kill reaches the commands which the shell runs (curl...); on Windows
+// (MinGW), it runs in cmd.exe with windows_process, in a job of its own,
+// which a kill ends with all it started (the output then comes with CR LF,
+// as the command writes it). With popen (MSVC, Android, the browser), its
+// errors are not read, and a kill does not stop it (its result is only
+// dropped). The output is read as it comes: a request link shows the
+// output so far (a streamed answer, see async_eval_pending).
 // A command of a request link which is no longer wanted (async_eval_cancel)
 // is stopped like a killed one, and writes nothing more into the link.
 
@@ -294,11 +297,16 @@ tm_poll (struct tm_pollfd* fds, int nfds, int timeout_ms) {
 #include <string.h>
 #include "services.hpp"
 
-// (popen on Windows, and where processes are not made with posix_spawn)
-#if defined (OS_MINGW) || defined (OS_WIN) || defined (OS_ANDROID) || \
-    defined (__EMSCRIPTEN__)
+// (Windows with MinGW: windows_process, with the errors in a pipe and a
+// kill of the command and all it started; popen where processes are not
+// made with posix_spawn, nor with windows_process)
+#if defined (OS_MINGW)
+#define ASYNC_WINDOWS
+#include "windows_process.hpp"
+#include <unistd.h>
+#elif defined (OS_WIN) || defined (OS_ANDROID) || defined (__EMSCRIPTEN__)
 #define ASYNC_POPEN
-#if defined (OS_MINGW) || defined (OS_WIN)
+#if defined (OS_WIN)
 #include <io.h>
 #else
 #include <unistd.h>
@@ -338,8 +346,10 @@ struct async_handle {
   bool         done;      // the thread is done: the result can be taken
   int          exit_code; // of the command (see async_exit_code)
   async_buffer out;       // its standard output
-  async_buffer err;       // its standard error (Unix)
-#ifdef ASYNC_POPEN
+  async_buffer err;       // its standard error (not with popen)
+#if defined (ASYNC_WINDOWS)
+  windows_process* proc;  // the command, until the thread is done with it
+#elif defined (ASYNC_POPEN)
   FILE*        fp;
 #else
   pid_t        pid;       // the process (and its group), -1 once waited for
@@ -392,7 +402,63 @@ async_finish (async_handle* handle, int code) {
   pthread_mutex_unlock (&handle->lock);
 }
 
-#ifdef ASYNC_POPEN
+#if defined (ASYNC_WINDOWS)
+
+void*
+async_read_output (void* arg) {
+  // reads the output and the errors until their ends (windows_process
+  // reads its pipes in threads of its own), then waits for the process
+  async_handle* handle= (async_handle*) arg;
+  windows_process* proc= handle->proc;
+  while (true) {
+    (void) proc->wait (-1);
+    std::string o, e;
+    bool end= proc->take (o, e);
+    if (o.size () > 0) async_append (handle, false, o.data (), (int) o.size ());
+    if (e.size () > 0) async_append (handle, true, e.data (), (int) e.size ());
+    if (end) break;
+  }
+  // (a process may still run a little after the end of its output)
+  while (proc->running ()) usleep (10000);
+  // the main loop no longer kills it, then it is freed (what it started
+  // and left running goes on, as with popen and on Unix)
+  pthread_mutex_lock (&handle->lock);
+  int code= proc->exit_code ();
+  handle->proc= NULL;
+  pthread_mutex_unlock (&handle->lock);
+  proc->release ();
+  delete proc;
+  async_finish (handle, code);
+  return NULL;
+}
+
+static bool
+async_launch (string cmd, async_handle* handle) {
+  // runs cmd in the command interpreter (cmd.exe /c), as popen did, with
+  // the errors in a pipe of their own; true if it was not launched
+  handle->proc= NULL;
+  windows_process* proc= new windows_process ();
+  c_string cmd_ (cmd);
+  if (!proc->start (std::string ((char*) cmd_), true, true)) {
+    std_warning << "async command not started: " << cmd << " ("
+             << string (proc->error ().c_str ()) << ")\n";
+    delete proc;
+    return true;
+  }
+  proc->close_input ();
+  handle->proc= proc;
+  return false;
+}
+
+static void
+async_stop (async_handle* handle) {
+  // (called with the lock: the thread has not yet freed the process)
+  // the command and all it started, at once (TerminateJobObject, with the
+  // exit code of Ctrl+C; no console event is sent)
+  if (handle->proc != NULL) handle->proc->kill (0xC000013A);
+}
+
+#elif defined (ASYNC_POPEN)
 
 void*
 async_read_output (void* arg) {
@@ -411,7 +477,7 @@ async_read_output (void* arg) {
   }
   int ret= pclose (handle->fp);
   handle->fp= NULL;
-#if defined (OS_MINGW) || defined (OS_WIN)
+#if defined (OS_WIN)
   int code= ret;   // (the exit code of the command)
 #else
   int code= -1;
@@ -425,7 +491,7 @@ async_read_output (void* arg) {
 static bool
 async_launch (string c, async_handle* handle) {
   string cmd = c;
-#if !defined (OS_MINGW) && !defined (OS_WIN)
+#if !defined (OS_WIN)
   cmd = cmd * " 2> /dev/null";
 #endif
   c_string cmd_ (cmd);
@@ -563,9 +629,10 @@ async_eval_system (string cmd, blackbox call_back) {
 
 bool
 async_eval_system_full (string cmd, blackbox call_back) {
-  // call_back gets the exit code of the command (128 + the signal number if
-  // a signal stopped it, -1 if it could not be waited for), its output and
-  // its errors (empty on Windows)
+  // call_back gets the exit code of the command (on Unix, 128 + the signal
+  // number if a signal stopped it; on Windows, an NTSTATUS as a negative
+  // number if it crashed or was killed; -1 if it could not be waited for),
+  // its output and its errors (empty with popen)
   return async_start (cmd, tm_new<async_handle> (ASYNC_FULL, call_back));
 }
 
@@ -739,10 +806,10 @@ string get_user_name () {
 
 // The commands of a request link (the curl program, see web_files.cpp)
 // which write into outbuf are no longer wanted: an interrupted answer, or
-// a link which asks again or is destroyed. They are stopped (on Unix), they
-// write nothing more into the link (its status, its output, its errors),
-// and their output is dropped: nothing of an interrupted answer reaches the
-// next one.
+// a link which asks again or is destroyed. They are stopped (not with
+// popen), they write nothing more into the link (its status, its output,
+// its errors), and their output is dropped: nothing of an interrupted
+// answer reaches the next one.
 void
 async_eval_cancel (string* outbuf) {
   for (int i=0; i<N(async_busy); i++) {

@@ -75,8 +75,7 @@
   ("albert model" "openweight-large" noop))
 
 (tm-define (albert-env-key?)
-  (with key (getenv "ALBERT_API_KEY")
-    (and key (!= key ""))))
+  (and (ai-clean-key (getenv "ALBERT_API_KEY")) #t))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; API keys: in the wallet when it is on, else a preference, else the
@@ -88,21 +87,29 @@
 
 (define (ai-key-entry engine) (list "ai" engine "api key"))
 
+;; a key without the spaces and line breaks around it, #f when nothing is
+;; left: a key pasted or read from a file often ends with a line break, which
+;; breaks the Authorization header of the requests, and the engines then
+;; answer with misleading errors (#1007). Applies to every source of a key
+;; (wallet, preferences, environment) and to a key which is stored
+(tm-define (ai-clean-key k)
+  (and (string? k)
+       (with t (tm-string-trim-both k)
+         (and (!= t "") t))))
+
 (define (ai-wallet-key engine)
   (and (supports-wallet?) (wallet-on?)
-       (with k (wallet-get (ai-key-entry engine))
-         (and (string? k) (!= k "") k))))
+       (ai-clean-key (wallet-get (ai-key-entry engine)))))
 
 ;; the key of the preferences ("default" when there is none)
 (define (ai-preference-key engine)
-  (with p (get-preference (string-append engine " api key"))
-    (and (string? p) (!= p "") (!= p "default") p)))
+  (with p (ai-clean-key (get-preference (string-append engine " api key")))
+    (and p (!= p "default") p)))
 
 (tm-define (ai-api-key engine env)
   (or (ai-wallet-key engine)
       (ai-preference-key engine)
-      (with e (getenv env)
-        (and e (!= e "") e))
+      (ai-clean-key (getenv env))
       ""))
 
 (define ai-in-wallet "(in the wallet)")
@@ -114,16 +121,17 @@
 ;; the field of a key: a password field, the key is never shown in clear.
 ;; A key in the wallet is said so next to the field, which stays empty: an
 ;; empty answer keeps it (Delete entries of the wallet removes it)
-(tm-define (ai-api-key-typed engine key)
-  (cond ((not (string? key)) (noop))
-        ((ai-wallet-key engine)
-         (when (!= key "")
+(tm-define (ai-api-key-typed engine answer)
+  (let ((key (and (string? answer) (or (ai-clean-key answer) ""))))
+    (cond ((not key) (noop))
+          ((ai-wallet-key engine)
+           (when (!= key "")
+             (ai-set-api-key engine key)
+             (ai-key-status-set engine "saved")))
+          ((!= key (or (ai-preference-key engine) ""))
            (ai-set-api-key engine key)
-           (ai-key-status-set engine "saved")))
-        ((!= key (or (ai-preference-key engine) ""))
-         (ai-set-api-key engine key)
-         (ai-key-status-set engine (if (== key "") "removed" "saved")))
-        ((!= key "") (ai-key-status-set engine "saved"))))
+           (ai-key-status-set engine (if (== key "") "removed" "saved")))
+          ((!= key "") (ai-key-status-set engine "saved")))))
 
 ;; what became of the key last typed, next to its field: a key is saved as
 ;; soon as it is typed (Return, or leaving the field), which nothing else
@@ -169,16 +177,17 @@
 
 ;; a key given while the wallet is closed: it is opened first, to keep the
 ;; key there (if it is not opened, the key is kept in the preferences)
-(tm-define (ai-set-api-key engine key)
-  (when (!= key ai-in-wallet)
-    (if (and (!= key "") (ai-wallet-closed?))
-        (wallet-dialogue-turn-on
-         (lambda (r)
-           (when (!= r "Ok")
-             (set-message "The key is kept in the preferences, not encrypted"
-                          (string-append "Key of " (session-name engine))))
-           (ai-store-api-key engine key)))
-        (ai-store-api-key engine key))))
+(tm-define (ai-set-api-key engine given)
+  (let ((key (or (ai-clean-key given) "")))
+    (when (!= key ai-in-wallet)
+      (if (and (!= key "") (ai-wallet-closed?))
+          (wallet-dialogue-turn-on
+           (lambda (r)
+             (when (!= r "Ok")
+               (set-message "The key is kept in the preferences, not encrypted"
+                            (string-append "Key of " (session-name engine))))
+             (ai-store-api-key engine key)))
+          (ai-store-api-key engine key)))))
 
 ;; (once: this file is loaded again when a key is given or the wallet is
 ;; turned on, and each load added a hook, which loads it again, so that the

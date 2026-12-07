@@ -1,0 +1,521 @@
+guile_cpp, vendored in TeXmacs
+==============================
+
+guile_cpp is GNU Guile 1.8.8 rewritten in C++ by PikachuHy: a tagged value
+representation, a mark-and-sweep collector which scans the C stack
+conservatively, a CEK evaluator and a bytecode compiler with its VM, and the
+library of libguile 1.8 (numbers with their own bignums, strings, ports,
+modules, GOOPS, SRFIs...). It boots the unmodified Scheme library of Guile
+1.8.8 (ice-9/boot-9.scm...).
+
+Origin:   https://github.com/PikachuHy/guile_cpp
+Commit:   cd6c4b5c6df9ef22d8fc96190a0d879adaafee6a (27 November 2026)
+Author:   PikachuHy <pikachuhy@163.com>
+License:  GNU Lesser General Public License, version 2.1 or later, the
+          license of Guile 1.8.8, from which guile_cpp is derived (the
+          text is COPYING.LESSER here; the Scheme files of share/ keep
+          their GNU notices). TeXmacs itself is GPL 3 or later, which the
+          LGPL allows to link with it.
+
+The interface of TeXmacs (the tmscm functions) is ../guile_cpp_tm.cpp and
+../guile_cpp_tm.hpp. Configure TeXmacs with --with-scheme=guile_cpp (macOS
+and Linux only: guile_cpp uses POSIX headers), or build the browser version
+with SCHEME=guile_cpp (misc/wasm/Makefile, see "WebAssembly" below). The
+Scheme side is the one of Guile 1.8: TeXmacs/progs/init-guile.scm.
+
+What is kept
+------------
+
+src/                the sources of libguile_cpp, without main.cpp (the guile
+                    command line) and jit_arm64.cpp (see below)
+include/guile_cpp/  its headers
+share/guile/1.8/    the Scheme library (ice-9, oop, srfi), without the
+                    Makefile.am of Guile; `make` copies it into
+                    TeXmacs/boot/guile_cpp (target GUILE_CPP_DATA of
+                    src/Makefile.in), where guile_cpp_tm.cpp finds it from
+                    TEXMACS_PATH, so that the packages are relocatable
+
+COPYING.LESSER      the LGPL 2.1, as in Guile 1.8.8
+
+Not kept: the CMake build, the tests (tests/, test-suite/), the benchmarks,
+the README of the project.
+
+Building
+--------
+
+The sources are compiled by src/src/makefile.in as Objects/gcpp_<name>.o
+(some names are those of sources of TeXmacs, list.cpp, so that this folder
+is also left out of the vpath of the makefile), with the flags of TeXmacs:
+C++17 and -O2 (guile_cpp itself is built with -O3 by its CMake). Only the
+objects of src/Scheme/guile_cpp see the include folder: the rest of TeXmacs
+includes include/guile_cpp/value.hpp alone, through guile_cpp_tm.hpp.
+
+Changes to guile_cpp
+--------------------
+
+* C++17 instead of C++20: include/guile_cpp/compat.hpp replaces <bit>
+  (gcpp_countr_zero, gcpp_countl_zero, gcpp_popcount, gcpp_bit_ceil, with
+  the results of the standard functions for 0) and the attributes
+  [[likely]] / [[unlikely]] of the if and while statements
+  (GCPP_LIKELY / GCPP_UNLIKELY, with __builtin_expect).
+* No JIT: jit_arm64.cpp (the ARM64 compiler of macOS) is not compiled; its
+  calls in bytecode.cpp are under #ifdef GUILE_CPP_JIT, which TeXmacs never
+  defines, and VM::jit_enabled is false by default.
+* include/guile_cpp/value.hpp: the tagged values (SCM), the header of the
+  heap objects (Obj, ObjTag), the pairs and is_pair, is_symbol, is_string,
+  moved out of scm.hpp, which includes it.
+* load.cpp: the directories of the Scheme library are given at run time
+  (set_data_dirs, called before VM::init), instead of the paths compiled in
+  by the CMake build (GUILE_CPP_PKGDATA_DIR...), which remain the defaults
+  when they are defined.
+* No std::function: SubrFn (the builtins) is a function pointer, or for a
+  lambda which captures a copy of it made with tm_new, shared by reference
+  counting (SubrClosure); the callbacks of the collector and of the smob
+  types are function pointers with a data pointer (Marker); the recursive
+  local lambdas take themselves as first argument.
+* The containers of TeXmacs where the change was local: the tables of the
+  VM are hashmaps (symbols, extensions, fast builtins, GOOPS cmethods,
+  source positions), with hash (SCM) in scm.hpp; copy-tree uses a hashset;
+  the zombies of guardians, the stacks of the bytecode VM (with a raw
+  pointer to the frames, frame_data, as fast as std::vector on tak) are
+  arrays; the bindings of environments are TeXmacs pairs; bigint.cpp owns
+  its scratch chunks with tm_new_array instead of unique_ptr.
+
+Strings and vectors
+-------------------
+
+The strings and vectors of guile_cpp are TeXmacs strings and arrays
+(std::string, std::string_view, std::vector and the shared_ptr<StringBuf>
+of the Scheme strings are gone). include/guile_cpp/tm_string.hpp has the
+helpers for the operations of std::string and std::vector which TeXmacs
+writes otherwise (str_append, str_sub, str_find, gcpp_data, gcpp_clear,
+gcpp_resize, array_from, array_fill, array_splice...), and begin / end
+for the range-for loops. The views of std::string_view are a pointer and a
+length: StringObj::chars () and len, view_sub, view_find.
+
+A copy of a TeXmacs string or array shares its characters or elements
+(there is no copy on write), where a copy of a std::string or std::vector
+had its own. Every site where a value is copied and then changed, or kept
+by an object which must own it, was checked:
+
+copy () added (the value is changed later, or must be owned):
+* SmallScmVec (the values of the frames of the evaluator): its copy
+  constructor and assignment copy the array; eval.cpp copies cf->vals and
+  then adds to the copy (4 places).
+* make-dynamic-state (fluids.cpp): the values of the parent state, which
+  fluid-set! changes.
+* vector-copy (vectors.cpp): the elements (they were shared).
+* sort of a vector (sort.cpp): the elements, sorted in a rooted copy.
+* get_array_info (arrays.cpp): the dimensions of the array.
+* make_input_string_port (ports.cpp): the characters (seek, truncate).
+* VM::make_string (string): the characters, as std::string did;
+  make_symbol and make_uninterned_symbol: the name of a new symbol (a
+  lookup shares the name: no allocation).
+* the binding: string_to_tmscm and tmscm_to_string copy once (as before),
+  tmscm_to_symbol copies the name (the caller may change its string).
+
+* array-for-each / array-map! (arrays.cpp, found by an audit): the
+  snapshot of the offsets before a dimension (`saved = offsets`, then
+  offsets changed and restored) is a copy.
+* numbers.cpp, the digits of a number with # (`replaced`, changed): a
+  copy of the parameter, the string of the caller.
+* rooted_array: a copy between rooted_arrays (constructor and
+  assignment) is a value, as std::vector; from a plain array<T> it takes
+  that array (an array just built, or the one it roots).
+
+A second pass (after the audit which found arrays.cpp) checked with a
+script every copy of a value (T x = y; T x (y); x = y; assignments into
+members, x->m = y, as_obj<...>(...)->m) followed within 80 lines by a
+change in place of either side (<<, [i] =, ->resize, gcpp_resize,
+str_append, writes through gcpp_data, std::sort/reverse...): about 1800
+pairs; apart from the two above, all were scalars, pointers, shift
+operators, values replaced and not changed, or copies whose source is no
+longer used. The parameters which are strings or arrays (none is changed
+in place), the copies of the structures holding arrays (SmallScmVec has a
+copy which copies; DecPow10Entry, FFTPlan, NamedLoopInfo, SrcInfo are
+built in place or read through references) and the lambdas capturing
+strings by value (only read: the names of the builtins) were checked by
+reading.
+
+No copy (checked):
+* make_string_owned (no copy) only for strings built locally and not
+  kept (string-append, string-join, string-pad, make-string, reader
+  tokens, read-line, numbers...: 21 places, the std::move of guile_cpp).
+* shared substrings share the characters of their string, by design.
+* the name of a symbol is shared by the symbol table (key) and the
+  symbol, and never changed; the names of subrs, the file names and modes
+  of ports, the patterns of regexps, the layouts of structs (struct.cpp,
+  gc.cpp, goops.cpp, arrays.cpp) and the fields of socket addresses are
+  only read.
+* no function changes a string or array parameter in place (all were
+  checked); assignments from locals which are no longer used replace the
+  swaps of std::vector.
+* clearing gives a new empty value (gcpp_clear), never resizes a value
+  which may be shared.
+* the views of the characters of a Scheme string stay valid: a StringObj
+  never reallocates its characters (string-set! writes in place).
+
+Speed: a TeXmacs array resizes its storage at each change of its size for
+small sizes, and A and N take the array by value (its count of references
+changes at each call). Measured on tak and the suites, the stacks which
+grow and shrink at each step got a count of their own over an array which
+never shrinks (the worklist of the collector, the active VM invocations),
+and the hot pointers of the bytecode VM are kept (the code, the globals
+and the constants of the running bytecode; its stacks never move, see
+below); the string
+operations read the characters in place (StringObj::chars, sub) instead
+of copying the whole string.
+
+Other fixes of guile_cpp
+------------------------
+
+* Exceptions of TeXmacs (tm_throw strings: an assertion, a segmentation
+  fault caught by clean_exit_on_segfault) cross the frames of Scheme to
+  the C++ caller, as with Guile 1.8 and s7: the binding unwinds the frames
+  of dynamic-wind and rethrows, and the interface reports them, TeXmacs
+  goes on. Only an exception out of the collector itself ends the
+  process: Heap::collect catches whatever escapes the marking or the
+  sweep and calls Heap::fatal_hook (the binding saves the crash report as
+  tm_failure, without Scheme, and calls _exit), so the heap never stays
+  half collected, whatever the C++ caller of the allocation catches.
+* The hashx-* procedures (ref, set!, get-handle, create-handle!,
+  remove!) accept a plain vector of buckets, with the errors of Guile
+  1.8: an index out of the buckets is out-of-range, a void vector a
+  misc-error where an entry would be created.
+* Flushes as in Guile 1.8: system and primitive-fork flush no port;
+  the flush thunk of a soft port is never called (its writes go through
+  its procedures at once); an error of a flush (a write, a TeXmacs
+  exception) reaches the caller of force-output, flush-all-ports and
+  close-port, and is swallowed only by the flush at exit. Unlike Guile
+  1.8, which keeps the unwritten data (and raises again at every flush),
+  the data of a failed flush are dropped and close-port closes the port
+  before raising, so the error is raised once.
+* object-address (options.cpp), missing in guile_cpp, as in Guile 1.8:
+  the tagged value as an unsigned integer (the address of a heap
+  object, which never moves). GOOPS prints its instances and classes
+  with it, boot-9 its modules, srfi-35 its condition types: (use-modules
+  (oop goops)) loaded, but writing an instance failed with "Unbound
+  variable: object-address".
+* tools/check-roots.py lists the containers of objects which are not
+  rooted, and the raw pointers to objects (see "WebAssembly" below)
+  (python3 tools/check-roots.py; --self-test runs it on the cases of
+  tools/selftest/, planted by audits, and compares the lines found with
+  the planted ones).
+
+* Roots (the rule of this version). The collector scans the C stack and
+  the registers (in WebAssembly the stack of Emscripten, where the SCM and
+  obj_ptr of C++ are kept: see "WebAssembly" below), not the heap of C++, where the TeXmacs arrays keep their
+  elements: an array of SCM, or of structures holding SCM or pointers to
+  objects (LocalVar, UpvalInfo, BytecodeObj*...), which the code keeps
+  across an allocation or a call into Scheme must be a rooted_array
+  (vm.hpp: registered with the collector while it exists, its bytes
+  scanned conservatively). All such locals and the members of the
+  compiler (FnCompiler) are rooted_array; tools/check-roots.py lists the
+  plain ones left, each of which must say on its line why it is safe
+  ("not a root: ..."; only the collector's own lists, which allocate
+  nothing). The arguments of the VM on its stack are roots only below the
+  synchronized depth: an allocation which reads them (list_n of the
+  arguments of a continuation call) synchronizes first (sync_gc).
+* Raw values (RawSCM, value.hpp): the same 64 bits as an SCM, which the
+  collector does not see in WebAssembly (see "WebAssembly" below;
+  natively the same code). A RawSCM may hold a value only while nothing
+  can collect between its production and its last use (no allocation,
+  no call into Scheme, no error: an error allocates), or while the value
+  is kept where the collector sees it (the VM stack below its
+  synchronized depth, an SCM in memory, a field of such an object which
+  nothing changes meanwhile), or when it has no object (a fixnum, a
+  character, a constant); before such a call it is made an SCM again
+  (scm ()) or read again from its rooted slot. Used where the time goes:
+  the operands of the instructions of the VM loop which allocate nothing
+  (arithmetic and comparisons of fixnums, car/cdr, the loads of locals,
+  boxes, globals and upvalues, branches, vector-ref/-set!, the calls of
+  closures and subrs: the callee stays at its slot of the stack), and
+  scm_ilength; the slow paths of the VM pass the SCM of the stack or an
+  SCM made after sync_gc. tools/check-roots.py lists a RawSCM local which
+  reaches, before one of its uses, a line which may collect (a heuristic
+  on the names: alloc, cons, list, make_, call, apply, eval, the errors,
+  sync_gc...; a block whose last statement at its own level is a jump or
+  an error is skipped, but for its condition; a
+  line which is safe says "not a root: ..."), with its cases in
+  tools/selftest/guile_cpp/src/planted-rawscm.cpp.
+* Stress mode: GUILE_CPP_GC_STRESS=N makes a collection every N
+  allocations and poisons the freed cells of the slabs with the address
+  of an inaccessible page (a use after free faults at once); off, it
+  costs nothing on the paths of allocation (one test in each collection
+  and in each sweep of a freed cell). With MallocScribble=1 (macOS), the
+  freed objects outside the slabs are scribbled too.
+
+* The value stack and the frame stack of the bytecode VM never move: they
+  are reserved once with mmap (MAP_NORESERVE: only the pages touched count
+  in the memory of the process) at a fixed capacity, 32 million values and
+  8 million frames (256 MB each when all is touched), and never
+  reallocated; past it, the error stack-overflow. guile_cpp grew them by
+  reallocation, which left dangling the pointers into them that the code
+  keeps across anything which may run Scheme (the arguments of a subr or
+  of setup_closure_args, the compilation of a closure which expands
+  macros, a module binder, the after-gc-hook...). The collector scans them
+  up to the active depth. GLOBAL_REF / GLOBAL_SET still reload the stack
+  pointer after sym2var.
+  A call checks frame_need = max_locals + max_stack + 64 slots, where
+  max_stack bounds the operands pushed by the body (twice its number of
+  instructions); a continuation checks the need of each frame it
+  restores; a PROT_NONE guard region after each stack makes any overrun
+  fault. After a caught overflow, the next collection gives the pages
+  above the current depth back to the system.
+* The after-gc-hook runs at the next safe point (the calls of subrs by
+  the bytecode VM, where its stack is synchronized, and the steps of the
+  evaluator), not inside the allocation which collected, as the async of
+  Guile 1.8. (A check at every call of a closure made the VM 20% slower
+  on tak.) The collections made by the hook do not re-arm it.
+* Roots: the old buckets of hashx-set! while its Scheme hash function
+  runs, the paths of switch_dynwind while the thunks run.
+  close-all-ports-except closes the ports after its walk of the heap (a
+  soft port runs Scheme).
+* The sorts (sort.cpp) are a merge sort of their own, not std::sort or
+  std::stable_sort with a comparator which calls Scheme: those assume a
+  strict weak ordering which does not change, and with <=, string<=?, a
+  predicate always true, random or which changes the data, the unguarded
+  partition of libc++'s std::sort and the unguarded insertion of
+  libstdc++'s std::stable_sort ran off their buffers (a crash, #<unknown>
+  in the result, not a permutation); std::stable_sort also merges through
+  a buffer of malloc, which the collector does not scan
+  (restricted-vector-sort!, sorting the vector in place, freed live
+  elements). The elements are copied into a rooted array, sorted there
+  with a rooted scratch array (a merge writes into the scratch and copies
+  back after its last call of the predicate) and written back at the end:
+  any predicate gives a permutation of the input, an error of the
+  predicate leaves the sequence as it was, every index is bounded by
+  construction (tested apart with random, non-strict and inconsistent
+  comparators, with AddressSanitizer, by clang and g++). It is the
+  top-down stable merge sort of Guile 1.8 with its splits (n/2 for lists,
+  (n+1)/2 for vectors), so the order of the elements which <= does not
+  separate is the one of Guile 1.8 (sort, sort!, stable-sort, merge,
+  merge! and sorted? give the same return values as Guile 1.8.7 on lists
+  with <= of keys; sort! of a list rewrites the cars of its pairs, where
+  Guile 1.8 relinks them, so the variable which held the list differs);
+  sort and sort! of vectors are stable too (Guile 1.8: a quicksort). The
+  list walks check their pairs after each call of the predicate (which
+  may cut the list: sort! fills the pairs left, sorted? stops) and are
+  bounded by the lengths measured at the start, as in Guile 1.8 (the
+  predicate may make the list circular: sorted?, merge, merge!); a
+  circular or improper list given is an error, as in Guile 1.8
+  (wrong-type-arg, but out-of-range for sorted?); () is sorted before
+  the predicate is checked, merge and merge! take an improper list as an
+  error and share (merge) or link (merge!) the pairs as Guile 1.8, and
+  restricted-vector-sort! names the bound which Guile 1.8 names (start
+  out of [0, len], then end out of [start, len]). It is about twice faster than std::stable_sort of libc++
+  here (500000 numbers with <: 23 ms against 51).
+* A number too large for a double is +inf.0 or -inf.0 (string->number,
+  the reader), as in Guile 1.8.
+* dlerror is read once (dynamic-link of a missing file crashed).
+* regex.cpp: REG_BASIC, which only BSD defines, is 0 elsewhere, as for
+  regexp/basic in Guile 1.8 (the build failed on Linux).
+* The expander of macros before compilation (MemoMacroExpander in
+  bytecode.cpp) takes the internal definitions of a body as bound in all
+  of it (expand_body), as Guile 1.8: a procedure defined inside another
+  under the name of a macro, (define (collect l m) ...), was expanded as
+  the macro collect of boot-9 at its calls (git-project.scm).
+* A named let is compiled as an inline loop (a jump) only if the named
+  lets inside it are inline loops too, or do not mention it
+  (can_inline_named_let): a call of the outer loop from an inner named let
+  compiled as a procedure jumped into the frame of that procedure ("Wrong
+  type to apply" with one of its values, the parser of tree-sitter,
+  ts-parse.scm). Its inits are checked before a shadowing of its name. And
+  a reference to an inline loop from a nested procedure (resolve_upval),
+  which the test above should exclude, now fails the compilation: the
+  closure runs in the evaluator instead.
+
+WebAssembly (the browser version, SCHEME=guile_cpp of misc/wasm/Makefile)
+-------------------------------------------------------------------------
+
+* The Scheme values of C++ are kept in memory (value.hpp). WebAssembly
+  keeps its locals outside the linear memory, where the scan of the C
+  stack cannot see them; Binaryen's --spill-pointers spills the i32 locals
+  only (SCM is an i64), and emscripten_scan_registers needs ASYNCIFY,
+  which does not go with the exceptions of WebAssembly that MuPDF and
+  guile_cpp use. So, under __EMSCRIPTEN__ only, the compiler is made to
+  put every Scheme value of C++ on the stack of Emscripten, in the linear
+  memory: SCM has a user-provided copy constructor (the ABI then passes an
+  SCM by reference, returns it through a slot of the caller and
+  materializes the temporaries in memory) and each of its constructors
+  lets the address of the object escape (scm_escape, an empty asm which
+  takes it as an operand), so that no SCM is promoted to a local of
+  WebAssembly: across each call, each allocation, its value is in memory.
+  The pointers to heap objects which as_obj and Heap::alloc return are
+  obj_ptr<T>, kept in memory the same way (operator->, a conversion to T*
+  for the arguments of calls); the locals are declared `auto x = as_obj<T>
+  (v)`, never `T* x = ...` (tools/check-roots.py lists those), the
+  dangerous case being an object allocated, then filled with values which
+  allocate. The checker also lists `auto* x` and `T* x` from to_obj, obj_raw
+  or a function which returns an object (compile_lambda_proto and
+  get_rstate return obj_ptr, all_objects and to_obj a raw pointer: found
+  from their declarations), `auto x` from those which return a raw pointer,
+  an assignment `x = p` or `x = as_obj<T> (...)` to a raw pointer declared
+  before, alloc_raw outside the allocator and static_cast<T*> (x.to_obj ())
+  outside obj_raw and as_obj; the lines which are safe (the collector, the
+  walks of the heap which allocate nothing, a pointer whose SCM is kept)
+  say so ("not a root: ..."). car, cdr and the accessors which allocate nothing use obj_raw
+  (a raw pointer). The closure and the bytecode of the VM loop are obj_ptr
+  too (a collection may come before sync_gc publishes cl). The destructor
+  of SCM stays trivial (a literal type; SlabPool and the arrays of SCM
+  need no destructor), natively SCM and the pointers are unchanged.
+  The scan reads the stack of Emscripten from emscripten_stack_get_current
+  to emscripten_stack_get_base (the binding gives that base: in the page
+  main returns, and the later calls from the browser run above the frame
+  of start_scheme). So the collector runs at any allocation, as natively.
+  Evidence: in the generated code, an SCM argument is the address of a
+  slot of the caller's frame, and the pointer of an object being filled
+  is reloaded from the frame after each allocating call; with the escape
+  removed (and the collections at allocation), GUILE_CPP_GC_STRESS=1000
+  traps at once at startup, with it 4215 collections of the startup and
+  the conversions to PDF (pages identical) pass, and five regression
+  suites with =10000. The cost: a pure Scheme benchmark was 25 to 45%
+  slower (more with the collections it now has, which halve its memory),
+  the startup and the conversions of documents the same as before (the
+  typesetting dominates). Most of it is won back (3 December 2026):
+  the inline predicates and accessors take const SCM& (a parameter by
+  value was a copy in memory at each call, also inlined), the hot paths
+  keep raw values where nothing collects (RawSCM, see "Roots" above: the
+  operands of the VM loop, the callee of a call, scm_ilength), and the
+  lambdas of the VM loop are always inlined with clang (GCPP_LAMBDA_INLINE:
+  the browser and macOS; GCC has no attribute for a lambda, there only
+  ensure_stack and ensure_frames are always inlined, which removes the
+  out-of-line calls which took sync_gc; one out-of-line call took the
+  captures by reference, and the registers sp_idx, pc... lived in
+  memory). Under node, in ms (median of 3; before d71cc725e9 / after it /
+  now): fib30 35 / 48 / 41, lists300 242 / 449 / 337, strings150 56 /
+  87 / 76, sort150 430 / 489 / 177 (VM::apply also calls < at once),
+  hash1M 172 / 255 / 228; startup 1.19 / 1.37 / 1.27 s; the conversions
+  to PDF 2 to 4% faster than after it, identical pages. What remains of
+  lists, strings and hash is mostly the collections inside the call (the
+  build before kept 960 MB instead of 500). Natively faster too, on
+  macOS (clang: the same code but the inlined lambdas, and VM::apply):
+  fib30 28 to 24, lists300 265 to 216, sort150 294 to 115, strings and
+  hash 5%; with GCC (Linux) the gain of VM::apply and of the always
+  inlined ensure_stack/ensure_frames, not measured. A RawSCM held across an allocation on purpose
+  (the cdr of cons popped before the allocation) traps under
+  GUILE_CPP_GC_STRESS=10000 at startup. The gain: one call which
+  allocates much is collected (30 million (list i i i) in one -x: 470 MB
+  against more than 1.8 GB and an abort), and the regression suites which
+  exhausted the 2 GB (markdown, treesit, office) run.
+  A tail call of C++ with an SCM argument is no longer a jump (the callee
+  gets the address of a temporary of the caller): a recursion on the cdr
+  of a list must be a loop (the predicates of lists of the glue), else a
+  long list exceeds the stack of the JavaScript engine.
+* Collections at safe points, an option (GUILE_CPP_SAFE_POINTS=1, natively
+  and in WebAssembly; gc.cpp, vm.hpp: Heap::safe_points_only_, safe_point,
+  collection_pending; it was the mode of WebAssembly before the values
+  were kept in memory): a collection asked for by an allocation or by (gc)
+  is only noted (the threshold is set to its maximum until then), and made
+  by safe_point (), which the binding (../guile_cpp_tm.cpp, scheme_call)
+  calls at the start of a call from C++ into Scheme which is not inside
+  another one and with no VM nor evaluator running (active_bc_n and
+  trampoline_depth at 0), the arguments of the call rooted. The frames of
+  C++ above it hold no Scheme value: TeXmacs keeps its values in objects,
+  rooted by object-stack, and the raw values of the Scheme layer
+  (object.cpp, the glue) are passed to the call or built between such
+  calls. =noscan also leaves the C stack and the registers out of the
+  marking (scan_c_stack_), to check with GUILE_CPP_GC_STRESS that the safe
+  points need no scan. The cost: a single call into Scheme which allocates
+  much (a loop in a session, -x, a regression suite) is not collected until
+  it returns, about 27 bytes a pair.
+* GUILE_CPP_GC_STRESS poisons the freed cells there with 0xFFFF0000, past
+  the 2 GB of WebAssembly memory, where a load traps (mmap gives memory
+  which can be read, and mprotect does nothing).
+* The stacks of the bytecode VM (bytecode.cpp) under __EMSCRIPTEN__: mmap
+  allocates and clears the whole size there and mprotect does nothing, so
+  they are 8 MB each (2^20 values, 2^18 frames: about 260 000 nested
+  calls), allocated by calloc, without the guard region, and
+  release_vm_pages does nothing (the memory is never given back).
+* The deep recursions of C++ (equal?, write of a structure nested about
+  5 000 deep) use the stack of the JavaScript engine (about 1 MB in node),
+  which no check sees: past it the program stops (RangeError), as with S7.
+
+The stack and the position of an error
+--------------------------------------
+
+guile_cpp reports its errors by exceptions of C++, which unwind its frames
+before any handler of the binding sees them; Guile 1.8 prints its errors
+from a lazy catch, where its stack is still there. So the stack is read
+where the error is thrown:
+
+* Each throw has a serial number (VM::throw_serial), which its exception
+  carries (SchemeThrow::serial): VM::throw_hook (vm.hpp), called by
+  throw_scm before the throw, gets it, and the binding keeps the stack it
+  reads under that serial. The call from C++ which catches the exception
+  takes the stack of that serial, never another one: there is no stack
+  of "the last error" which could be left for a later one. The rethrows
+  inside guile_cpp keep the serial: the evaluator after the handler of a
+  lazy-catch or a throw handler (the RethrowAfter frame has the serial in
+  aux3; VM::rethrow_serial: no new serial, no hook), dispatch_throw after
+  an outer throw handler, the observers of environments.
+* The binding reads no stack for a throw which a catch of Scheme takes
+  before the call from C++ (a lazy-catch or a throw handler does not
+  count): no cost for the catches of Scheme. Otherwise, if the innermost
+  handler running since that call runs for a throw of the same key and
+  arguments ((apply throw err), as wrap-catch of debug.scm, which the
+  menus use), the new throw gets the stack of that throw; else it reads
+  its own. The running handlers: a RethrowAfter frame in the continuation
+  of a run of the CEK (the current one, or the one kept by the ExecMark of
+  the run inside it), or an outer throw handler which dispatch_throw runs
+  itself, recorded on the C stack for its extent (VM::handled_errors,
+  with the mark of the run which dispatched). A handler which escaped by
+  a continuation is in none of them.
+* Accepted limits: inside a handler, another throw with the same key and
+  the same arguments (two (throw 'k)) gets the stack of the first; a
+  rethrow with more than 64 arguments gets a stack of its own; the stacks
+  of the last 32 throws which read one are kept, in turn: a handler which
+  causes 32 more of them (uncaught errors in nested calls from C++) before
+  its rethrow loses the stack of its error, which is then printed with
+  the stack read at the rethrow, or without a position (never with the
+  stack of another error).
+* No hook inside VM::no_throw_hook (the expansion of macros before
+  compilation, whose errors a catch of C++ takes).
+* The VM synchronizes its state before the error stack-overflow (the cold
+  path of ensure_stack and ensure_frames takes sync_gc): the backtrace of
+  a runaway recursion has its innermost frames. No suite checks it (the
+  overflow touches the stacks of the VM, 400 MB more); by hand, headless
+  with a scratch home: -x '(begin (debug-enable (quote backtrace))
+  (define (deep n) (+ 1 (deep (+ n 1)))) (command-eval (object->command
+  (lambda () (deep 0)))))' -q prints "..." and 20 frames
+  [deep] (deep (+ n 1)), then "Stack overflow" (without positions: the
+  code is read from a string; from a file it has them).
+* VM::ExecMark: each run of the bytecode loop and of the CEK machine
+  pushes on the C stack a mark of the state of the run around it (the
+  depth of the frames of the VM, its running frame, the continuation of
+  the CEK and its application), popped by its depth guard, also when an
+  exception goes through. The bytecode engine keeps its running frame
+  (cur_cl, cur_pc) at each synchronization (sync_gc: before each call of
+  a subr and each error); bytecode_active_state gives it to the CEK.
+* capture_error_stack (bytecode.cpp) walks the marks and returns a stack
+  of the frames (frame-procedure, frame-source), the innermost first:
+  for the VM, the expression of the code which each frame was running,
+  found from its pc (BytecodeObj::src_exprs and src_ranges, the code
+  range of each expression compiled, recorded with the read positions
+  on); for the CEK, its last application (VM::cek_app, kept with its
+  continuation) and the applications of its frames, whose argument
+  frames (AppArgs) keep the application in aux2 (also the frames of
+  make-stack, build_stack_from_cont).
+* The read positions (read-enable 'positions, which the binding sets as
+  the Guile backend does) are kept in SrcPosTable (vm.hpp,
+  properties.cpp), an open addressing table of 16 bytes per entry in
+  mapped memory, instead of a hashmap of TeXmacs (about 70 bytes per
+  entry, iterated twice at each collection). Only the lists read from
+  files which begin with a symbol, outside quoted data, get a position
+  (read.cpp): the code, not the data read from strings.
+* copy-tree (the expansions of defmacro, which boot-9 copies) and the
+  expansion of macros before compilation (MemoMacroExpander) keep the
+  position of the form on its copy, as the memoization of Guile 1.8: an
+  error in the body of a with, a when, a tm-define is placed on its line.
+* The debug option no longer turns off the compiler (developer mode of
+  TeXmacs sets it): the stack of the VM is read as well.
+
+Still from the standard library
+-------------------------------
+
+<algorithm> (std::sort of the collector's addresses, std::min /
+std::max on size_t and int64_t, std::reverse, std::find,
+std::binary_search), std::move / std::forward / std::swap, <complex>,
+<cmath>, <chrono> (GC times), <random> (std::mt19937, std::random_device),
+<limits>, <type_traits>, <initializer_list>, std::exception (the binding
+catches it), and the C library (<cstring>, <cstdio>, <cctype>...).

@@ -71,9 +71,16 @@
                       l)
                  (lambda (x) (and (!= x "") (!= x "*"))))))
 
-(define (file-chooser-entries dir suffixes dirs-only?)
+(define (file-chooser-url path)
+  ;; the url of a path of the chooser: the names of its lists and the
+  ;; paths it makes of them name one file each, they are not patterns
+  ;; (with system->url, a:b.tm was the list of a and b.tm, a*b.tm a
+  ;; wildcard and ~ the home directory: #922)
+  (system-literal->url path))
+
+(define-public (file-chooser-entries dir suffixes dirs-only?)
   ;; the directories (.. first) and the files of @dir
-  (let* ((u (system->url dir))
+  (let* ((u (file-chooser-url dir))
          (l (if (url-directory? u) (url-read-directory u "*") '()))
          (shown? (lambda (x)
                    (with name (url->system (url-tail x))
@@ -90,22 +97,34 @@
                                                suffixes)))))))
     (cons (cons ".." (names dirs)) (names files))))
 
-(define (file-chooser-path dir name)
-  (url->system (url-append (system->url dir) (system->url name))))
+(define (file-chooser-typed name)
+  ;; a name typed: ~ and ~/... are in the home folder (a name clicked is
+  ;; taken as it is: a file or a folder may be named ~ or ~x)
+  (if (or (== name "~") (string-starts? name "~/"))
+      (string-append (file-chooser-home) (string-drop name 1))
+      name))
 
-(define (file-chooser-directory dir from)
-  ;; the directory @dir (~ and paths relative to @from allowed), or #f
-  (let* ((d (if (string-starts? dir "~")
-                (string-append (file-chooser-home) (string-drop dir 1))
-                dir))
-         (u (system->url d))
-         (u* (if (url-rooted? u) u (url-append (system->url from) u))))
+(define-public (file-chooser-path dir name)
+  ;; the path of @name, an entry of a list of @dir
+  (url->system (url-append (file-chooser-url dir) (file-chooser-url name))))
+
+(define-public (file-chooser-typed-path dir name)
+  ;; the path of @name, typed in File, from @dir: absolute, relative, ~ or
+  ;; starting with ~/
+  (file-chooser-path dir (file-chooser-typed name)))
+
+(define-public (file-chooser-directory dir from)
+  ;; the directory @dir (typed: ~, ~/... and paths relative to @from
+  ;; allowed; the paths which the chooser makes are absolute), or #f
+  (let* ((d (file-chooser-typed dir))
+         (u (file-chooser-url d))
+         (u* (if (url-rooted? u) u (url-append (file-chooser-url from) u))))
     (and (url-directory? u*) (url->system u*))))
 
 (define (file-chooser-type path)
   ;; the name of the format of the file @path, or "" (not recognized)
-  (if (or (not path) (url-directory? (system->url path))) ""
-      (with fm (url-format (system->url path))
+  (if (or (not path) (url-directory? (file-chooser-url path))) ""
+      (with fm (url-format (file-chooser-url path))
         (or (and (string? fm) (!= fm "") (!= fm "generic")
                  (format-get-name fm))
             ""))))
@@ -120,7 +139,7 @@
 
 (define (file-chooser-info path)
   ;; the balloon of an entry: its type, its size and when it was modified
-  (let* ((u (system->url path))
+  (let* ((u (file-chooser-url path))
          (dir? (url-directory? u))
          (type (file-chooser-type path))
          (size (and (not dir?) (url-size u)))
@@ -148,8 +167,8 @@
 
 (define (file-chooser-preview path)
   ;; the image @path, as a document
-  (if (and path (url-exists? (system->url path))
-           (not (url-directory? (system->url path))))
+  (if (and path (url-exists? (file-chooser-url path))
+           (not (url-directory? (file-chooser-url path))))
       `(document (image ,path "200px" "" "" ""))
       `(document "")))
 
@@ -168,17 +187,19 @@
          (hilight "")       ; the file clicked last
          (refresh
           (lambda ()
-            (set! hilight "")
             (refresh-now "file-chooser-directory")
             (refresh-now "file-chooser-lists")))
          (go
           (lambda (d)
             (and-with d* (file-chooser-directory d dir)
+              ;; the file clicked last is forgotten only in another folder:
+              ;; a click on the file ~ stays a click after Suffixes or Return
+              (when (!= d* dir) (set! hilight ""))
               (set! dir d*)
               (refresh))))
          (up
           (lambda ()
-            (with parent (url->system (url-head (system->url dir)))
+            (with parent (url->system (url-head (file-chooser-url dir)))
               (when (and (!= parent "") (!= parent dir))
                 (go parent)))))
          (set-name
@@ -198,15 +219,18 @@
               (if (list-and (map (cut == <> "") params)) path
                   (cons path params)))))
          (ok
-          ;; the name typed: a directory is entered, a file is the answer
-          (lambda (s)
+          ;; the name typed (typed? true) or clicked twice: a directory is
+          ;; entered, a file is the answer
+          (lambda (s typed?)
             (let* ((s (or s name ""))
-                   (path (and (!= s "") (file-chooser-path dir s)))
-                   (dir? (and path (url-directory? (system->url path)))))
+                   (path (and (!= s "")
+                              (if typed? (file-chooser-typed-path dir s)
+                                  (file-chooser-path dir s))))
+                   (dir? (and path (url-directory? (file-chooser-url path)))))
               (cond (dirs-only? (finish (if dir? path dir)) (quit))
                     ((not path) (noop))
                     (dir? (set-name "") (go path))
-                    ((and (not save?) (not (url-exists? (system->url path))))
+                    ((and (not save?) (not (url-exists? (file-chooser-url path))))
                      (set-message (string-append "No file " s) "Open"))
                     ((== type "image") (finish (image-answer path)) (quit))
                     (else (finish path) (quit))))))
@@ -219,7 +243,7 @@
           (lambda (s)
             (if (!= hilight s)
                 (begin (set! hilight s) (set-name s))
-                (ok s)))))
+                (ok s #f)))))
     (padded
       (form id
         (aligned
@@ -291,7 +315,10 @@
             ("Home" (go (file-chooser-home))) //
             ("Texts" (go (file-chooser-texts)))
             >>>
-            ("Ok" (ok (form-ref "file"))) //
+            ("Ok" (with s (form-ref "file")
+                    ;; (the name of the file clicked last, unchanged, is
+                    ;; taken as it is)
+                    (ok s (!= s hilight)))) //
             ("Cancel" (finish #f) (quit))))))))
 
 (tm-define (open-file-chooser done title type save? dir name)

@@ -74,6 +74,7 @@ edit_interface_rep::edit_interface_rep ():
   cur_sb (2), cur_wb (2)
 {
   input_mode= INPUT_NORMAL;
+  last_overflow= 0;
   gui_root_extents (cur_wx, cur_wy);
 }
 
@@ -1220,6 +1221,15 @@ edit_interface_rep::apply_changes () {
       rectangles o (last_extents), n (nb);
       invalidate ((n - o) | (o - n));
       last_extents= nb;
+    }
+    // the marks of a slide which overflows the screen (draw_overflow) are
+    // drawn again when the amount changes: the line and its label stay at
+    // the bottom of the screen, which the changes of the text below it do
+    // not cover
+    SI over= get_page_overflow ();
+    if (over != last_overflow) {
+      invalidate (nb->x1, nb->y1, nb->x2, nb->y2);
+      last_overflow= over;
     }
     string medium= get_init_string (PAGE_MEDIUM);
     SI ex1= (SI) (((double) eb->x1) * magf);

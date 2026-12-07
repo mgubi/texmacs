@@ -1293,6 +1293,58 @@
           (check= (tree->stree (buffer-tree))
                   `(document "pz" ,ex "q")))))))
 
+;; Tables which are text, have no row, a child which is not a row or a
+;; row with no cell, at the block level, in a line, in math, in a surround,
+;; as a subtable of a cell (also of a cell with line breaking) or as the
+;; decoration of a cell, and formats with no body, are typeset as errors
+;; and the document is kept: they crashed the typesetter, which reset the
+;; document (#817; the editing of these tables is checked in table-test.scm)
+(define (test-malformed-tables)
+  (check-group "malformed tables")
+  (for (ex '((table "X")
+             (tformat (table "X"))
+             (table (row (cell "a") (cell "b")) "Z")
+             (table (row (cell "a")) (foo "Z"))
+             (table)
+             (table (row))
+             (tformat)
+             (concat "a" (table (row (cell "a")) "Z"))
+             (with "mode" "math"
+               (concat "a" (tformat (table (row (cell "a")) "Z"))))
+             (tformat (twith "table-width" "1par")
+                      (table (row (cell "a")) "Z"))
+             (surround "a" "b" (table "X"))
+             (table (row (cell (subtable "X"))))
+             (tformat (cwith "1" "1" "1" "1" "cell-hyphen" "t")
+                      (table (row (cell (subtable "X")))))
+             (tformat (cwith "1" "1" "1" "1" "cell-decoration" "X")
+                      (table (row (cell "a"))))
+             (table (row (cell (subtable
+                                 (table (row (cell (tabular
+                                                     (table (row (cell "a"))
+                                                            "Z")))))))))
+             (with "mode" "math" "math-table-limit" "1mm"
+               (table (row (cell "abc")) (row)))
+             (with "mode" "math" "math-table-limit" "1mm" (table))
+             (datoms)
+             (dlines)
+             (dpages)))
+    ;; as a paragraph and in a line
+    (for (par (list ex `(concat "a" ,ex)))
+      (let ((doc `(document "p" ,par "q")))
+        (with-typeset-body doc
+          (lambda ()
+            (check= (tree->stree (buffer-tree)) doc)
+            (check-false (typeset-failed-buffer? (current-buffer)))
+            ;; something is shown (a flattened math table was empty)
+            (with r (tree-bounding-rectangle (tree-ref (buffer-tree) 1))
+              (check-true (> (- (caddr r) (car r)) 1000)))
+            (go-to (append (tree->path (buffer-tree)) '(0 1)))
+            (insert "z")
+            (update-forced)
+            (check= (tree->stree (buffer-tree))
+                    `(document "pz" ,par "q"))))))))
+
 (define (test-typesetting-failure)
   (check-group "typesetting failure")
   (let* ((dir (url->url "$TEXMACS_HOME_PATH/system/recovered"))
@@ -3950,6 +4002,277 @@
     (check-false (cadr paper)))
   (overflow-clear-dir))
 
+;; Every step of a presentation (#819): slide 1 fits, slide 2 overflows,
+;; slide 3 is a switch of three steps whose third overflows. The check shows
+;; and typesets each step, then puts everything back: the document, its
+;; modified state, its undo history and the cursor are those of before.
+(define (overflow-steps-write name)
+  (tree-export
+   (stree->tree
+    `(document (TeXmacs "2.1")
+               (style (tuple "beamer"))
+               (body (document
+                      (screens (shown (document "fits"))
+                               (hidden (document "a" (vspace "20cm") "b"))
+                               (hidden (document
+                                        (switch (shown (document "s1"))
+                                                (hidden (document "s2"))
+                                                (hidden (document "s3"
+                                                                  (vspace "20cm")
+                                                                  "end"))))))))
+               (initial (collection (associate "page-medium" "beamer")))))
+   (overflow-file name) "texmacs"))
+
+(define (test-beamer-overflow-steps)
+  (check-group "the overflows of every step of a presentation")
+  (overflow-clear-dir)
+  (system-mkdir (system->url overflow-dir))
+  (overflow-steps-write "steps.tm")
+  (let* ((old (current-buffer))
+         (u (overflow-file "steps.tm")))
+    (dynamic-wind
+      (lambda () (noop))
+      (lambda ()
+        (load-buffer u)
+        (switch-to-buffer* u)
+        (update-forced)
+        (go-to-path (append (buffer-path) '(0 0 0 0 2)))
+        (let* ((before (tree->stree (buffer-get-body u)))
+               (p (cursor-path))
+               (undos (undo-possibilities))
+               (l (presentation-overflows)))
+          (check= (map (lambda (x) (list-head x 3)) l) '((1 2 1) (4 3 3)))
+          (check-true (list-and (map (lambda (x) (> (list-ref x 3) 1.0)) l)))
+          ;; everything as before
+          (check= (tree->stree (buffer-get-body u)) before)
+          (check-false (buffer-modified? u))
+          (check= (undo-possibilities) undos)
+          (check= (cursor-path) p)
+          (check= (get-page-overflow) 0)
+          (check= (presentation-screen-number) 1)
+          ;; the command: one entry per slide, said in the footer's message
+          (with r (presentation-check-overflows)
+            (check= (map presentation-overflow-name r)
+                    (list (string-append "Slide 2: +" (number->string (list-ref (car l) 3)) " cm")
+                          (string-append "Slide 3 (step 3): +" (number->string (list-ref (cadr l) 3)) " cm"))))
+          (check= (length (presentation-overflow-list)) 2)
+          ;; (a presentation without screens: the slide has no number)
+          (check= (presentation-overflow-name '(3 #f 2 1.5))
+                  "The slide (step 2): +1.5 cm")
+          (check-false (buffer-modified? u))
+          ;; the jump to the step of an entry: the slide is shown as in the
+          ;; presentation, and the footer says it
+          (presentation-go-to-step 4)
+          (update-forced)
+          (check= (presentation-screen-number) 3)
+          (check-true (> (get-page-overflow) 0))
+          (with s (beamer-overflow-footer-text)
+            (check-true (and (string? s)
+                             (string-contains? s "slide 3 overflows the screen"))))
+          (presentation-go-to-step 1)
+          (update-forced)
+          (check= (presentation-screen-number) 2)
+          (check-true (> (get-page-overflow) 0))
+          ;; the entry of a slide: the check is made again
+          (presentation-go-to-overflow 3 1)
+          (update-forced)
+          (check= (presentation-screen-number) 3)
+          (check-true (> (get-page-overflow) 0))
+          ;; after the slide was made shorter: it says so and stays
+          (with t (tree-ref (buffer-tree) 0 2 0 0 2 0)
+            (check= (tree->stree t) '(document "s3" (vspace "20cm") "end"))
+            (tree-assign t '(document "s3" "end"))
+            (update-forced)
+            (presentation-go-to-step 1)
+            (update-forced)
+            (presentation-go-to-overflow 3 1)
+            (update-forced)
+            (check= (presentation-screen-number) 2)
+            (check= (map (lambda (x) (list-head x 3)) (presentation-overflow-list))
+                    '((1 2 1)))
+            (tree-assign (tree-ref (buffer-tree) 0 2 0 0 2 0)
+                         '(document "s3" (vspace "20cm") "end"))
+            (update-forced))
+          (presentation-go-to-step 0)
+          (update-forced)
+          (check= (get-page-overflow) 0)
+          (check-false (beamer-overflow-footer-text))
+          ;; a check from the middle of the presentation, in a buffer with
+          ;; changes: each change can still be undone after it, one by one
+          (presentation-go-to-step 3)
+          (update-forced)
+          (buffer-pretend-saved u)
+          (archive-state) (start-editing) (end-editing) (clear-undo-history)
+          (let* ((at (lambda l (append (buffer-path) l)))
+                 (b0 (tree->stree (buffer-get-body u))))
+            (go-to-path (at 0 0 0 0 0))
+            (insert "A")
+            (archive-state)
+            (insert "B")
+            (archive-state)
+            (update-forced)
+            (let* ((b2 (tree->stree (buffer-get-body u)))
+                   (p (cursor-path))
+                   (l (presentation-overflows)))
+              (check= (map (lambda (x) (list-head x 3)) l) '((1 2 1) (4 3 3)))
+              (check-true (presentation-overflows-complete?))
+              (check= (tree->stree (buffer-get-body u)) b2)
+              (check= (cursor-path) p)
+              (check= (presentation-screen-number) 3)
+              (check-true (buffer-modified? u))
+              (undo 0)
+              (undo 0)
+              (update-forced)
+              (check= (tree->stree (buffer-get-body u)) b0)
+              (check-false (buffer-modified? u))))))
+      (lambda ()
+        (when (buffer-exists? u)
+          (buffer-pretend-saved u)
+          (buffer-close u))
+        (check-restore-buffer old))))
+  ;; a document which is not a presentation: one step, nothing
+  (with-typeset-body '(document "x")
+    (lambda ()
+      (check= (presentation-overflows) '())
+      (check-false (presentation-screen-number))))
+  ;; the expanded form of a presentation (slideshow) is one long page, not
+  ;; one screen: no overflow (as the same slides as screens, each of which
+  ;; fits), and the check is not made
+  (system-mkdir (system->url overflow-dir))
+  (for (form '(slideshow screens))
+    (tree-export
+     (stree->tree
+      `(document (TeXmacs "2.1")
+                 (style (tuple "beamer"))
+                 (body (document
+                        ,(with l (map (lambda (x)
+                                        `(,(if (== form 'slideshow) 'slide
+                                               (if (== x "a") 'shown 'hidden))
+                                          (document ,x (vspace "4cm") "y")))
+                                      '("a" "b" "c"))
+                           ;; (a slideshow holds a document of slides)
+                           (if (== form 'slideshow)
+                               `(slideshow (document ,@l))
+                               `(screens ,@l)))))
+                 (initial (collection (associate "page-medium" "beamer")))))
+     (overflow-file (string-append (symbol->string form) ".tm")) "texmacs"))
+  (check= (overflow-of "screens.tm") '(0 #f))
+  (with r (overflow-of "slideshow.tm")
+    (check= r '(0 #f)))
+  (let* ((old (current-buffer))
+         (u (overflow-file "slideshow.tm")))
+    (dynamic-wind
+      (lambda () (noop))
+      (lambda ()
+        (load-buffer u)
+        (switch-to-buffer* u)
+        (update-forced)
+        (check-true (slideshow-buffer?))
+        (check-false (presentation-check-overflows))
+        ;; a paragraph after the slides changes nothing
+        (tree-insert! (buffer-tree) (tree-arity (buffer-tree)) '(""))
+        (update-forced)
+        (check= (get-page-overflow) 0)
+        (check-false (presentation-check-overflows)))
+      (lambda ()
+        (when (buffer-exists? u)
+          (buffer-pretend-saved u)
+          (buffer-close u))
+        (check-restore-buffer old))))
+  ;; screens followed by a paragraph: each slide has its number
+  (let* ((old (current-buffer))
+         (u (overflow-file "steps.tm")))
+    (overflow-steps-write "steps.tm")
+    (dynamic-wind
+      (lambda () (noop))
+      (lambda ()
+        (load-buffer u)
+        (switch-to-buffer* u)
+        (update-forced)
+        (tree-insert! (buffer-tree) (tree-arity (buffer-tree)) '("after"))
+        (update-forced)
+        (check= (presentation-screen-number) 1)
+        (check= (map (lambda (x) (list-head x 3)) (presentation-overflows))
+                '((1 2 1) (4 3 3))))
+      (lambda ()
+        (when (buffer-exists? u)
+          (buffer-pretend-saved u)
+          (buffer-close u))
+        (check-restore-buffer old))))
+  (overflow-clear-dir))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Images whose name has a colon or a star (#905)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A dropped file a:b.png (shown as a/b.png by the Finder) or a*b.png is
+;; inserted as (image "/dir/a:b.png" ...). The name of an image was parsed
+;; (env.cpp, image_file): the colon made a list of paths, which gave the
+;; file "a" next to it, the star a pattern, which may match another file.
+;; The file of that very name is the image. The two pictures differ in size
+;; (64 and 32 pixels), so that the width says which file was taken.
+(define images-dir
+  (string-append (url->system (url-temp-dir)) "/typeset-images"))
+
+(define (images-file name)
+  (system-literal->url (string-append images-dir "/" name)))
+
+(define images-names
+  (list "doc.tm" "big.png" "a:b.png" "a*b.png" "small.png" "a" "a-x-b.png"))
+
+(define (images-clear-dir)
+  ;; (the files by their names: a listing of the folder may cut a:b.png)
+  (with d (system->url images-dir)
+    (when (url-exists? d)
+      (for (n images-names)
+        (with u (images-file n)
+          (when (url-exists? u) (system-remove u))))
+      (system-rmdir d))))
+
+(define (image-width name)
+  ;; the width of the image @name (a path, relative to the current buffer)
+  (width `(image ,name "" "" "" "")))
+
+(define (test-image-names)
+  (check-group "images named with a colon or a star")
+  (when (not (or (os-mingw?) (os-win32?)))
+    (images-clear-dir)
+    (system-mkdir (system->url images-dir))
+    (let ((big (system->url "$TEXMACS_PATH/misc/images/texmacs-vue-64.png"))
+          (small (system->url "$TEXMACS_PATH/misc/images/fancy-c.png"))
+          (old (current-buffer))
+          (doc (images-file "doc.tm")))
+      (for (n (list "big.png" "a:b.png" "a*b.png"))
+        (system-copy big (images-file n)))
+      ;; the file that a:b.png named, and another file that a*b.png matches
+      (for (n (list "small.png" "a" "a-x-b.png"))
+        (system-copy small (images-file n)))
+      (let ((wbig (image-width (string-append images-dir "/big.png")))
+            (wsmall (image-width (string-append images-dir "/small.png"))))
+        (check-true (> wbig wsmall))
+        (check= (image-width (string-append images-dir "/a:b.png")) wbig)
+        (check= (image-width (string-append images-dir "/a*b.png")) wbig)
+        ;; a pattern which names no file is still a pattern
+        (check= (image-width (string-append images-dir "/big*.png")) wbig)
+        ;; names relative to the document
+        (tree-export (stree->tree '(document (TeXmacs "2.1")
+                                             (body (document "x"))))
+                     doc "texmacs")
+        (load-buffer doc)
+        (switch-to-buffer* doc)
+        (with r (check-run
+                 (lambda ()
+                   (check= (image-width "a:b.png") wbig)
+                   (check= (image-width "a*b.png") wbig)
+                   (check= (image-width "small.png") wsmall)))
+          (when (and (pair? r) (== (car r) 'error))
+            (check-report #f "the group" (object->string r))))
+        (when (buffer-exists? doc)
+          (buffer-pretend-saved doc)
+          (buffer-close doc))
+        (check-restore-buffer old)))
+    (images-clear-dir)))
+
 (tm-define (typeset-test-failures)
   (:synopsis "Run the tests of the typesetter and return the number of failures")
   (check-suite "typeset")
@@ -3983,6 +4306,7 @@
   (test-long-document-without-pages)
   (test-typesetting-failure)
   (test-malformed-graphics)
+  (test-malformed-tables)
   (test-hidden-documents)
   (test-derived-state)
   (test-renumbering-labels)
@@ -4009,5 +4333,7 @@
   (test-runaway-macro-recursion)
   (test-deep-nesting)
   (test-beamer-overflow)
+  (test-beamer-overflow-steps)
+  (test-image-names)
   (test-deep-scheme-lists)
   (check-end))

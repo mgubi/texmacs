@@ -895,6 +895,66 @@
       (check= (map (cut string-occurs? <> s) (list (cadr p) "ctr" "align="))
               (list #t #t #f)))))
 
+;; The stylesheets of the documentation (tmdoc.css, mmxdoc.css) justified
+;; with a rule P { TEXT-ALIGN: justify }: a rule on the element beats the
+;; alignment it inherits, so a paragraph in a <center>, in a cell with an
+;; alignment or in a <div style="text-align: right"> was justified, and a
+;; centred line of text shown at the left (#934). The paragraphs now
+;; inherit the justification of BODY (and .tmdoc-body), as with the CSS
+;; header of the export. The stylesheets are those of the sources
+;; (misc/web/css, web/css), next to TEXMACS_PATH.
+(define (css-rules s)
+  ;; the rules of the CSS @s, as pairs of the upcased selectors (without
+  ;; spaces) and the upcased declarations, without the comments (and
+  ;; without the CR of a checkout with CR LF, as on Windows)
+  (let* ((no-comments
+          (let loop ((s s))
+            (with i (string-search-forwards "/*" 0 s)
+              (if (< i 0) s
+                  (with e (string-search-forwards "*/" i s)
+                    (if (< e 0) (substring s 0 i)
+                        (loop (string-append (substring s 0 i)
+                                             (substring s (+ e 2)
+                                                        (string-length s))))))))))
+         (blocks (string-tokenize-by-char no-comments #\})))
+    (append-map
+     (lambda (b)
+       (with i (string-search-forwards "{" 0 b)
+         (if (< i 0) '()
+             (list (cons (upcase-all
+                          (string-replace
+                           (string-replace
+                            (string-replace
+                             (string-replace (substring b 0 i) "\r" "")
+                             "\n" "") " " "")
+                           "\t" ""))
+                         (upcase-all (substring b (+ i 1)
+                                                (string-length b))))))))
+     blocks)))
+
+(define (test-html-doc-stylesheets)
+  (check-group "html export: the justification of the doc stylesheets")
+  (for (f '("misc/web/css/tmdoc.css" "misc/web/css/mmxdoc.css"
+            "web/css/tmdoc.css"))
+    (let* ((u (url-append (url-append (system->url "$TEXMACS_PATH") "../..")
+                          f))
+           (rules (if (url-exists? u) (css-rules (string-load u)) '()))
+           (aligned (lambda (sel)
+                      (list-filter
+                       rules
+                       (lambda (r)
+                         (and (in? sel (string-tokenize-by-char (car r) #\,))
+                              (string-occurs? "TEXT-ALIGN" (cdr r))))))))
+      (check= (list f (url-exists? u)) (list f #t))
+      ;; no TEXT-ALIGN on P itself, which would beat a <center> around it
+      (check= (list f (map car (aligned "P"))) (list f '()))
+      ;; the justification is inherited from BODY and .tmdoc-body
+      (check= (list f (map (lambda (r) (string-occurs? "TEXT-ALIGN:JUSTIFY"
+                                                       (string-replace
+                                                        (cdr r) " " "")))
+                           (append (aligned "BODY") (aligned ".TMDOC-BODY"))))
+              (list f '(#t #t))))))
+
 (define (p-contents s)
   ;; the contents of the <p> of the HTML @s (they are not nested)
   (let loop ((pos 0) (r '()))
@@ -1936,6 +1996,57 @@
     (check= (drop s) (import s "verbatim-snippet")))
   ;; a full file name stays one string, as dropped-documents reads it
   (check= (drop (string-append "/tmp/caf" (u8 #xE9) ".tm")) "/tmp/caf\xe9.tm"))
+
+;; An HTML dropped on a document, from a web page or a word processor
+;; (#927): the interfaces give it to dropped-html, which reads it as a
+;; pasted HTML. The drops read only the plain text, without the links,
+;; emphasis or lists which a paste of the same selection keeps.
+(define (test-dropped-html)
+  (define (drop s . text) (st (dropped-html s (if (pair? text) (car text) ""))))
+  (define (paste s)
+    ;; get_selection (html-snippet to texmacs-snippet) and selection_paste
+    (with t (st (convert (convert s "html-snippet" "texmacs-snippet")
+                         "texmacs-snippet" "texmacs-tree"))
+      (if (and (tm-func? t 'document 1) (!= (cadr t) "")) (cadr t) t)))
+  (check-group "dropped html")
+  (check= (drop "<b>bold</b> and <a href=\"http://x.org\">link</a>"
+                "bold and link")
+          '(concat (with "font-series" "bold" "bold") " and "
+                   (hlink "link" "http://x.org")))
+  (check= (drop "<p>one</p><p>two</p>" "one\ntwo") '(document "one" "two"))
+  (check= (drop "<ul><li>a</li><li>b</li></ul>")
+          '(itemize (document (concat (item) "a") (concat (item) "b"))))
+  (check= (drop (string-append "<em>caf" (u8 #xE9) "</em>")) '(em "caf\xe9"))
+  ;; the same tree as the paste of the same HTML
+  (for (s (list "<b>bold</b> and <a href=\"http://x.org\">link</a>"
+                "<p>one</p><p><i>two</i></p>"
+                "<html><body><!--StartFragment--><i>x</i><!--EndFragment--></body></html>"))
+    (check= (drop s) (paste s)))
+  ;; the black color which the HTML of the clipboard gives is dropped, as
+  ;; default_with_simplify does for a paste
+  (check= (drop "<span style=\"color:black\">plain</span>") "plain")
+  ;; the header of the HTML of the Windows clipboard, and the zeros at the
+  ;; end, are removed as in a paste
+  (let* ((html "<html><body><i>w</i></body></html>")
+         (head (lambda (b e)
+                 (string-append "Version:0.9\r\nStartHTML:" b
+                                "\r\nEndHTML:" e "\r\nStartFragment:0000000000"
+                                "\r\nEndFragment:0000000000\r\n")))
+         (n (string-length (head "0000000000" "0000000000")))
+         (pad (lambda (k) (with s (number->string k)
+                            (string-append (make-string (- 10 (string-length s)) #\0) s))))
+         (cf (string-append (head (pad n) (pad (- (+ n (string-length html)) 1)))
+                            html (string (integer->char 0)))))
+    (check= (drop cf) '(with "font-shape" "italic" "w")))
+  ;; an HTML which gives nothing: the plain text, read by dropped-text
+  (check= (drop "<span></span>" "a\nb") '(document "a" "b"))
+  (check= (drop "<br>" "a\nb") '(document "a" "b"))
+  (check= (drop "<p></p><p> </p>" "a\nb") '(document "a" "b"))
+  ;; a picture is something
+  (check= (car (drop "<img src=\"a.png\">" "a")) 'image)
+  (check= (drop "" "a") "a")
+  ;; nothing at all: nothing is inserted
+  (check= (drop "<p></p><p></p>" "") ""))
 
 (define (test-other-encodings)
   (check-group "other encodings")
@@ -4262,12 +4373,14 @@
                   test-html-nested-documents test-html-margins-of-nested-paragraphs
                   test-html-nested-blocks
                   test-html-css-lengths test-html-paragraph-alignment
+                  test-html-doc-stylesheets
                   test-html-tables-in-lines test-output-after-error
                   test-latex-linear
                   test-mathml-import
                   test-mathml-round-trip test-xml-parser test-xml-names
                   test-tmml-special test-cork-table test-extra-symbols test-cork-symbols
                   test-cork-bytes test-cork-unicode test-cork-text test-dropped-text
+                  test-dropped-html
                   test-other-encodings
                   test-images test-image-formats test-code-formats
                   test-format-registry test-vernac test-json test-ai-answers

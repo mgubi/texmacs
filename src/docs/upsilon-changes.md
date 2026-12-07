@@ -12,8 +12,282 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 7 December 2026
+
+- **Malformed tables no longer crash TeXmacs**
+  ([#817](https://github.com/mgubi/texmacs/issues/817)): a table whose
+  children are not all rows with cells (`<table|X>`, a row followed by
+  text, a table or a row with nothing in it, also as a subtable or a cell
+  decoration), from a file or a paste, crashed the typesetter, which
+  emptied the document, and Backspace or Delete inside or next to it
+  crashed the editor. Such a table is now shown as an error (its source,
+  in red), which can be edited as text; the Table menu leaves it alone.
+  An empty `tformat`, `datoms`, `dlines` or `dpages` inside a cell or a
+  surround no longer crashes either.
+
+## 6 December 2026
+
+- **Windows: files named with `;`, `~` or `$`** (desktop application,
+  Windows, [#1030](https://github.com/mgubi/texmacs/issues/1030)): a
+  file given by the system (opened from the Explorer or the command line,
+  chosen in a dialog, reopened from the recent files) was split at a `;`,
+  the separator of lists of paths on Windows, and a folder named `~` or
+  `$Recycle.Bin` was taken for the home or a variable: `a;b.tm` did not
+  open. Such names are now taken as they are, with their drive (`C:\`)
+  or their server (`\\server\share`), as the other systems do since #905;
+  a dropped picture `a;b.png` also gets its size. (A dropped picture in a
+  folder `~` or `$x` is still not found when the document is typeset.)
+- **Presentations: the slides which overflow the screen are marked, at
+  every step** ([#819](https://github.com/mgubi/texmacs/issues/819)):
+  after the footer's notice, the editor now marks a slide whose content
+  is taller than the screen (page medium beamer): a dashed red line at
+  the bottom of the screen, the part below it tinted, and the amount
+  ("+3.2 cm") at the right; in presentation mode, a small red triangle
+  at the bottom of the screen says that something is hidden (when the
+  bottom of the slide is out of the window). A presentation shown in its
+  expanded form (all the slides one below the other) is not marked. These marks
+  are drawn by the editor only: they are never printed nor exported. The
+  footer names the slide ("slide 7 overflows the screen by 3.2 cm").
+  **Dynamic › Check overflows** shows and typesets every step of the
+  presentation in turn, as presentation mode goes through them (so that
+  a later step of a switch or of overlays is checked too), then puts the
+  document back as it was (no change, no undo step, the cursor where it
+  was), and lists the slides which overflow ("Slide 12 (step 3): +2.1
+  cm") in **Dynamic › Overflowing slides**, where each entry shows that
+  step.
+
+- **Windows: the commands run in the background give their errors**
+  (desktop application, Windows,
+  [#665](https://github.com/mgubi/texmacs/issues/665), item 1): the
+  commands run by `async-eval-system` and `async-eval-system-full` used
+  `popen`: their errors went to the console of TeXmacs, not to the
+  program which asked for them. They still run in `cmd.exe`, now as the
+  sessions do (without its AutoRun commands), with their errors in a
+  pipe of their own, and their output comes as the command writes it
+  (with CR LF); those still running when TeXmacs quits are ended. A
+  command stopped by TeXmacs (the request links, which the Windows
+  packages do not use: they make their requests with libcurl or Qt) is
+  now ended with all it started, instead of running on.
+- **Drops of HTML and of long texts on a picture**
+  ([#927](https://github.com/mgubi/texmacs/issues/927),
+  [#926](https://github.com/mgubi/texmacs/issues/926)): a selection
+  dragged from a web page or a word processor was inserted as its plain
+  text only, while a paste of the same selection keeps its links,
+  emphasis and lists; the drops of the Qt and Cocoa applications now
+  read its HTML as a paste does, except in code, sessions and verbatim,
+  which take the plain text so that the lines are kept (as a paste does
+  in code). Only drops which carry HTML change: in the Cocoa
+  application, most word processors of macOS give RTF, which is still
+  dropped as plain text (Qt may offer such an RTF as HTML), and the
+  drops of the Vue interface and of the browser still give only the
+  plain text, which is all that SDL passes on. A text of several lines
+  (or a list) dropped on a picture became a one-line label holding
+  paragraphs; it is now a long text (document-at), with the settings of
+  the long texts.
+
+## 5 December 2026
+
+- **A mouse drag in a script without a window** (Vue,
+  [#939](https://github.com/mgubi/texmacs/issues/939)): under
+  `-headless`, a drag of the mouse (as in the `editing` suite) never
+  selected anything, because the check for a pending drag read an
+  event which SDL, not set up there, had not given. It now reads only
+  an event which was really there.
+- **Files with a star or a colon in the file chooser of TeXmacs**
+  ([#922](https://github.com/mgubi/texmacs/issues/922)): the chooser
+  which TeXmacs makes when the system has no dialog (Vue on Linux without
+  the desktop portal and zenity, or with `TEXMACS_VUE_NO_FILE_DIALOG=1`)
+  listed a file `a:b.tm` as `a` and `b.tm`, and a click on such a file,
+  or on `a*b.tm`, gave a list of paths or a pattern, so that it did not
+  open, or another file did; a folder `x:y` of the document made it start
+  in the home folder. Its names are now taken as they are, also a file or
+  a folder named `~`; in a name typed in it, `~` and `~/` still mean the
+  home folder, but `$X` is no longer expanded, and a pattern such as
+  `*.tm` no longer opens the one file which matches it. The same for the
+  files attached to a question of an AI session, also dropped ones.
+- **Names such as `a:b`, `~`, `$x` or `www.x` in the lists of folders**
+  ([#922](https://github.com/mgubi/texmacs/issues/922)): every listing
+  of a folder (the file chooser of TeXmacs, the menus of the styles and
+  packages, the search of files in the folders of TeXmacs) read a name
+  `a:b` as the two names `a` and `b`, `~` as the home folder, `$x` as a
+  variable of the environment and `www.x` as a web address; such names
+  are now plain names.
+- **The size of the interface on Windows with a scaled display** (Vue,
+  [#984](https://github.com/mgubi/texmacs/issues/984)): on a 4K monitor
+  at 150% or 200%, the menus, the icons and the documents were drawn at
+  100%, tiny. SDL counts the windows in pixels there and reports the
+  scaling of the system only as the content scale of the display, which
+  was not read. The interface now takes it, rounded to an integer as the
+  Qt interface does (1.5 gives 2), and multiplied by the interface
+  scaling of the preferences; the same on Linux with X11 (`Xft.dpi`).
+- **A black window while it is resized** (Qt,
+  [#985](https://github.com/mgubi/texmacs/issues/985)): with Qt 6 (the
+  Windows packages, and macOS and Linux), each step of a resize dropped
+  the whole picture of the document and drew it again, and the part of the
+  window not drawn yet was left undefined, black on Windows. The picture
+  is now kept while the size changes (only a change of the scale of the
+  display redraws it all), and what is not drawn yet is grey, as the new
+  parts of an enlarged window already were.
+- **Mirrors and comments kept in sync**
+  ([#915](https://github.com/mgubi/texmacs/issues/915)): the copies of a
+  mirror (and the comments, which share their body the same way) are
+  updated by a treatment run when the editor is idle, scheduled by the
+  first change after the previous one. A treatment which failed on one
+  copy (a change which no longer applied to it) left its changes behind,
+  and no treatment was ever scheduled again: the mirrors silently stopped
+  following each other until TeXmacs was restarted. The changes are now
+  taken before they are treated, an error on one copy only makes that copy
+  synchronized again, and a treatment which never ran no longer blocks the
+  next ones. The same for a file included in a document and shown in its
+  part view.
+- **femtolisp: the HTML export of deep documents no longer hangs**
+  (builds with `--with-scheme=femtolisp`,
+  [#921](https://github.com/mgubi/texmacs/issues/921),
+  [#1003](https://github.com/mgubi/texmacs/issues/1003)): `hashq-ref` and
+  `hashq-set!` used the tables of femtolisp, which hash and compare their
+  keys with `equal?`, so the memo of the HTML export, keyed by the nodes of
+  the tree, compared deep subtrees whole at each insertion: a `<with>`
+  nested 3000 deep took hours. These tables now compare lists, vectors and
+  functions by identity, as in Guile and s7, and the export takes a third
+  of a second. `symbol->string` of something which is not a symbol is an
+  error, as in the other Schemes (it wrote the value), so that a malformed
+  HTML tree is reported by the serializer.
+- **The proposals of an agent edited by hand, then undone**
+  ([#963](https://github.com/mgubi/texmacs/issues/963),
+  [#957](https://github.com/mgubi/texmacs/issues/957)): in the propose
+  mode, a difference of a pending proposal that the person corrected by
+  hand (a typo fixed in the new version) was no longer taken as the
+  proposal's own markup: undoing its Keep, or the Keep of another proposal
+  that made the document again, left it `accepted` or `resolved` instead of
+  pending again in its block. The corrected content now counts as the
+  proposal's own. And a Keep of a difference undone, then that difference
+  typed over by hand, no longer makes the proposal read `accepted`: the
+  undone choice is set aside at the undo (and comes back with a redo).
+- **The dotted operators of Fortran** ([#979](https://github.com/mgubi/texmacs/issues/979)):
+  in the Fortran programs, the relational operators `.eq.`, `.ne.`,
+  `.lt.`, `.le.`, `.gt.`, `.ge.` were not coloured, nor the logical
+  constants `.true.` and `.false.`, and `.and.`, `.or.`, `.not.`, `.eqv.`,
+  `.neqv.` only when written in lower case. They are now coloured as the
+  operators and the constants, in any case (`.EQ.`, `.And.`), also without
+  spaces around them (`1.eq.2`, whose `1.e` was taken for a number).
+  The numbers are read as in Fortran: `1.5.and.x` is `1.5` `.and.` `x`,
+  and the exponents `1.d0`, `3.14e+2` and the kind suffixes `1.0_dp` are
+  coloured as a whole.
+- **The label of a dropped web link** (desktop applications,
+  [#928](https://github.com/mgubi/texmacs/issues/928)): a link dragged
+  from a browser or another application is inserted with the first line
+  of the text of the drag as its label. That line was cut at a line feed
+  only, so a text with Windows line endings (CR LF) left a stray "‚" at
+  the end of the label, and a tab showed as "¯". The line now also ends
+  at a carriage return or another line break, tabs become spaces, the
+  spaces around it go, and a blank first line leaves the address as the
+  label (Qt and Cocoa).
+- **Centred paragraphs in the HTML of the documentation styles**
+  ([#934](https://github.com/mgubi/texmacs/issues/934)): with the
+  stylesheets `tmdoc.css` and `mmxdoc.css` (the export of the styles
+  tmdoc and mmxdoc), a centred or right-aligned paragraph, or one in a
+  cell with an alignment, was shown justified (a single centred line at
+  the left), as these stylesheets justified every `p` itself. The
+  justification now comes from the page, as with the stylesheet that the
+  export writes, and such paragraphs follow their alignment.
+- **Files of the system with an accent, a colon or a star**
+  ([#905](https://github.com/mgubi/texmacs/issues/905)): a document
+  whose name has an accent, opened from the Finder, the Dock or `open`
+  in the Vue version, opened as an empty document under a garbled name;
+  it now opens. A dropped image named `a:b.png` (shown as `a/b.png` by
+  the Finder) or `a*b.png` was inserted as its name, as text, and an
+  image named so in a document showed another file (`a` for `a:b.png`):
+  it is now inserted and shown as the image (Vue, Cocoa, Qt). The file
+  dialogs of the system start in the folder of the document also when
+  this folder has a colon or a star in its name (Cocoa, Qt), and the
+  title bar of macOS shows the file of such a document (Vue).
+
+## 4 December 2026
+
+- **API keys of the AI sessions with a line break**
+  ([#1007](https://github.com/mgubi/texmacs/issues/1007)): a key ending
+  with a line break or with spaces (as a key pasted or read from a file
+  often does) went as such into the requests, whose Authorization header
+  it broke: ChatGPT then answered "you must provide a model parameter"
+  (Cocoa) or "You didn't provide an API key" (Qt). The keys of all the
+  engines are now taken without the spaces and line breaks around them,
+  from the wallet, the preferences and the environment, and are stored so
+  when they are typed in the preferences.
+- **The buttons of the question dialog on GNOME with Wayland** (Vue,
+  Linux, [#376](https://github.com/mgubi/texmacs/issues/376)): the dialog
+  asking whether to save a document could not be clicked until it was
+  resized, the pointer was a resize cursor over its buttons, and its title
+  bar looked inactive. On GNOME, the borders and the title bar are drawn by
+  libdecor in surfaces of their own, whose changes take effect only with
+  the next frame of the window; the windows drawn by the GPU did not
+  present a frame which drew what the last one drew, so the borders could
+  stay as first drawn, their shadow over the whole dialog catching the
+  pointer. A frame is now presented when SDL asks for one and when the
+  window gains or loses the focus. Not yet tried on GNOME.
+- **The errors of menus scanned by macOS stay off the terminal**
+  ([#792](https://github.com/mgubi/texmacs/issues/792), Cocoa build):
+  when Spotlight or Apple Intelligence computes the menus without opening
+  them, an error of a menu (Debug > Miscellaneous > Provoke menu error)
+  printed its whole report on the terminal, some 40 lines with the
+  backtrace, before the one line which says that it was caught. That
+  report is no longer printed at a scan (the one-line message of Scheme,
+  `Guile error: ...` or s7's `Error: ...`, still is); the reports are
+  printed when the menu is really opened (that
+  of the error and those of the errors which led to it, in order), with
+  the error shown in the Error messages window as before.
+- **Documents opened in the Finder while an agent runs `texmacs --mcp`**
+  ([#891](https://github.com/mgubi/texmacs/issues/891), Cocoa build): the
+  MCP server started by the Claude app is, for macOS, a running TeXmacs,
+  so a document double-clicked in the Finder (or `open -a`) could go to
+  it: it opened the document where nobody could see it, and no window
+  came. The server now hands such documents over to a new TeXmacs with an
+  interface, which shows them (with a line in its `mcp.log`).
+- **The flags of the language menu in the Cocoa build**
+  ([#1009](https://github.com/mgubi/texmacs/issues/1009)): the US flag
+  of English showed only its blue corner in the Focus toolbar, and the
+  flags of Chinese, Croatian, Korean, Portuguese and Taiwanese lost parts
+  or were garbled. The SVG renderer of macOS, which draws the icons of the
+  Cocoa build, mishandles `<use>` elements. The US flag is redrawn with
+  plain shapes, in the same 16x10 band of the icon as the other flags,
+  and in the other flags every `<use>` is replaced by a copy of what it
+  refers to (the Qt and Vue builds draw those exactly as before).
+- **Fewer random crashes with S7** (the builds with S7, among them the
+  browser version): when the C++ code called a Scheme function with
+  arguments, the list of the arguments was built while the collector of
+  S7 could run, and a collection at that moment freed cells of the list
+  which were still in use. The heap was then damaged, and TeXmacs could
+  crash later at a random place, or a list could lose its end. The list is
+  now built with the collector paused (`src/Scheme/S7/s7_tm.cpp`).
+- **The three Schemes measured in the browser**: the
+  [features page](https://mgubi.github.io/texmacs/features.html#scheme)
+  compares S7, femtolisp and guile_cpp in WebAssembly (pure Scheme, PDF
+  conversions, start and memory); the details are in
+  [`docs/wasm/README.md`](wasm/README.md), with the benchmark
+  (`docs/wasm/bench/micro.scm`).
+
+## 3 December 2026
+
+- **Sorting under guile_cpp no longer crashes** (desktop application,
+  guile_cpp build, the branch `wip_guile_cpp`): `sort` with a predicate
+  such as `<=` or `string<=?`, used by several menus, could read past the
+  end of its buffer and crash, a predicate which allocated could see
+  elements freed under it, and a circular list made `sort` take all the
+  memory. The sorts are now a merge sort, as in Guile 1.8: stable, with
+  Guile 1.8's results, safe with any predicate, and about twice faster.
+- **GOOPS objects and modules print under guile_cpp** (desktop
+  application, guile_cpp build): writing an instance or a class of
+  `(oop goops)`, or a module, failed with "Unbound variable:
+  object-address"; the primitive is there, as in Guile 1.8.
+
 ## 1 December 2026
 
+- **Scheme errors under guile_cpp say where they happened** (desktop
+  application, guile_cpp build, the branch `wip_guile_cpp`): an error in a
+  menu item, a key, a delayed command or a `-x` script is printed as with
+  Guile 1.8, with the file, line and column of the expression which failed
+  (also inside `with`, `when` and `tm-define`), and with the procedures
+  which led to it when backtraces are on (developer mode, Debug >
+  Backtrace errors). It only gave the message before.
 - **Guile's own messages on Windows are complete and go where they
   should** (desktop application, Windows, Guile build; #1006): the messages
   of Guile itself (errors, "Unrecognized switch"...) printed garbage in
@@ -57,6 +331,13 @@ have the details, and the problems go to the
 
 ## 28 November 2026
 
+- **A new Scheme backend, guile_cpp** (builds with
+  `--with-scheme=guile_cpp`, macOS and Linux; the branch `wip_guile_cpp`):
+  Guile 1.8 rewritten in C++ by PikachuHy, vendored in
+  `src/Scheme/guile_cpp` and built with TeXmacs (C++17, without its ARM64
+  JIT); it runs the Guile code of TeXmacs (`init-guile.scm`) without the
+  old Guile. Its Scheme library (`ice-9`...) is installed in
+  `TeXmacs/boot/guile_cpp`. The default stays s7.
 - **Long scripts use much less memory in the Cocoa application** (desktop
   application, Cocoa interface; #993): a script run with `-x` (batch
   conversions, the regression suites, `-headless` runs) kept every view

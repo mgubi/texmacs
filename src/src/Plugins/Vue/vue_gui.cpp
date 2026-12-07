@@ -104,9 +104,38 @@ extern "C" int  vue_clay_capacity_report (char* buf, int n); // clay.c
 // "default", or a factor by which the whole interface is larger or smaller.
 // It does what QT_SCALE_FACTOR does for the Qt interface (texmacs.cpp),
 // which reads it at the start only; here a change is followed at once
-// (vue_follow_interface_scale). TEXMACS_VUE_SCALE overrides it (tests).
+// (vue_follow_interface_scale). TEXMACS_VUE_SCALE overrides it (tests),
+// and then the scaling of the system below does not count.
 static float interface_scale= 0.0f; // 0: not read yet
 static int   primary_factor= 1; // the rounded density of the primary display
+
+// The scaling of the system where SDL counts the windows in pixels and
+// gives them a pixel density of 1 (Windows, X11): 150% or 200% on a 4K
+// monitor is only in the content scale of the display, which nothing read,
+// so the interface was drawn at 100%, tiny (#984). As Qt does there (its
+// device pixel ratio, rounded by the policy "Round" of texmacs.cpp), the
+// content scale of the primary display, rounded to an integer, multiplies
+// the interface scaling: 1.25 stays 1, 1.5 and 1.75 give 2. It is read at
+// each iteration of the loop with the preference, so that a change of the
+// scaling of the system is followed on Windows (on X11 SDL reads Xft.dpi
+// once: a change there takes a restart). (On macOS and Wayland the scaling
+// of the system is the pixel density of the windows, see points_factor;
+// the content scale there is 1.)
+static float
+system_interface_scale () {
+#if defined(__EMSCRIPTEN__) || defined(__APPLE__)
+  return 1.0f;
+#else
+  if (!SDL_WasInit (SDL_INIT_VIDEO)) return 1.0f;
+  const char* driver= SDL_GetCurrentVideoDriver ();
+  if (driver == NULL ||
+      (strcmp (driver, "windows") != 0 && strcmp (driver, "x11") != 0))
+    return 1.0f;
+  float c= SDL_GetDisplayContentScale (SDL_GetPrimaryDisplay ());
+  if (!(c > 0.0f)) return 1.0f;
+  return (float) max (1, (int) (c + 0.5f));
+#endif
+}
 
 static float
 read_interface_scale () {
@@ -114,7 +143,9 @@ read_interface_scale () {
   string v= forced;
   if (N(v) == 0) v= get_user_preference ("gui scaling", "default");
   double x= is_double (v) ? as_double (v) : 1.0;
-  return (x > 0.0) ? (float) x : 1.0f;
+  if (!(x > 0.0)) x= 1.0;
+  if (N(forced) == 0) x *= system_interface_scale ();
+  return (float) x;
 }
 
 static float
@@ -1112,7 +1143,8 @@ static string
 represented_path (string file, bool& pending) {
   pending= false;
   if (file == "") return "";
-  url u= url_system (file);
+  // (the name of a buffer: a:b.tm or a*b.tm is not a list or a pattern)
+  url u= starts (file, "/")? url_system_literal (file): url_system (file);
   if (!is_rooted (u, "default") || is_scratch (u)) return "";
   if (!is_regular (u)) { pending= true; return ""; }
   return as_string (u);
@@ -1941,6 +1973,20 @@ public:
 
   void process_redraw ();
   void process_layout () { vue_sdl_base_window_rep::process_layout (); }
+  // The next frame is presented, whatever it draws. On Wayland, where the
+  // compositor draws no decorations (GNOME), libdecor draws them in
+  // subsurfaces of the window, whose changes take effect only with the next
+  // commit of the window, a frame presented: SDL asks for one by
+  // SDL_EVENT_WINDOW_EXPOSED, and libdecor draws them again when the window
+  // gains or loses the focus. A frame which drew what the last one drew was
+  // not presented, so they could stay as they were first drawn: the shadow
+  // of the borders, a subsurface above the window, without its input region
+  // yet (all of it) nor the height of the title bar. It took the pointer
+  // over the window: the buttons of the question dialog could not be
+  // clicked, the pointer was a resize cursor over them, and the title bar
+  // kept the colour of a window without the focus, until a resize (#376).
+  // The MuPDF windows present every frame they draw.
+  void exposed () { presented= 0; }
   void draw_picture (void *data, picture pic) {
     vue_render_ren_data* d= (vue_render_ren_data*) data;
     d->ren->draw_picture (pic, d->r->x1, d->r->y1); }
@@ -3767,7 +3813,8 @@ extern Uint32 vue_dialog_event; // the results of the file dialogs (below)
 
 #if defined(__EMSCRIPTEN__)
 // The functions of Scheme for the page (web-files, web-javascript...), on
-// the interface of the Scheme interpreters (tmscm), for S7 and femtolisp
+// the interface of the Scheme interpreters (tmscm), for S7, femtolisp and
+// guile_cpp
 #include "Scheme/object.hpp"
 
 // (web-files): the panel of the files of the page (misc/wasm/files.js)
@@ -3913,6 +3960,9 @@ void gui_open (int& argc, char** argv) {
                  "\",\"emscripten\":\"" * ems * "\"";
 #ifdef USE_S7
     info << ",\"scheme\":\"S7\",\"s7\":\"" S7_VERSION "\",\"s7date\":\"" S7_DATE "\"";
+#endif
+#ifdef USE_GUILE_CPP
+    info << ",\"scheme\":\"guile_cpp\"";
 #endif
 #ifdef USE_THORVG
     // the GPU renderer (vue_gpu.cpp): whether the page draws with it is
@@ -6586,13 +6636,17 @@ under_tooltip (vue_window win, float& x, float& y) {
 // a file of a drop: images are inserted as such, everything else by name
 static void
 drop_add_file (string item) {
-  url u= url_system (item);
+  // item: a path of the system, in Cork as the names in a document. It
+  // names one file: a*b.png or a:b.png is not a pattern nor a list of
+  // paths, which inserted it as text (#905); the picture is measured by
+  // its name on the disk, in UTF-8
+  url u= url_system_literal (item);
   string ext= locase_all (suffix (u));
   if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "gif" ||
       ext == "tif" || ext == "tiff" || ext == "bmp" || ext == "svg" ||
       ext == "pdf" || ext == "ps" || ext == "eps") {
     string iw, ih;
-    vue_pretty_image_size (u, iw, ih);
+    vue_pretty_image_size (url_system_literal (cork_to_utf8 (item)), iw, ih);
     drop_doc << tree (IMAGE, as_string (u), iw, ih, "", "");
   }
   else drop_doc << as_string (u);
@@ -6802,7 +6856,12 @@ vue_web_scheme_eval (const char* cmd) {
 // a new one (a new window of TeXmacs)
 extern "C" EMSCRIPTEN_KEEPALIVE void
 vue_web_open_document (const char* path) {
-  url u= url_system (utf8_to_cork (string (path)));
+  // (a path of the page's files is taken as it is: a*b.tm or a:b.tm is
+  // not a pattern nor a list of paths, #905)
+  // (in UTF-8, the encoding of the names of files, as the files given by
+  // the system, system_files_deliver)
+  string p (path);
+  url u= starts (p, "/")? url_system_literal (p): url_system (p);
   try {
     array<url> ws= buffer_to_windows (u);
     for (int i= 0; i < N(ws); i++) {
@@ -6812,8 +6871,8 @@ vue_web_open_document (const char* path) {
     }
   }
   catch (string msg) { handle_exceptions (); } // (see loop_iteration)
-  exec_delayed (scheme_cmd ("(load-buffer-in-new-window " *
-                            scm_quote (as_string (u)) * ")"));
+  exec_delayed (scheme_cmd (list_object (symbol_object ("load-buffer-in-new-window"),
+                                         object (u))));
   gui_needs_update= true;
 }
 
@@ -7151,12 +7210,20 @@ process_event (SDL_Event *event) {
         }
       }
       break;
+    case SDL_EVENT_WINDOW_EXPOSED:
+      // a new frame is wanted (the loop draws the windows after any event,
+      // see vue_sdl_gpu_window_rep::exposed)
+      win= get_window_from_ID (event->window.windowID);
+      if (win) win->exposed ();
+      break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
       // tell the focused widget of the window (e.g. the editor, which hides
       // its cursor) whether the window has the keyboard focus
       win= get_window_from_ID (event->window.windowID);
       if (win) notify_window_focus (route_keys (win), event->type == SDL_EVENT_WINDOW_FOCUS_GAINED);
+      // (its decorations are drawn again, see vue_sdl_gpu_window_rep::exposed)
+      if (win) win->exposed ();
       break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -7401,7 +7468,9 @@ process_event (SDL_Event *event) {
       if (event->drop.data == NULL) break;
       string raw (event->drop.data, (int) strlen (event->drop.data));
       if (event->drop.windowID == 0) {
-        system_files << utf8_to_cork (system_file_path (raw));
+        // (the path stays UTF-8, the encoding of the names of files: in
+        // Cork, a document named with an accent opened empty, #905)
+        system_files << system_file_path (raw);
         break;
       }
       if (event->type == SDL_EVENT_DROP_TEXT)
@@ -8278,10 +8347,14 @@ bool check_event (int type) {
     return status;
   case DRAG_EVENT:
     {
+      // SDL_PeepEvents returns the number of events, or -1 on failure (as
+      // under -headless, where SDL is not set up): only an event which was
+      // really peeked may be read (a nonzero test read an uninitialised
+      // event, a drag then never reached mouse_drag, #939)
       status= false;
       SDL_Event event;
       if (SDL_PeepEvents (&event, 1, SDL_PEEKEVENT,
-                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION)) {
+                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION) > 0) {
         if (event.motion.state) {
           status= true;
         }
@@ -8293,7 +8366,7 @@ bool check_event (int type) {
     if (!status) {
       SDL_Event event;
       if (SDL_PeepEvents (&event, 1, SDL_PEEKEVENT,
-                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION)) {
+                          SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION) > 0) {
         status=  (event.motion.state != 0);
       }
     }
@@ -8488,7 +8561,9 @@ file_dialog_callback (void* userdata, const char* const* filelist,
 
 // The answer of the file chooser of TeXmacs (progs/utils/misc/file-
 // chooser.scm), given to the chooser widget as that of a dialog of SDL:
-// the system path chosen, or anything else when it was cancelled
+// the system path chosen, or anything else when it was cancelled. The
+// path names one file, as that of a dialog of the system: it is taken as
+// it is, not as a pattern or a list of paths (a*b.tm, a:b.tm, #922)
 class vue_chooser_answer_rep: public command_rep {
   widget wid;
 public:
@@ -8499,12 +8574,12 @@ public:
     if (w == NULL) return;
     if (is_string (args)) {
       c_string name (as_string (args));
-      w->callback ((char*) name);
+      w->callback ((char*) name, true);
     }
     else if (is_list (args) && !is_null (args) && is_string (car (args))) {
       // an image with the width, height and position typed: as Widkit's
       // chooser gives it, (list url "w" "h" "x" "y")
-      string r= "(list (system->url " * scm_quote (as_string (car (args))) * ")";
+      string r= "(list (system-literal->url " * scm_quote (as_string (car (args))) * ")";
       for (object l= cdr (args); is_list (l) && !is_null (l); l= cdr (l))
         r << " " << scm_quote (is_string (car (l)) ? as_string (car (l)) : string (""));
       w->file= r * ")";
@@ -8729,7 +8804,8 @@ vue_chooser_widget_rep::perform_dialog (vue_window win) {
       sdl_type == SDL_FILEDIALOG_SAVEFILE && file_type == "texmacs")
     proposed= "untitled.tm";
   if (N(proposed) > 0 && sdl_type == SDL_FILEDIALOG_SAVEFILE)
-    location= as_string (url_system (directory) * url_system (proposed));
+    location= as_string (url_system_literal (directory) *
+                         url_system_literal (proposed)); // (#922)
   // A dialog given a folder starts inside it: SDL (zenity's --filename, the
   // current_folder and current_name of the desktop portal) cuts the location
   // at its last slash, so that /home/user opened /home with "user"

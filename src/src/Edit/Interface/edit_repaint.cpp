@@ -84,6 +84,67 @@ edit_interface_rep::draw_env (renderer ren) {
 }
 
 void
+edit_interface_rep::draw_overflow (renderer ren) {
+  // a slide taller than the screen (page medium beamer, #819), whose page
+  // is then as much taller (pager_rep::papyrus_make): while editing, the
+  // part below the screen is tinted, under a dashed line at the bottom of
+  // the screen and the amount ("+3.2 cm"); in presentation mode, a small
+  // triangle at the bottom of the screen says that something is hidden.
+  // Drawn by the editor over the page, from what the pager recorded in the
+  // environment (page_overflow), never part of the boxes: neither printed
+  // nor exported.
+  if (is_nil (eb)) return;
+  SI over= get_page_overflow ();
+  if (over <= 0 || get_init_string (PAGE_MEDIUM) != "beamer") return;
+  // (the page box goes from 0 down to -height, the screen from 0 down to
+  // -height + over)
+  SI x1= eb->x1, x2= eb->x2, y= eb->y1 + over;
+  if (x2 <= x1) return;
+  color mark= rgb_color (208, 32, 32);
+  if (full_screen) {
+    SI s= 8 * zpixel, xm= (x1 + x2) >> 1;
+    // only when the bottom of the page is out of the window (a window
+    // taller than the slide shows what is below the screen), at the
+    // bottom of the window, where the hidden part begins
+    if (eb->y1 >= vy1 - s) return;
+    y= vy1;
+    ren->set_pencil (pencil (mark, zpixel));
+    ren->set_brush (brush (mark));
+    array<SI> xs (3), ys (3);
+    xs[0]= xm - s; ys[0]= y + s + 2*zpixel;
+    xs[1]= xm + s; ys[1]= y + s + 2*zpixel;
+    xs[2]= xm;     ys[2]= y + 2*zpixel;
+    ren->polygon (xs, ys);
+    return;
+  }
+  ren->set_brush (brush (rgb_color (208, 32, 32, 24)));
+  ren->fill (x1, eb->y1, x2, y);
+  ren->set_pencil (pencil (mark, zpixel));
+  SI dash= 6 * zpixel, gap= 4 * zpixel;
+  for (SI x= x1; x < x2; x += dash + gap)
+    ren->line (x, y, min (x + dash, x2), y);
+  // the amount, above the line
+  // (with one decimal, as the footer and the menu say it)
+  double cm= ((double) over) / ((double) max (as_length ("1cm"), 1));
+  int tenths= (int) (cm * 10.0 + 0.5);
+  string s= "+" * as_string (tenths / 10) * "." * as_string (tenths % 10)
+            * " cm";
+  tree t= use_macos_fonts () ? tuple ("apple-lucida", "ss", "medium", "right")
+                             : tuple ("pagella", "rm", "medium", "right");
+  t << tree ("10") << tree ("600");
+  font fn= find_font (t);
+  if (is_nil (fn)) return;
+  metric ex;
+  fn->get_extents (s, ex);
+  SI pad= 4 * zpixel;
+  // (at the right of the page: a place of the window would leave copies
+  // of it when the window scrolls)
+  SI xr= x2 - pad - ex->x2;
+  ren->set_pencil (pencil (mark, zpixel));
+  fn->draw (ren, s, xr, y + pad - fn->y1);
+}
+
+void
 edit_interface_rep::draw_cursor (renderer ren) {
   if (get_preference ("draw cursor") == "on" &&
       !temp_invalid_cursor && (got_focus || full_screen)) {
@@ -449,6 +510,7 @@ edit_interface_rep::draw_post (renderer win, renderer ren, rectangle r) {
   win->set_zoom_factor (zoomf);
   ren->set_zoom_factor (zoomf);
   draw_context (ren, r);
+  draw_overflow (ren);
   draw_env (ren);
   draw_selection (ren, r);
   draw_graphics (ren);
@@ -560,6 +622,8 @@ edit_interface_rep::handle_clear (renderer win, SI x1, SI y1, SI x2, SI y2) {
 
 void
 edit_interface_rep::handle_repaint (renderer win, SI x1, SI y1, SI x2, SI y2) {
+  // (an editor whose view was deleted while its widget is shown, #663)
+  if (buf == NULL) return;
   if (is_nil (eb)) apply_changes ();
   if (env_change != 0) {
     std_warning << "Invalid situation (" << env_change << ")"

@@ -30,7 +30,12 @@ cell_rep::typeset (tree fm, tree t, path iq) {
   }
 
   cell_local_begin (fm);
-  if (is_func (t, SUBTABLE, 1)) {
+  if (is_func (t, SUBTABLE, 1) && is_malformed_table (t[0]))
+    b= typeset_as_error (env, t, iq);
+  else if (is_func (t, DOCUMENT, 1) && is_func (t[0], SUBTABLE, 1) &&
+           is_malformed_table (t[0][0]))
+    b= typeset_as_error (env, t[0], descend (iq, 0));
+  else if (is_func (t, SUBTABLE, 1)) {
     lsep= rsep= bsep= tsep= 0;
     T= table (env, 2);
     T->typeset_subtable (t[0], descend (iq, 0), var);
@@ -78,7 +83,7 @@ cell_rep::typeset (tree fm, tree t, path iq) {
   }
   cell_local_end (fm);
 
-  if (decoration != "") {
+  if (decoration != "" && is_table_decoration (decoration)) {
     int i, j, or_row= -1, or_col= -1;
     tree dt= decoration;
     while (is_func (dt, TFORMAT)) dt= dt [N(dt)-1];
@@ -416,6 +421,7 @@ cell_rep::swell_padding () {
 
 void
 cell_rep::finish_horizontal () {
+  if (is_nil (lz)) return;  // (a malformed subtable, already typeset)
   SI  w= width- lsep- lborder- rsep- rborder;
   int v= hyphen == "t"? 1: (hyphen == "c"? 0: -1);
   SI  d= ((vcorrect == "b") || (vcorrect == "a"))? -env->fn->y1: 0;

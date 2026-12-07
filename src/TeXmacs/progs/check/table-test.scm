@@ -1524,6 +1524,138 @@
                   ,(rows '("a") '("d"))))))
       (check= (cursor) '(0 0 2 0 0 0 0)))))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Malformed tables
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A table which is text, which has no row, a child which is not a row or a
+;; row with no cell, as a document someone opens or pastes can hold, is
+;; typeset as an error and the table editor leaves it alone (#817): the
+;; editor indexed its children as rows and cells, and Backspace or Delete
+;; inside or next to it crashed TeXmacs. Here every key is pressed at the
+;; start and at the end of every string of the document, and the commands of
+;; the Table menu are run inside the malformed table.
+(define malformed-tables
+  '((table "X")
+    (tformat (table "X"))
+    (table (row (cell "a") (cell "b")) "Z")
+    (tformat (twith "table-width" "1par") (table (row (cell "a")) "Z"))
+    (table (row (cell "a")) (foo "Z"))
+    (table (row (cell "a")) (row))
+    (table)
+    (table (row))
+    (table (row (cell (subtable "X"))))
+    (table (row (cell (subtable (table (row (cell "a")) "Z")))))
+    (tabular (tformat (table (row (cell "a") (cell "b")) "Z")))
+    (strong (tformat))))
+
+(define (string-paths t p)
+  ;; the paths of the strings of @t at @p, the formats of a tformat aside
+  ;; (not with a named let whose arguments call string-paths: s7 then gives
+  ;; (1 2) for the third child of (document "p" (table "X") "q"))
+  (cond ((string? t) (list p))
+        ((and (== (car t) 'tformat) (pair? (cdr t)))
+         (string-paths (cAr t) (rcons p (- (length t) 2))))
+        (else
+          (append-map (lambda (i) (string-paths (list-ref (cdr t) i)
+                                                (rcons p i)))
+                      (.. 0 (length (cdr t)))))))
+
+(define (string-at t p)
+  (if (null? p) t (string-at (list-ref (cdr t) (car p)) (cdr p))))
+
+(define (test-malformed-tables)
+  (check-group "malformed tables")
+  (for (ex malformed-tables)
+    (let ((doc `(document "p" ,ex "q")))
+      (for (sp (string-paths doc '()))
+        (for (key '(backspace delete))
+          (let* ((s (string-at doc sp))
+                 (pos (rcons sp (if (== key 'backspace) 0 (string-length s)))))
+            (with-table-body doc pos
+              (lambda ()
+                (check-false (typeset-failed-buffer? (current-buffer)))
+                (edit (if (== key 'backspace) (kbd-backspace) (kbd-delete)))
+                (edit (insert "w"))
+                (with b (body)
+                  (check-true (and (pair? b) (== (car b) 'document)
+                                   (string-contains? (object->string b)
+                                                     "w"))))
+                (check-false (typeset-failed-buffer? (current-buffer)))))))))
+    ;; copied and pasted into a cell of a table, it is inserted as a tree,
+    ;; not as the cells of a subtable (whose rows were read, #817)
+    (with-table-body `(document ,ex ,(tab '() '("x" "y"))) '(1 0 0 0 0 0 0)
+      (lambda ()
+        (edit (selection-set (at 0 0) (at 0 1)))
+        (edit (clipboard-copy "table-test"))
+        (edit (selection-cancel) (go-to (at 1 0 0 0 0 0 0)))
+        (edit (clipboard-paste "table-test"))
+        ;; the first cell got what was copied: before x, or in place of x
+        ;; when it is a well-formed table (a subtable in a cell of ex)
+        (let* ((tf (tree-ref (buffer-tree) 1 0))
+               (c (tree->stree (tree-ref tf (- (tree-arity tf) 1) 0 0 0))))
+          (check-true (!= c "x"))
+          (check-true (string-contains? (object->string (body)) "y")))
+        (check-false (typeset-failed-buffer? (current-buffer)))))
+    ;; the commands of the table editor do nothing inside it (when it is
+    ;; not inside a table which is well formed)
+    (when (not (== ex '(table (row (cell (subtable "X"))))))
+      (let* ((doc `(document "p" ,ex "q"))
+             (sps (string-paths ex '(1)))
+             (pos (and (pair? sps) (rcons (car sps) 0))))
+        (when pos
+          (with-table-body doc pos
+            (lambda ()
+              (edit (table-insert-row #t))
+              (edit (table-insert-column #f))
+              (edit (table-remove-row #t))
+              (edit (table-remove-column #f))
+              (edit (cell-set-format "cell-halign" "r"))
+              (edit (table-set-format "table-width" "1par"))
+              (edit (table-go-to 1 1))
+              (check= (body) doc)
+              (check-false (typeset-failed-buffer? (current-buffer))))))))))
+
+;; Row > decoration on a table whose decoration is malformed or has no
+;; marker (ignored by the typesetter): it is replaced by a new one, which
+;; gets the row (the row was removed and lost, or put in a decoration which
+;; is not shown; with the decoration on the row put into it, the marker was
+;; not found and TeXmacs aborted, #817)
+(define (test-malformed-decorations)
+  (check-group "malformed decorations")
+  (for (deco '("X" (tformat (table (row (cell "X"))))))
+    (for (r '("1" "2"))
+      (with-table-body `(document "p" (tformat (cwith ,r ,r "1" "1"
+                                                      "cell-decoration"
+                                                      ,deco)
+                                               ,(rows '("a") '("b"))) "q")
+                       '(1 1 1 0 0 0)
+        (lambda ()
+          (edit (table-row-decoration #f))
+          (check= (body)
+                  `(document "p"
+                     (tformat (cwith "1" "1" "1" "1" "cell-decoration"
+                                     (tformat (table (row (cell "a"))
+                                                     (row (tmarker)))))
+                              ,(rows '("b")))
+                     "q"))
+          (check-false (typeset-failed-buffer? (current-buffer))))))))
+
+;; Numbered in a malformed eqnarray does nothing: the cell of the number
+;; is not found (table-cell-tree is #f), and the number went to the start
+;; of the document (#817)
+(define (test-malformed-numbering)
+  (check-group "numbering a malformed eqnarray")
+  (with doc '(document "p"
+               (eqnarray* (tformat (table (row (cell "a") (cell "=")
+                                               (cell "b"))
+                                          (foo "Z"))))
+               "q")
+    (with-table-body doc '(1 0 0 0 0 0 0)
+      (lambda ()
+        (edit (numbered-toggle (tree-innermost '(eqnarray eqnarray*))))
+        (check= (body) doc)))))
+
 (tm-define (table-test-failures)
   (:synopsis "Run the tests of table editing and return the number of failures")
   (check-suite "table")
@@ -1547,4 +1679,7 @@
   (test-clipboard)
   (test-undo)
   (test-typeset)
+  (test-malformed-tables)
+  (test-malformed-decorations)
+  (test-malformed-numbering)
   (check-end))
