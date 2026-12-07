@@ -502,6 +502,32 @@
       (check= (column doc-entry-number 'section) '("1" "2" "3"))
       (toggle-navigation-panel))))
 
+;; A label in the title of a section has the number of the section, or
+;; none when the section has none (an unnumbered level, a footnote or an
+;; equation in the title before the label).
+(define (test-section-labels)
+  (check-group "labels in section titles")
+  (with-doc '(document
+               (section (concat "A" (label "a")))
+               (theorem (document (concat "T" (label "t"))))
+               (paragraph (concat "Para" (label "p")))
+               (section (concat "Beta" (footnote "fn") (label "b")))
+               (equation (document (concat "z" (label "z"))))
+               (section (concat "Gamma " (math (concat "x" (eq-number)))
+                                (label "g"))))
+    (lambda ()
+      (set-main-style "article")
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'section) '("1" #f "2" "3"))
+      (with l (map (lambda (e) (list (doc-entry-title e) (doc-entry-number e)))
+                   (entries 'label))
+        (check= (assoc-ref l "a") '("1"))
+        (check= (assoc-ref l "t") '("1"))
+        (check= (assoc-ref l "p") '(#f))
+        (check= (assoc-ref l "b") '(#f))
+        (check= (assoc-ref l "g") '(#f))))))
+
 (define (test-style-change)
   (check-group "a change of the style")
   (with-doc '(document (section "One") (lemma (document (concat "x" (label "l1")))))
@@ -769,6 +795,7 @@
   (test-stale-entries)
   (test-equation-numbers)
   (test-update)
+  (test-section-labels)
   (test-long)
   (test-refresh)
   (test-reopen)

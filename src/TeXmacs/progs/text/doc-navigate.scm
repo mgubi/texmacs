@@ -373,7 +373,7 @@
 
 (define (walk t stack)
   ;; @t a tree of the buffer, @stack the open items (entries, or
-  ;; (section tag) for a section, whose number comes from elsewhere)
+  ;; (section tag tree) for a section, whose number comes from elsewhere)
   (when (not (tree-atomic? t))
     (let* ((tag (tree-label t))
            (kind (ahash-ref walk-kinds tag)))
@@ -433,7 +433,7 @@
             ((== kind 'rows)
              (walk-rows t stack))
             ((== kind 'section)
-             (walk-children t (cons (list 'section tag) stack)))
+             (walk-children t (cons (list 'section tag t) stack)))
             (else
              (with e (open-item! kind tag t stack (not (starred? tag)))
                (walk-children t (cons e stack))))))))
@@ -610,17 +610,30 @@
         ((pair? target) (starred? (cadr target)))
         (else #f)))
 
-(define (label-entries)
-  (map (lambda (x)
-         (with (name target t) x
-           (entry-new 'label 0
-                      (cond ((vector? target) (doc-entry-tag target))
-                            ((pair? target) (cadr target))
-                            (else 'label))
-                      (and (not (target-starred? target)) (label-number name))
-                      name t
-                      (or (ahash-ref walk-refs name) 0))))
-       (reverse walk-labels)))
+(define (label-entries sections)
+  ;; (a label in the title of a section has its number when the section
+  ;; has it: that of an unnumbered section, or after a footnote or an
+  ;; equation in the title, is the number of something else)
+  (with by-path (make-ahash-table)
+    (for (e sections)
+      (and-with p (doc-entry-path e) (ahash-set! by-path p e)))
+    (map (lambda (x)
+           (with (name target t) x
+             (let* ((n (label-number name))
+                    (sec (and (pair? target)
+                              (ahash-ref by-path (tree->path (caddr target)))))
+                    (number (cond ((vector? target)
+                                   (and (not (target-starred? target)) n))
+                                  ((pair? target)
+                                   (and sec (== (doc-entry-number sec) n) n))
+                                  (else n))))
+               (entry-new 'label 0
+                          (cond ((vector? target) (doc-entry-tag target))
+                                ((pair? target) (cadr target))
+                                (else 'label))
+                          number name t
+                          (or (ahash-ref walk-refs name) 0)))))
+         (reverse walk-labels))))
 
 (define (broken-entries)
   (let ((defined (make-ahash-table))
@@ -657,23 +670,23 @@
          (sections (section-entries))
          (of-kind (lambda (k)
                     (list-filter items (lambda (e) (== (doc-entry-kind e) k)))))
-         (figures (of-kind 'figure))
-         (result
-          (list (cons 'section sections)
-                (cons 'equation (of-kind 'equation))
-                (cons 'environment (of-kind 'environment))
-                (cons 'figure figures)
-                (cons 'label (sort-entries (append (label-entries)
-                                                   (broken-entries))
-                                           path<?)))))
+         (figures (of-kind 'figure)))
     (number-by-labels! (append sections figures))
+    (with result
+        (list (cons 'section sections)
+              (cons 'equation (of-kind 'equation))
+              (cons 'environment (of-kind 'environment))
+              (cons 'figure figures)
+              (cons 'label (sort-entries (append (label-entries sections)
+                                                 (broken-entries))
+                                         path<?)))
     (set! walk-items '())
     (set! walk-labels '())
     (set! walk-refs #f)
     (set! walk-ref-trees '())
     (set! walk-tainted #f)
     (set! walk-numbered #f)
-    result))
+    result)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The lists of the buffers
@@ -695,8 +708,10 @@
   (:synopsis "Make the lists of the current buffer again")
   (let ((key (buffer-key (current-buffer)))
         (start (texmacs-time)))
-    (ahash-remove! doc-pending key)
     (with r (doc-navigate-collect)
+      ;; (only now: after an error, doc-navigate-refresh drops the former
+      ;; lists)
+      (ahash-remove! doc-pending key)
       (ahash-set! doc-cost key (- (texmacs-time) start))
       ;; (with the tree of the buffer, which a buffer loaded again replaces)
       (ahash-set! doc-lists key (list (buffer-tree) (style-stamp) r))
@@ -774,6 +789,9 @@
   ;; those of a former tree of the buffer or of another style, labels or
   ;; lists of the document; after a change of the tree, the lists are kept
   ;; until they are made again at idle time (notify-buffer-changed)
+  ;; NOTE: a change of the tree is only seen through notify-buffer-changed,
+  ;; which the editor calls after each change made in a window: a script
+  ;; which edits a buffer without it calls doc-navigate-update itself
   (let* ((key (buffer-key (current-buffer)))
          (x (ahash-ref doc-lists key)))
     (and x
@@ -836,7 +854,9 @@
   (cond ((not (ahash-ref doc-pending name)) (noop))
         ((and (== (buffer-key (current-buffer)) name)
               (navigation-panel-shown?))
-         (doc-navigate-update)
+         (catch #t
+           (lambda () (doc-navigate-update))
+           (lambda args (drop-lists name)))
          (refresh-panels))
         ;; another buffer, or no panel: the lists are made again when they
         ;; are shown
