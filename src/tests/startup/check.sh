@@ -541,10 +541,11 @@ reused buffer closed #f" \
 # A script which closes the buffer of an embedded editor (texmacs-input)
 # while its window is shown deletes the view of the editor, which the
 # window still shows; that window is not in the window table and is deleted
-# later, with its widget. The view no longer belongs to the window, and the
-# editor, left without a buffer, ignores the events and the repaints: the
-# window is hidden, shown again and resized, so that its widget is painted,
-# from the event loop, before it is deleted (#663).
+# later, with its widget, which keeps the editor without a buffer (#663).
+# The window is hidden, shown again and resized from the event loop with
+# that editor in it, then deleted. (The case passed before the fix as well:
+# a key in the field whose command closes its buffer, which crashed in
+# end_editing, cannot be sent to a widget from a script on this branch.)
 cat > "$out/startup-embedded-shown.scm" <<'EOF'
 (define done #f)
 (define (later f)
