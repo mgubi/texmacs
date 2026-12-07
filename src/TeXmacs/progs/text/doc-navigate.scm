@@ -39,7 +39,8 @@
 ;;   tree    the tree of the item (it follows the edits until the lists
 ;;           are made again)
 ;;   refs    for a label, the number of references to it; #f otherwise
-;;   label   for an equation or an environment, the first label in it
+;;   label   for an equation or an environment, its first own label (see
+;;           the walk)
 ;;
 ;; The lists are made when the panel is first shown for a buffer, then again
 ;; at idle time after the buffer changes; the panel only reads them (and
@@ -117,6 +118,11 @@
   (cond ((not (pair? x)) x)
         ((in? (car x) '(label eq-number leq-number req-number next-number no-number
                         footnote footnote-anchor item item*))
+         "")
+        ;; (the counters: their values would be counted again outside of
+        ;; the document)
+        ((or (== (car x) 'value)
+             (string-starts? (symbol->string (car x)) "the-"))
          "")
         ;; (a reference by the name of its label, not the number which it
         ;; prints: that of an equation or a theorem)
@@ -211,7 +217,6 @@
   (let ((t (doc-entry-tree e))
         (kind (doc-entry-kind e)))
     (cond ((not (and (tree? t) (tree->path t))) "")
-          ((tree-atomic? t) "")
           ((== kind 'section)
            (if (and (section-level (tree-label t)) (> (tree-arity t) 0))
                (item-text (pruned-stree (tree-ref t 0) title-budget))
@@ -249,8 +254,8 @@
 ;; env-math.ts)
 (define single-equation-tags '(equation))
 (define row-equation-tags
-  '(eqnarray align alignat flalign gather multline
-    eqnarray* align* alignat* flalign* gather* multline*))
+  '(eqnarray align alignat flalign gather multline leqnarray
+    eqnarray* align* alignat* flalign* gather* multline* leqnarray*))
 (define row-number-tags '(eq-number leq-number req-number next-number))
 
 ;; the markup whose content is not text of the document: the definitions
@@ -300,14 +305,28 @@
 ;; The walk goes over the trees of the buffer once (the strings are not
 ;; converted). A label belongs to the innermost item around it (an
 ;; equation in a theorem has the labels of the equation), or to the
-;; section in whose title it is.
+;; section in whose title it is; but a label of an item after anything
+;; which numbers something else in it (an item inside it, a footnote, an
+;; item of a list, a section, a macro which is not text or mathematics,
+;; which may hold such markup) has the number of that one: it labels
+;; nothing of the lists. A label of a row comes after its eq-number.
+
+;; the markup which numbers nothing (text, formatting, mathematics, tables)
+(define plain-tags
+  '(concat document with math text em strong underline overline name samp
+    abbr dfn kbd var acronym person tt verbatim code sub sup
+    rsub rsup lsub lsup frac sqrt wide wide* neg around around* left right
+    mid big lprime rprime space hspace vspace vspace* htab new-line
+    next-line line-break no-break no-indent yes-indent tree
+    table tformat row cell cwith twith surround with-attr flag specific
+    hidden locus id link url no-number))
 
 (define walk-items '())      ; the items found, reversed
 (define walk-labels '())     ; the labels found, reversed: (name target tree)
 (define walk-refs #f)        ; name -> number of references
 (define walk-ref-trees '())  ; the references, reversed: (name . tree)
 (define walk-kinds #f)       ; tag -> what the walk does with it
-(define walk-listed #f)      ; the items in which a list item came
+(define walk-closed #f)      ; the items whose labels are no longer theirs
 
 (define (make-walk-kinds new-tags)
   (with h (make-ahash-table)
@@ -322,11 +341,17 @@
     (for (tag (numbered-unnumbered-append (section-tag-list)))
       (ahash-set! h tag 'section))
     (for (tag skip-tags) (ahash-set! h tag 'skip))
+    (for (tag (append plain-tags (textual-tag-list))) (ahash-set! h tag 'plain))
     (ahash-set! h 'label 'label)
     (ahash-set! h 'footnote 'footnote)
-    (ahash-set! h 'item 'item)
-    (ahash-set! h 'item* 'item)
+    (for (tag '(item item*)) (ahash-set! h tag 'numbering))
+    (for (tag row-number-tags) (ahash-set! h tag 'row-number))
     h))
+
+(define (close! stack)
+  ;; something which numbers came in the items of @stack
+  (for (x stack)
+    (when (vector? x) (ahash-set! walk-closed x #t))))
 
 (define (atom-arg t i)
   (and (< i (tree-arity t)) (tree-atomic? (tree-ref t i))
@@ -340,9 +365,10 @@
        (or (tree-is? t tag)
            (list-or (map (lambda (u) (has-tag? u tag)) (tree-children t))))))
 
-(define (open-item! kind tag t)
+(define (open-item! kind tag t stack)
   (with e (entry-new kind 0 tag #f #f t #f)
     (set! walk-items (cons e walk-items))
+    (close! stack)
     e))
 
 (define (walk-children t stack)
@@ -355,7 +381,9 @@
   (cond ((tree-atomic? t) (noop))
         ((tree-is? t 'row)
          (if (list-or (map (lambda (tag) (has-tag? t tag)) row-number-tags))
-             (with e (open-item! 'equation 'row t)
+             (with e (open-item! 'equation 'row t stack)
+               ;; (its labels are its own after its eq-number)
+               (ahash-set! walk-closed e #t)
                (walk-children t (cons e stack)))
              (walk-children t stack)))
         (else
@@ -369,25 +397,34 @@
   (when (not (tree-atomic? t))
     (let* ((tag (tree-label t))
            (kind (ahash-ref walk-kinds tag)))
-      (cond ((not kind) (walk-children t stack))
+      (cond ((== kind 'plain) (walk-children t stack))
+            ((not kind)
+             (close! stack)
+             (walk-children t stack))
             ((== kind 'skip) (noop))
             ((== kind 'label)
              (and-with name (atom-arg t 0)
-               ;; (a label after an item of a list is that of the item, one
-               ;; in a footnote that of the footnote: they label nothing of
-               ;; the lists)
                (with target (and (pair? stack) (car stack)
                                  (not (and (vector? (car stack))
-                                           (ahash-ref walk-listed (car stack))))
+                                           (ahash-ref walk-closed (car stack))))
                                  (car stack))
                  (set! walk-labels (cons (list name target t) walk-labels))
                  (when (and (vector? target) (not (doc-entry-label target)))
                    (entry-set-label! target name)))))
             ((== kind 'footnote)
+             ;; (a label in a footnote is that of the footnote)
+             (close! stack)
              (walk-children t (cons 'footnote stack)))
-            ((== kind 'item)
-             (when (and (pair? stack) (vector? (car stack)))
-               (ahash-set! walk-listed (car stack) #t)))
+            ((== kind 'numbering)
+             (close! stack)
+             (walk-children t stack))
+            ((== kind 'row-number)
+             (if (and (pair? stack) (vector? (car stack))
+                      (== (doc-entry-tag (car stack)) 'row))
+                 (begin
+                   (ahash-remove! walk-closed (car stack))
+                   (close! (cdr stack)))
+                 (close! stack)))
             ((== kind 'reference)
              (for (i (.. 0 (tree-arity t)))
                (and-with name (atom-arg t i)
@@ -409,9 +446,10 @@
             ((== kind 'rows)
              (walk-rows t stack))
             ((== kind 'section)
+             (close! stack)
              (walk-children t (cons (list 'section tag t) stack)))
             (else
-             (with e (open-item! kind tag t)
+             (with e (open-item! kind tag t stack)
                (walk-children t (cons e stack))))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -620,7 +658,7 @@
   (set! walk-labels '())
   (set! walk-refs (make-ahash-table))
   (set! walk-ref-trees '())
-  (set! walk-listed (make-ahash-table))
+  (set! walk-closed (make-ahash-table))
   (set! walk-kinds (make-walk-kinds (preamble-environments (buffer-tree))))
   (walk (buffer-tree) '())
   (let* ((items (reverse walk-items))
@@ -641,7 +679,7 @@
     (set! walk-labels '())
     (set! walk-refs #f)
     (set! walk-ref-trees '())
-    (set! walk-listed #f)
+    (set! walk-closed #f)
     result)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -845,7 +883,6 @@
   (let ((t (doc-entry-tree e))
         (kind (doc-entry-kind e)))
     (cond ((not (and (tree? t) (tree->path t))) #f)
-          ((tree-atomic? t) (tree->path t :end))
           ((== kind 'section) (tree->path t 0 :end))
           ((in? kind '(label broken)) (tree->path t :end))
           ((== (doc-entry-tag e) 'row) (tree->path t 0 :start))
@@ -874,7 +911,7 @@
            (translate "Figure"))
           ((in? tag '(big-table small-table big-table* small-table*))
            (translate "Table"))
-          ((in? tag '(equation multline row)) (translate "Equation"))
+          ((in? tag '(equation row)) (translate "Equation"))
           (else (tag-name tag)))))
 
 (define (with-number name n)

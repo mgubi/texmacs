@@ -458,7 +458,7 @@
       ;; (the labels of an item of a list and of a footnote are not those
       ;; of the lemma, and a reference shows the name of its label)
       (check= (column doc-entry-text 'environment)
-              '("Theorem, t: T" "Theorem, u: S" "Lemma: x"
+              '("Theorem, t: T" "Theorem: S" "Lemma: x"
                 "Lemma: Text see z and t"))
       (check= (map doc-entry-tag
                    (list-filter (entries 'label)
@@ -470,6 +470,26 @@
           (map (lambda (line)
                  (not (list-or (map char-numeric? (string->list line)))))
                (column doc-entry-text 'environment))))
+      ;; labels after something which numbers something else in an item
+      ;; (a footnote, an inner equation or environment, a row before its
+      ;; eq-number) are not the item's; a label in the heading of a
+      ;; description is listed
+      (with-doc '(document
+                   (theorem (document (concat "A" (footnote "m") (label "p"))))
+                   (theorem (document "B" (equation (document "x=y"))
+                                      (concat "then" (label "q"))))
+                   (theorem (document "C" (lemma (document "in"))
+                                      (concat "then" (label "r"))))
+                   (eqnarray* (document (tformat (table
+                     (row (cell (concat "x" (label "s") (eq-number))))))))
+                   (description (document
+                     (concat (item* (concat "H" (label "h"))) "body"))))
+        (lambda ()
+          (update-forced)
+          (doc-navigate-update)
+          (check= (column doc-entry-label 'environment) '(#f #f #f #f))
+          (check= (column doc-entry-label 'equation) '(#f #f))
+          (check-true (in? "h" (column doc-entry-title 'label)))))
       ;; a long formula is cut
       (with s (doc-entry-title (car (entries 'equation)))
         (check-true (<= (string-length s) 40))))))
