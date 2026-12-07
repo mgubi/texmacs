@@ -14,6 +14,10 @@ have the details, and the problems go to the
 
 ## 7 December 2026
 
+- **Files changed on disk, Windows** ([#818](https://github.com/mgubi/texmacs/issues/818)):
+  the file of a document which was closed stayed watched by the system,
+  which kept telling its changes for nothing; it is no longer watched.
+
 - **Chez Scheme in the browser build** (experiment, build only): the
   browser build compiles with Chez Scheme and its WebAssembly backend
   (`SCHEME=chez` of `misc/wasm/Makefile`); it runs under node, with the
