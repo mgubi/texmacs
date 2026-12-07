@@ -240,7 +240,8 @@
        #f)
       (else
         (let ((p (and (== u (current-buffer)) (cursor-path))))
-          (revert-buffer-revert u)
+          ;; (not shown if it was not: the watch reloads any buffer)
+          (revert-buffer-from-file u)
           (if (or (not (url-test? u "fr")) (buffer-changed-on-disk? u))
               ;; the file could not be read (revert-buffer-revert said why):
               ;; the buffer keeps its changes, the copy is not needed
@@ -287,75 +288,157 @@
         (set-message "An encrypted document is not compared" "Changed on disk")
         (compare-with-file-on-disk u))))
 
-;; The watch: a look (a few stats) at the file of the current buffer every
-;; 1.5 s, from a timer of the event loop (none in a run without a window,
-;; -headless, nor while the test suites run, disk-watch-pause). A change is told when the file has been the same for two
-;; looks, which leaves a program that writes it in several steps (a
-;; temporary file and a rename, a git checkout) the time to finish: the
-;; footer and the File menu are made again then, without a keystroke. With
-;; the preference "reload documents changed on disk", a buffer without
-;; changes is reloaded instead. Our own saves are not changes: they update
-;; the date of the last save of the buffer.
+;; The watch of the files of the open buffers. The system tells when one
+;; of them, or its folder, changes (file-watch, System/Files/file_watch.hpp:
+;; kqueue on macOS, inotify on Linux, ReadDirectoryChangesW on Windows, the
+;; GUI woken from the thread of the watch), and the buffer of the file is
+;; looked at (disk-look). Where the system cannot watch (the browser, a file
+;; system without notifications, a GUI which is not woken), the files are
+;; looked at by a timer instead: the current buffer every 1.5 s, the others
+;; every 3 s. A change is told when the file has been the same for two
+;; looks (0.7 s apart after a notification), which leaves a program that
+;; writes it in several steps (a temporary file and a rename, a git
+;; checkout) the time to finish: the footer and the File menu are made
+;; again then, without a keystroke. With the preference "reload documents
+;; changed on disk", a buffer without changes is reloaded instead. Our own
+;; saves are not changes: they update the date of the last save of the
+;; buffer. Nothing runs in a TeXmacs without a window (-headless), nor
+;; while the test suites run (disk-watch-pause); nothing asks anything.
 (define-preferences
   ("reload documents changed on disk" "off" noop))
 
 (tm-define (disk-auto-reload?)
   (== (get-preference "reload documents changed on disk") "on"))
 
-(define disk-watch-prev #f)              ; (name state) at the last look
-(define disk-watch-paused? #f)
+(define disk-prev (make-ahash-table))    ; name -> state at the last look
 (define disk-told (make-ahash-table))    ; name -> state told
+(define disk-watch-paused? #f)
 
-(tm-define (disk-watch-tick)
-  ;; one look at the file of the current buffer; returns what was done:
-  ;; 'reloaded, 'told, 'cleared or #f
-  (let* ((u (current-buffer))
-         (ch (and u (buffer-disk-change u)))
+(tm-define (disk-look u)
+  (:synopsis "Look at the file of the buffer @u; what was done")
+  ;; 'reloaded, 'told, 'cleared, or #f (nothing, or not stable yet)
+  (let* ((ch (and u (buffer-exists? u) (buffer-disk-change u)))
          (key (and u (url->string u)))
-         (now (and ch (list key (disk-state u))))
-         ;; (a file written more than 2 s ago is not being written: so after
+         (now (and ch (disk-state u)))
+         ;; (a file dated 2 s before now or earlier, in whole seconds, is not
+         ;; being written: so after
          ;; a switch to a buffer whose file changed earlier)
          (stable? (and now
-                       (or (== now disk-watch-prev)
-                           (and (pair? (cadr now))
-                                (number? (car (cadr now)))
-                                (< (car (cadr now)) (- (current-time) 2)))))))
-    (set! disk-watch-prev now)
-    (cond ((and (not ch) key (ahash-ref disk-told key))
+                       (or (== now (ahash-ref disk-prev key))
+                           (and (pair? now) (number? (car now))
+                                (<= (car now) (- (current-time) 2))))))
+         (current? (and u (== u (current-buffer))))
+         (refresh (lambda ()
+                    (disk-check-forget)
+                    (when current? (notify-change 256)))))
+    (if now (ahash-set! disk-prev key now) (when key (ahash-remove! disk-prev key)))
+    (cond ((not key) #f)
+          ((and (not ch) (ahash-ref disk-told key))
            ;; no longer: the footer and the menu forget it
            (ahash-remove! disk-told key)
-           (disk-check-forget)
-           (notify-change 256)
+           (refresh)
            'cleared)
           ((not stable?) #f)
-          ((== (ahash-ref disk-told key) (cadr now)) #f)
+          ((== (ahash-ref disk-told key) now) #f)
           ((and (== ch 'changed) (not (buffer-has-changes? u))
                 (disk-auto-reload?))
            (if (disk-change-reload u)
                (begin
                  (ahash-remove! disk-told key)
-                 (set! disk-watch-prev #f)
-                 (notify-change 256)
+                 (ahash-remove! disk-prev key)
+                 (refresh)
                  'reloaded)
                ;; (not readable yet, or encrypted: said once, not tried
                ;; again until the file changes again)
                (begin
-                 (ahash-set! disk-told key (cadr now))
-                 (disk-check-forget)
-                 (notify-change 256)
+                 (ahash-set! disk-told key now)
+                 (refresh)
                  'told)))
           (else
-           (ahash-set! disk-told key (cadr now))
-           (disk-check-forget)
-           (notify-change 256)
+           (ahash-set! disk-told key now)
+           (refresh)
            'told))))
 
-(tm-define (disk-watch-pause)
-  ;; the timer looks no more (the test suites, check-lib.scm: they call
-  ;; disk-watch-tick themselves, on their own buffers)
-  (set! disk-watch-paused? #t))
+(tm-define (disk-watch-tick)
+  ;; one look at the file of the current buffer
+  (disk-look (current-buffer)))
+
+;; the buffers whose file is watched: name -> 'system (told by the system)
+;; or 'poll (looked at by the timer)
+(define disk-watched (make-ahash-table))
+
+(define (disk-watchable? u)
+  (and (url? u)
+       (not (url-scratch? u))
+       (not (url-rooted-tmfs? u))
+       (not (url-rooted-web? u))
+       (buffer-exists? u)))
+
+(tm-define (disk-watch-sync)
+  (:synopsis "Watch the files of the open buffers, and only those")
+  (let* ((l (filter disk-watchable? (buffer-list)))
+         (keys (map url->string l)))
+    (for (u l)
+      (with key (url->string u)
+        (when (not (ahash-ref disk-watched key))
+          (ahash-set! disk-watched key
+                      (if (and (file-watch-available?) (file-watch u))
+                          'system 'poll)))))
+    (for (key (map car (ahash-table->list disk-watched)))
+      (when (nin? key keys)
+        (when (== (ahash-ref disk-watched key) 'system)
+          (file-unwatch (string->url key)))
+        (ahash-remove! disk-watched key)
+        (ahash-remove! disk-prev key)
+        (ahash-remove! disk-told key)
+        (ahash-remove! disk-kept key)))))
+
+(define disk-relook (make-ahash-table)) ; name -> #t while a look is due
+
+(define (disk-look-until-stable u n)
+  ;; a look now, and again 0.7 s later while the file is still changing
+  (with r (disk-look u)
+    (with key (url->string u)
+      (when (and (not r) (> n 0) (ahash-ref disk-prev key)
+                 (not (ahash-ref disk-relook key)))
+        (ahash-set! disk-relook key #t)
+        (delayed
+          (:pause 700)
+          (ahash-remove! disk-relook key)
+          (when (and (not disk-watch-paused?) (buffer-exists? u))
+            (disk-look-until-stable u (- n 1))))))))
+
+(tm-define (file-watch-notify)
+  ;; the system told that watched files changed (file_watch_dispatch)
+  (when (not disk-watch-paused?)
+    (with l (file-watch-drain)
+      (for (u (filter disk-watchable? (buffer-list)))
+        (when (in? (url->system u) l)
+          (disk-look-until-stable u 10))))))
+
+(tm-define (disk-watch-pause . l)
+  ;; the watch acts no more (the test suites, check-lib.scm: they call
+  ;; disk-look themselves, on their own buffers); (disk-watch-pause #f)
+  ;; lets it act again
+  (set! disk-watch-paused? (or (null? l) (car l))))
 
 (define disk-watch-started? #f)
+(define disk-watch-count 0)
+
+(define (disk-watch-timer)
+  ;; every 1.5 s: the current buffer if the system does not watch its file;
+  ;; every 3 s: the files of the buffers opened or closed meanwhile, and
+  ;; the other buffers whose files the system does not watch
+  (set! disk-watch-count (+ disk-watch-count 1))
+  (with cur (current-buffer)
+    (when (and cur (!= (ahash-ref disk-watched (url->string cur)) 'system))
+      (disk-look cur))
+    (when (even? disk-watch-count)
+      (disk-watch-sync)
+      (for (u (filter disk-watchable? (buffer-list)))
+        (when (and (!= u cur)
+                   (!= (ahash-ref disk-watched (url->string u)) 'system))
+          (disk-look u))))))
 
 (tm-define (disk-watch-start)
   ;; at the start of a TeXmacs with windows (init-texmacs.scm)
@@ -364,10 +447,9 @@
     (exec-delayed-pause
      (lambda ()
        (when (not disk-watch-paused?)
-         (catch #t disk-watch-tick
+         (catch #t disk-watch-timer
            (lambda args (noop))))
        1500))))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Miscellaneous subroutines
@@ -1449,6 +1531,13 @@
         (begin
           (when (!= name (current-buffer))
             (switch-to-buffer name))
+          (revert-buffer-from-file name)))))
+
+(tm-define (revert-buffer-from-file name)
+  (:synopsis "Read the buffer @name again from its file, where it is")
+  ;; (without showing it: a buffer of another window or not shown, #818)
+  (when (buffer-exists? name)
+    (begin
           (url-cache-invalidate name)
           (let* ((skipped (texmacs-skipped-nestings))
                  (t (tree-import name (url-format name))))
@@ -1468,7 +1557,7 @@
                   ;; in the host of a shared file, the participants get the
                   ;; date of the file, as after a save (docs/shared-files.md)
                   (when (shared-files-in-use?)
-                    (shared-file-reverted name)))))))))
+                    (shared-file-reverted name))))))))
 
 (tm-define (revert-buffer . l)
   (with name (if (null? l) (current-buffer) (car l))

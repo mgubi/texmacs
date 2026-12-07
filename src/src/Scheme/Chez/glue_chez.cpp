@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1412 routines.
+* 1417 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -877,6 +877,11 @@ extern tmscm tmg_url_linkP (tmscm);
 extern tmscm tmg_url_newerP (tmscm, tmscm);
 extern tmscm tmg_url_size (tmscm);
 extern tmscm tmg_url_last_modified (tmscm);
+extern tmscm tmg_file_watch (tmscm);
+extern tmscm tmg_file_unwatch (tmscm);
+extern tmscm tmg_file_watch_drain ();
+extern tmscm tmg_file_watch_backend ();
+extern tmscm tmg_file_watch_availableP ();
 extern tmscm tmg_url_declare_out_of_date (tmscm);
 extern tmscm tmg_url_temp ();
 extern tmscm tmg_url_temp_dir ();
@@ -2395,6 +2400,11 @@ TMG_GUARDED_1 ("url-link?", tmg_url_linkP)
 TMG_GUARDED_2 ("url-newer?", tmg_url_newerP)
 TMG_GUARDED_1 ("url-size", tmg_url_size)
 TMG_GUARDED_1 ("url-last-modified", tmg_url_last_modified)
+TMG_GUARDED_1 ("file-watch", tmg_file_watch)
+TMG_GUARDED_1 ("file-unwatch", tmg_file_unwatch)
+TMG_GUARDED_0 ("file-watch-drain", tmg_file_watch_drain)
+TMG_GUARDED_0 ("file-watch-backend", tmg_file_watch_backend)
+TMG_GUARDED_0 ("file-watch-available?", tmg_file_watch_availableP)
 TMG_GUARDED_1 ("url-declare-out-of-date", tmg_url_declare_out_of_date)
 TMG_GUARDED_0 ("url-temp", tmg_url_temp)
 TMG_GUARDED_0 ("url-temp-dir", tmg_url_temp_dir)
@@ -3926,6 +3936,11 @@ static const tmg_entry tmg_entries[]= {
   { "url-newer?", 2, (void*) tmgc_tmg_url_newerP },
   { "url-size", 1, (void*) tmgc_tmg_url_size },
   { "url-last-modified", 1, (void*) tmgc_tmg_url_last_modified },
+  { "file-watch", 1, (void*) tmgc_tmg_file_watch },
+  { "file-unwatch", 1, (void*) tmgc_tmg_file_unwatch },
+  { "file-watch-drain", 0, (void*) tmgc_tmg_file_watch_drain },
+  { "file-watch-backend", 0, (void*) tmgc_tmg_file_watch_backend },
+  { "file-watch-available?", 0, (void*) tmgc_tmg_file_watch_availableP },
   { "url-declare-out-of-date", 1, (void*) tmgc_tmg_url_declare_out_of_date },
   { "url-temp", 0, (void*) tmgc_tmg_url_temp },
   { "url-temp-dir", 0, (void*) tmgc_tmg_url_temp_dir },

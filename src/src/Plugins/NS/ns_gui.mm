@@ -10,6 +10,7 @@
 ******************************************************************************/
 
 #include "gui_test.hpp"
+#include "file_watch.hpp"
 #include <locale.h>
 
 #include "iterator.hpp"
@@ -51,6 +52,16 @@ int timeout_time;
  ******************************************************************************/
 
 
+// the files changed on disk (file_watch.hpp): the thread of the watch of
+// the system wakes the run loop (the main queue), which then dispatches
+static void
+ns_file_watch_wakeup () {
+  dispatch_async (dispatch_get_main_queue (), ^{
+      file_watch_dispatch ();
+      if (the_gui != NULL) the_gui->need_update ();
+    });
+}
+
 ns_gui_rep::ns_gui_rep (int& argc, char** argv)
  : updatetimer (nil), interrupted (false), popup_wid_time (0),
    time_credit (100),
@@ -63,6 +74,7 @@ ns_gui_rep::ns_gui_rep (int& argc, char** argv)
   time_credit  = 100;
   timeout_time = texmacs_time () + time_credit;
   
+  set_file_watch_wakeup (ns_file_watch_wakeup);
   set_output_language (get_locale_language ());
   refresh_language();
   

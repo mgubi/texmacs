@@ -8,6 +8,7 @@
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 ******************************************************************************/
 
+#include "file_watch.hpp"
 #include "vue_gui.hpp"
 #include "vue_widget.hpp"
 #include "vue_gpu.hpp"
@@ -3753,6 +3754,16 @@ bool char_clip= true;
 
 void initialize_keyboard ();
 extern Uint32 vue_dialog_event; // the results of the file dialogs (below)
+static Uint32 vue_file_watch_event= 0; // a file changed on disk
+
+static void
+vue_file_watch_wakeup () {
+  // (any thread: no TeXmacs object here)
+  SDL_Event ev;
+  SDL_zero (ev);
+  ev.type= vue_file_watch_event;
+  SDL_PushEvent (&ev);
+}
 
 #if defined(__EMSCRIPTEN__)
 // The functions of Scheme for the page (web-files, web-javascript...), on
@@ -3951,6 +3962,11 @@ void gui_open (int& argc, char** argv) {
 
   SDL_SetHint (SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
   vue_dialog_event= SDL_RegisterEvents (1); // results of the file dialogs
+  // the files changed on disk (file_watch.hpp): the thread of the watch of
+  // the system pushes an event (SDL_PushEvent may be called from any
+  // thread), which the main loop dispatches
+  vue_file_watch_event= SDL_RegisterEvents (1);
+  if (vue_file_watch_event != 0) set_file_watch_wakeup (vue_file_watch_wakeup);
   
   // The layout works in device pixels (SDL_GetWindowSizeInPixels) while
   // the pointer comes in points: the factor between them is the pixel
@@ -7066,6 +7082,10 @@ process_event (SDL_Event *event) {
   if (touch_filter (event)) return;
   if (DEBUG_VUE_EVENTS && event->type != SDL_EVENT_MOUSE_MOTION)
     sdl_log_event (event);
+  if (vue_file_watch_event != 0 && event->type == vue_file_watch_event) {
+    file_watch_dispatch ();
+    return;
+  }
   if (vue_dialog_event != 0 && event->type == vue_dialog_event) {
     // the result of a file dialog, pushed by its callback (which may run
     // on another thread): the command runs here, on the main thread

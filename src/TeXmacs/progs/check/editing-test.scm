@@ -2370,6 +2370,100 @@
           (when (< (- (texmacs-time) s) 200) (wait s)))
         (loop (+ k 1))))))
 
+;; The watch of the system (System/Files/file_watch.hpp; kqueue on macOS,
+;; inotify on Linux, ReadDirectoryChangesW on Windows): a write, a file put
+;; in place by a rename (as editors and git save), a removal and a new file
+;; are told by the thread of the watch, which file-watch-drain gives (a GUI
+;; is woken and calls file-watch-notify: here the drain is called by hand);
+;; the buffers of the files are then looked at, also those which are not
+;; shown, and reloaded where they are (the preference)
+(define (drain-within ms)
+  ;; the files told within @ms milliseconds
+  (let ((t0 (texmacs-time)))
+    (let loop ()
+      (with l (file-watch-drain)
+        (if (or (nnull? l) (> (- (texmacs-time) t0) ms)) l
+            (let wait ((t1 (texmacs-time)))
+              (if (< (- (texmacs-time) t1) 50) (wait t1) (loop))))))))
+
+(define (wait-ms ms)
+  (let ((t0 (texmacs-time)))
+    (let wait () (when (< (- (texmacs-time) t0) ms) (wait)))))
+
+(define (test-disk-system-watch)
+  (check-group "the watch of the system")
+  (let ((backend (file-watch-backend))
+        (f (tmp-file* "sys.tm"))
+        (g (tmp-file* "sys-tmp.tm"))
+        (doc (lambda (s) (stree->tree `(document (TeXmacs "2.1")
+                                                 (style (tuple "generic"))
+                                                 (body (document ,s)))))))
+    (tree-export (doc "first") f "texmacs")
+    (cond
+      ((== backend "none")
+       ;; (the browser, Android: the files are polled)
+       (check-false (file-watch f)))
+      (else
+       (when (os-macos?) (check= backend "kqueue"))
+       (file-watch-drain)
+       (check-true (file-watch f))
+       (with s (url->system f)
+         (tree-export (doc "second") f "texmacs")
+         (check-true (in? s (drain-within 3000)))
+         ;; saved through a temporary file and a rename
+         (tree-export (doc "third") g "texmacs")
+         (system-move g f)
+         (check-true (in? s (drain-within 3000)))
+         ;; removed, then written again
+         (system-remove f)
+         (check-true (in? s (drain-within 3000)))
+         (tree-export (doc "fourth") f "texmacs")
+         (check-true (in? s (drain-within 3000)))
+         ;; written again after the rename (the new file is watched)
+         (wait-ms 100)
+         (file-watch-drain)
+         (tree-export (doc "fifth") f "texmacs")
+         (check-true (in? s (drain-within 3000)))
+         ;; no longer watched: nothing
+         (file-unwatch f)
+         (tree-export (doc "sixth") f "texmacs")
+         (check-false (in? s (drain-within 500))))
+       ;; the buffers: a buffer which is not shown is looked at too, and
+       ;; reloaded where it is, the current buffer staying current
+       (with-buffer-body '(document "shown")
+         (lambda ()
+           (let ((cur (current-buffer))
+                 (before (buffer-list)))
+             (tree-export (doc "hidden one") f "texmacs")
+             (load-buffer f)
+             (switch-to-buffer* cur)
+             (check= (current-buffer) cur)
+             (with-global file-watch-available? (lambda () #t)
+               (disk-watch-sync))
+             (file-watch-drain)
+             (tree-export (doc "hidden two") f "texmacs")
+             (check-true (in? (url->system f) (drain-within 3000)))
+             ;; (a file written more than 2 s ago is stable at once)
+             (wait-ms 2100)
+             (tree-export (doc "hidden three") f "texmacs")
+             (wait-ms 2100)
+             (disk-watch-pause #f)
+             (with-global disk-auto-reload? (lambda () #t)
+               (file-watch-notify))
+             (disk-watch-pause)
+             (check= (current-buffer) cur)
+             (check= (tree->stree (buffer-get-body f))
+                     '(document "hidden three"))
+             (check-false (buffer-modified? f))
+             (buffer-close f)
+             (check-restore-buffer cur)
+             ;; the file of a closed buffer is no longer watched
+             (disk-watch-sync)
+             (file-watch-drain)
+             (tree-export (doc "closed") f "texmacs")
+             (check-false (in? (url->system f) (drain-within 500)))
+             (check= (length (buffer-list)) (length before)))))))))
+
 (define (test-disk-change)
   (check-group "a file changed on disk")
   ;; a new document without a name, written by its autosave: no notice
@@ -3056,6 +3150,7 @@
   (test-save-as-window)
   (test-disk-change)
   (test-disk-watch)
+  (test-disk-system-watch)
   (test-open-from-system)
   (test-open-from-system-literal)
   (test-file-chooser-literal)
