@@ -398,56 +398,28 @@
 ;; The numbers of the sections, the figures and the tables
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; A section, a figure and a table write an entry into the table of
-;; contents or the list of figures or tables (the auxiliary data), with a
-;; label auto-n whose reference holds the number of the item at the last
-;; typesetting. The entry also shows the number, as the document does
-;; (the table of contents before the space which separates it from the
+;; A section, a figure and a table make a label auto-n for their entry in
+;; the table of contents or the list of figures or tables (the auxiliary
+;; data), and the tag keeps the numbers n of the labels which it makes
+;; (tree-auto-ids, the stable labels of exec_auto_id in env_exec.cpp): the
+;; label of an item is known exactly. Its reference holds the number of the
+;; item at the last typesetting, which the item takes when its entry shows
+;; it (the table of contents before the space which separates it from the
 ;; title: "2", "1.", "Appendix B"; a list of figures as the binding of the
-;; caption). The number of an item is the reference of the label of its
-;; entry, and only when the entry shows it: the reference of the label of
-;; an unnumbered section is the number of something before it, that of a
-;; section with a footnote in its title the number of the footnote, and an
-;; entry which the last typesetting did not write again shows an old
-;; number (Document > Update writes them all again); such an item has no
-;; number, rather than a wrong one.
-;;
-;; The entries are in the order in which they were written: a section
-;; when its title is typeset, a figure when its caption is, after the
-;; figures inside it. They are paired with the items in that order: one by
-;; one when there are as many entries as items; else each item with the
-;; next entry whose text holds the text of its title or caption, among the
-;; next few, or else the one whose label is inside the item (label->path,
-;; which walks the document: a few times at most per list), or else the
-;; first of the next entries whose text holds that of the title.
+;; caption): the label of an unnumbered section has the number of
+;; something before it, that of a section with a footnote in its title the
+;; number of the footnote, and an entry which the last typesetting did not
+;; write again an old number (Document > Update writes them all again).
+;; Such an item has no number, rather than a wrong one.
 
 (define flat-skip
   ;; the tags whose arguments are not the text of a title: labels,
-  ;; references and citations (which the entries hold expanded),
-  ;; footnotes, and the dots and the page of an entry of the table of
-  ;; contents
+  ;; references and citations, footnotes, pictures, and the dots and the
+  ;; page of an entry of the table of contents
   (append '(label pageref reference eqref hidden-binding quote
             footnote footnote-anchor float raw-data image graphics
             space hspace vspace vspace* htab datoms macro arg no-break)
           (citation-tag-list)))
-
-(define (flat-text x)
-  ;; the strings of the stree @x which are text, as they follow each other
-  (cond ((string? x) x)
-        ((not (pair? x)) "")
-        ((in? (car x) flat-skip) "")
-        ((== (car x) 'with) (flat-text (cAr x)))
-        (else (apply string-append (map flat-text (cdr x))))))
-
-(define (normalize s)
-  ;; only the letters and digits of @s (the brackets of an expanded
-  ;; citation, the spaces, the punctuation and the markers of the Cork
-  ;; symbols differ between a title and its entry)
-  (list->string
-    (list-filter (string->list s)
-                 (lambda (c)
-                   (or (char-alphabetic? c) (char-numeric? c)
-                       (>= (char->integer c) 128))))))
 
 (define (page-label x)
   ;; the name of the first pageref of the stree @x
@@ -495,11 +467,12 @@
         (else (list-or (map binding-head (cdr x))))))
 
 (define (number-tokens s)
-  ;; the words of @s, without the punctuation around them ("1.1." -> "1.1")
+  ;; the words of @s, without the punctuation after them ("1.1." -> "1.1")
   (map (lambda (w)
          (let loop ((w w))
            (if (and (> (string-length w) 0)
-                    (in? (string-ref w (- (string-length w) 1)) '(#\. #\: #\))))
+                    (in? (string-ref w (- (string-length w) 1))
+                         '(#\. #\: #\))))
                (loop (substring w 0 (- (string-length w) 1)))
                w)))
        (string-tokenize-by-char (string-replace s "(" " ") #\space)))
@@ -510,88 +483,53 @@
        (and-with n (label-number lab)
          (and (in? n (number-tokens head)) n))))
 
-(define (aux-entries name number)
-  ;; the entries (text key label head) of the list @name of the auxiliary
-  ;; data, @number giving the head of an entry, where it shows its number
-  (with t (tree->stree (get-auxiliary name))
-    (if (not (and (pair? t) (== (car t) 'document))) '()
-        (list-filter
-          (map (lambda (x)
-                 (and-with lab (page-label x)
-                   (with text (flat-text x)
-                     (list text (normalize text) lab (number x)))))
-               (cdr t))
-          identity))))
+(define (entry-heads)
+  ;; label -> what its entry shows, for the table of contents and the lists
+  ;; of figures and tables (not the index, the glossary, the bibliography)
+  (with h (make-ahash-table)
+    (for (name (list-auxiliaries))
+      (when (not (or (string-starts? name "idx") (string-starts? name "gly")
+                     (string-starts? name "bib")))
+        (let ((t (tree->stree (get-auxiliary name)))
+              (head (if (== name "toc") toc-head binding-head)))
+          (when (and (pair? t) (== (car t) 'document))
+            (for (x (cdr t))
+              (and-with lab (page-label x)
+                (when (not (ahash-ref h lab))
+                  (ahash-set! h lab (or (head x) "")))))))))
+    h))
 
-(define pair-lookahead 4)
+(define (item-label e epoch heads)
+  ;; the label of the entry of the item @e in the lists of the document
+  (let ((t (doc-entry-tree e)))
+    (and (tree? t) (not (starred? (doc-entry-tag e)))
+         (with l (tree-auto-ids t)
+           ;; (the numbers of another epoch, or of a part, are not those of
+           ;; the labels of the buffer now)
+           (and (pair? l) (== (car l) epoch)
+                (list-find (map (lambda (n)
+                                  (string-append "auto-" (number->string n)))
+                                (cdr l))
+                           (lambda (lab) (ahash-ref heads lab))))))))
 
-(define (entry-inside? lab e)
-  ;; is the label @lab of an entry of the auxiliary data in the item of @e?
-  ;; (exact, but label->path walks the document: only when the texts do not
-  ;; tell)
-  (let ((p (label->path lab))
-        (q (doc-entry-path e)))
-    (and (pair? p) q (list-starts? p q))))
-
-(define pair-fallbacks 8)
-
-(define (pair-entries! items aux key)
-  ;; give the items the numbers of the entries @aux, paired in their order
-  (define (take! e entry)
-    (with n (shown-number (cadddr entry) (caddr entry))
-      (when (and n (not (doc-entry-number e))
-                 (not (starred? (doc-entry-tag e))))
-        (entry-set-number! e n))))
-  (define (by-text k l limit)
-    (let search ((l l) (i 0))
-      (cond ((or (null? l) (and limit (>= i limit))) #f)
-            ((>= (string-search-forwards k 0 (cadar l)) 0) l)
-            (else (search (cdr l) (+ i 1))))))
-  (if (== (length items) (length aux))
-      (for-each take! items aux)
-      (let loop ((items items) (aux aux) (fallbacks pair-fallbacks))
-        (when (and (pair? items) (pair? aux))
-          (let* ((e (car items))
-                 (k (key e))
-                 (near (by-text k aux pair-lookahead))
-                 (placed (and (not near) (> fallbacks 0)
-                              (let search ((l aux) (i 0))
-                                (cond ((or (null? l) (>= i pair-lookahead))
-                                       #f)
-                                      ((entry-inside? (caddr (car l)) e) l)
-                                      (else (search (cdr l) (+ i 1)))))))
-                 (far (and (not near) (not placed) (!= k "")
-                           (by-text k aux #f)))
-                 (found (or near placed far)))
-            (if (not found)
-                (loop (cdr items) aux (- fallbacks (if near 0 1)))
-                (begin
-                  (take! e (car found))
-                  (loop (cdr items) (cdr found)
-                        (if near fallbacks (- fallbacks 1))))))))))
-
-(define (entry-key e)
-  (with t (doc-entry-tree e)
-    (if (and (tree? t) (tree-compound? t))
-        (normalize
-          (flat-text (pruned-stree (tree-ref t (if (== (doc-entry-kind e)
-                                                       'section)
-                                                   0
-                                                   (- (tree-arity t) 1)))
-                                   title-budget)))
-        "")))
-
-(define (number-sections! sections)
-  (pair-entries! (list-filter sections
-                              (lambda (e) (section-level (doc-entry-tag e))))
-                 (aux-entries "toc" toc-head) entry-key))
-
-(define (figure-list-name tag)
-  ;; big-figure -> figure, small-table* -> table
-  (let* ((s (symbol->string (unstarred tag))))
-    (cond ((string-starts? s "big-") (string-drop s 4))
-          ((string-starts? s "small-") (string-drop s 6))
-          (else s))))
+(define (number-by-labels! items)
+  ;; the numbers of the items (sections, figures, tables) from their labels
+  (let ((ids (tree-auto-ids (buffer-tree)))
+        (heads (entry-heads)))
+    (when (pair? ids)
+      (let* ((labs (map (lambda (e) (item-label e (car ids) heads)) items))
+             (count (make-ahash-table)))
+        (for (lab labs)
+          (when lab (ahash-set! count lab (+ 1 (or (ahash-ref count lab) 0)))))
+        (for-each
+          (lambda (e lab)
+            ;; (a tag copied with its numbers, until it is typeset again,
+            ;; shares the label of another: neither has a number)
+            (when (and lab (== (ahash-ref count lab) 1)
+                       (not (doc-entry-number e)))
+              (and-with n (shown-number (ahash-ref heads lab) lab)
+                (entry-set-number! e n))))
+          items labs)))))
 
 (define (path<? a b)
   (cond ((null? a) (pair? b))
@@ -600,28 +538,9 @@
         ((> (car a) (car b)) #f)
         (else (path<? (cdr a) (cdr b)))))
 
-(define (post-order<? a b)
-  ;; the order in which the figures are written: an item after those
-  ;; inside it
-  (cond ((list-starts? a b) (!= a b))
-        ((list-starts? b a) #f)
-        (else (path<? a b))))
-
 (define (sort-entries l less?)
   (map cdr (sort (map (lambda (e) (cons (doc-entry-path e) e)) l)
                  (lambda (x y) (less? (car x) (car y))))))
-
-(define (number-figures! figures)
-  (with figures* (sort-entries figures post-order<?)
-    (for (name (list-remove-duplicates
-                 (map (lambda (e) (figure-list-name (doc-entry-tag e)))
-                      figures*)))
-      (pair-entries! (list-filter figures*
-                                  (lambda (e)
-                                    (== (figure-list-name (doc-entry-tag e))
-                                        name)))
-                     (aux-entries name binding-head)
-                     entry-key))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Making the lists
@@ -702,8 +621,7 @@
                 (cons 'label (sort-entries (append (label-entries)
                                                    (broken-entries))
                                            path<?)))))
-    (number-sections! sections)
-    (number-figures! figures)
+    (number-by-labels! (append sections figures))
     (set! walk-items '())
     (set! walk-labels '())
     (set! walk-refs #f)

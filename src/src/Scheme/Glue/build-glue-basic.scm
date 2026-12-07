@@ -355,6 +355,7 @@
   (tree-multi-line? is_multi_line (bool content))
   (tree-is-buffer? admits_edit_observer (bool tree))
   (tree-search-sections search_sections (array_tree tree))
+  (tree-auto-ids tree_auto_ids (array_int tree))
   (tree-search-tree search (array_path content content path int))
   (tree-search-tree-at search (array_path content content path path int))
   (tree-search-from search_from (array_path content content path path int bool bool))

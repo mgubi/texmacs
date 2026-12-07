@@ -343,6 +343,7 @@
 "tree-multi-line?"
 "tree-is-buffer?"
 "tree-search-sections"
+"tree-auto-ids"
 "tree-search-tree"
 "tree-search-tree-at"
 "tree-search-from"

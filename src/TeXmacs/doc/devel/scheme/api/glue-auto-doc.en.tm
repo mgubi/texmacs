@@ -2547,6 +2547,14 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(tree-auto-ids <scm-arg|tree>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|tree_auto_ids> which returns
+    <scm|array_int>.
+  </explain>
+
+  <\explain>
     <scm|(tree-search-tree <scm-arg|content> <scm-arg|content> <scm-arg|path> <scm-arg|int>)>
 <explain-synopsis|no synopsis>
   <|explain>

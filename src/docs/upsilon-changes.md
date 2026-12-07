@@ -26,11 +26,12 @@ have the details, and the problems go to the
   item and is recorded in the history of the cursor (Browse back and
   forward, `Alt+Left`/`Alt+Right`); the item of the cursor is in bold
   and follows it. The numbers are those of the last typesetting (nothing
-  is typeset again): sections, figures and tables have theirs when the
-  table of contents or the list of figures shows them (an entry which the
-  last typesetting left out of date leaves its item without a number
-  until Document > Update), equations and theorems one only when they
-  hold a label. The lists are made again
+  is typeset again): a section, a figure or a table has the number of
+  the label which it makes for the table of contents or the list of
+  figures (a new primitive, `tree-auto-ids`, gives the labels which a tag
+  keeps), when its entry there shows it (an item whose entry the last
+  typesetting left out of date has no number until Document > Update);
+  equations and theorems have one only when they hold a label. The lists are made again
   when the typing pauses (a document of 1500 sections, equations and
   theorems takes 0.2 to 0.4 s); a list shows the 400 items around the
   cursor. The panel is made of the Scheme widgets of the side tools, so

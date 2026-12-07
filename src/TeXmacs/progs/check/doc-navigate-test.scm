@@ -387,6 +387,50 @@
                          l (.. 7 17))))
         (check-true (list-or l))))))
 
+;; The numbers after edits, before Document > Update: the entries of the
+;; table of contents are those of the last full typesetting. An item has
+;; the number of its own label (which its tag keeps), or none, never the
+;; number of another item (a repeated title, a shift of the entries).
+(define (no-wrong-numbers expected)
+  ;; the numbers of the sections are @expected, or missing
+  (with l (column doc-entry-number 'section)
+    (and (== (length l) (length expected))
+         (list-and (map (lambda (n x) (or (not n) (== n x))) l expected)))))
+
+(define (test-stale-entries)
+  (check-group "the numbers after edits")
+  (with-doc '(document (section "Groups") "a" (subsection "Examples") "b"
+                       (section "Rings") "c" (subsection "Examples") "d")
+    (lambda ()
+      (update-forced) (generate-all-aux) (update-current-buffer)
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'section) '("1" "1.1" "2" "2.1"))
+      ;; a new subsection with the same title in the first section
+      (tree-insert! (buffer-tree) 4 '((subsection "Examples")))
+      (update-forced) (apply-changes) (update-forced)
+      (doc-navigate-update)
+      (check-true (no-wrong-numbers '("1" "1.1" "1.2" "2" "2.1")))
+      (check= (list-ref (column doc-entry-number 'section) 4) "2.1")))
+  (with-doc '(document (section "Alpha") "a" (section "Beta") "b"
+                       (section "Gamma") "c")
+    (lambda ()
+      (update-forced) (generate-all-aux) (update-current-buffer)
+      (update-forced)
+      ;; as many entries as sections, but shifted
+      (tree-insert! (buffer-tree) 0 '((section* "Preface")))
+      (tree-remove! (buffer-tree) 5 2)
+      (update-forced) (apply-changes) (update-forced)
+      (doc-navigate-update)
+      (check-true (no-wrong-numbers '(#f "1" "2")))))
+  (with-doc '(document (section "Intro") (with "color" "red" (section "Examples"))
+                       (section "Examples") (section "Conclusion"))
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      ;; (the section in the with is not listed: the others keep theirs)
+      (check= (column doc-entry-number 'section) '("1" "3" "4")))))
+
 (define (test-style-change)
   (check-group "a change of the style")
   (with-doc '(document (section "One") (lemma (document (concat "x" (label "l1")))))
@@ -646,6 +690,7 @@
   (test-toc-numbers)
   (test-toc-styles)
   (test-toc-gaps)
+  (test-stale-entries)
   (test-long)
   (test-refresh)
   (test-reopen)

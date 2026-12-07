@@ -3926,6 +3926,19 @@ tmg_tree_search_sections (tmscm arg1) {
 }
 
 tmscm
+tmg_tree_auto_ids (tmscm arg1) {
+  TMSCM_ASSERT_TREE (arg1, TMSCM_ARG1, "tree-auto-ids");
+
+  tree in1= tmscm_to_tree (arg1);
+
+  // TMSCM_DEFER_INTS;
+  array_int out= tree_auto_ids (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return array_int_to_tmscm (out);
+}
+
+tmscm
 tmg_tree_search_tree (tmscm arg1, tmscm arg2, tmscm arg3, tmscm arg4) {
   TMSCM_ASSERT_CONTENT (arg1, TMSCM_ARG1, "tree-search-tree");
   TMSCM_ASSERT_CONTENT (arg2, TMSCM_ARG2, "tree-search-tree");
@@ -13581,6 +13594,7 @@ initialize_glue_basic () {
   tmscm_install_procedure ("tree-multi-line?",  tmg_tree_multi_lineP, 1, 0, 0);
   tmscm_install_procedure ("tree-is-buffer?",  tmg_tree_is_bufferP, 1, 0, 0);
   tmscm_install_procedure ("tree-search-sections",  tmg_tree_search_sections, 1, 0, 0);
+  tmscm_install_procedure ("tree-auto-ids",  tmg_tree_auto_ids, 1, 0, 0);
   tmscm_install_procedure ("tree-search-tree",  tmg_tree_search_tree, 4, 0, 0);
   tmscm_install_procedure ("tree-search-tree-at",  tmg_tree_search_tree_at, 5, 0, 0);
   tmscm_install_procedure ("tree-search-from",  tmg_tree_search_from, 7, 0, 0);
