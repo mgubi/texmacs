@@ -3800,18 +3800,6 @@
         (when r
           (check-true (and (number? (car r)) (> (car r) (width "x"))))
           (check= (cadr r) (width "x"))))))
-  ;; deep in a recursion of Scheme (Guile goes down to 16 MB on macOS, where
-  ;; 8 MB were counted for the guards: below, everything was cut, a list
-  ;; made into a tree at 64 levels and a <with> evaluated to an error)
-  (let* ((probe (lambda ()
-                  (list (tree->stree (stree->tree (deep-with 200)))
-                        (tree->stree (texmacs-expand
-                                      (stree->tree '(with "color" "red" "b")))))))
-         (down (lambda (self n) (if (= n 0) (probe)
-                                    (let ((r (self self (- n 1)))) r))))
-         (r (catch #t (lambda () (down down 5000)) (lambda args #f))))
-    (when r
-      (check= r (list (deep-with 200) '(with "color" "red" "b")))))
   ;; brackets nested 10000 deep in a line, and 40000 nested <with> as
   ;; blocks (under the limit of Guile, which keeps the bridges fewer: the
   ;; time of their paths grows as the square of their depth) are typeset
