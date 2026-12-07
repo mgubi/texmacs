@@ -338,6 +338,29 @@
               '("11" "12" "Appendix A" "A.1" "Appendix B" "Appendix C"))
       (check= (doc-entry-text (list-ref (entries 'section) 11)) "12  Twelve end"))))
 
+;; A style whose separator adds a point ("1."), and a level without
+;; numbers whose title holds a space of the markup.
+(define (test-toc-styles)
+  (check-group "the numbers in other styles")
+  (with-doc '(document
+               (section "Intro")
+               (subsection "Sub")
+               (paragraph (concat "Proof" (space "1em") "of the claim"))
+               (appendix "Proofs"))
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'section) '("1" "1.1" #f "Appendix A"))
+      (set-main-style "tmarticle")
+      (update-forced)
+      (generate-all-aux)
+      (update-current-buffer)
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'section)
+              '("1." "1.1." #f "Appendix A."))
+      (check= (doc-entry-text (car (entries 'section))) "1.  Intro"))))
+
 (define (test-style-change)
   (check-group "a change of the style")
   (with-doc '(document (section "One") (lemma (document (concat "x" (label "l1")))))
@@ -595,6 +618,7 @@
   (test-cited)
   (test-style-change)
   (test-toc-numbers)
+  (test-toc-styles)
   (test-long)
   (test-refresh)
   (test-reopen)

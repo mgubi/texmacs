@@ -456,20 +456,46 @@
         ((== (car x) 'with) (spaced-text (cAr x)))
         (else (apply string-append (map spaced-text (cdr x))))))
 
+(define (toc-tokens x)
+  ;; the strings of the entry @x of the table of contents, in their order,
+  ;; with the symbol space for a space of the markup, up to the dots
+  (cond ((string? x) (list x))
+        ((not (pair? x)) '())
+        ((in? (car x) '(space hspace)) '(space))
+        ((in? (car x) '(datoms pageref)) '(end))
+        ((in? (car x) flat-skip) '())
+        ((== (car x) 'with) (toc-tokens (cAr x)))
+        (else (append-map toc-tokens (cdr x)))))
+
+(define (has-digit? s)
+  (list-or (map char-numeric? (string->list s))))
+
 (define (toc-number x)
-  ;; the number in the entry @x of the table of contents: the text before
-  ;; the space in the first concat which has one (#f for an unnumbered
-  ;; section, whose entry is only the title)
-  (cond ((not (pair? x)) #f)
-        ((in? (car x) '(pageref datoms macro)) #f)
-        ((and (== (car x) 'concat)
-              (list-find-index (cdr x)
-                               (lambda (y) (and (pair? y) (== (car y) 'space)))))
-         => (lambda (i)
-              (with s (title-trim (spaced-text (cons 'concat
-                                                     (list-head (cdr x) i))))
-                (and (!= s "") s))))
-        (else (list-or (map toc-number (cdr x))))))
+  ;; the number in the entry @x of the table of contents, as a function of
+  ;; the key of the item: the text before the first space of the markup
+  ;; ("1", "1." in styles which add a point, "Appendix B"), when the title
+  ;; follows it; an unnumbered section has only its title, which may
+  ;; itself hold a space
+  (let* ((l (with l (toc-tokens x)
+              (with i (list-find-index l (lambda (t) (== t 'end)))
+                (if i (list-head l i) l))))
+         (i (list-find-index l (lambda (t) (== t 'space)))))
+    (if (not i) (lambda (k) #f)
+        (let* ((head (title-trim (apply string-append (list-head l i))))
+               (rest (normalize (apply string-append
+                                       (list-filter (list-tail l (+ i 1))
+                                                    string?)))))
+          (lambda (k)
+            (cond ((== head "") #f)
+                  ;; the title after the space: the head is the number
+                  ((string-starts? rest k) head)
+                  ;; the title elsewhere (the head is part of it)
+                  ((>= (string-search-forwards k 0
+                                               (string-append (normalize head)
+                                                              rest))
+                       0) #f)
+                  ;; a title made by a macro, which the key does not show
+                  (else (and (has-digit? head) head))))))))
 
 (define (binding-number x)
   ;; the number in the entry @x of a list of figures (hidden-binding)
@@ -481,7 +507,8 @@
 
 (define (aux-entries name number)
   ;; the entries (text key label number) of the list @name of the auxiliary
-  ;; data, @number giving the number of an entry
+  ;; data, @number giving for an entry a function of the key of an item,
+  ;; which gives the number
   (with t (tree->stree (get-auxiliary name))
     (if (not (and (pair? t) (== (car t) 'document))) '()
         (list-filter
@@ -507,7 +534,7 @@
 (define (pair-entries! items aux key)
   ;; give the items the numbers of the entries @aux, paired in their order
   (define (take! e entry)
-    (with n (cadddr entry)
+    (with n ((cadddr entry) (key e))
       (when (and n (not (doc-entry-number e))
                  (not (starred? (doc-entry-tag e))))
         (entry-set-number! e n))))
@@ -588,7 +615,11 @@
                                   (lambda (e)
                                     (== (figure-list-name (doc-entry-tag e))
                                         name)))
-                     (aux-entries name binding-number) entry-key))))
+                     (aux-entries name
+                                  (lambda (x)
+                                    (with n (binding-number x)
+                                      (lambda (k) n))))
+                     entry-key))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Making the lists
