@@ -662,7 +662,8 @@ set_global_options  (int argc, char** argv)  {
       }
 #endif
       url lit= url_system_literal (path);
-      if (u != lit && is_rooted (lit, "default") && is_regular (lit))
+      if (u != lit && (is_rooted (lit, "default") || is_rooted (lit, "blank"))
+          && is_regular (lit))
         b= "(system-literal->url " * scm_quote (as_system_string (lit)) * ")";
       string cmd= "(load-buffer " * b * " " * where * ")";
       where= " :new-window";

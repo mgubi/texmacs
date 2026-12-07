@@ -351,13 +351,15 @@ url_system_literal (string name) {
   url u= url_here ();
   int i= 0, n= N(name);
 #ifdef WINPATHS
-  // The separators are '\\' and '/'. A path C:\... (or C:) starts with its
-  // drive, and \\server\share\... (or //server/share/...) with its server,
-  // both rooted in "default", as url_system does (it makes //server rooted
-  // in "blank", which is "default" once concretized); every other component
-  // is a plain name. As in url_system, a path \x without drive is relative.
-  bool unc= n >= 2 && (name[0] == '\\' || name[0] == '/') &&
-                      (name[1] == '\\' || name[1] == '/');
+  // The separators are '\\' and '/'. The roots are those of url_system,
+  // so that a name gives the same url both ways when it has none of the
+  // special characters: C:\... (or C:) starts with its drive and
+  // \\server\share\... with its server, both rooted in "default", and
+  // //server/share/... (the form of Qt) is rooted in "blank" (which is
+  // "default" once concretized); \x without drive is relative, as in
+  // url_system. Every other component is a plain name.
+  bool unc  = n >= 2 && name[0] == '\\' && name[1] == '\\';
+  bool blank= n >= 2 && name[0] == '/' && name[1] == '/';
   bool drive= n >= 2 && is_alpha (name[0]) && name[1] == ':' &&
               (n == 2 || name[2] == '\\' || name[2] == '/');
   if (drive) { u= as_url (tree (name (0, 1))); i= 2; }
@@ -367,6 +369,7 @@ url_system_literal (string name) {
     if (i > start) u= u * as_url (tree (name (start, i)));
     i++;
   }
+  if (blank) return url_root ("blank") * u;
   if (drive || unc) return url_root ("default") * u;
   return u;
 #else

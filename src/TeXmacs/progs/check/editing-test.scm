@@ -2361,10 +2361,10 @@
 ;; On Windows, a ; separates a list of paths in system->url, and ~ or $x are
 ;; expanded; a name of the system (C:\x\a;b.png, a folder $Recycle.Bin)
 ;; keeps them, with its drive or its server (\\server\share) (#1030). The
-;; parse of Windows only exists on Windows: the group runs there.
+;; parse of Windows only exists on Windows (MinGW): the group runs there.
 (define (test-open-from-system-literal-windows)
   (check-group "files from the system on Windows: names with ; ~ or $")
-  (when (or (os-mingw?) (os-win32?))
+  (when (os-mingw?)
     (test-open-from-system-literal-windows*)))
 
 (define (test-open-from-system-literal-windows*)
@@ -2389,7 +2389,8 @@
     (check= (sys "C:\\") (url->system (system->url "C:\\")))
     (check= (sys "C:\\x\\") "C:\\x")
     (check= (sys "\\\\srv\\share\\a;b.tm") "\\\\srv\\share\\a;b.tm")
-    (check= (sys "//srv/share/a;b.tm") "\\\\srv\\share\\a;b.tm")
+    (check= (url->unix (system-literal->url "//srv/share/a;b.tm"))
+            "//srv/share/a;b.tm")
     (check= (sys "d\\a;b.tm") "d\\a;b.tm")
     (check= (sys "C:\\x\\a.tm") (url->system (system->url "C:\\x\\a.tm")))
     ;; the same trees as system->url (the command line compares them)
@@ -2397,6 +2398,9 @@
                     (system->url "C:\\x\\a.tm")))
     (check-true (== (system-literal->url "\\\\srv\\share\\a.tm")
                     (system->url "\\\\srv\\share\\a.tm")))
+    (check-true (== (system-literal->url "//srv/share/a.tm")
+                    (system->url "//srv/share/a.tm")))
+    (check-true (== (system-literal->url "d\\a.tm") (system->url "d\\a.tm")))
     (check-true (url-rooted? (system-literal->url "C:\\x\\a;b.png")))
     (check-true (url-rooted? (system-literal->url "\\\\srv\\share\\a")))
     (check-false (url-rooted? (system-literal->url "d\\a;b.tm")))
