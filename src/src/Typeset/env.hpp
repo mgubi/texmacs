@@ -355,17 +355,21 @@ public:
   // The formulas of the HTML export, typeset apart: exec_with records the
   // environment of each, as the variables changed since formula_base; the
   // number of formula_envs[i] is formula_first + i. These changes are
-  // those of a segment (formula_segs[formula_seg_of[i]], made when the
-  // variables written since the one before are many: those of a preamble),
-  // patched with formula_envs[i], where env_formula_base () is a variable
-  // which has the value of formula_base, so that each formula does not
-  // carry all of them (#779)
+  // those of a segment (made when many variables have changed since the
+  // one before: those of a preamble), patched with formula_envs[i], where
+  // env_formula_base () is a variable which has the value of formula_base,
+  // so that each formula does not carry all of them (#779). Segment s is
+  // segment s-1 patched with formula_segs[s], and formula_segs_back[s]
+  // makes it segment s-1 again; formula_seg is the last one, and the
+  // segment of formula i is formula_seg_of[i]
   bool                         record_formulas;
   int                          formula_depth;
   int                          formula_first;
   hashmap<string,tree>         formula_base;
   array<hashmap<string,tree> > formula_envs;
+  hashmap<string,tree>         formula_seg;
   array<hashmap<string,tree> > formula_segs;
+  array<hashmap<string,tree> > formula_segs_back;
   array<int>                   formula_seg_of;
   array<array<int> >           size_cache;  // math font size cache
   array<rectangle>             white_zones; // text exclusion zones for curves
@@ -957,6 +961,10 @@ public:
   };
   kept_table kept;
   void swap_kept_table ();
+  // the table made from 'pre' by write_prepared_env was changed, in the
+  // same way as 'pre' (edit_typeset_rep::html_goto_segment): its
+  // fingerprints are those of the table now, and nothing is written back
+  void prepared_moved (hashmap<string,tree> pre);
   void local_end (hashmap<string,tree>& prev_back);
 
   /* updating environment variables */

@@ -459,6 +459,20 @@ edit_env_rep::swap_kept_table () {
 }
 
 void
+edit_env_rep::prepared_moved (hashmap<string,tree> pre) {
+  if (N(env.touched) != 0) {
+    env.touched= array<string> ();
+    env.touched_set= hashmap<string,bool> (false);
+  }
+  if (typeset_inputs_mode () == 0) return;
+  env.state_fingerprint ();
+  prep_pre= pre;
+  prep_fp= env.fp;
+  prep_sfp= env.sfp;
+  prep_sfp_version= env.sfp_version;
+}
+
+void
 edit_env_rep::prepared_fingerprint (hashmap<string,tree> pre) {
   if (typeset_inputs_mode () == 0) return;
   bool known= prep_pre.operator-> () == pre.operator-> ();

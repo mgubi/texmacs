@@ -40,26 +40,27 @@ public:
   // the HTML export (exec_html). They have the numbers html_first, ... and
   // numbers are never given twice, in all editors: formula html_first + i is
   // typeset in the prepared environment, patched with html_base, with
-  // html_segs[html_seg_of[i]] and then with html_envs[i] (recorded by
-  // edit_env_rep::record_formula).
+  // html_segs[1], ..., html_segs[html_seg_of[i]] and then with html_envs[i]
+  // (recorded by edit_env_rep::record_formula).
   static int html_count;                          // numbers given so far
   static array<edit_typeset_rep*> html_recorders; // editors with formulas
   int html_first;
   hashmap<string,tree> html_base;         // environment at the start
   array<hashmap<string,tree> > html_envs; // changes for each formula
   array<hashmap<string,tree> > html_segs; // and those before them
+  array<hashmap<string,tree> > html_segs_back;
   array<int> html_seg_of;                 // (see edit_env_rep::formula_envs)
-  array<int> html_seg_uses;               // the formulas typeset in each
   void forget_html_envs ();
-  // The prepared environment patched with html_base and with a segment,
-  // made once for the formulas of the segment (as prep_env for pre), and
-  // its active variables
+  // The prepared environment patched with html_base and with the segments
+  // up to html_made_seg, made once for the formulas, and changed in place
+  // from one segment to another (see html_prepare)
   int html_made_version;                  // pre_version of html_made
-  int html_made_seg;                      // its segment (-1: none)
+  int html_made_seg;                      // its segment
   hashmap<string,tree> html_made;
-  array<string> html_active;
+  array<string> html_active;              // its active variables
+  hashmap<string,tree> html_resolve (hashmap<string,tree> patch);
   void html_prepare (int i);
-  void html_prepare_base (int mode, int seg);
+  void html_move (hashmap<string,tree> h);
   // The formulas typeset for the export, with what their typesetting read,
   // as a bridge records it (see bridge_rep::same_inputs): a formula whose
   // inputs have the same values, in whatever environment, is the same, and

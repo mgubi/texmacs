@@ -787,8 +787,11 @@ edit_env_rep::start_recording_formulas (hashmap<string,tree> base,
   formula_first= first;
   formula_base= base;
   formula_envs= array<hashmap<string,tree> > ();
+  formula_seg= hashmap<string,tree> (UNINIT);
   formula_segs= array<hashmap<string,tree> > ();
   formula_segs << hashmap<string,tree> (UNINIT);
+  formula_segs_back= array<hashmap<string,tree> > ();
+  formula_segs_back << hashmap<string,tree> (UNINIT);
   formula_seg_of= array<int> ();
   // the variables written from now on: env_table::touch
   env.follow= true;
@@ -832,7 +835,7 @@ edit_env_rep::record_formula () {
   // the formula before when they are the same (equal formulas elsewhere
   // share their images, see tmhtml-png).
   int last= N(formula_segs) - 1;
-  hashmap<string,tree> seg= formula_segs[last];
+  hashmap<string,tree> seg= formula_seg;
   hashmap<string,tree> diff (UNINIT);
   for (int i=0; i<N(env.touched); i++) {
     string s= env.touched[i];
@@ -857,16 +860,20 @@ edit_env_rep::record_formula () {
     while (it->busy ()) env.touch (it->next ());
   }
   else if (N(env.touched) > FORMULA_SEGMENT_WRITES) {
-    // a new segment, with all the changes now; the formula before is the
-    // same in it when it has the same changes
-    hashmap<string,tree> next= copy (seg);
+    // a new segment, with all the changes now: it is kept as what changed
+    // since the one before, and what it changes back. The formula before
+    // is the same in it when it has the same changes
+    hashmap<string,tree> back (UNINIT);
     iterator<string> it= iterate (diff);
     while (it->busy ()) {
       string s= it->next ();
-      if (strong_equal (diff[s], env_formula_base ())) next->reset (s);
-      else next (s)= diff[s];
+      tree* old= seg->find (s);
+      back (s)= (old == NULL? env_formula_base (): *old);
+      if (strong_equal (diff[s], env_formula_base ())) seg->reset (s);
+      else seg (s)= diff[s];
     }
-    formula_segs << next;
+    formula_segs << diff;
+    formula_segs_back << back;
     env.touched= array<string> ();
     env.touched_set= hashmap<string,bool> (false);
     diff= hashmap<string,tree> (UNINIT);
