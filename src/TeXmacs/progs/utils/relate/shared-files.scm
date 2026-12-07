@@ -149,6 +149,12 @@
   (:synopsis "Is the buffer @name shared with other processes?")
   (and (sf-by-name name) #t))
 
+(tm-define (shared-file-dirty? name)
+  (:synopsis "Has the host of the shared @name changes of its participants not saved?")
+  ;; (the patches applied in place do not make the buffer modified)
+  (and-with sf (sf-by-name name)
+    (and (sf-host? sf) (sf-get sf 'dirty) #t)))
+
 (tm-define (shared-file-participant? name)
   (:synopsis "Is the buffer @name shared, and hosted by another process?")
   (and-with sf (sf-by-name name)

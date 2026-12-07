@@ -101,6 +101,14 @@
 ;; A file which was there and is no longer (removed or renamed by another
 ;; program): the buffer had a file (its last save is a date: a new document
 ;; given a name that is not a file yet has none) which is not there now.
+(tm-define (buffer-has-changes? u)
+  (:synopsis "Has the buffer @u changes which its file has not?")
+  ;; in the host of a shared file, the changes of the participants are
+  ;; applied in place and do not make the buffer modified
+  ;; (docs/shared-files.md)
+  (or (buffer-modified? u)
+      (and (shared-files-in-use?) (shared-file-dirty? u))))
+
 (tm-define (buffer-removed-on-disk? u)
   (:synopsis "Was the file of the buffer @u removed from disk since it was read?")
   (and (url? u)
@@ -160,9 +168,9 @@
   ;; or removed on disk since the buffer read or wrote it, or #f
   (with ch (current-buffer-disk-change)
     (cond ((== ch 'removed)
-           (translate "removed from disk: Save writes it again"))
+           (translate "removed from disk: File > Changed on disk > Save"))
           ((not ch) #f)
-          ((buffer-modified? (current-buffer))
+          ((buffer-has-changes? (current-buffer))
            (translate "changed on disk (and here): see File > Changed on disk"))
           (else
            (translate "changed on disk: File > Changed on disk > Reload")))))
@@ -226,7 +234,7 @@
        (set-message "An encrypted document is not reloaded: close it and open it again"
                     "Changed on disk")
        #f)
-      ((and (buffer-modified? u) (not (save-recovered-copy* u)))
+      ((and (buffer-has-changes? u) (not (save-recovered-copy* u)))
        (set-message "The changes of the document could not be saved: not reloaded"
                     "Changed on disk")
        #f)
@@ -260,9 +268,15 @@
 
 (tm-define (disk-change-save . l)
   (:synopsis "Write the buffer to its file, which was removed on disk")
-  ;; (Save writes a buffer whose file was removed also without changes,
-  ;; save-buffer-check-permissions)
-  (save-buffer (if (null? l) (current-buffer) (car l))))
+  ;; (a plain Save says that there are no changes to save: the buffer is
+  ;; marked as modified first; a read-only buffer, or one without a view,
+  ;; which cannot be, is left alone)
+  (with u (if (null? l) (current-buffer) (car l))
+    (when (not (buffer-modified? u))
+      (buffer-pretend-modified u))
+    (if (buffer-modified? u)
+        (save-buffer u)
+        (set-message "The document cannot be saved" "Changed on disk"))))
 
 (tm-define (disk-change-compare . l)
   (:synopsis "Compare the buffer with its file, which changed on disk")
@@ -315,7 +329,7 @@
            'cleared)
           ((not stable?) #f)
           ((== (ahash-ref disk-told key) (cadr now)) #f)
-          ((and (== ch 'changed) (not (buffer-modified? u))
+          ((and (== ch 'changed) (not (buffer-has-changes? u))
                 (disk-auto-reload?))
            (if (disk-change-reload u)
                (begin
@@ -693,11 +707,6 @@
           ((not (buffer-exists? name))
            (with msg `(concat "The buffer " ,vname " does not exist")
              (set-message msg "Save file")))
-          ((and (not (buffer-modified? name))
-                (buffer-removed-on-disk? name))
-           ;; its file was removed on disk (#818): written again
-           (buffer-pretend-modified name)
-           (save-buffer-check-permissions name opts))
           ((not (buffer-modified? name))
            (with msg "No changes need to be saved"
              (set-message msg "Save file"))

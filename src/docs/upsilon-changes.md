@@ -28,8 +28,10 @@ have the details, and the problems go to the
   still asks before overwriting it) and **Compare** (the differences
   with the file as it is now, which counts as the newer version, marked
   in the document and reviewed, as Version › Compare does). A
-  file removed or renamed on disk is said too ("removed from disk: Save
-  writes it again"). With **Preferences › Other › Reload documents
+  file removed or renamed on disk is said too, and File › Changed on disk
+  › Save writes it again. In a document shared by several windows, the
+  changes of the other windows count as changes here: they are saved in
+  the recovered folder before a Reload, and never reloaded away. With **Preferences › Other › Reload documents
   changed on disk** (off by default), a document without changes is
   reloaded at once. Nothing is
   asked in a dialog, and nothing runs in a TeXmacs without a window
