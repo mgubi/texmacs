@@ -242,12 +242,12 @@
   ;; (new-figure) and the macros which hold numbered markup, defined in the
   ;; preamble of the document @body (a tree): its first paragraphs, also
   ;; inside hide-preamble, as (envs figs numbering-macros)
-  (let ((envs '()) (figs '()) (macs '()))
+  (let ((envs '()) (figs '()) (defs '()))
     (define (scan x)
       (when (pair? x)
-        (cond ((and (== (car x) 'assign) (= (length x) 3) (string? (cadr x))
-                    (numbering-markup? (caddr x)))
-               (set! macs (cons (string->symbol (cadr x)) macs)))
+        (cond ((and (== (car x) 'assign) (= (length x) 3) (string? (cadr x)))
+               (set! defs (cons (cons (string->symbol (cadr x)) (caddr x))
+                                defs)))
               ((and (in? (car x) new-environment-tags) (pair? (cdr x))
                     (string? (cadr x)))
                (set! envs (cons (string->symbol (cadr x)) envs)))
@@ -266,16 +266,29 @@
                                       assign)
                                     new-environment-tags))
             (scan (tree->stree t))))))
-    (list envs figs macs)))
+    (list envs figs (numbering-macros defs))))
 
-(define (numbering-markup? x)
-  ;; does the stree @x (the body of a macro) hold markup which numbers
-  ;; something?
+(define (numbering-markup? x tags)
+  ;; does the stree @x (the body of a macro) hold one of the @tags?
   (and (pair? x)
-       (or (in? (car x) '(footnote item item* eq-number leq-number req-number
-                          next-number next-counter))
-           (in? (car x) (numbered-tag-list))
-           (list-or (map numbering-markup? (cdr x))))))
+       (or (in? (car x) tags)
+           (let loop ((l (cdr x)))
+             (and (pair? l)
+                  (or (numbering-markup? (car l) tags) (loop (cdr l))))))))
+
+(define (numbering-macros defs)
+  ;; the macros of @defs (name . body) whose body holds numbered markup,
+  ;; also through the other macros of @defs
+  (let loop ((tags (append '(footnote item item* eq-number leq-number
+                             req-number next-number next-counter)
+                           (numbered-tag-list)))
+             (found '()))
+    (with new (map car (list-filter defs
+                                    (lambda (d)
+                                      (and (nin? (car d) found)
+                                           (numbering-markup? (cdr d) tags)))))
+      (if (null? new) found
+          (loop (append new tags) (append new found))))))
 
 (define (environment-tags extra)
   (numbered-unnumbered-append (append (enunciation-tag-list) extra)))
@@ -319,8 +332,10 @@
     (for (tag skip-tags) (ahash-set! h tag 'skip))
     (for (tag (append plain-tags (textual-tag-list)))
       (ahash-set! h tag 'plain))
-    (for (tag (append numbering-tags (caddr new-tags)))
-      (ahash-set! h tag 'numbering))
+    (for (tag numbering-tags) (ahash-set! h tag 'numbering))
+    ;; (a macro which redefines a tag of the lists keeps its kind)
+    (for (tag (caddr new-tags))
+      (when (not (ahash-ref h tag)) (ahash-set! h tag 'numbering)))
     (for (tag row-number-tags) (ahash-set! h tag 'row-number))
     (ahash-set! h 'label 'label)
     h))

@@ -539,7 +539,10 @@
       (check= (column doc-entry-number 'environment) '(#f "2"))))
   ;; a macro of the document which holds a footnote, in an equation; a
   ;; lemma in a remark, whose number is not shown in the title
-  (with-doc '(document (assign "fn" (macro (footnote "m")))
+  (with-doc '(document (assign "fnb" (macro (footnote "m")))
+                       (assign "fn" (macro (fnb)))
+                       (assign "proposition"
+                               (macro "body" (theorem (arg "body"))))
                        (equation (document "y")) (equation (document "z"))
                        (equation (document (concat "x" (fn) (label "a"))))
                        (lemma (document "a")) (lemma (document "b"))
@@ -548,10 +551,23 @@
       (set-main-style "article")
       (update-forced)
       (doc-navigate-update)
+      ;; (through a macro which uses another one)
       (check= (column doc-entry-number 'equation) '(#f #f #f))
       (with title (doc-entry-title (caddr (entries 'environment)))
         (check-true (string-starts? title "Lemma"))
-        (check= (string-search-forwards "1" 0 title) -1)))))
+        (check= (string-search-forwards "1" 0 title) -1))))
+  ;; a tag of the lists redefined by the document stays in them
+  (with-doc '(document (assign "proposition"
+                               (macro "body" (theorem (arg "body"))))
+                       (theorem (document "t"))
+                       (proposition (document (concat "p" (label "a"))))
+                       (lemma (document "l")))
+    (lambda ()
+      (set-main-style "article")
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-tag 'environment) '(theorem proposition lemma))
+      (check= (column doc-entry-tag 'label) '(proposition)))))
 
 (define (test-style-change)
   (check-group "a change of the style")
