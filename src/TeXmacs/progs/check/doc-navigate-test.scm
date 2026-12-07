@@ -335,7 +335,7 @@
       (update-forced)
       (doc-navigate-update)
       (check= (list-tail (column doc-entry-number 'section) 10)
-              '("11" "12" "Appendix A" "A.1" "Appendix B" "Appendix C"))
+              '("11" "12" "A" "A.1" "B" "C"))
       (check= (doc-entry-text (list-ref (entries 'section) 11)) "12  Twelve end"))))
 
 ;; A style whose separator adds a point ("1."), and a level without
@@ -350,16 +350,42 @@
     (lambda ()
       (update-forced)
       (doc-navigate-update)
-      (check= (column doc-entry-number 'section) '("1" "1.1" #f "Appendix A"))
+      (check= (column doc-entry-number 'section) '("1" "1.1" #f "A"))
       (set-main-style "tmarticle")
       (update-forced)
       (generate-all-aux)
       (update-current-buffer)
       (update-forced)
       (doc-navigate-update)
-      (check= (column doc-entry-number 'section)
-              '("1." "1.1." #f "Appendix A."))
-      (check= (doc-entry-text (car (entries 'section))) "1.  Intro"))))
+      ;; (the entries show "1." and "Appendix A.")
+      (check= (column doc-entry-number 'section) '("1" "1.1" #f "A"))
+      (check= (doc-entry-text (car (entries 'section))) "1  Intro"))))
+
+;; Titles made by macros (whose entries hold their expansion), and sections
+;; which the lists do not show (inside a with) between the others: the
+;; numbers are those of the document, or none, never those of other
+;; sections.
+(define (test-toc-gaps)
+  (check-group "titles of macros and gaps in the contents")
+  (with-doc `(document
+               (section (concat (TeXmacs) " and more"))
+               (paragraph (TeXmacs))
+               (with "color" "blue"
+                 (document ,@(count-sections 5)))
+               ,@(map (lambda (s) `(section ,s))
+                      '("alpha" "beta" "gamma" "delta" "epsilon" "zeta"
+                        "eta" "theta" "iota" "kappa")))
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      (check= (list-head (column doc-entry-number 'section) 2) '("1" #f))
+      (with l (list-tail (column doc-entry-number 'section) 2)
+        (check= (length l) 10)
+        ;; each one its own number, or none
+        (check-true
+          (list-and (map (lambda (n i) (or (not n) (== n (number->string i))))
+                         l (.. 7 17))))
+        (check-true (list-or l))))))
 
 (define (test-style-change)
   (check-group "a change of the style")
@@ -619,6 +645,7 @@
   (test-style-change)
   (test-toc-numbers)
   (test-toc-styles)
+  (test-toc-gaps)
   (test-long)
   (test-refresh)
   (test-reopen)
