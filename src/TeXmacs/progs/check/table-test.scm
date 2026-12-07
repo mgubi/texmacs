@@ -1581,6 +1581,18 @@
                                    (string-contains? (object->string b)
                                                      "w"))))
                 (check-false (typeset-failed-buffer? (current-buffer)))))))))
+    ;; copied and pasted into a cell of a table, it is inserted as a tree,
+    ;; not as the cells of a subtable (whose rows were read, #817)
+    (with-table-body `(document ,ex ,(tab '() '("x" "y"))) '(1 0 0 0 0 0 0)
+      (lambda ()
+        (edit (selection-set (at 0 0) (at 0 1)))
+        (edit (clipboard-copy "table-test"))
+        (edit (selection-cancel) (go-to (at 1 0 0 0 0 0 0)))
+        (edit (clipboard-paste "table-test"))
+        ;; (x is replaced when the table copied is well formed, as the
+        ;; subtables of a cell of a well-formed table)
+        (check-true (string-contains? (object->string (body)) "y"))
+        (check-false (typeset-failed-buffer? (current-buffer)))))
     ;; the commands of the table editor do nothing inside it (when it is
     ;; not inside a table which is well formed)
     (when (not (== ex '(table (row (cell (subtable "X"))))))
@@ -1599,6 +1611,20 @@
               (edit (table-go-to 1 1))
               (check= (body) doc)
               (check-false (typeset-failed-buffer? (current-buffer))))))))))
+
+;; Row > decoration on a table whose decoration is malformed (ignored by
+;; the typesetter): it is replaced by a new one, which gets the row (the row
+;; was removed and not put in the malformed decoration, #817)
+(define (test-malformed-decorations)
+  (check-group "malformed decorations")
+  (with-table-body `(document "p" (tformat (cwith "2" "2" "1" "1"
+                                                  "cell-decoration" "X")
+                                           ,(rows '("a") '("b"))) "q")
+                   '(1 1 1 0 0 0)
+    (lambda ()
+      (edit (table-row-decoration #f))
+      (check-true (string-contains? (object->string (body)) "a"))
+      (check-false (typeset-failed-buffer? (current-buffer))))))
 
 (tm-define (table-test-failures)
   (:synopsis "Run the tests of table editing and return the number of failures")
@@ -1624,4 +1650,5 @@
   (test-undo)
   (test-typeset)
   (test-malformed-tables)
+  (test-malformed-decorations)
   (check-end))

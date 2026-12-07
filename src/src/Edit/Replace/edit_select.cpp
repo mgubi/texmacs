@@ -758,6 +758,7 @@ edit_select_rep::selection_paste (string key) {
         int row, col;
         path fp= search_format (row, col);
         if (is_nil (fp)) insert_tree (compound (copy (TABULAR), t[1]));
+        else if (is_malformed_table (t[1])) insert_tree (t[1]);  // (#817)
         else table_write_subtable (fp, row, col, t[1]);
       }
       else insert_tree (t[1]);

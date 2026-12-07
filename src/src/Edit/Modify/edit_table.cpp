@@ -841,6 +841,7 @@ edit_table_rep::table_write_subtable (
 {
   int nr_rows, nr_cols, sub_rows, sub_cols;
   int min_rows, min_cols, max_rows, max_cols;
+  if (is_malformed_table (subt)) return;  // (its rows cannot be read, #817)
   table_get_extents (fp, nr_rows, nr_cols);
   ::table_get_extents (subt, sub_rows, sub_cols);
   table_get_limits (fp, min_rows, min_cols, max_rows, max_cols);
@@ -885,6 +886,7 @@ edit_table_rep::table_write_subtable (
 void
 edit_table_rep::table_hor_insert_subtable (path fp, int col, tree subt) {
   int nr_rows, nr_cols, sub_rows, sub_cols;
+  if (is_malformed_table (subt)) return;  // (#817)
   table_get_extents (fp, nr_rows, nr_cols);
   ::table_get_extents (subt, sub_rows, sub_cols);
   if (sub_rows != nr_rows) return;
@@ -895,6 +897,7 @@ edit_table_rep::table_hor_insert_subtable (path fp, int col, tree subt) {
 void
 edit_table_rep::table_ver_insert_subtable (path fp, int row, tree subt) {
   int nr_rows, nr_cols, sub_rows, sub_cols;
+  if (is_malformed_table (subt)) return;  // (#817)
   table_get_extents (fp, nr_rows, nr_cols);
   ::table_get_extents (subt, sub_rows, sub_cols);
   if (sub_cols != nr_cols) return;
@@ -910,7 +913,9 @@ void
 edit_table_rep::table_force_decoration (path fp, int row, int col) {
   row++; col++;
   tree old= table_get_format (fp, row, col, row, col, CELL_DECORATION);
-  if (old == "") {
+  // (a malformed decoration is ignored by the typesetter: it is replaced,
+  // so that the cells moved into the decoration are not lost, #817)
+  if (old == "" || is_malformed_table (old)) {
     tree f (TFORMAT, tree (TABLE, tree (ROW, tree (TMARKER))));
     table_set_format (fp, row, col, row, col, CELL_DECORATION, f);
   }
