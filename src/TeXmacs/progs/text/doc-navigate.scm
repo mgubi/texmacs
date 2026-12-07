@@ -107,7 +107,8 @@
   ;; footnotes and the numbers of equations (which the export would count
   ;; again outside of the document)
   (cond ((not (pair? x)) x)
-        ((in? (car x) '(label eq-number nonumber footnote footnote-anchor))
+        ((in? (car x) '(label eq-number leq-number next-number no-number
+                        footnote footnote-anchor))
          "")
         ((in? (car x) '(equation eqnarray align alignat flalign gather
                         multline))
@@ -216,11 +217,14 @@
           ((== base 'subparagraph) 6)
           (else #f))))
 
-;; equations with one number, and those with a number per row
-(define single-equation-tags '(equation multline))
+;; the numbered equation, and the multi-line ones, whose rows are numbered
+;; by eq-number (the unstarred forms are those of the starred ones,
+;; env-math.ts)
+(define single-equation-tags '(equation))
 (define row-equation-tags
-  '(eqnarray align alignat flalign gather
-    eqnarray* align* alignat* flalign* gather*))
+  '(eqnarray align alignat flalign gather multline
+    eqnarray* align* alignat* flalign* gather* multline*))
+(define row-number-tags '(eq-number leq-number next-number))
 
 ;; the markup whose content is not text of the document: the definitions
 ;; of macros (in the preamble), and pictures, which may be large
@@ -295,6 +299,8 @@
     (for (tag (numbered-unnumbered-append (section-tag-list)))
       (ahash-set! h tag 'section))
     (for (tag skip-tags) (ahash-set! h tag 'skip))
+    (for (tag (append plain-tags (textual-tag-list)))
+      (ahash-set! h tag 'plain))
     (for (tag numbering-tags) (ahash-set! h tag 'numbering))
     (ahash-set! h 'label 'label)
     h))
@@ -303,9 +309,28 @@
 ;; its number
 (define numbering-tags '(item item* footnote))
 
-(define (taint! stack)
+;; the markup which numbers nothing: a label of a theorem, a figure... is
+;; that of the item only after such markup; after any other (an algorithm,
+;; an equation* with eq-number, a macro of the user which may hold
+;; numbered markup) the item has no number from it, rather than a wrong
+;; one. (In an equation, whose labels come after the formula, only the
+;; numbered items and markup above count.)
+(define plain-tags
+  '(concat document with math text em strong underline overline name samp
+    abbr dfn kbd var acronym person tt verbatim code sub sup
+    rsub rsup lsub lsup frac sqrt wide wide* neg around around* left right
+    mid big lprime rprime space hspace vspace vspace* htab new-line
+    next-line line-break no-break no-indent yes-indent tree
+    table tformat row cell cwith twith surround with-attr flag specific
+    hidden locus id link url eq-number leq-number next-number no-number))
+
+(define (taint! stack . opt-kinds)
+  ;; the items of @stack (those of the kinds @opt-kinds, all by default)
+  ;; in which something numbered came
   (for (x stack)
-    (when (vector? x) (ahash-set! walk-tainted x #t))))
+    (when (and (vector? x)
+               (or (null? opt-kinds) (in? (doc-entry-kind x) opt-kinds)))
+      (ahash-set! walk-tainted x #t))))
 
 (define (atom-arg t i)
   (and (< i (tree-arity t)) (tree-atomic? (tree-ref t i))
@@ -335,8 +360,7 @@
   ;; the rows of a multi-line equation: each is an item when it is numbered
   (cond ((tree-atomic? t) (noop))
         ((tree-is? t 'row)
-         (if (or (and numbered? (not (has-tag? t 'nonumber)))
-                 (has-tag? t 'eq-number))
+         (if (list-or (map (lambda (tag) (has-tag? t tag)) row-number-tags))
              (with e (open-item! 'equation 'row t stack #t)
                (walk-children t (cons e stack)))
              (walk-children t stack)))
@@ -351,7 +375,10 @@
   (when (not (tree-atomic? t))
     (let* ((tag (tree-label t))
            (kind (ahash-ref walk-kinds tag)))
-      (cond ((not kind) (walk-children t stack))
+      (cond ((== kind 'plain) (walk-children t stack))
+            ((not kind)
+             (taint! stack 'environment 'figure)
+             (walk-children t stack))
             ((== kind 'skip) (noop))
             ((== kind 'label)
              (and-with name (atom-arg t 0)
@@ -677,9 +704,25 @@
       identity)))
 
 (define (style-stamp)
-  ;; the style and the initial environment, which number the items: a
-  ;; change of them is not a change of the tree (notify-buffer-changed)
-  (list (tree-copy (get-style-tree)) (numbering-inits)))
+  ;; what numbers the items, but is not a change of the tree, which
+  ;; notify-buffer-changed tells: the style, the initial environment, the
+  ;; epoch of the labels (Document > Update numbers them again) and the
+  ;; lists of the document (which it writes again)
+  (list (tree-copy (get-style-tree)) (numbering-inits)
+        (tree-auto-ids (buffer-tree))
+        (map (lambda (name) (cons name (tree-copy (get-auxiliary name))))
+             (list-auxiliaries))))
+
+(define (same-stamp? stamp)
+  ;; (the trees of the document are compared with the copies, without
+  ;; copying them again)
+  (with (style inits ids aux) stamp
+    (and (== style (get-style-tree))
+         (== ids (tree-auto-ids (buffer-tree)))
+         (== (map car aux) (list-auxiliaries))
+         (list-and (map (lambda (x) (== (cdr x) (get-auxiliary (car x))))
+                        aux))
+         (== inits (numbering-inits)))))
 
 (define (cached-lists)
   ;; the lists of the current buffer, or #f if there are none, or they are
@@ -688,7 +731,7 @@
     (with (root stamp lists) x
       (and (tree->path root)
            (== (tree->path root) (tree->path (buffer-tree)))
-           (== stamp (style-stamp))
+           (same-stamp? stamp)
            lists))))
 
 (tm-define (doc-navigate-cached? . opt-u)

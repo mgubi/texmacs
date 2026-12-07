@@ -431,6 +431,61 @@
       ;; (the section in the with is not listed: the others keep theirs)
       (check= (column doc-entry-number 'section) '("1" "3" "4")))))
 
+;; The rows of a multi-line equation are numbered by eq-number only; a
+;; label of a theorem after markup which may number something (an
+;; algorithm, a macro of the user) does not number the theorem; the
+;; numbers after Document > Update, which does not change the tree.
+(define (test-equation-numbers)
+  (check-group "the numbers of equations and theorems")
+  (with-doc '(document
+               (hide-preamble
+                 (document (assign "myeq" (macro "x" (equation (arg "x"))))))
+               (equation (document (concat "z" (label "z"))))
+               (align (document (tformat (table
+                 (row (cell "xx") (cell (concat "=11" (label "a"))))
+                 (row (cell "yy") (cell (concat "=22" (eq-number) (label "b"))))))))
+               (theorem (document "AAA"))
+               (theorem (document (algorithm (document "doit"))
+                                  (concat "BBB" (label "t"))))
+               (theorem (document (myeq "qq") (concat "CCC" (label "u")))))
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-title 'equation) '("z" "yy=22"))
+      (check= (column doc-entry-number 'equation) '("1" "2"))
+      (check= (column doc-entry-number 'environment) '(#f #f #f)))))
+
+(define (test-update)
+  (check-group "Document > Update")
+  (with-doc '(document (section "Alpha") "a" (section "Beta") "b")
+    (lambda ()
+      (set-main-style "article")
+      (update-forced) (generate-all-aux) (update-current-buffer)
+      (update-forced)
+      (toggle-navigation-panel)
+      (doc-navigate-update)
+      ;; a section typed at the start
+      (go-to (at 0 0 0))
+      (go-start-line)
+      (insert-return)
+      (go-to (at 0 0))
+      (make-section 'section)
+      (insert "New")
+      (update-forced) (apply-changes) (update-forced)
+      (doc-navigate-update)
+      (check-true (no-wrong-numbers '("1" "2" "3")))
+      ;; what Document > Update does: no change of the tree, but new
+      ;; numbers of the labels and new lists, for which the lists are made
+      ;; again
+      (with e (car (entries 'section))
+        (renumber-auto-labels)
+        (generate-all-aux)
+        (update-current-buffer-keep)
+        (update-forced)
+        (check-false (eq? e (car (entries 'section)))))
+      (check= (column doc-entry-number 'section) '("1" "2" "3"))
+      (toggle-navigation-panel))))
+
 (define (test-style-change)
   (check-group "a change of the style")
   (with-doc '(document (section "One") (lemma (document (concat "x" (label "l1")))))
@@ -691,6 +746,8 @@
   (test-toc-styles)
   (test-toc-gaps)
   (test-stale-entries)
+  (test-equation-numbers)
+  (test-update)
   (test-long)
   (test-refresh)
   (test-reopen)
