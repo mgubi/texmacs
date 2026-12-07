@@ -109,8 +109,10 @@ stack_remaining () {
     pthread_t t= pthread_self ();
     char* high= (char*) pthread_get_stackaddr_np (t);
     size_t size= pthread_get_stacksize_np (t);
-    // (for the main thread, the system says 64 MB, the hard limit; the stack
-    // is as large as the soft limit, 8 MB by default)
+    // (for the main thread, the system says 64 MB, the hard limit, or the
+    // size set when the program was linked, 16 MB with -stack_size in
+    // tm_platform.m4; the soft limit, 8 MB by default, is counted: below
+    // it, stack_remaining says that nothing is left, see there)
     if (pthread_main_np () != 0) {
       struct rlimit rl;
       if (getrlimit (RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY &&
@@ -140,7 +142,12 @@ stack_remaining () {
 #  endif
     // (on other systems the depth of the stack is not known: no check)
   }
-  return scheme_remaining (&here, low == NULL ? -1L : (long) (&here - low));
+  // (below the low end, where a recursion which no guard stopped may go when
+  // the stack is larger than counted, as on macOS, #803: none is left, so
+  // that the guards stop it there; it was a negative number, taken as
+  // unknown, and the guards stopped nothing)
+  return scheme_remaining (&here, low == NULL ? -1L :
+                                  (&here > low ? (long) (&here - low) : 0L));
 }
 #endif
 
