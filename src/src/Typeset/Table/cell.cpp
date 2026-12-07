@@ -83,7 +83,7 @@ cell_rep::typeset (tree fm, tree t, path iq) {
   }
   cell_local_end (fm);
 
-  if (decoration != "" && !is_malformed_table (decoration)) {
+  if (decoration != "" && is_table_decoration (decoration)) {
     int i, j, or_row= -1, or_col= -1;
     tree dt= decoration;
     while (is_func (dt, TFORMAT)) dt= dt [N(dt)-1];

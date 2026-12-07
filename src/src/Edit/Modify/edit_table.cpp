@@ -900,9 +900,10 @@ void
 edit_table_rep::table_force_decoration (path fp, int row, int col) {
   row++; col++;
   tree old= table_get_format (fp, row, col, row, col, CELL_DECORATION);
-  // (a malformed decoration is ignored by the typesetter: it is replaced,
-  // so that the cells moved into the decoration are not lost, #817)
-  if (old == "" || is_malformed_table (old)) {
+  // (a decoration which is malformed or has no marker is ignored by the
+  // typesetter: it is replaced, so that the cells moved into it are not
+  // lost, and the marker is found, #817)
+  if (old == "" || !is_table_decoration (old)) {
     tree f (TFORMAT, tree (TABLE, tree (ROW, tree (TMARKER))));
     table_set_format (fp, row, col, row, col, CELL_DECORATION, f);
   }

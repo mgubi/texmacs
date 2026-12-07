@@ -1589,9 +1589,12 @@
         (edit (clipboard-copy "table-test"))
         (edit (selection-cancel) (go-to (at 1 0 0 0 0 0 0)))
         (edit (clipboard-paste "table-test"))
-        ;; (x is replaced when the table copied is well formed, as the
-        ;; subtables of a cell of a well-formed table)
-        (check-true (string-contains? (object->string (body)) "y"))
+        ;; the first cell got what was copied: before x, or in place of x
+        ;; when it is a well-formed table (a subtable in a cell of ex)
+        (let* ((tf (tree-ref (buffer-tree) 1 0))
+               (c (tree->stree (tree-ref tf (- (tree-arity tf) 1) 0 0 0))))
+          (check-true (!= c "x"))
+          (check-true (string-contains? (object->string (body)) "y")))
         (check-false (typeset-failed-buffer? (current-buffer)))))
     ;; the commands of the table editor do nothing inside it (when it is
     ;; not inside a table which is well formed)
@@ -1612,19 +1615,30 @@
               (check= (body) doc)
               (check-false (typeset-failed-buffer? (current-buffer))))))))))
 
-;; Row > decoration on a table whose decoration is malformed (ignored by
-;; the typesetter): it is replaced by a new one, which gets the row (the row
-;; was removed and not put in the malformed decoration, #817)
+;; Row > decoration on a table whose decoration is malformed or has no
+;; marker (ignored by the typesetter): it is replaced by a new one, which
+;; gets the row (the row was removed and lost, or put in a decoration which
+;; is not shown; with the decoration on the row put into it, the marker was
+;; not found and TeXmacs aborted, #817)
 (define (test-malformed-decorations)
   (check-group "malformed decorations")
-  (with-table-body `(document "p" (tformat (cwith "2" "2" "1" "1"
-                                                  "cell-decoration" "X")
-                                           ,(rows '("a") '("b"))) "q")
-                   '(1 1 1 0 0 0)
-    (lambda ()
-      (edit (table-row-decoration #f))
-      (check-true (string-contains? (object->string (body)) "a"))
-      (check-false (typeset-failed-buffer? (current-buffer))))))
+  (for (deco '("X" (tformat (table (row (cell "X"))))))
+    (for (r '("1" "2"))
+      (with-table-body `(document "p" (tformat (cwith ,r ,r "1" "1"
+                                                      "cell-decoration"
+                                                      ,deco)
+                                               ,(rows '("a") '("b"))) "q")
+                       '(1 1 1 0 0 0)
+        (lambda ()
+          (edit (table-row-decoration #f))
+          (check= (body)
+                  `(document "p"
+                     (tformat (cwith "1" "1" "1" "1" "cell-decoration"
+                                     (tformat (table (row (cell "a"))
+                                                     (row (tmarker)))))
+                              ,(rows '("b")))
+                     "q"))
+          (check-false (typeset-failed-buffer? (current-buffer))))))))
 
 (tm-define (table-test-failures)
   (:synopsis "Run the tests of table editing and return the number of failures")
