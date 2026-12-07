@@ -154,6 +154,10 @@ test_changes () {
   file_watch_drain ();
   CHECK (rmdir ((char*) c_string (folder)) == 0);
   CHECK (told_within ("a.tm", 3000));
+  // (told once: not again at each look for the folder while it is gone)
+  std::this_thread::sleep_for (std::chrono::milliseconds (300));
+  file_watch_drain ();
+  CHECK (!told_within ("a.tm", 4500));
   CHECK (mkdir ((char*) c_string (folder), 0700) == 0);
   std::this_thread::sleep_for (std::chrono::milliseconds (2500));
   file_watch_drain ();

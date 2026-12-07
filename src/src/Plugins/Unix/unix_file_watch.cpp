@@ -30,6 +30,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -114,15 +115,18 @@ class kqueue_file_watch: public file_watch_backend {
     if (it->second >= 0 && there &&
         folder_id[folder] == std::make_pair (st.st_dev, st.st_ino))
       return false;
-    if (it->second >= 0) {
+    bool was_watched= (it->second >= 0);
+    if (was_watched) {
       fd_folder.erase (it->second);
       close (it->second);
       it->second= -1;
       dead++;
     }
-    if (!there) return true;
+    // (true if it went away now; a folder which stays gone is not told
+    // again at each look)
+    if (!there) return was_watched;
     int fd= open (folder.c_str (), TM_WATCH_OPEN | O_CLOEXEC);
-    if (fd < 0) return true;
+    if (fd < 0) return was_watched;
     it->second= fd;
     dead--;
     folder_id[folder]= std::make_pair (st.st_dev, st.st_ino);
@@ -143,9 +147,11 @@ class kqueue_file_watch: public file_watch_backend {
 
   void run () {
     struct kevent evs[32];
+    // (while a folder is gone, it is looked for every 2 s, whatever else
+    // happens: a folder removed and made again, as git does on a change of
+    // branch)
+    auto last_look= std::chrono::steady_clock::now ();
     while (true) {
-      // (while a folder is gone, it is looked for every 2 s: a folder
-      // removed and made again, as git does on a change of branch)
       struct timespec two= { 2, 0 };
       int n;
       {
@@ -160,7 +166,9 @@ class kqueue_file_watch: public file_watch_backend {
       std::vector<std::string> told;
       {
         std::lock_guard<std::mutex> guard (lock);
-        if (n == 0) {
+        auto now= std::chrono::steady_clock::now ();
+        if (dead > 0 && now - last_look >= std::chrono::seconds (2)) {
+          last_look= now;
           std::vector<std::string> gone;
           for (auto& e: folder_fd) if (e.second < 0) gone.push_back (e.first);
           for (const std::string& folder: gone)
@@ -276,7 +284,8 @@ class inotify_file_watch: public file_watch_backend {
   int fd;
   std::mutex lock;
   std::map<std::string, int> folder_wd;          // folder -> watch, -1: gone
-  std::map<int, std::string> wd_folder;          // watch -> folder
+  // watch -> folders (two names of one folder, through a link, share it)
+  std::map<int, std::set<std::string> > wd_folders;
   // folder -> name in it -> the watched files it is (the file itself, and a
   // link to it from another folder: its target is watched in its folder)
   std::map<std::string, std::map<std::string, std::set<std::string> > > names;
@@ -295,20 +304,22 @@ class inotify_file_watch: public file_watch_backend {
     auto it= folder_wd.find (folder);
     if (it != folder_wd.end () && it->second < 0) dead--;
     folder_wd[folder]= wd;
-    wd_folder[wd]= folder;
+    wd_folders[wd].insert (folder);
     return true;
   }
 
-  // (with the lock) the folder is gone: looked for every 2 s
+  // (with the lock) the folders of a watch are gone: looked for every 2 s
   void lose_folder (int wd) {
-    auto w= wd_folder.find (wd);
-    if (w == wd_folder.end ()) return;
-    std::string folder= w->second;
-    wd_folder.erase (w);
-    auto it= folder_wd.find (folder);
-    if (it != folder_wd.end () && it->second == wd) {
-      it->second= -1;
-      dead++;
+    auto w= wd_folders.find (wd);
+    if (w == wd_folders.end ()) return;
+    std::set<std::string> folders= w->second;
+    wd_folders.erase (w);
+    for (const std::string& folder: folders) {
+      auto it= folder_wd.find (folder);
+      if (it != folder_wd.end () && it->second == wd) {
+        it->second= -1;
+        dead++;
+      }
     }
   }
 
@@ -325,6 +336,7 @@ class inotify_file_watch: public file_watch_backend {
 
   void run () {
     alignas (struct inotify_event) char buf[16384];
+    auto last_look= std::chrono::steady_clock::now ();
     while (true) {
       int timeout;
       { std::lock_guard<std::mutex> guard (lock); timeout= (dead > 0? 2000: -1); }
@@ -336,15 +348,20 @@ class inotify_file_watch: public file_watch_backend {
         return;
       }
       std::vector<std::string> told;
-      if (r == 0) {
-        // (a folder which was gone: made again?)
+      {
+        // (a folder which was gone: made again? every 2 s, whatever else
+        // happens)
         std::lock_guard<std::mutex> guard (lock);
-        std::vector<std::string> gone;
-        for (auto& e: folder_wd) if (e.second < 0) gone.push_back (e.first);
-        for (const std::string& folder: gone)
-          if (watch_folder (folder)) tell_folder (folder, told);
+        auto now= std::chrono::steady_clock::now ();
+        if (dead > 0 && now - last_look >= std::chrono::seconds (2)) {
+          last_look= now;
+          std::vector<std::string> gone;
+          for (auto& e: folder_wd) if (e.second < 0) gone.push_back (e.first);
+          for (const std::string& folder: gone)
+            if (watch_folder (folder)) tell_folder (folder, told);
+        }
       }
-      else if (p.revents & POLLIN) {
+      if (r > 0 && (p.revents & POLLIN)) {
         ssize_t len= read (fd, buf, sizeof (buf));
         if (len <= 0) {
           if (len < 0 && (errno == EINTR || errno == EAGAIN)) continue;
@@ -359,21 +376,25 @@ class inotify_file_watch: public file_watch_backend {
             tell_all (told);
             continue;
           }
-          auto w= wd_folder.find (ev->wd);
-          if (w == wd_folder.end ()) continue;
-          std::string folder= w->second;
+          auto w= wd_folders.find (ev->wd);
+          if (w == wd_folders.end ()) continue;
+          std::set<std::string> folders= w->second;
           if (ev->mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED)) {
-            // the folder itself went away
-            tell_folder (folder, told);
-            if (ev->mask & IN_IGNORED) lose_folder (ev->wd);
+            // the folder itself went away; moved, its watch would follow
+            // it elsewhere: dropped, and the name looked for again
+            for (const std::string& folder: folders) tell_folder (folder, told);
+            if (ev->mask & IN_MOVE_SELF) inotify_rm_watch (fd, ev->wd);
+            if (ev->mask & (IN_MOVE_SELF | IN_IGNORED)) lose_folder (ev->wd);
             continue;
           }
           if (ev->len == 0) continue;
-          auto it= names.find (folder);
-          if (it == names.end ()) continue;
-          auto n= it->second.find (std::string (ev->name));
-          if (n != it->second.end ())
-            for (const std::string& f: n->second) told.push_back (f);
+          for (const std::string& folder: folders) {
+            auto it= names.find (folder);
+            if (it == names.end ()) continue;
+            auto n= it->second.find (std::string (ev->name));
+            if (n != it->second.end ())
+              for (const std::string& f: n->second) told.push_back (f);
+          }
         }
       }
       for (const std::string& f: told) file_watch_post (f);
@@ -431,8 +452,15 @@ public:
       auto w= folder_wd.find (folder);
       if (w != folder_wd.end ()) {
         if (w->second >= 0) {
-          inotify_rm_watch (fd, w->second);
-          wd_folder.erase (w->second);
+          auto fs= wd_folders.find (w->second);
+          if (fs != wd_folders.end ()) {
+            fs->second.erase (folder);
+            // (the watch is shared by another name of the folder: kept)
+            if (fs->second.empty ()) {
+              inotify_rm_watch (fd, w->second);
+              wd_folders.erase (fs);
+            }
+          }
         }
         else dead--;
         folder_wd.erase (w);
