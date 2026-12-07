@@ -248,8 +248,10 @@ public:
       // ancestor moved away takes the folder with it; the re-watch of a
       // file by Scheme, after a change it was not told, comes here)
       if (rearm_folder (folder)) {
-        std::vector<std::string> ignored;
-        tell_folder (folder, ignored);
+        // (its other files are told: back, or gone)
+        std::vector<std::string> told;
+        tell_folder (folder, told);
+        for (const std::string& g: told) file_watch_post (g);
       }
     }
     else {
@@ -455,6 +457,8 @@ class inotify_file_watch: public file_watch_backend {
       if (r > 0 && (p.revents & POLLIN)) {
         ssize_t len= read (fd, buf, sizeof (buf));
         if (len <= 0) {
+          // (the names of the look above are told all the same)
+          for (const std::string& f: told) file_watch_post (f);
           if (len < 0 && (errno == EINTR || errno == EAGAIN)) continue;
           return;
         }
@@ -495,7 +499,15 @@ class inotify_file_watch: public file_watch_backend {
   // (with the lock) watch @f under the name @name of @folder
   bool add_place (const std::string& f, const std::string& folder,
                   const std::string& name) {
+    auto known= folder_wd.find (folder);
+    bool was_gone= (known != folder_wd.end () && known->second < 0);
     if (!watch_folder (folder) && !folder_wd.count (folder)) return false;
+    if (was_gone && folder_wd[folder] >= 0) {
+      // (back: its other files are told)
+      std::vector<std::string> told;
+      tell_folder (folder, told);
+      for (const std::string& g: told) file_watch_post (g);
+    }
     names[folder][name].insert (f);
     file_places[f].push_back (folder + "\n" + name);
     return true;

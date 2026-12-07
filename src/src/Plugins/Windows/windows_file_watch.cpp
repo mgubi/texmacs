@@ -209,6 +209,8 @@ class windows_file_watch: public file_watch_backend {
         if (!known) continue; // (removed meanwhile: freed above, next turn)
         DWORD n= 0;
         BOOL ok= GetOverlappedResult (w->dir, &w->ov, &n, FALSE);
+        // (an overflow of the buffer is no failure: every file is told)
+        if (!ok && GetLastError () == ERROR_NOTIFY_ENUM_DIR) { ok= TRUE; n= 0; }
         w->pending= false;
         if (!ok || n == 0) {
           // (the buffer overflowed, or the folder went away: every file)
