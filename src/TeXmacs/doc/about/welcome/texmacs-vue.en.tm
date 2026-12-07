@@ -301,13 +301,15 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
-  <paragraph|6 December 2026>
+  <paragraph|7 December 2026>
 
   <\itemize>
     <item><menu|View|Navigation panel> shows the sections, the
     numbered equations, the theorems, the figures and the labels of the
     document in a panel on the left; a click goes there, and the item of
-    the cursor is in bold.
+    the cursor is in bold. Sections, figures and labels have their
+    numbers; equations and theorems are shown by their kind, their label
+    and their first words.
   </itemize>
 
   <paragraph|5 December 2026>

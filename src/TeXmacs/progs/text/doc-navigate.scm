@@ -13,11 +13,11 @@
 
 ;; The items of a document, in lists which a side tool shows (View >
 ;; Navigation panel): the sections, the numbered equations, the theorems
-;; and the other numbered environments, the figures and tables, the labels.
+;; and the other environments, the figures and tables, the labels.
 ;; A click goes to the item, and records the jump in the history of the
 ;; cursor (Browse back and forward); the item of the cursor is in bold.
 ;;
-;; An entry is a vector #(kind level tag number title tree refs):
+;; An entry is a vector #(kind level tag number title tree refs label):
 ;;   kind    section, equation, environment, figure, label or broken (a
 ;;           reference to a label which is not in the document)
 ;;   level   the depth of a section (0 for the topmost of the document),
@@ -26,14 +26,20 @@
 ;;   number  its number, a string, or #f; it comes from the last
 ;;           typesetting (nothing is typeset again): a section, a figure
 ;;           or a table has the number of its entry in the table of
-;;           contents or the list of figures or tables, the other items
-;;           the number of a label which the user put in them (for a
-;;           label, the number which its references show)
+;;           contents or the list of figures or tables, a label the number
+;;           which its references show. Equations and environments have
+;;           none: their numbers are not known without typesetting them
+;;           again, and a label in them may have the number of something
+;;           else (a footnote, an item, a macro which numbers something).
+;;           (A record of the numbers by the typesetter would give them:
+;;           in concater_rep::typeset_set_binding, concat_active.cpp, a
+;;           binding without keys, with its source node.)
 ;;   title   one line of text (the title, the caption, the formula, the
 ;;           first words of a theorem, the name of a label)
 ;;   tree    the tree of the item (it follows the edits until the lists
 ;;           are made again)
 ;;   refs    for a label, the number of references to it; #f otherwise
+;;   label   for an equation or an environment, the first label in it
 ;;
 ;; The lists are made when the panel is first shown for a buffer, then again
 ;; at idle time after the buffer changes; the panel only reads them (and
@@ -52,7 +58,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (entry-new kind level tag number title tree refs)
-  (vector kind level tag number title tree refs))
+  (vector kind level tag number title tree refs #f))
 
 (tm-define (doc-entry-kind e) (vector-ref e 0))
 (tm-define (doc-entry-level e) (vector-ref e 1))
@@ -60,8 +66,9 @@
 (tm-define (doc-entry-number e) (vector-ref e 3))
 (tm-define (doc-entry-tree e) (vector-ref e 5))
 (tm-define (doc-entry-refs e) (vector-ref e 6))
+(tm-define (doc-entry-label e) (vector-ref e 7))
+(define (entry-set-label! e l) (vector-set! e 7 l))
 (define (entry-set-number! e n) (vector-set! e 3 n))
-(define (entry-set-level! e n) (vector-set! e 1 n))
 
 (tm-define (doc-entry-title e)
   (:synopsis "The text of the item of the entry @e, on one line")
@@ -104,11 +111,11 @@
 
 (define (title-markup x)
   ;; the markup @x (an stree) as it is shown in a title: without labels,
-  ;; footnotes and the numbers of equations (which the export would count
-  ;; again outside of the document)
+  ;; footnotes, the numbers of equations and of the items of lists (which
+  ;; the export would count again outside of the document)
   (cond ((not (pair? x)) x)
         ((in? (car x) '(label eq-number leq-number req-number next-number no-number
-                        footnote footnote-anchor))
+                        footnote footnote-anchor item item*))
          "")
         ((or (in? (car x) '(equation eqnarray align alignat flalign gather
                             multline))
@@ -186,6 +193,15 @@
 
 (define title-budget 400)
 
+(define formula-max 40)
+
+(define (formula-text s)
+  ;; a formula is shown by its first characters
+  (with i (cork-cut s (- formula-max 3))
+    (if (and i (cork-cut s formula-max))
+        (string-append (substring s 0 i) "...")
+        s)))
+
 (define (entry-title e)
   (let ((t (doc-entry-tree e))
         (kind (doc-entry-kind e)))
@@ -196,7 +212,10 @@
                (item-text (pruned-stree (tree-ref t 0) title-budget))
                (shorten (tm/section-get-title-string t #f))))
           ((== (doc-entry-tag e) 'row)
-           (item-text (pruned-stree t title-budget)))
+           (formula-text (item-text (pruned-stree t title-budget))))
+          ((== kind 'equation)
+           (formula-text
+             (item-text (pruned-stree (tree-ref t :last) title-budget))))
           ((> (tree-arity t) 0)
            (item-text (pruned-stree (tree-ref t :last) title-budget)))
           (else ""))))
@@ -237,18 +256,14 @@
 
 (define new-environment-tags '(new-theorem new-remark new-exercise))
 
-(define (document-new-tags body)
-  ;; the environments (new-theorem, new-remark, new-exercise), the figures
-  ;; (new-figure) and the macros defined by the document @body (a tree), in
-  ;; its paragraphs and in hide-preamble, as (envs figs defined numbering):
-  ;; all the macros it defines, and those which number something
-  (let ((envs '()) (figs '()) (defs '()))
+(define (preamble-environments body)
+  ;; the environments (new-theorem, new-remark, new-exercise) and the
+  ;; figures (new-figure) which the document @body (a tree) defines, in its
+  ;; paragraphs and in hide-preamble, as (envs . figs)
+  (let ((envs '()) (figs '()))
     (define (scan x)
       (when (pair? x)
-        (cond ((and (== (car x) 'assign) (= (length x) 3) (string? (cadr x)))
-               (set! defs (cons (cons (string->symbol (cadr x)) (caddr x))
-                                defs)))
-              ((and (in? (car x) new-environment-tags) (pair? (cdr x))
+        (cond ((and (in? (car x) new-environment-tags) (pair? (cdr x))
                     (string? (cadr x)))
                (set! envs (cons (string->symbol (cadr x)) envs)))
               ((and (== (car x) 'new-figure) (pair? (cdr x))
@@ -262,53 +277,10 @@
     (when (tree-is? body 'document)
       (for (i (.. 0 (tree-arity body)))
         (with t (tree-ref body i)
-          (when (tree-in? t (append '(hide-preamble show-preamble new-figure
-                                      assign)
+          (when (tree-in? t (append '(hide-preamble show-preamble new-figure)
                                     new-environment-tags))
             (scan (tree->stree t))))))
-    (list envs figs (list-remove-duplicates (map car defs))
-          (numbering-macros defs))))
-
-(define (body-tags x h)
-  ;; the tags of the stree @x, into the table @h
-  (when (pair? x)
-    (when (symbol? (car x)) (ahash-set! h (car x) #t))
-    (for-each (lambda (y) (body-tags y h)) (cdr x))))
-
-(define (numbering-tag? t base)
-  ;; does the tag @t number something (a counter: next-..., inc-...)?
-  (or (in? t base)
-      (with s (symbol->string t)
-        (or (string-starts? s "next-") (string-starts? s "inc-")))))
-
-(define (numbering-macros defs)
-  ;; the macros of @defs (name . body) whose body holds numbered markup,
-  ;; also through the other macros of @defs (or through compound, which is
-  ;; not followed); all the definitions of a name count
-  (let* ((base (append '(footnote item item* eq-number leq-number req-number
-                         compound)
-                       (numbered-tag-list)))
-         (names (make-ahash-table))
-         (direct (make-ahash-table))    ; name -> numbered markup in a body
-         (callers (make-ahash-table))   ; name -> the macros which call it
-         (marked (make-ahash-table)))
-    (for (d defs) (ahash-set! names (car d) #t))
-    (for (d defs)
-      (with h (make-ahash-table)
-        (body-tags (cdr d) h)
-        (for (t (map car (ahash-table->list h)))
-          (when (numbering-tag? t base) (ahash-set! direct (car d) #t))
-          (when (ahash-ref names t)
-            (ahash-set! callers t (cons (car d) (or (ahash-ref callers t) '())))))))
-    ;; (the macros with numbered markup, then those which call them)
-    (let loop ((todo (map car (ahash-table->list direct))))
-      (when (pair? todo)
-        (with n (car todo)
-          (if (ahash-ref marked n) (loop (cdr todo))
-              (begin
-                (ahash-set! marked n #t)
-                (loop (append (or (ahash-ref callers n) '()) (cdr todo))))))))
-    (map car (ahash-table->list marked))))
+    (cons envs figs)))
 
 (define (environment-tags extra)
   (numbered-unnumbered-append (append (enunciation-tag-list) extra)))
@@ -321,22 +293,15 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; The walk goes over the trees of the buffer once (the strings are not
-;; converted). A label is given to the innermost item around it, which
-;; takes its number, unless something else which is numbered (an item, an
-;; item of an enumeration, a footnote) came before the label inside it:
-;; the label then has the number of that one, and labels nothing of the
-;; lists.
+;; converted). A label belongs to the innermost item around it (an
+;; equation in a theorem has the labels of the equation), or to the
+;; section in whose title it is.
 
 (define walk-items '())      ; the items found, reversed
 (define walk-labels '())     ; the labels found, reversed: (name target tree)
-                             ; with target #f when the label is not that of
-                             ; the item around it
 (define walk-refs #f)        ; name -> number of references
 (define walk-ref-trees '())  ; the references, reversed: (name . tree)
 (define walk-kinds #f)       ; tag -> what the walk does with it
-(define walk-tainted #f)     ; the items in which a numbered item came
-(define walk-numbered #f)    ; the rows whose number came (eq-number)
-(define walk-redefined #f)   ; the tags which the document defines
 
 (define (make-walk-kinds new-tags)
   (with h (make-ahash-table)
@@ -347,50 +312,12 @@
     (for (tag row-equation-tags) (ahash-set! h tag 'rows))
     (for (tag (environment-tags (car new-tags)))
       (ahash-set! h tag 'environment))
-    (for (tag (figure-tags (cadr new-tags))) (ahash-set! h tag 'figure))
+    (for (tag (figure-tags (cdr new-tags))) (ahash-set! h tag 'figure))
     (for (tag (numbered-unnumbered-append (section-tag-list)))
       (ahash-set! h tag 'section))
     (for (tag skip-tags) (ahash-set! h tag 'skip))
-    (for (tag (append plain-tags (textual-tag-list)))
-      (ahash-set! h tag 'plain))
-    (for (tag numbering-tags) (ahash-set! h tag 'numbering))
-    ;; a macro of the document with numbered markup numbers something; a
-    ;; tag of the lists which the document redefines stays in the lists,
-    ;; but has no number from its labels (see walk-redefined)
-    (for (tag (cadddr new-tags))
-      (when (not (in? (ahash-ref h tag)
-                      '(environment figure equation rows section)))
-        (ahash-set! h tag 'numbering)))
-    (for (tag row-number-tags) (ahash-set! h tag 'row-number))
     (ahash-set! h 'label 'label)
     h))
-
-;; numbered markup which is not an item of the lists: a label after it has
-;; its number
-(define numbering-tags '(item item* footnote))
-
-;; the markup which numbers nothing: a label of a theorem, a figure... is
-;; that of the item only after such markup; after any other (an algorithm,
-;; an equation* with eq-number, a macro of the user which may hold
-;; numbered markup) the item has no number from it, rather than a wrong
-;; one. (In an equation, whose labels come after the formula, only the
-;; numbered items and markup above count.)
-(define plain-tags
-  '(concat document with math text em strong underline overline name samp
-    abbr dfn kbd var acronym person tt verbatim code sub sup
-    rsub rsup lsub lsup frac sqrt wide wide* neg around around* left right
-    mid big lprime rprime space hspace vspace vspace* htab new-line
-    next-line line-break no-break no-indent yes-indent tree
-    table tformat row cell cwith twith surround with-attr flag specific
-    hidden locus id link url no-number))
-
-(define (taint! stack . opt-kinds)
-  ;; the items of @stack (those of the kinds @opt-kinds, all by default)
-  ;; in which something numbered came
-  (for (x stack)
-    (when (and (vector? x)
-               (or (null? opt-kinds) (in? (doc-entry-kind x) opt-kinds)))
-      (ahash-set! walk-tainted x #t))))
 
 (define (atom-arg t i)
   (and (< i (tree-arity t)) (tree-atomic? (tree-ref t i))
@@ -404,13 +331,9 @@
        (or (tree-is? t tag)
            (list-or (map (lambda (u) (has-tag? u tag)) (tree-children t))))))
 
-(define (open-item! kind tag t stack numbered?)
-  ;; an item, and the items around it in which a numbered one now came
+(define (open-item! kind tag t)
   (with e (entry-new kind 0 tag #f #f t #f)
     (set! walk-items (cons e walk-items))
-    (when numbered? (taint! stack))
-    ;; (a tag which the document redefines may number something else)
-    (when (ahash-ref walk-redefined tag) (ahash-set! walk-tainted e #t))
     e))
 
 (define (walk-children t stack)
@@ -423,7 +346,7 @@
   (cond ((tree-atomic? t) (noop))
         ((tree-is? t 'row)
          (if (list-or (map (lambda (tag) (has-tag? t tag)) row-number-tags))
-             (with e (open-item! 'equation 'row t stack #t)
+             (with e (open-item! 'equation 'row t)
                (walk-children t (cons e stack)))
              (walk-children t stack)))
         (else
@@ -433,45 +356,18 @@
 
 (define (walk t stack)
   ;; @t a tree of the buffer, @stack the open items (entries, or
-  ;; (section tag tree) for a section, whose number comes from elsewhere)
+  ;; (section tag tree) for a section)
   (when (not (tree-atomic? t))
     (let* ((tag (tree-label t))
            (kind (ahash-ref walk-kinds tag)))
-      (cond ((== kind 'plain) (walk-children t stack))
-            ((not kind)
-             (taint! stack 'environment 'figure)
-             (walk-children t stack))
+      (cond ((not kind) (walk-children t stack))
             ((== kind 'skip) (noop))
             ((== kind 'label)
              (and-with name (atom-arg t 0)
-               (let* ((target (and (pair? stack) (car stack)))
-                      (own? (not (and (vector? target)
-                                      (or (ahash-ref walk-tainted target)
-                                          ;; (a label of a row before its
-                                          ;; number has the one before)
-                                          (and (== (doc-entry-tag target)
-                                                   'row)
-                                               (not (ahash-ref walk-numbered
-                                                               target))))))))
-                 (set! walk-labels
-                       (cons (list name (and own? target) t) walk-labels))
-                 (when (and own? (vector? target)
-                            (not (doc-entry-number target))
-                            (not (starred? (doc-entry-tag target))))
-                   (entry-set-number! target (label-number name))))))
-            ((== kind 'row-number)
-             ;; (the number of the row: its labels after it are its own,
-             ;; and the items around it have a numbered item in them)
-             (if (and (pair? stack) (vector? (car stack))
-                      (== (doc-entry-tag (car stack)) 'row))
-                 (begin
-                   (ahash-set! walk-numbered (car stack) #t)
-                   (taint! (cdr stack)))
-                 (taint! stack)))
-            ((== kind 'numbering)
-             (taint! stack)
-             ;; (a label in a footnote is that of the footnote)
-             (walk-children t (cons 'numbering stack)))
+               (with target (and (pair? stack) (car stack))
+                 (set! walk-labels (cons (list name target t) walk-labels))
+                 (when (and (vector? target) (not (doc-entry-label target)))
+                   (entry-set-label! target name)))))
             ((== kind 'reference)
              (for (i (.. 0 (tree-arity t)))
                (and-with name (atom-arg t i)
@@ -493,11 +389,9 @@
             ((== kind 'rows)
              (walk-rows t stack))
             ((== kind 'section)
-             ;; (a section sets the number of the labels after it)
-             (taint! stack)
              (walk-children t (cons (list 'section tag t) stack)))
             (else
-             (with e (open-item! kind tag t stack (not (starred? tag)))
+             (with e (open-item! kind tag t)
                (walk-children t (cons e stack))))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -667,35 +561,18 @@
                         (tree-label t) #f #f t #f)))
          l)))
 
-(define (target-starred? target)
-  (cond ((vector? target) (starred? (doc-entry-tag target)))
-        ((pair? target) (starred? (cadr target)))
-        (else #f)))
-
-(define (label-entries sections)
-  ;; (a label in the title of a section has its number when the section
-  ;; has it: that of an unnumbered section, or after a footnote or an
-  ;; equation in the title, is the number of something else)
-  (with by-path (make-ahash-table)
-    (for (e sections)
-      (and-with p (doc-entry-path e) (ahash-set! by-path p e)))
-    (map (lambda (x)
-           (with (name target t) x
-             (let* ((n (label-number name))
-                    (sec (and (pair? target)
-                              (ahash-ref by-path (tree->path (caddr target)))))
-                    (number (cond ((vector? target)
-                                   (and (not (target-starred? target)) n))
-                                  ((pair? target)
-                                   (and sec (== (doc-entry-number sec) n) n))
-                                  (else n))))
-               (entry-new 'label 0
-                          (cond ((vector? target) (doc-entry-tag target))
-                                ((pair? target) (cadr target))
-                                (else 'label))
-                          number name t
-                          (or (ahash-ref walk-refs name) 0)))))
-         (reverse walk-labels))))
+(define (label-entries)
+  ;; the labels, with the number which their references show, and the tag
+  ;; of the item or the section in which they are
+  (map (lambda (x)
+         (with (name target t) x
+           (entry-new 'label 0
+                      (cond ((vector? target) (doc-entry-tag target))
+                            ((pair? target) (cadr target))
+                            (else 'label))
+                      (label-number name) name t
+                      (or (ahash-ref walk-refs name) 0))))
+       (reverse walk-labels)))
 
 (define (broken-entries)
   (let ((defined (make-ahash-table))
@@ -724,11 +601,7 @@
   (set! walk-labels '())
   (set! walk-refs (make-ahash-table))
   (set! walk-ref-trees '())
-  (set! walk-tainted (make-ahash-table))
-  (set! walk-numbered (make-ahash-table))
-  (with new-tags (document-new-tags (buffer-tree))
-    (set! walk-redefined (list->ahash-set (caddr new-tags)))
-    (set! walk-kinds (make-walk-kinds new-tags)))
+  (set! walk-kinds (make-walk-kinds (preamble-environments (buffer-tree))))
   (walk (buffer-tree) '())
   (let* ((items (reverse walk-items))
          (sections (section-entries))
@@ -741,16 +614,13 @@
               (cons 'equation (of-kind 'equation))
               (cons 'environment (of-kind 'environment))
               (cons 'figure figures)
-              (cons 'label (sort-entries (append (label-entries sections)
+              (cons 'label (sort-entries (append (label-entries)
                                                  (broken-entries))
                                          path<?)))
     (set! walk-items '())
     (set! walk-labels '())
     (set! walk-refs #f)
     (set! walk-ref-trees '())
-    (set! walk-tainted #f)
-    (set! walk-numbered #f)
-    (set! walk-redefined #f)
     result)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -787,7 +657,7 @@
   ;; size of the window for an automatic page, the full screen mode...)
   '("page-screen" "full-screen" "zoom" "magnification" "window"))
 
-(define (numbering-inits)
+(define (stamp-inits)
   ;; the initial environment (as copies of its trees, which are compared
   ;; without converting them), but the variables of the view
   (with t (get-all-inits)
@@ -826,7 +696,7 @@
   ;; notify-buffer-changed tells: the style, the initial environment, the
   ;; epochs of the labels (Document > Update numbers them again) and the
   ;; lists of the document (which it writes again): (name tree copy)
-  (list (tree-copy (get-style-tree)) (numbering-inits) (label-epochs)
+  (list (tree-copy (get-style-tree)) (stamp-inits) (label-epochs)
         (map (lambda (name)
                (with t (get-auxiliary name)
                  (list name t (tree-copy t))))
@@ -847,7 +717,7 @@
          (== epochs (label-epochs))
          (== (map car aux) (stamp-aux-names))
          (list-and (map same-aux? aux))
-         (== inits (numbering-inits)))))
+         (== inits (stamp-inits)))))
 
 (define (cached-lists)
   ;; the lists of the current buffer, or #f if there are none, or they are
@@ -998,17 +868,23 @@
        (string-append (make-string (* 3 (doc-entry-level e)) #\space)
                       (if n (string-append n "  ") "")
                       (if (== title "") (tag-name (doc-entry-tag e)) title)))
-      ((equation)
-       (string-append (if n (string-append "(" n ")  ") "") title))
-      ((environment figure)
+      ((equation environment)
+       ;; (no number: see the head of the file)
+       (string-append (kind-name e)
+                      (with l (doc-entry-label e)
+                        (if l (string-append ", " l) ""))
+                      (if (== title "") "" (string-append ": " title))))
+      ((figure)
        (string-append (with-number (kind-name e) n)
                       (if (== title "") "" (string-append ": " title))))
       ((label)
+       ;; (the number which its references show, and where it is)
        (let ((r (doc-entry-refs e)))
          (string-append
            title "  "
+           (if n (string-append "[" n "]  ") "")
            (if (== (doc-entry-tag e) 'label) ""
-               (string-append (with-number (kind-name e) n) ", "))
+               (string-append (kind-name e) ", "))
            (cond ((not r) "")
                  ((== r 0) (translate "not referred to"))
                  ((== r 1) (translate "1 reference"))
