@@ -870,8 +870,11 @@
     (check= (match? 'a cycle) #f))
   (let* ((long (let loop ((i 0) (l '()))
                  (if (< i 20000) (loop (+ i 1) (cons i l)) l)))
+         ;; (not deeper: the collector of S7 marks the first elements of
+         ;; lists by recursion, and a collection while a list nested 20000
+         ;; times is alive overflowed the stack of the browser and node)
          (deep (let loop ((i 0) (l 'a))
-                 (if (< i 20000) (loop (+ i 1) (list l)) l))))
+                 (if (< i 2000) (loop (+ i 1) (list l)) l))))
     (check= (match? long long) '(()))
     (check= (match? long long) '(()))
     (check= (match? 'a deep) #f)
