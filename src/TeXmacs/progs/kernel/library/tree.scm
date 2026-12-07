@@ -222,7 +222,10 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-public (table-cell-tree row col)
-  (path->tree (table-cell-path row col)))
+  ;; #f outside a table which the editor can edit (a malformed table, #817):
+  ;; the path is then empty, which is the path of the root
+  (with p (table-cell-path row col)
+    (and (pair? p) (path->tree p))))
 
 (define the-action-tree #f)
 
