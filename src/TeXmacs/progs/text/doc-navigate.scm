@@ -25,9 +25,10 @@
 ;;   tag     the tag of the item (section, lemma, big-figure, label...)
 ;;   number  its number, a string, or #f; it comes from the last
 ;;           typesetting (nothing is typeset again): a section, a figure
-;;           or a table has the number of the label which it makes for the
-;;           table of contents or the list of figures, the other items the
-;;           number of the label which the user put in them
+;;           or a table has the number of its entry in the table of
+;;           contents or the list of figures or tables, the other items
+;;           the number of a label which the user put in them (for a
+;;           label, the number which its references show)
 ;;   title   one line of text (the title, the caption, the formula, the
 ;;           first words of a theorem, the name of a label)
 ;;   tree    the tree of the item (it follows the edits until the lists
@@ -35,9 +36,10 @@
 ;;   refs    for a label, the number of references to it; #f otherwise
 ;;
 ;; The lists are made when the panel is first shown for a buffer, then again
-;; at idle time after the buffer changes; the panel only reads them, so
-;; that the menus, which are expanded after every change and cursor move,
-;; stay fast.
+;; at idle time after the buffer changes; the panel only reads them (and
+;; only the list it shows), so that the menus, which are expanded after
+;; every change and cursor move, stay fast. They are kept with the tree of
+;; the buffer, and forgotten when the buffer is closed.
 
 (texmacs-module (text doc-navigate)
   (:use (text text-structure)
@@ -139,20 +141,41 @@
           ((== base 'subparagraph) 6)
           (else #f))))
 
-(define (numbered-section? tag)
-  (in? tag (section-tag-list)))
-
 ;; equations with one number, and those with a number per row
 (define single-equation-tags '(equation multline))
 (define row-equation-tags
   '(eqnarray align alignat flalign gather
     eqnarray* align* alignat* flalign* gather*))
 
-(define (environment-tags)
-  (numbered-unnumbered-append (enunciation-tag-list)))
+(define new-environment-tags '(new-theorem new-remark new-exercise))
 
-(define (figure-tags)
-  (numbered-unnumbered-append (figure-tag-list)))
+(define (document-new-tags body)
+  ;; the environments (new-theorem, new-remark, new-exercise) and the
+  ;; figures (new-figure) defined in the preamble of the document @body (an
+  ;; stree): its first paragraphs, also inside hide-preamble
+  (let ((envs '()) (figs '()))
+    (define (scan x)
+      (when (pair? x)
+        (cond ((and (in? (car x) new-environment-tags) (pair? (cdr x))
+                    (string? (cadr x)))
+               (set! envs (cons (string->symbol (cadr x)) envs)))
+              ((and (== (car x) 'new-figure) (pair? (cdr x))
+                    (string? (cadr x)))
+               (with name (cadr x)
+                 (set! figs (cons* (string->symbol (string-append "big-" name))
+                                   (string->symbol (string-append "small-" name))
+                                   figs))))
+              ((in? (car x) '(document hide-preamble show-preamble))
+               (for-each scan (cdr x))))))
+    (if (and (pair? body) (== (car body) 'document))
+        (for-each scan (list-head (cdr body) (min 20 (length (cdr body))))))
+    (cons envs figs)))
+
+(define (environment-tags extra)
+  (numbered-unnumbered-append (append (enunciation-tag-list) extra)))
+
+(define (figure-tags extra)
+  (numbered-unnumbered-append (append (figure-tag-list) extra)))
 
 (define reference-tags '(reference eqref pageref))
 
@@ -167,7 +190,7 @@
 
 (define walk-root '())       ; the path of the buffer
 (define walk-items '())      ; the items found, reversed
-(define walk-labels '())     ; the labels found, reversed: (name . target)
+(define walk-labels '())     ; the labels found, reversed: (name target rp)
 (define walk-refs #f)        ; name -> number of references
 (define walk-ref-trees '())  ; the references, reversed: (name . rpath)
 
@@ -214,13 +237,14 @@
 
 (define walk-kinds #f)        ; tag -> the kind of item it makes
 
-(define (make-walk-kinds)
+(define (make-walk-kinds new-tags)
   (with h (make-ahash-table)
     (for (tag reference-tags) (ahash-set! h tag 'reference))
     (for (tag single-equation-tags) (ahash-set! h tag 'equation))
     (for (tag row-equation-tags) (ahash-set! h tag 'rows))
-    (for (tag (environment-tags)) (ahash-set! h tag 'environment))
-    (for (tag (figure-tags)) (ahash-set! h tag 'figure))
+    (for (tag (environment-tags (car new-tags)))
+      (ahash-set! h tag 'environment))
+    (for (tag (figure-tags (cdr new-tags))) (ahash-set! h tag 'figure))
     (for (tag (numbered-unnumbered-append (section-tag-list)))
       (ahash-set! h tag 'section))
     (ahash-set! h 'label 'label)
@@ -228,7 +252,7 @@
 
 (define (walk x rp stack)
   ;; @x the stree at the reversed path @rp, @stack the open items (entries,
-  ;; or the symbol section for a section, whose labels are not counted)
+  ;; or (section tag) for a section, whose number comes from elsewhere)
   (when (pair? x)
     (let* ((tag (car x))
            (kind (and (symbol? tag) (ahash-ref walk-kinds tag))))
@@ -239,7 +263,8 @@
                       (target (and (pair? stack) (car stack))))
                  (set! walk-labels
                        (cons (list name target rp) walk-labels))
-                 (when (and (vector? target) (not (doc-entry-number target)))
+                 (when (and (vector? target) (not (doc-entry-number target))
+                            (not (starred? (doc-entry-tag target))))
                    (entry-set-number! target (label-number name))))))
             ((== kind 'reference)
              (for (a (cdr x))
@@ -249,7 +274,7 @@
             ((== kind 'rows)
              (walk-rows x rp stack (not (starred? tag))))
             ((== kind 'section)
-             (walk-children (cdr x) rp 0 (cons 'section stack)))
+             (walk-children (cdr x) rp 0 (cons (list 'section tag) stack)))
             (else
              (with e (open-item! kind tag (item-text (cAr x)) rp)
                (walk-children (cdr x) rp 0 (cons e stack))))))))
@@ -258,46 +283,99 @@
 ;; The numbers of the sections, the figures and the tables
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; A section, a figure and a table make a label auto-n for the table of
-;; contents and the lists of figures and tables, whose reference holds the
-;; number of the item at the last typesetting. The labels are found in
-;; these lists (not in the index or the glossary, which may have many),
-;; and their places (label->path) give the item.
+;; A section, a figure and a table write an entry into the table of
+;; contents or the list of figures or tables (the auxiliary data of the
+;; last typesetting, in the order of the document), with a label auto-n
+;; whose reference holds the number of the item. The entries are paired
+;; with the items in their order, each with the next entry whose text
+;; holds the text of its title or caption; an item which finds none within
+;; a few entries keeps no number, and the next ones go on from where the
+;; last pairing was. A section takes the number only when its entry starts
+;; with it: a level whose numbers are not shown (paragraph) has no number
+;; in the table of contents either.
 
-(define (aux-page-labels t)
-  (cond ((tree-atomic? t) '())
-        ((and (tree-is? t 'pageref) (> (tree-arity t) 0)
-              (tree-atomic? (tree-ref t 0)))
-         (list (tree->string (tree-ref t 0))))
-        (else (append-map aux-page-labels (tree-children t)))))
+(define flat-skip
+  ;; the tags whose arguments are not text (or are the dots and the page
+  ;; of an entry of the table of contents)
+  '(label pageref reference eqref hidden-binding quote
+    space hspace vspace vspace* htab datoms macro arg no-break))
 
-(define (list-aux? name)
-  (not (or (string-starts? name "idx") (string-starts? name "gly")
-           (string-starts? name "bib"))))
+(define (flat-text x)
+  ;; the strings of the stree @x which are text, as they follow each other
+  (cond ((string? x) x)
+        ((not (pair? x)) "")
+        ((in? (car x) flat-skip) "")
+        ((== (car x) 'with) (flat-text (cAr x)))
+        (else (apply string-append (map flat-text (cdr x))))))
 
-(define (auto-labels)
-  (with l (append-map (lambda (name) (aux-page-labels (get-auxiliary name)))
-                      (list-filter (list-auxiliaries) list-aux?))
-    (list-remove-duplicates
-      (list-filter l (lambda (s) (string-starts? s "auto-"))))))
+(define (page-label x)
+  ;; the name of the first pageref of the stree @x
+  (cond ((not (pair? x)) #f)
+        ((and (== (car x) 'pageref) (pair? (cdr x)) (string? (cadr x)))
+         (cadr x))
+        (else (list-or (map page-label (cdr x))))))
 
-(define (find-owner table p)
-  ;; the item of @table whose path is the longest proper prefix of @p
-  (and (pair? p)
-       (with q (cDr p)
-         (or (ahash-ref table q) (find-owner table q)))))
+(define (aux-entries name)
+  ;; the entries (text . label) of the list @name of the auxiliary data
+  (with t (tree->stree (get-auxiliary name))
+    (if (not (and (pair? t) (== (car t) 'document))) '()
+        (list-filter
+          (map (lambda (x)
+                 (and-with lab (page-label x) (cons (flat-text x) lab)))
+               (cdr t))
+          identity))))
 
-(define (number-by-auto-labels! entries)
-  (with table (make-ahash-table)
-    (for (e entries)
-      (with p (doc-entry-path e)
-        (when p (ahash-set! table p e))))
-    (for (name (auto-labels))
-      (with p (label->path name)
-        (when (pair? p)
-          (and-with e (find-owner table (rcons p 0))
-            (when (not (doc-entry-number e))
-              (entry-set-number! e (label-number name)))))))))
+(define pair-lookahead 4)
+
+(define (pair-entries! items aux key number-ok?)
+  ;; give the items the numbers of the entries @aux, paired in their order
+  (let loop ((items items) (aux aux))
+    (when (and (pair? items) (pair? aux))
+      (let* ((e (car items))
+             (k (key e))
+             (found (let search ((l aux) (i 0))
+                      (cond ((or (null? l) (>= i pair-lookahead)) #f)
+                            ((>= (string-search-forwards k 0 (caar l)) 0) l)
+                            (else (search (cdr l) (+ i 1)))))))
+        (if (not found)
+            (loop (cdr items) aux)
+            (let ((n (label-number (cdar found))))
+              (when (and n (not (doc-entry-number e))
+                         (not (starred? (doc-entry-tag e)))
+                         (number-ok? (caar found) n))
+                (entry-set-number! e n))
+              (loop (cdr items) (cdr found))))))))
+
+(define (entry-key e)
+  (with t (doc-entry-tree e)
+    (if (and (tree? t) (tree-compound? t))
+        (flat-text (tree->stree (tree-ref t (if (== (doc-entry-kind e) 'section)
+                                               0
+                                               (- (tree-arity t) 1)))))
+        "")))
+
+(define (number-sections! sections)
+  (pair-entries! (list-filter sections
+                              (lambda (e) (section-level (doc-entry-tag e))))
+                 (aux-entries "toc") entry-key
+                 (lambda (text n) (string-starts? text n))))
+
+(define (figure-list-name tag)
+  ;; big-figure -> figure, small-table* -> table
+  (let* ((s (symbol->string (unstarred tag))))
+    (cond ((string-starts? s "big-") (string-drop s 4))
+          ((string-starts? s "small-") (string-drop s 6))
+          (else s))))
+
+(define (number-figures! figures)
+  (for (name (list-remove-duplicates
+               (map (lambda (e) (figure-list-name (doc-entry-tag e))) figures)))
+    (pair-entries! (list-filter figures
+                                (lambda (e)
+                                  (== (figure-list-name (doc-entry-tag e))
+                                      name)))
+                   (aux-entries name) entry-key
+                   (lambda (text n) #t))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Making the lists
@@ -323,20 +401,19 @@
                         t #f)))
          l)))
 
-(define (label-target-kind target)
-  (cond ((== target 'section) 'section)
-        ((vector? target) (doc-entry-kind target))
-        (else #f)))
-
 (define (label-entries)
   (map (lambda (x)
          (with (name target rp) x
-           (entry-new 'label 0
-                      (or (and (vector? target) (doc-entry-tag target))
-                          (and (== target 'section) 'section)
-                          'label)
-                      (label-number name) name (rpath->tree rp)
-                      (or (ahash-ref walk-refs name) 0))))
+           (let ((tag (cond ((vector? target) (doc-entry-tag target))
+                            ((pair? target) (cadr target))
+                            (else 'label)))
+                 (starred (and (vector? target)
+                               (starred? (doc-entry-tag target)))))
+             (cons rp
+                   (entry-new 'label 0 tag
+                              (and (not starred) (label-number name))
+                              name (rpath->tree rp)
+                              (or (ahash-ref walk-refs name) 0))))))
        (reverse walk-labels)))
 
 (define (broken-entries)
@@ -354,11 +431,25 @@
                     (not (tree-is? (get-reference name) 'tuple))
                     (begin
                       (ahash-set! seen name #t)
-                      (entry-new 'broken 0 'reference #f name
-                                 (rpath->tree rp)
-                                 (ahash-ref walk-refs name))))))
+                      (cons rp (entry-new 'broken 0 'reference #f name
+                                          (rpath->tree rp)
+                                          (ahash-ref walk-refs name)))))))
            (reverse walk-ref-trees))
       identity)))
+
+(define (rpath<? a b)
+  ;; the order of the document, for reversed paths
+  (let loop ((a (reverse a)) (b (reverse b)))
+    (cond ((null? a) (pair? b))
+          ((null? b) #f)
+          ((< (car a) (car b)) #t)
+          ((> (car a) (car b)) #f)
+          (else (loop (cdr a) (cdr b))))))
+
+(define (by-position l)
+  ;; the entries of the pairs (rpath . entry) @l, in the order of the
+  ;; document
+  (map cdr (sort l (lambda (x y) (rpath<? (car x) (car y))))))
 
 (tm-define (doc-navigate-collect)
   (:synopsis "The lists of the items of the current buffer")
@@ -368,26 +459,23 @@
   (set! walk-labels '())
   (set! walk-refs (make-ahash-table))
   (set! walk-ref-trees '())
-  (set! walk-kinds (make-walk-kinds))
-  (walk (tree->stree (buffer-tree)) '() '())
+  (with body (tree->stree (buffer-tree))
+    (set! walk-kinds (make-walk-kinds (document-new-tags body)))
+    (walk body '() '()))
   (let* ((items (reverse walk-items))
          (sections (section-entries))
          (of-kind (lambda (k)
                     (list-filter items (lambda (e) (== (doc-entry-kind e) k)))))
          (figures (of-kind 'figure))
-         (numbered-sections
-          (list-filter sections
-                       (lambda (e) (numbered-section? (doc-entry-tag e)))))
          (result
           (list (cons 'section sections)
                 (cons 'equation (of-kind 'equation))
                 (cons 'environment (of-kind 'environment))
                 (cons 'figure figures)
-                (cons 'label (append (label-entries) (broken-entries))))))
-    (number-by-auto-labels!
-      (append numbered-sections
-              (list-filter figures
-                           (lambda (e) (not (starred? (doc-entry-tag e)))))))
+                (cons 'label (by-position (append (label-entries)
+                                                  (broken-entries)))))))
+    (number-sections! sections)
+    (number-figures! figures)
     ;; the unnumbered items have no number (a label in them refers to the
     ;; number of an item around them)
     (for (e (append sections (of-kind 'environment) figures))
@@ -403,7 +491,7 @@
 ;; The lists of the buffers
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define doc-lists (make-ahash-table))    ; buffer name -> lists
+(define doc-lists (make-ahash-table))    ; buffer name -> (root . lists)
 (define doc-pending (make-ahash-table))  ; buffer name -> #t when out of date
 
 (define (buffer-key u) (url->string u))
@@ -422,8 +510,17 @@
     (ahash-remove! doc-pending key)
     (with r (doc-navigate-collect)
       (set! last-cost (- (texmacs-time) start))
-      (ahash-set! doc-lists key r)
+      ;; (with the tree of the buffer, which a buffer loaded again replaces)
+      (ahash-set! doc-lists key (cons (buffer-tree) r))
       r)))
+
+(define (cached-lists)
+  ;; the lists of the current buffer, or #f if there are none or they are
+  ;; those of a former tree of the buffer
+  (and-with x (ahash-ref doc-lists (buffer-key (current-buffer)))
+    (and (tree->path (car x))
+         (== (tree->path (car x)) (tree->path (buffer-tree)))
+         (cdr x))))
 
 (tm-define (doc-navigate-cached? . opt-u)
   (:synopsis "Are the lists of a buffer (the current one by default) made?")
@@ -432,8 +529,7 @@
 
 (tm-define (doc-navigate-lists)
   (:synopsis "The lists of the current buffer, made if there are none")
-  (or (ahash-ref doc-lists (buffer-key (current-buffer)))
-      (doc-navigate-update)))
+  (or (cached-lists) (doc-navigate-update)))
 
 (tm-define (doc-navigate-entries kind)
   (:synopsis "The entries of the kind @kind of the current buffer")
@@ -441,17 +537,24 @@
   (with l (or (assoc-ref (doc-navigate-lists) kind) '())
     (list-filter l doc-entry-path)))
 
-(tm-define (doc-navigate-current kind)
-  (:synopsis "The entry of the kind @kind at the cursor or before it, or #f")
-  ;; the last item which starts before the cursor (the section of the
-  ;; cursor, the equation in which it is...)
+(define (current-in l kind)
+  ;; the entry of @l at the cursor: for the sections and the labels the
+  ;; last one which starts before the cursor (the section of the cursor),
+  ;; for the others the one in which the cursor is
   (let ((cp (cursor-path))
+        (inside? (in? kind '(equation environment figure)))
         (r #f))
-    (for (e (doc-navigate-entries kind))
+    (for (e l)
       (with p (doc-entry-path e)
-        (when (and p (or (path-inf-eq? p cp) (list-starts? cp p)))
+        (when (and p (if inside?
+                         (list-starts? cp p)
+                         (or (path-inf-eq? p cp) (list-starts? cp p))))
           (set! r e))))
     r))
+
+(tm-define (doc-navigate-current kind)
+  (:synopsis "The entry of the kind @kind at the cursor, or #f")
+  (current-in (doc-navigate-entries kind) kind))
 
 (define (refresh-panels)
   (when (navigation-panel-shown?)
@@ -460,6 +563,10 @@
 (define (drop-lists name)
   (ahash-remove! doc-lists name)
   (ahash-remove! doc-pending name))
+
+(tm-define (notify-buffer-closed name)
+  (former name)
+  (drop-lists (if (url? name) (url->string name) name)))
 
 (tm-define (notify-buffer-changed name)
   (former name)
@@ -567,23 +674,55 @@
 ;; panel shows the first ones, a filter field is left for later.
 (define panel-max 400)
 
-(define (panel-entries kind)
-  (with l (doc-navigate-entries kind)
-    (if (> (length l) panel-max) (list-head l panel-max) l)))
+(define panel-kinds '(section equation environment figure label))
+(define panel-tab-table (make-ahash-table))   ; window -> the kind shown
 
-(define (panel-more kind)
-  (max 0 (- (length (doc-navigate-entries kind)) panel-max)))
+(tm-define (doc-navigate-tab win)
+  (:synopsis "The list shown by the navigation panel of the window @win")
+  (or (ahash-ref panel-tab-table (url->string win)) 'section))
 
-(define (more-text kind)
-  (string-append (number->string (panel-more kind)) " "
-                 (translate "more items")))
+(tm-define (doc-navigate-set-tab win kind)
+  (:synopsis "Show the list @kind in the navigation panel of the window @win")
+  (ahash-set! panel-tab-table (url->string win) kind)
+  (update-menus))
 
-(define (panel-lines kind)
-  ;; the lines (index text current?) of the panel
-  (let* ((cur (doc-navigate-current kind))
-         (l (panel-entries kind)))
-    (map (lambda (e i) (list i (doc-entry-text e) (eq? e cur)))
-         l (.. 0 (length l)))))
+(define (tab-title kind)
+  (cond ((== kind 'section) "Contents")
+        ((== kind 'equation) "Equations")
+        ((== kind 'environment) "Environments")
+        ((== kind 'figure) "Figures")
+        (else "Labels")))
+
+(define collecting? #f)
+
+(define (panel-lists)
+  ;; the lists of the current buffer for the panel, or #f while they are
+  ;; made: the panel is expanded with the menus, after each change and
+  ;; cursor move, and does not make them itself
+  (or (cached-lists)
+      (begin
+        (when (not collecting?)
+          (set! collecting? #t)
+          (delayed
+            (:idle 1)
+            (set! collecting? #f)
+            (when (and (navigation-panel-shown?) (not (cached-lists)))
+              (doc-navigate-update)
+              (refresh-panels))))
+        #f)))
+
+(tm-define (doc-navigate-panel-lines kind)
+  (:synopsis "The lines (index text current?) of the panel for @kind")
+  ;; #f while the lists are made; then the first panel-max lines, and the
+  ;; number of the others as a last element
+  (and-with lists (panel-lists)
+    (let* ((all (list-filter (or (assoc-ref lists kind) '()) doc-entry-path))
+           (n (length all))
+           (l (if (> n panel-max) (list-head all panel-max) all))
+           (cur (current-in l kind)))
+      (rcons (map (lambda (e i) (list i (doc-entry-text e) (eq? e cur)))
+                  l (.. 0 (length l)))
+             (max 0 (- n panel-max))))))
 
 (tm-define (doc-navigate-go-index kind i)
   (:synopsis "Go to the item @i of the list @kind of the current buffer")
@@ -594,36 +733,43 @@
     (and (< i (length l))
          (doc-navigate-go (list-ref l i)))))
 
+(define (more-text n)
+  (string-append (number->string n) " " (translate "more items")))
+
 (tm-widget (doc-navigation-list win kind)
-  (with lines (panel-lines kind)
-    (if (null? lines)
+  (with r (doc-navigate-panel-lines kind)
+    (if (not r)
+        (text "Updating..."))
+    (if (and r (null? (cDr r)))
         (text "None"))
-    (division "plain"
-      (for (x lines)
-        (assuming (caddr x)
-          (bold
-            ((eval `(verbatim ,(cadr x)))
-             (doc-navigate-go-index kind (car x)))))
-        (assuming (not (caddr x))
-          ((eval `(verbatim ,(cadr x)))
-           (doc-navigate-go-index kind (car x))))))
-    (if (> (panel-more kind) 0)
-        (text (eval (more-text kind))))))
+    (if r
+        (division "plain"
+          (for (x (cDr r))
+            (assuming (caddr x)
+              (bold
+                ((eval `(verbatim ,(cadr x)))
+                 (doc-navigate-go-index kind (car x)))))
+            (assuming (not (caddr x))
+              ((eval `(verbatim ,(cadr x)))
+               (doc-navigate-go-index kind (car x))))))
+        (if (> (cAr r) 0)
+            (text (eval (more-text (cAr r))))))))
 
 (tm-widget (doc-navigation-contents win)
   ;; NOTE: the side tools are made again whenever the menus are updated and
-  ;; their expansion changed: the lists are only read here
-  (tabs
-    (tab (text "Contents")
-      (dynamic (doc-navigation-list win 'section)))
-    (tab (text "Equations")
-      (dynamic (doc-navigation-list win 'equation)))
-    (tab (text "Environments")
-      (dynamic (doc-navigation-list win 'environment)))
-    (tab (text "Figures")
-      (dynamic (doc-navigation-list win 'figure)))
-    (tab (text "Labels")
-      (dynamic (doc-navigation-list win 'label)))))
+  ;; their expansion changed: only the list shown is expanded, from the
+  ;; lists already made
+  (with cur (doc-navigate-tab win)
+    (division "plain"
+      (hlist
+        (for (k panel-kinds)
+          (assuming (== k cur)
+            (bold ((eval (tab-title k)) (doc-navigate-set-tab win k))))
+          (assuming (!= k cur)
+            ((eval (tab-title k)) (doc-navigate-set-tab win k))))
+        >>))
+    ===
+    (dynamic (doc-navigation-list win cur))))
 
 (tm-tool* (doc-navigation-tool win)
   (:name "Navigation")
