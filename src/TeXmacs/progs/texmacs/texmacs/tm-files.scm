@@ -370,6 +370,10 @@
 ;; the buffers whose file is watched: name -> 'system (told by the system)
 ;; or 'poll (looked at by the timer)
 (define disk-watched (make-ahash-table))
+;; name -> the url given to file-watch, which file-unwatch is given back:
+;; the name read again as an url may give another name of the system (on
+;; Windows, it did: the file stayed watched after its buffer was closed)
+(define disk-watched-url (make-ahash-table))
 (define disk-notified (make-ahash-table)) ; name -> time of the last notice
 
 (define (disk-watchable? u)
@@ -386,14 +390,16 @@
     (for (u l)
       (with key (url->string u)
         (when (not (ahash-ref disk-watched key))
+          (ahash-set! disk-watched-url key u)
           (ahash-set! disk-watched key
                       (if (and (file-watch-available?) (file-watch u))
                           'system 'poll)))))
     (for (key (map car (ahash-table->list disk-watched)))
       (when (nin? key keys)
         (when (== (ahash-ref disk-watched key) 'system)
-          (file-unwatch (string->url key)))
+          (file-unwatch (ahash-ref disk-watched-url key)))
         (ahash-remove! disk-watched key)
+        (ahash-remove! disk-watched-url key)
         (ahash-remove! disk-prev key)
         (ahash-remove! disk-told key)
         (ahash-remove! disk-kept key)))))
@@ -432,8 +438,9 @@
   ;; no file watched any more (the test suites, after they synced)
   (for (key (map car (ahash-table->list disk-watched)))
     (when (== (ahash-ref disk-watched key) 'system)
-      (file-unwatch (string->url key))))
-  (set! disk-watched (make-ahash-table)))
+      (file-unwatch (ahash-ref disk-watched-url key))))
+  (set! disk-watched (make-ahash-table))
+  (set! disk-watched-url (make-ahash-table)))
 
 (tm-define (disk-watch-pause . l)
   ;; the watch acts no more (the test suites, check-lib.scm: they call
@@ -456,7 +463,8 @@
          (heard (ahash-ref disk-notified key)))
     (when (and (or r (and after (!= after before)))
                (or (not heard) (> (- (texmacs-time) heard) 3000)))
-      (file-unwatch u)
+      (file-unwatch (or (ahash-ref disk-watched-url key) u))
+      (ahash-set! disk-watched-url key u)
       (when (not (file-watch u))
         (ahash-set! disk-watched key 'poll)))))
 
@@ -1583,10 +1591,15 @@
           (let* ((skipped (texmacs-skipped-nestings))
                  (t (tree-import name (url-format name))))
             (if (import-failed? t)
-                (set-message (if (url-exists? name)
-                                 (replace "Could not load %1" (url->system name))
-                                 "Error: file not found")
-                             "Revert buffer")
+                ;; (set-message is read here, at the call: under s7, a call
+                ;; of a glue function in a closure is bound to the function
+                ;; when the closure is optimized, so that with-global of
+                ;; set-message, as the test suites do, would not reach it)
+                (let ((say set-message))
+                  (say (if (url-exists? name)
+                           (replace "Could not load %1" (url->system name))
+                           "Error: file not found")
+                       "Revert buffer"))
                 (begin
                   (typeset-failure-forget name)
                   (buffer-set name t)
