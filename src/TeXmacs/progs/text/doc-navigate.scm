@@ -268,27 +268,52 @@
             (scan (tree->stree t))))))
     (list envs figs (numbering-macros defs))))
 
-(define (numbering-markup? x tags)
-  ;; does the stree @x (the body of a macro) hold one of the @tags?
-  (and (pair? x)
-       (or (in? (car x) tags)
-           (let loop ((l (cdr x)))
-             (and (pair? l)
-                  (or (numbering-markup? (car l) tags) (loop (cdr l))))))))
+(define (body-tags x h)
+  ;; the tags of the stree @x, into the table @h
+  (when (pair? x)
+    (when (symbol? (car x)) (ahash-set! h (car x) #t))
+    (for-each (lambda (y) (body-tags y h)) (cdr x))))
 
 (define (numbering-macros defs)
   ;; the macros of @defs (name . body) whose body holds numbered markup,
-  ;; also through the other macros of @defs
-  (let loop ((tags (append '(footnote item item* eq-number leq-number
-                             req-number next-number next-counter)
-                           (numbered-tag-list)))
-             (found '()))
-    (with new (map car (list-filter defs
-                                    (lambda (d)
-                                      (and (nin? (car d) found)
-                                           (numbering-markup? (cdr d) tags)))))
-      (if (null? new) found
-          (loop (append new tags) (append new found))))))
+  ;; also through the other macros of @defs (or through compound, which is
+  ;; not followed), as (name own . tags): own is #t when the markup is in
+  ;; the body itself, @tags the numbered tags of the body
+  (let* ((base (append '(footnote item item* eq-number leq-number req-number
+                         next-number next-counter compound)
+                       (numbered-tag-list)))
+         (names (make-ahash-table))
+         (info (make-ahash-table))      ; name -> (direct-tags . called)
+         (callers (make-ahash-table))   ; name -> the macros which call it
+         (marked (make-ahash-table)))
+    (for (d defs) (ahash-set! names (car d) #t))
+    (for (d defs)
+      (with h (make-ahash-table)
+        (body-tags (cdr d) h)
+        (let* ((tags (map car (ahash-table->list h)))
+               (direct (list-filter tags (lambda (t) (in? t base))))
+               (called (list-filter tags (lambda (t) (ahash-ref names t)))))
+          (ahash-set! info (car d) (cons direct called))
+          (for (c called)
+            (ahash-set! callers c (cons (car d) (or (ahash-ref callers c) '())))))))
+    ;; (the macros with numbered markup, then those which call them)
+    (let loop ((todo (list-filter (map car defs)
+                                  (lambda (n) (pair? (car (ahash-ref info n)))))))
+      (when (pair? todo)
+        (with n (car todo)
+          (if (ahash-ref marked n) (loop (cdr todo))
+              (begin
+                (ahash-set! marked n #t)
+                (loop (append (or (ahash-ref callers n) '()) (cdr todo))))))))
+    (map (lambda (n)
+           (with (direct . called) (ahash-ref info n)
+             (cons n (cons (and (nin? 'compound direct)
+                                (not (list-or (map (lambda (c)
+                                                     (ahash-ref marked c))
+                                                   called))))
+                           direct))))
+         (list-filter (list-remove-duplicates (map car defs))
+                      (lambda (n) (ahash-ref marked n))))))
 
 (define (environment-tags extra)
   (numbered-unnumbered-append (append (enunciation-tag-list) extra)))
@@ -333,9 +358,19 @@
     (for (tag (append plain-tags (textual-tag-list)))
       (ahash-set! h tag 'plain))
     (for (tag numbering-tags) (ahash-set! h tag 'numbering))
-    ;; (a macro which redefines a tag of the lists keeps its kind)
-    (for (tag (caddr new-tags))
-      (when (not (ahash-ref h tag)) (ahash-set! h tag 'numbering)))
+    ;; a macro of the document with numbered markup numbers something;
+    ;; one which redefines a tag of the lists keeps its kind when the
+    ;; markup is of that kind only (a proposition made of a theorem)
+    (for (x (caddr new-tags))
+      (let* ((tag (car x))
+             (own? (cadr x))
+             (kind (ahash-ref h tag)))
+        (when (not (and own?
+                        (in? kind '(environment figure equation rows))
+                        (pair? (cddr x))
+                        (list-and (map (lambda (t) (== (ahash-ref h t) kind))
+                                       (cddr x)))))
+          (ahash-set! h tag 'numbering))))
     (for (tag row-number-tags) (ahash-set! h tag 'row-number))
     (ahash-set! h 'label 'label)
     h))
