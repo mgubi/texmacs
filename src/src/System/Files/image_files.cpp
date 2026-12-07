@@ -45,7 +45,41 @@ bool mupdf_image_size (url u, int& w, int& h);
 bool mupdf_native_image_size (url u, int& w, int& h);
 // in Plugins/MuPDF/mupdf_pdf_renderer.cpp
 bool mupdf_pdf_to_svg (url pdf, url svg);
+bool mupdf_image_to_pdf (url image, url pdf);
+
+// Whether @s is the suffix of a raster image which MuPDF reads
+static bool
+mupdf_raster_suffix (string s) {
+  s= locase_all (s);
+  return s == "png" || s == "jpg" || s == "jpeg" || s == "gif" ||
+         s == "bmp" || s == "tif" || s == "tiff" || s == "pnm" ||
+         s == "ppm" || s == "pgm" || s == "pbm" || s == "jp2" ||
+         s == "webp";
+}
 #endif
+
+// Whether native_image_to_pdf can make PDFs of raster images
+bool
+supports_native_image_to_pdf () {
+#ifdef MUPDF_RENDERER
+  return true;
+#else
+  return false;
+#endif
+}
+
+// A raster image (PNG, JPEG, GIF...) as a PDF of one page, without another
+// program: true if it was written. Only the builds with MuPDF can do it.
+bool
+native_image_to_pdf (url image, url pdf) {
+#ifdef MUPDF_RENDERER
+  if (mupdf_raster_suffix (suffix (image)))
+    return mupdf_image_to_pdf (image, pdf);
+#else
+  (void) image; (void) pdf;
+#endif
+  return false;
+}
 
 // The first page of a PDF as an SVG, without another program: true if it
 // was written. Only the builds with MuPDF can do it.
@@ -608,6 +642,10 @@ image_to_pdf (url image, url pdf, int w_pt, int h_pt, int dpi,
     return;
   }
 #endif
+  // a raster image is drawn into a PDF by MuPDF, without another program
+  if (DEBUG_CONVERT)
+    debug_convert << "image_to_pdf, trying native_image_to_pdf"<< LF;
+  if (native_image_to_pdf (image, pdf)) return;
   if (DEBUG_CONVERT)
     debug_convert << "image_to_pdf, using call_scm_converter"<< LF;
   if ((s != "svg") && call_scm_converter (image, pdf)) return;

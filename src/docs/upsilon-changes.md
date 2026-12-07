@@ -14,6 +14,13 @@ have the details, and the problems go to the
 
 ## 7 December 2026
 
+- **Raster images as PDF without another program** (also in the browser):
+  a PNG, JPEG, GIF, TIFF or PNM image becomes a PDF of one page of its
+  size by MuPDF itself, in builds with MuPDF, after Ghostscript and Qt
+  and before the external converters. The images linked by a document
+  are so exported with LaTeX in the browser version, which has no
+  `ps2pdf`: none was written before.
+
 - **Conversion to an encoding which lacks a character** (browser): the
   `iconv` of the browser version (musl) wrote `*` for a character which
   the target encoding does not have (a Euro sign into Latin-1 gave

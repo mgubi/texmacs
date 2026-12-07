@@ -331,3 +331,42 @@
 (converter pdf-file tif-file
   (:require (has-gs?))
   (:function-with-options pdf-file->gs-raster))
+
+;; Raster images as PDF by MuPDF, without another program (ps2pdf,
+;; convert): the images of a LaTeX export in the browser version, which has
+;; no programs, and in the builds with MuPDF which lack them
+
+(tm-define (native-image->pdf-file x opts)
+  ;; an image which cannot be read gives the sign of an unknown image, as
+  ;; image_to_pdf (image_files.cpp)
+  (with dest (assoc-ref opts 'dest)
+    (and dest
+         (begin
+           (when (not (native-image->pdf x dest))
+             (system-copy (string->url "$TEXMACS_PATH/misc/pixmaps/unknown.pdf")
+                          dest))
+           (and (url-exists? dest) dest)))))
+
+(converter png-file pdf-file
+  (:require (supports-native-image->pdf?))
+  (:function-with-options native-image->pdf-file))
+
+(converter jpeg-file pdf-file
+  (:require (supports-native-image->pdf?))
+  (:function-with-options native-image->pdf-file))
+
+(converter gif-file pdf-file
+  (:require (supports-native-image->pdf?))
+  (:function-with-options native-image->pdf-file))
+
+(converter tif-file pdf-file
+  (:require (supports-native-image->pdf?))
+  (:function-with-options native-image->pdf-file))
+
+(converter pnm-file pdf-file
+  (:require (supports-native-image->pdf?))
+  (:function-with-options native-image->pdf-file))
+
+(converter ppm-file pdf-file
+  (:require (supports-native-image->pdf?))
+  (:function-with-options native-image->pdf-file))

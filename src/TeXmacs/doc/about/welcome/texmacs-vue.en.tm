@@ -304,6 +304,10 @@
   <paragraph|7 December 2026>
 
   <\itemize>
+    <item>Raster images (PNG, JPEG, GIF, TIFF, PNM) are made into PDF by
+    the browser version itself: the images linked by a document are
+    exported with LaTeX.
+
     <item>A character which the target encoding does not have (a Euro
     sign into Latin-1) is replaced, not written as a star.
   </itemize>
