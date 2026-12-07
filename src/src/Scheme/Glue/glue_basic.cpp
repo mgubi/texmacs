@@ -12856,6 +12856,36 @@ tmg_bibtex_run (tmscm arg1, tmscm arg2, tmscm arg3, tmscm arg4) {
 }
 
 tmscm
+tmg_bibtex_load_bbl (tmscm arg1, tmscm arg2) {
+  TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "bibtex-load-bbl");
+  TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "bibtex-load-bbl");
+
+  string in1= tmscm_to_string (arg1);
+  url in2= tmscm_to_url (arg2);
+
+  // TMSCM_DEFER_INTS;
+  tree out= bibtex_load_bbl (in1, in2);
+  // TMSCM_ALLOW_INTS;
+
+  return tree_to_tmscm (out);
+}
+
+tmscm
+tmg_bib_select_entries (tmscm arg1, tmscm arg2) {
+  TMSCM_ASSERT_TREE (arg1, TMSCM_ARG1, "bib-select-entries");
+  TMSCM_ASSERT_TREE (arg2, TMSCM_ARG2, "bib-select-entries");
+
+  tree in1= tmscm_to_tree (arg1);
+  tree in2= tmscm_to_tree (arg2);
+
+  // TMSCM_DEFER_INTS;
+  tree out= bib_entries (in1, in2);
+  // TMSCM_ALLOW_INTS;
+
+  return tree_to_tmscm (out);
+}
+
+tmscm
 tmg_bib_add_period (tmscm arg1) {
   TMSCM_ASSERT_SCHEME_TREE (arg1, TMSCM_ARG1, "bib-add-period");
 
@@ -14096,6 +14126,8 @@ initialize_glue_basic () {
   tmscm_install_procedure ("embedded-opening-abort",  tmg_embedded_opening_abort, 1, 0, 0);
   tmscm_install_procedure ("supports-bibtex?",  tmg_supports_bibtexP, 0, 0, 0);
   tmscm_install_procedure ("bibtex-run",  tmg_bibtex_run, 4, 0, 0);
+  tmscm_install_procedure ("bibtex-load-bbl",  tmg_bibtex_load_bbl, 2, 0, 0);
+  tmscm_install_procedure ("bib-select-entries",  tmg_bib_select_entries, 2, 0, 0);
   tmscm_install_procedure ("bib-add-period",  tmg_bib_add_period, 1, 0, 0);
   tmscm_install_procedure ("bib-locase-first",  tmg_bib_locase_first, 1, 0, 0);
   tmscm_install_procedure ("bib-upcase-first",  tmg_bib_upcase_first, 1, 0, 0);

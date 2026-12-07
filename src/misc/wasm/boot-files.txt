@@ -186,6 +186,7 @@
 /texmacs/progs/kernel/texmacs/tm-registry.scm
 /texmacs/progs/kernel/texmacs/tm-session.scm
 /texmacs/progs/kernel/texmacs/tm-fields.scm
+/texmacs/progs/kernel/texmacs/tm-bibliography.scm
 /texmacs/progs/kernel/texmacs/tm-states.scm
 /texmacs/progs/kernel/gui/gui-markup.scm
 /texmacs/progs/kernel/gui/menu-define.scm

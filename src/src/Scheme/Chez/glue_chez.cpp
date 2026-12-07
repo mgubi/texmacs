@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1406 routines.
+* 1408 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -1126,6 +1126,8 @@ extern tmscm tmg_embedded_tool_opening (tmscm);
 extern tmscm tmg_embedded_opening_abort (tmscm);
 extern tmscm tmg_supports_bibtexP ();
 extern tmscm tmg_bibtex_run (tmscm, tmscm, tmscm, tmscm);
+extern tmscm tmg_bibtex_load_bbl (tmscm, tmscm);
+extern tmscm tmg_bib_select_entries (tmscm, tmscm);
 extern tmscm tmg_bib_add_period (tmscm);
 extern tmscm tmg_bib_locase_first (tmscm);
 extern tmscm tmg_bib_upcase_first (tmscm);
@@ -2636,6 +2638,8 @@ TMG_GUARDED_1 ("embedded-tool-opening", tmg_embedded_tool_opening)
 TMG_GUARDED_1 ("embedded-opening-abort", tmg_embedded_opening_abort)
 TMG_GUARDED_0 ("supports-bibtex?", tmg_supports_bibtexP)
 TMG_GUARDED_4 ("bibtex-run", tmg_bibtex_run)
+TMG_GUARDED_2 ("bibtex-load-bbl", tmg_bibtex_load_bbl)
+TMG_GUARDED_2 ("bib-select-entries", tmg_bib_select_entries)
 TMG_GUARDED_1 ("bib-add-period", tmg_bib_add_period)
 TMG_GUARDED_1 ("bib-locase-first", tmg_bib_locase_first)
 TMG_GUARDED_1 ("bib-upcase-first", tmg_bib_upcase_first)
@@ -4159,6 +4163,8 @@ static const tmg_entry tmg_entries[]= {
   { "embedded-opening-abort", 1, (void*) tmgc_tmg_embedded_opening_abort },
   { "supports-bibtex?", 0, (void*) tmgc_tmg_supports_bibtexP },
   { "bibtex-run", 4, (void*) tmgc_tmg_bibtex_run },
+  { "bibtex-load-bbl", 2, (void*) tmgc_tmg_bibtex_load_bbl },
+  { "bib-select-entries", 2, (void*) tmgc_tmg_bib_select_entries },
   { "bib-add-period", 1, (void*) tmgc_tmg_bib_add_period },
   { "bib-locase-first", 1, (void*) tmgc_tmg_bib_locase_first },
   { "bib-upcase-first", 1, (void*) tmgc_tmg_bib_upcase_first },

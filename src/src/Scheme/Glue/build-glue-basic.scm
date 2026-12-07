@@ -1065,6 +1065,8 @@
   ;; routines for BibTeX
   (supports-bibtex? bibtex_present (bool))
   (bibtex-run bibtex_run (tree string string url array_string))
+  (bibtex-load-bbl bibtex_load_bbl (tree string url))
+  (bib-select-entries bib_entries (tree tree tree))
   (bib-add-period bib_add_period (scheme_tree scheme_tree))
   (bib-locase-first bib_locase_first (scheme_tree scheme_tree))
   (bib-upcase-first bib_upcase_first (scheme_tree scheme_tree))

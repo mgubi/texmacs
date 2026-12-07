@@ -49,7 +49,7 @@
                  (kernel texmacs tm-language) (kernel texmacs tm-file-system)
                  (kernel texmacs tm-footer) (kernel texmacs tm-names)
                  (kernel texmacs tm-registry) (kernel texmacs tm-session)
-                 (kernel texmacs tm-fields)
+                 (kernel texmacs tm-fields) (kernel texmacs tm-bibliography)
                  (kernel texmacs tm-states))
 (inherit-modules (kernel gui gui-markup)
                  (kernel gui menu-define) (kernel gui menu-widget)

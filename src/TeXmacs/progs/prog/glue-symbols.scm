@@ -977,6 +977,8 @@
 "embedded-opening-abort"
 "supports-bibtex?"
 "bibtex-run"
+"bibtex-load-bbl"
+"bib-select-entries"
 "bib-add-period"
 "bib-locase-first"
 "bib-upcase-first"
