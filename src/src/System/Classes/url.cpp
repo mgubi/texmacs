@@ -1154,7 +1154,12 @@ exists (url u) {
 
 bool
 exists_in_path (url u) {
-#ifdef OS_MINGW
+#ifdef __EMSCRIPTEN__
+  // no program runs in WebAssembly: under node the files of the system are
+  // seen, and a program found in its path would be asked for nothing
+  (void) u;
+  return false;
+#elif defined (OS_MINGW)
   return !is_none (resolve_in_path (url (as_string (u) * ".bat"))) ||\
          !is_none (resolve_in_path (url (as_string (u) * ".exe"))) ||\
          !is_none (resolve_in_path (url (as_string (u) * ".com")));
