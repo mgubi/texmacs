@@ -24,6 +24,7 @@
 #include "new_window.hpp"
 #include "boot.hpp"
 
+#include "file_watch.hpp"
 #include "qt_gui.hpp"
 #include "qt_utilities.hpp"
 #include "qt_renderer.hpp" // for the_qt_renderer
@@ -166,6 +167,20 @@ qt_delete_deferred () {
   QCoreApplication::sendPostedEvents (NULL, QEvent::DeferredDelete);
 }
 
+// the files changed on disk (file_watch.hpp): the thread of the watch of
+// the system wakes the event loop, which then dispatches on the main thread
+static void
+qt_file_watch_wakeup () {
+#if QT_VERSION >= 0x050A00
+  if (QCoreApplication::instance () == NULL) return;
+  QMetaObject::invokeMethod (QCoreApplication::instance (), [] () {
+      if (the_gui == NULL) return; // (closed meanwhile)
+      file_watch_dispatch ();
+      the_gui->need_update ();
+    }, Qt::QueuedConnection);
+#endif
+}
+
 qt_gui_rep::qt_gui_rep (int &argc, char **argv):
 interrupted (false), waitWindow (NULL), popup_wid_time (0), q_translator (0),
 time_credit (100), do_check_events (false), updating (false), 
@@ -180,6 +195,9 @@ needing_update (false)
   
   gui_helper = new QTMGuiHelper (this);
   qApp->installEventFilter (gui_helper);
+#if QT_VERSION >= 0x050A00
+  set_file_watch_wakeup (qt_file_watch_wakeup);
+#endif
   
 #if defined(QT_MAC_USE_COCOA) \
   || (defined(OS_MACOS) && QT_VERSION >= 0x060000)
@@ -727,6 +745,7 @@ gui_close () {
   // widgets let go while the gui is deleted must not queue commands in
   // it (#776)
   qt_gui_rep* gui= the_gui;
+  set_file_watch_wakeup (NULL); // (no wakeup of a gui which is gone)
   the_gui = NULL;
   tm_delete (gui);
   

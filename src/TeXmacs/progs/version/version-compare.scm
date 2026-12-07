@@ -318,6 +318,35 @@
     (version-first-difference)
     (version-review-open)))
 
+(tm-define (compare-with-file-on-disk u)
+  ;; the buffer of @u compared with its file as it is now on disk (read
+  ;; again, not the copy kept for the inclusions, which a change made by
+  ;; another program does not update), the file being the newer version:
+  ;; what another program wrote shows as added (#818)
+  (let* ((t (tree-import u (url-format u)))
+         ;; (a file which could not be read gives "error", or (error ...)
+         ;; when it could not be converted: tm-files.scm, import-failed?)
+         (doc (and (not (== t (tm->tree "error")))
+                   (not (tm-func? t 'error))
+                   (tree->stree t))))
+    (cond ((not doc)
+           (set-message "The file could not be read" "Compare"))
+          ;; (the differences are put in the buffer which is shown)
+          ((!= u (current-buffer))
+           (set-message "Compare the document where it is shown" "Compare"))
+          (else (compare-with-file-on-disk* doc)))))
+
+(define (compare-with-file-on-disk* doc)
+  (let* ((b (and (tm-is? doc 'document)
+                 (list-find (cdr doc) (lambda (x) (tm-is? x 'body)))))
+         (x1 (if b (cadr b) doc))
+         (u2 (tree->stree (buffer-tree)))
+         (mv (compare-versions u2 x1))
+         (rt (stree->tree mv)))
+    (tree-set (buffer-tree) rt)
+    (version-first-difference)
+    (version-review-open)))
+
 (tm-define (compare-with-newer new)
   (let* ((t1 (tree-load-inclusion new))
 	 (t2 (buffer-tree))

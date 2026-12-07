@@ -68,6 +68,36 @@ have the details, and the problems go to the
   command stopped by TeXmacs (the request links, which the Windows
   packages do not use: they make their requests with libcurl or Qt) is
   now ended with all it started, instead of running on.
+- **Files changed on disk: told without a keystroke, and what to do about
+  it** ([#818](https://github.com/mgubi/texmacs/issues/818), desktop):
+  the footer said that the file of the document had been changed by
+  another program only at its next update. The files of all the open
+  documents are now watched by the system (kqueue on macOS, inotify on
+  Linux, `ReadDirectoryChangesW` on Windows: the folder of each file as
+  well, so that a file replaced by a rename, as editors and git save, or
+  removed, is seen), which wakes TeXmacs (Qt, Cocoa and Vue) without any
+  timer; where the system cannot (the browser, or a folder it cannot
+  watch), the files are looked at every 1.5 s (the current document) or
+  3 s (the others). A change is told as soon as the file has stayed the
+  same for two looks (a program writing it in several steps, a `git
+  checkout`, has finished), also for a document which is not shown.
+  **File › Changed on
+  disk** then offers **Reload** (the cursor stays where it was; the
+  changes of the document, if any, are first saved in the folder
+  `system/recovered` of the TeXmacs home, and the message says where),
+  **Keep mine** (the notice goes until the file changes again; Save
+  still asks before overwriting it) and **Compare** (the differences
+  with the file as it is now, which counts as the newer version, marked
+  in the document and reviewed, as Version › Compare does). A
+  file removed or renamed on disk is said too, and File › Changed on disk
+  › Save writes it again. In a document shared by several windows, the
+  changes of the other windows count as changes here: they are saved in
+  the recovered folder before a Reload, and never reloaded away. With **Preferences › Other › Reload documents
+  changed on disk** (off by default), a document without changes is
+  reloaded at once, where it is (it is not brought forward). Nothing is
+  asked in a dialog, and nothing runs in a TeXmacs without a window
+  (`-headless`) nor while the test suites run.
+
 - **Drops of HTML and of long texts on a picture**
   ([#927](https://github.com/mgubi/texmacs/issues/927),
   [#926](https://github.com/mgubi/texmacs/issues/926)): a selection
