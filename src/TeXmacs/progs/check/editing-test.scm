@@ -2462,7 +2462,17 @@
              (file-watch-drain)
              (tree-export (doc "closed") f "texmacs")
              (check-false (in? (url->system f) (drain-within 500)))
-             (check= (length (buffer-list)) (length before)))))))))
+             (disk-watch-reset)
+             (check= (length (buffer-list)) (length before)))))
+       ;; while the watch is paused, a notice takes the names all the same
+       ;; (else no other notice would come) and drops them
+       (check-true (file-watch f))
+       (file-watch-drain)
+       (tree-export (doc "paused") f "texmacs")
+       (wait-ms 300)
+       (file-watch-notify)
+       (check= (file-watch-drain) '())
+       (file-unwatch f)))))
 
 (define (test-disk-change)
   (check-group "a file changed on disk")

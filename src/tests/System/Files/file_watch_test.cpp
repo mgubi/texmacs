@@ -22,7 +22,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
-#ifndef OS_MINGW
+#ifdef OS_MINGW
+#include <windows.h>
+#include <direct.h>
+#else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -33,7 +37,11 @@ static string folder;
 
 static string
 in_folder (string name) {
+#ifdef OS_MINGW
+  return folder * "\\" * name;
+#else
   return folder * "/" * name;
+#endif
 }
 
 static void
@@ -61,7 +69,12 @@ static bool
 make_folder () {
   if (N(folder) > 0) return true;
 #ifdef OS_MINGW
-  return false;
+  const char* tmp= getenv ("TEMP");
+  if (tmp == NULL) return false;
+  string d= string (tmp) * "\\tm-file-watch-" * as_string ((int) GetCurrentProcessId ());
+  if (_mkdir ((char*) c_string (d)) != 0) return false;
+  folder= d;
+  return true;
 #else
   const char* tmp= getenv ("TMPDIR");
   string templ= string (tmp != NULL? tmp: "/tmp");
@@ -131,11 +144,30 @@ test_changes () {
   write_file ("b.tm", "other two");
   CHECK (told_within ("b.tm", 3000));
   file_unwatch (url_system (in_folder ("b.tm")));
+#if !defined (OS_MINGW)
+  // the folder removed and made again (as git does on a change of branch):
+  // told, and the new folder watched (within the 2 s of the backend)
+  CHECK (file_watch (url_system (in_folder ("a.tm"))));
+  remove ((char*) c_string (in_folder ("a.tm")));
+  remove ((char*) c_string (in_folder ("b.tm")));
+  remove ((char*) c_string (in_folder ("c.tm")));
+  file_watch_drain ();
+  CHECK (rmdir ((char*) c_string (folder)) == 0);
+  CHECK (told_within ("a.tm", 3000));
+  CHECK (mkdir ((char*) c_string (folder), 0700) == 0);
+  std::this_thread::sleep_for (std::chrono::milliseconds (2500));
+  file_watch_drain ();
+  write_file ("a.tm", "seven");
+  CHECK (told_within ("a.tm", 3000));
+  file_unwatch (url_system (in_folder ("a.tm")));
+#endif
   set_file_watch_wakeup (NULL);
   remove ((char*) c_string (in_folder ("a.tm")));
   remove ((char*) c_string (in_folder ("b.tm")));
   remove ((char*) c_string (in_folder ("c.tm")));
-#ifndef OS_MINGW
+#ifdef OS_MINGW
+  _rmdir ((char*) c_string (folder));
+#else
   rmdir ((char*) c_string (folder));
 #endif
 }

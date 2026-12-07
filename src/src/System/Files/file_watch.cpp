@@ -20,10 +20,12 @@
 * What the backends post (any thread): std types only
 ******************************************************************************/
 
-static std::mutex            posted_lock;
-static std::set<std::string> posted;
-static std::atomic<bool>     wake_pending (false);
-static void (*wakeup_hook) ()= NULL;
+// (made once and never freed: the threads of the backends may still post
+// while the process exits, after the static objects are destroyed)
+static std::mutex&            posted_lock= *new std::mutex ();
+static std::set<std::string>& posted= *new std::set<std::string> ();
+static std::atomic<bool>      wake_pending (false);
+static std::atomic<void (*) ()> wakeup_hook (NULL);
 
 void
 file_watch_post (const std::string& file) {
@@ -32,8 +34,9 @@ file_watch_post (const std::string& file) {
     posted.insert (file);
   }
   // one wakeup until the main thread has dispatched
-  if (wakeup_hook != NULL && !wake_pending.exchange (true))
-    wakeup_hook ();
+  void (*wake) ()= wakeup_hook.load ();
+  if (wake != NULL && !wake_pending.exchange (true))
+    wake ();
 }
 
 void
@@ -61,17 +64,16 @@ get_backend () {
 
 static std::string
 system_name (url u) {
-  string s= as_string (u);
-  if (is_rooted (u, "default") || is_rooted (u, "file")) s= concretize (u);
-  c_string cs (s);
+  // (the name Scheme gives as url->system, to which it compares them)
+  c_string cs (as_system_string (u));
   return std::string ((char*) cs);
 }
 
 bool
 file_watch (url u) {
   file_watch_backend* b= get_backend ();
-  if (b == NULL || (!is_rooted (u, "default") && !is_rooted (u, "file")))
-    return false;
+  // (a local file only: one named file://... is looked at by the timer)
+  if (b == NULL || !is_rooted (u, "default")) return false;
   std::string f= system_name (u);
   auto it= watched.find (f);
   if (it != watched.end ()) { it->second++; return true; }
@@ -115,7 +117,7 @@ file_watch_backend_name () {
 
 bool
 file_watch_available () {
-  return get_backend () != NULL && wakeup_hook != NULL;
+  return get_backend () != NULL && wakeup_hook.load () != NULL;
 }
 
 void

@@ -253,12 +253,15 @@
                 (when (and p (== u (current-buffer)))
                   (catch #t (lambda () (go-to-path-clamped p))
                     (lambda args #f)))
-                (if copy
-                    (set-message
-                     `(concat "Reloaded from disk; your changes were saved in "
-                              (verbatim ,(url->system copy)))
-                     "Changed on disk")
-                    (set-message "Reloaded from disk" "Changed on disk"))
+                (with what (if (== u (current-buffer)) "Reloaded from disk"
+                               `(concat "Reloaded from disk: "
+                                        (verbatim ,(url->system u))))
+                  (if copy
+                      (set-message
+                       `(concat ,what "; your changes were saved in "
+                                (verbatim ,(url->system copy)))
+                       "Changed on disk")
+                      (set-message what "Changed on disk")))
                 (or copy #t))))))))
 
 (tm-define (disk-change-keep . l)
@@ -295,7 +298,8 @@
 ;; looked at (disk-look). Where the system cannot watch (the browser, a file
 ;; system without notifications, a GUI which is not woken), the files are
 ;; looked at by a timer instead: the current buffer every 1.5 s, the others
-;; every 3 s. A change is told when the file has been the same for two
+;; every 3 s; the files the system watches are looked at too, less often
+;; (3 s, 6 s), for what it does not tell (disk-safety-look). A change is told when the file has been the same for two
 ;; looks (0.7 s apart after a notification), which leaves a program that
 ;; writes it in several steps (a temporary file and a rename, a git
 ;; checkout) the time to finish: the footer and the File menu are made
@@ -366,6 +370,7 @@
 ;; the buffers whose file is watched: name -> 'system (told by the system)
 ;; or 'poll (looked at by the timer)
 (define disk-watched (make-ahash-table))
+(define disk-notified (make-ahash-table)) ; name -> time of the last notice
 
 (define (disk-watchable? u)
   (and (url? u)
@@ -397,9 +402,11 @@
 
 (define (disk-look-until-stable u n)
   ;; a look now, and again 0.7 s later while the file is still changing
+  ;; (and not told yet)
   (with r (disk-look u)
     (with key (url->string u)
       (when (and (not r) (> n 0) (ahash-ref disk-prev key)
+                 (!= (ahash-ref disk-prev key) (ahash-ref disk-told key))
                  (not (ahash-ref disk-relook key)))
         (ahash-set! disk-relook key #t)
         (delayed
@@ -409,12 +416,24 @@
             (disk-look-until-stable u (- n 1))))))))
 
 (tm-define (file-watch-notify)
-  ;; the system told that watched files changed (file_watch_dispatch)
-  (when (not disk-watch-paused?)
-    (with l (file-watch-drain)
+  ;; the system told that watched files changed (file_watch_dispatch); the
+  ;; names are always taken (else no other notice would come), and dropped
+  ;; while the watch is paused
+  (with l (file-watch-drain)
+    (when (not disk-watch-paused?)
       (for (u (filter disk-watchable? (buffer-list)))
         (when (in? (url->system u) l)
-          (disk-look-until-stable u 10))))))
+          (ahash-set! disk-notified (url->string u) (texmacs-time))
+          (catch #t
+            (lambda () (disk-look-until-stable u 10))
+            (lambda args (noop))))))))
+
+(tm-define (disk-watch-reset)
+  ;; no file watched any more (the test suites, after they synced)
+  (for (key (map car (ahash-table->list disk-watched)))
+    (when (== (ahash-ref disk-watched key) 'system)
+      (file-unwatch (string->url key))))
+  (set! disk-watched (make-ahash-table)))
 
 (tm-define (disk-watch-pause . l)
   ;; the watch acts no more (the test suites, check-lib.scm: they call
@@ -425,20 +444,42 @@
 (define disk-watch-started? #f)
 (define disk-watch-count 0)
 
+(define (disk-safety-look u)
+  ;; a look by the timer at a file which the system watches: a change it
+  ;; did not tell (a network file system, whose changes by other machines
+  ;; the system does not see; a folder removed and made again, which loses
+  ;; its watch) is found all the same, and the file is watched again
+  (let* ((key (url->string u))
+         (before (ahash-ref disk-prev key))
+         (r (disk-look u))
+         (after (ahash-ref disk-prev key))
+         (heard (ahash-ref disk-notified key)))
+    (when (and (or r (and after (!= after before)))
+               (or (not heard) (> (- (texmacs-time) heard) 3000)))
+      (file-unwatch u)
+      (when (not (file-watch u))
+        (ahash-set! disk-watched key 'poll)))))
+
 (define (disk-watch-timer)
   ;; every 1.5 s: the current buffer if the system does not watch its file;
-  ;; every 3 s: the files of the buffers opened or closed meanwhile, and
-  ;; the other buffers whose files the system does not watch
+  ;; every 3 s: the files of the buffers opened or closed meanwhile, the
+  ;; other buffers whose files the system does not watch, and the current
+  ;; buffer if it does; every 6 s, the other buffers whose files the system
+  ;; watches (a look costs a few stats: what the system does not tell is
+  ;; found all the same, later)
   (set! disk-watch-count (+ disk-watch-count 1))
   (with cur (current-buffer)
-    (when (and cur (!= (ahash-ref disk-watched (url->string cur)) 'system))
-      (disk-look cur))
-    (when (even? disk-watch-count)
-      (disk-watch-sync)
-      (for (u (filter disk-watchable? (buffer-list)))
-        (when (and (!= u cur)
-                   (!= (ahash-ref disk-watched (url->string u)) 'system))
-          (disk-look u))))))
+    (with sys? (lambda (u) (== (ahash-ref disk-watched (url->string u)) 'system))
+      (when cur
+        (cond ((not (sys? cur)) (disk-look cur))
+              ((even? disk-watch-count) (disk-safety-look cur))))
+      (when (even? disk-watch-count)
+        (disk-watch-sync)
+        (for (u (filter disk-watchable? (buffer-list)))
+          (when (!= u cur)
+            (cond ((not (sys? u)) (disk-look u))
+                  ((== (modulo disk-watch-count 4) 0)
+                   (disk-safety-look u)))))))))
 
 (tm-define (disk-watch-start)
   ;; at the start of a TeXmacs with windows (init-texmacs.scm)

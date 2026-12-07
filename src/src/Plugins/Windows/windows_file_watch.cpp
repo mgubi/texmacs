@@ -45,7 +45,9 @@ last_separator (const std::string& f) {
 }
 
 struct watched_folder {
-  HANDLE dir;
+  std::string path;
+  std::wstring final; // the name of the system when opened
+  HANDLE dir;      // INVALID_HANDLE_VALUE: gone, looked for every 2 s
   OVERLAPPED ov;
   bool pending;    // a read is under way
   bool closing;    // removed: the thread cancels it and frees it
@@ -60,17 +62,52 @@ class windows_file_watch: public file_watch_backend {
   std::vector<watched_folder*> closing;
   bool started;
 
-  // (with the lock)
-  void start_read (watched_folder* w) {
-    if (w->pending || w->closing) return;
+  static HANDLE open_folder (const std::string& folder) {
+    return CreateFileW (to_wide (folder).c_str (), FILE_LIST_DIRECTORY,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        NULL, OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+                        NULL);
+  }
+
+  // the name the system gives to an open folder ("" if it cannot)
+  static std::wstring final_name (HANDLE dir) {
+    WCHAR buf[MAX_PATH * 2];
+    DWORD n= GetFinalPathNameByHandleW (dir, buf, MAX_PATH * 2,
+                                        FILE_NAME_NORMALIZED);
+    if (n == 0 || n >= MAX_PATH * 2) return std::wstring ();
+    return lower (std::wstring (buf, n));
+  }
+
+  // (with the lock) the handle is still the folder it was opened as: a
+  // folder renamed or moved keeps its handle, which then watches it
+  // elsewhere, and tells nothing (compared with the name the system gave
+  // when it was opened, so that the forms of the names do not matter)
+  static bool same_folder (watched_folder* w) {
+    if (w->final.empty ()) return true; // (cannot tell)
+    return final_name (w->dir) == w->final;
+  }
+
+  // (with the lock) a read of the changes is under way; false if it cannot
+  // be (the folder went away, or its file system does not tell)
+  bool start_read (watched_folder* w) {
+    if (w->closing) return false;
+    if (w->pending) return true;
+    if (w->dir == INVALID_HANDLE_VALUE) return false;
     ResetEvent (w->ov.hEvent);
     DWORD dummy= 0;
     if (ReadDirectoryChangesW (w->dir, w->buf, sizeof (w->buf), FALSE,
                                FILE_NOTIFY_CHANGE_FILE_NAME |
                                FILE_NOTIFY_CHANGE_LAST_WRITE |
                                FILE_NOTIFY_CHANGE_SIZE,
-                               &dummy, &w->ov, NULL))
+                               &dummy, &w->ov, NULL)) {
       w->pending= true;
+      return true;
+    }
+    // (gone: looked for again later)
+    CloseHandle (w->dir);
+    w->dir= INVALID_HANDLE_VALUE;
+    return false;
   }
 
   void free_folder (watched_folder* w) {
@@ -80,7 +117,7 @@ class windows_file_watch: public file_watch_backend {
       GetOverlappedResult (w->dir, &w->ov, &n, TRUE);
     }
     CloseHandle (w->ov.hEvent);
-    CloseHandle (w->dir);
+    if (w->dir != INVALID_HANDLE_VALUE) CloseHandle (w->dir);
     delete w;
   }
 
@@ -88,6 +125,8 @@ class windows_file_watch: public file_watch_backend {
     while (true) {
       std::vector<HANDLE> handles;
       std::vector<watched_folder*> which;
+      std::vector<std::string> told;
+      bool any_gone= false;
       {
         std::lock_guard<std::mutex> guard (lock);
         for (watched_folder* w: closing) free_folder (w);
@@ -95,19 +134,51 @@ class windows_file_watch: public file_watch_backend {
         handles.push_back (wake);
         which.push_back (NULL);
         for (auto& e: folders) {
-          start_read (e.second);
-          if (e.second->pending && handles.size () < MAXIMUM_WAIT_OBJECTS) {
-            handles.push_back (e.second->ov.hEvent);
-            which.push_back (e.second);
+          watched_folder* w= e.second;
+          if (w->dir == INVALID_HANDLE_VALUE) {
+            // (a folder which was gone: made again? its files are told)
+            w->dir= open_folder (w->path);
+            if (w->dir != INVALID_HANDLE_VALUE) {
+              w->final= final_name (w->dir);
+              for (auto& f: w->files) told.push_back (f.second);
+            }
+          }
+          if (!start_read (w)) { any_gone= true; continue; }
+          if (handles.size () < MAXIMUM_WAIT_OBJECTS) {
+            handles.push_back (w->ov.hEvent);
+            which.push_back (w);
           }
         }
       }
+      for (const std::string& f: told) file_watch_post (f);
+      told.clear ();
+      // (every 2 s while a folder is gone, else every 10 s: whether a
+      // folder was renamed or moved, which tells nothing)
       DWORD r= WaitForMultipleObjects ((DWORD) handles.size (), &handles[0],
-                                       FALSE, INFINITE);
+                                       FALSE, any_gone? 2000: 10000);
       if (r == WAIT_FAILED) return;
+      if (r == WAIT_TIMEOUT) {
+        {
+          std::lock_guard<std::mutex> guard (lock);
+          for (auto& e: folders) {
+            watched_folder* w= e.second;
+            if (w->dir == INVALID_HANDLE_VALUE || same_folder (w)) continue;
+            if (w->pending) {
+              CancelIoEx (w->dir, &w->ov);
+              DWORD n= 0;
+              GetOverlappedResult (w->dir, &w->ov, &n, TRUE);
+              w->pending= false;
+            }
+            CloseHandle (w->dir);
+            w->dir= INVALID_HANDLE_VALUE;
+            for (auto& f: w->files) told.push_back (f.second);
+          }
+        }
+        for (const std::string& f: told) file_watch_post (f);
+        continue;
+      }
       DWORD i= r - WAIT_OBJECT_0;
       if (i == 0 || i >= which.size ()) continue; // (woken: the set changed)
-      std::vector<std::string> told;
       {
         std::lock_guard<std::mutex> guard (lock);
         watched_folder* w= which[i];
@@ -120,6 +191,10 @@ class windows_file_watch: public file_watch_backend {
         if (!ok || n == 0) {
           // (the buffer overflowed, or the folder went away: every file)
           for (auto& f: w->files) told.push_back (f.second);
+          if (!ok && w->dir != INVALID_HANDLE_VALUE) {
+            CloseHandle (w->dir);
+            w->dir= INVALID_HANDLE_VALUE;
+          }
         }
         else {
           char* q= w->buf;
@@ -153,22 +228,25 @@ public:
       std::lock_guard<std::mutex> guard (lock);
       auto it= folders.find (folder);
       if (it == folders.end ()) {
-        HANDLE dir= CreateFileW (to_wide (folder).c_str (), FILE_LIST_DIRECTORY,
-                                 FILE_SHARE_READ | FILE_SHARE_WRITE |
-                                 FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
-                                 FILE_FLAG_BACKUP_SEMANTICS |
-                                 FILE_FLAG_OVERLAPPED, NULL);
+        if (folders.size () + 1 >= MAXIMUM_WAIT_OBJECTS)
+          return false; // (the others are looked at by the timer of Scheme)
+        HANDLE dir= open_folder (folder);
         if (dir == INVALID_HANDLE_VALUE) return false;
-        if (folders.size () + 1 >= MAXIMUM_WAIT_OBJECTS) {
-          CloseHandle (dir);
-          return false; // (the others are polled by Scheme)
-        }
         watched_folder* w= new watched_folder ();
+        w->path= folder;
         w->dir= dir;
+        w->final= final_name (dir);
         ZeroMemory (&w->ov, sizeof (w->ov));
         w->ov.hEvent= CreateEventW (NULL, TRUE, FALSE, NULL);
         w->pending= false;
         w->closing= false;
+        // (the first read now: a file system which does not tell changes,
+        // as some network drives, is refused here and polled instead)
+        if (!start_read (w)) {
+          CloseHandle (w->ov.hEvent);
+          delete w;
+          return false;
+        }
         it= folders.insert (std::make_pair (folder, w)).first;
       }
       it->second->files[name]= f;
