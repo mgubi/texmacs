@@ -616,6 +616,10 @@
   ;; an empty item, an algorithm inside a lemma (no number), a long
   ;; paragraph cut between two Cork characters
   (with-doc `(document
+               (hide-preamble (document (new-theorem "claim" "Claim")))
+               (theorem (document (claim (document "inner"))
+                                  (description (document
+                                    (concat (item* "Term") "meaning")))))
                (lemma (document (algorithm (document "doit"))))
                (theorem)
                (remark (document ,(string-append (make-string 297 #\a)
@@ -623,9 +627,13 @@
     (lambda ()
       (doc-navigate-update)
       (with body (cAr (car (doc-navigate-preview-document 'environment)))
-        (check= (length (forms-of body 'action)) 3)
+        ;; (a theorem of the document inside, unnumbered; the term of a
+        ;; description kept)
+        (check= (length (forms-of body 'action)) 5)
+        (check-true (pair? (forms-of body 'claim*)))
         (check= (forms-of body 'algorithm) '())
         (check-true (pair? (forms-of body 'algorithm*)))
+        (check= (forms-of body 'claim) '())
         (with last (cAr body)
           (check= last `(concat ,(string-append (make-string 297 #\a)
                                                   "<alpha>bc")

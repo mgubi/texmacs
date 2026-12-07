@@ -27,20 +27,21 @@ have the details, and the problems go to the
   label, without a number (their numbers are not known without
   typesetting them again), and with a preview: in the Qt application,
   the formula and the start of the body typeset with the style and the
-  macros of the document (a click on the header of an item goes to it);
-  elsewhere, their first words. A click goes to the item and is
-  recorded in the history of the cursor (Browse back and forward,
-  `Alt+Left`/`Alt+Right`); the item of the cursor is in bold (marked
-  in a preview) and follows it. The numbers of sections, figures and tables are those of the last
-  typesetting: each has the number of the label which it makes for the
-  table of contents or the list of figures (a new primitive,
-  `tree-auto-ids`, gives the labels which a tag keeps), when its entry
-  there shows it (an item whose entry the last typesetting left out of
-  date has no number until Document > Update). The lists are made again
-  when the typing pauses (a document of 1500 sections, equations and
-  theorems takes 0.2 to 0.4 s); a list shows the 400 items around the
-  cursor. The panel is made of the Scheme widgets of the side tools, so
-  that it is the same in Qt, Cocoa, Vue and the browser.
+  macros of the document, for the 40 items around the cursor (a click on
+  the header of an item goes to it); elsewhere, their first words. A
+  click goes to the item and is recorded in the history of the cursor
+  (Browse back and forward, `Alt+Left`/`Alt+Right`); the item of the
+  cursor is in bold (marked in a preview) and follows it. The numbers of
+  sections, figures and tables are those of the last typesetting: each
+  has the number of the label which it makes for the table of contents
+  or the list of figures (a new primitive, `tree-auto-ids`, gives the
+  labels which a tag keeps), when its entry there shows it (an item whose
+  entry the last typesetting left out of date has no number until
+  Document > Update). The lists are made again when the typing pauses (a
+  document of 1500 sections, equations and theorems takes 0.2 to 0.4 s);
+  a list of text shows the 400 items around the cursor. The panel is made
+  of the Scheme widgets of the side tools, the same in Qt, Cocoa, Vue and
+  the browser, but for the typeset previews (Qt only).
 - **Malformed tables no longer crash TeXmacs**
   ([#817](https://github.com/mgubi/texmacs/issues/817)): a table whose
   children are not all rows with cells (`<table|X>`, a row followed by

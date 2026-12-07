@@ -110,6 +110,42 @@
         (string-append (substring s 0 i) "...")
         s)))
 
+(define starred-table (make-ahash-table))
+  ;; tag -> its starred form, if the style of the buffer defines it (made
+  ;; again with the lists and the previews)
+
+(define document-starred (make-ahash-table))
+  ;; the environments and figures which the document defines (new-theorem,
+  ;; new-figure...), whose starred forms its preamble defines
+
+(define (reset-starred!)
+  (set! starred-table (make-ahash-table))
+  (set! document-starred (make-ahash-table))
+  (with r (preamble-environments (buffer-tree))
+    (for (tag (append (car r) (cdr r)))
+      (ahash-set! document-starred tag #t))))
+
+(define unstarrable
+  ;; (tags whose starred form is not an unnumbered one: the primitives
+  ;; which have one, and some macros)
+  '(item cite nocite cite-detail reference eqref pageref hlink action tabular
+    active around expand if inactive include mark new-dpage new-page
+    no-break-here no-indent no-page-break page-break repeat spline
+    style-only style-with unquote vspace wide yes-indent))
+
+(define (starred-form tag)
+  ;; the unnumbered form of @tag, if it has one (a theorem, a figure, an
+  ;; algorithm, also those of new-theorem and of the style packages)
+  (with r (ahash-ref starred-table tag)
+    (if r (and (!= r 'none) r)
+        (with v (and (nin? tag unstarrable)
+                     (not (starred? tag))
+                     (or (ahash-ref document-starred tag)
+                         (style-has? (string-append (symbol->string tag) "*")))
+                     (symbol-append tag '*))
+          (ahash-set! starred-table tag (or v 'none))
+          v))))
+
 (define (title-markup x)
   ;; the markup @x (an stree) as it is shown in a title: without labels,
   ;; footnotes, the numbers of equations and of the items of lists (which
@@ -117,8 +153,11 @@
   ;; the names of their labels
   (cond ((not (pair? x)) x)
         ((in? (car x) '(label eq-number leq-number req-number next-number no-number
-                        footnote footnote-anchor item item*))
+                        footnote footnote-anchor item))
          "")
+        ;; (the term of an item of a description)
+        ((== (car x) 'item*)
+         (if (pair? (cdr x)) `(concat ,(title-markup (cadr x)) " ") ""))
         ;; (the counters: their values would be counted again outside of
         ;; the document)
         ((or (== (car x) 'value)
@@ -134,6 +173,8 @@
          ;; (the numbers of the items inside, counted again, are not those
          ;; of the document)
          (cons (symbol-append (car x) '*) (map title-markup (cdr x))))
+        ((starred-form (car x))
+         => (lambda (tag) (cons tag (map title-markup (cdr x)))))
         (else (cons (car x) (map title-markup (cdr x))))))
 
 (define (plain-text x)
@@ -194,7 +235,10 @@
   (let ((left budget))
     (set! pruned-cut? #f)
     (define (conv t)
-      (cond ((<= left 0) (set! pruned-cut? #t) "")
+      (cond ((<= left 0)
+             (when (not (and (tree-atomic? t) (== (tree->string t) "")))
+               (set! pruned-cut? #t))
+             "")
             ((tree-atomic? t)
              (let* ((s (tree->string t))
                     (n (string-length s))
@@ -269,10 +313,11 @@
   '(assign macro xmacro hide-preamble show-preamble
     raw-data image graphics))
 
-(define new-environment-tags '(new-theorem new-remark new-exercise))
+(define new-environment-tags
+  '(new-theorem new-remark new-exercise new-algorithm))
 
 (define (preamble-environments body)
-  ;; the environments (new-theorem, new-remark, new-exercise) and the
+  ;; the environments (new-theorem, new-remark, new-exercise...) and the
   ;; figures (new-figure) which the document @body (a tree) defines, in its
   ;; paragraphs and in hide-preamble, as (envs . figs)
   (let ((envs '()) (figs '()))
@@ -715,6 +760,7 @@
 
 (tm-define (doc-navigate-update)
   (:synopsis "Make the lists of the current buffer again")
+  (reset-starred!)
   (let ((key (buffer-key (current-buffer)))
         (start (texmacs-time)))
     (with r (doc-navigate-collect)
@@ -1178,6 +1224,8 @@
             r)))))
 
 (define (make-preview-document lists kind)
+    (reset-starred!)
+    (close-orphan-previews)
     (let* ((w (panel-window lists kind preview-max))
            (l (car w))
            (more (cdr w)))
@@ -1206,14 +1254,29 @@
   ;; their own buffers)
   (string->url (string-append "tmfs://aux/doc-navigate-"
                               (symbol->string kind) "-"
-                              (string-replace
-                                (string-replace (url->string win) "/" "-")
-                                ":" "-"))))
+                              (window-suffix (url->string win)))))
 
 (tm-define (doc-navigate-previews?)
   (:synopsis "Are the equations and the environments shown typeset?")
   ;; (the Qt interface; the others show the lines of text)
   (qt-gui?))
+
+(define (close-orphan-previews)
+  ;; close the editors of the previews of the windows which were closed
+  (let ((wins (map (lambda (w) (url->string w)) (window-list))))
+    (for (b (buffer-list))
+      (with name (url->string b)
+        (when (and (string-starts? name "tmfs://aux/doc-navigate-")
+                   (not (list-or (map (lambda (w)
+                                        (string-ends? name (window-suffix w)))
+                                      wins))))
+          (buffer-close b))))
+    (for (k (map car (ahash-table->list preview-last)))
+      (when (nin? (car k) wins)
+        (ahash-remove! preview-last k)))))
+
+(define (window-suffix w)
+  (string-replace (string-replace w "/" "-") ":" "-"))
 
 (define preview-last (make-ahash-table))   ; (win kind) -> (document . flip)
 
