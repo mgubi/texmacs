@@ -500,10 +500,13 @@ class inotify_file_watch: public file_watch_backend {
   bool add_place (const std::string& f, const std::string& folder,
                   const std::string& name) {
     auto known= folder_wd.find (folder);
-    bool was_gone= (known != folder_wd.end () && known->second < 0);
+    bool was_known= (known != folder_wd.end ());
+    int old_wd= was_known? known->second: -1;
     if (!watch_folder (folder) && !folder_wd.count (folder)) return false;
-    if (was_gone && folder_wd[folder] >= 0) {
-      // (back: its other files are told)
+    if (was_known && old_wd != folder_wd[folder]) {
+      // (back, replaced by another folder of that name, or just gone, as
+      // kqueue's rearm_folder: its other files are told, before @f is
+      // added to them)
       std::vector<std::string> told;
       tell_folder (folder, told);
       for (const std::string& g: told) file_watch_post (g);
