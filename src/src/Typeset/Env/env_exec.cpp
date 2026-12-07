@@ -246,6 +246,14 @@ exec_budget_end () {
   return (int) left;
 }
 
+bool
+macro_in_frames (list<hashmap<string,tree> > l, tree f) {
+  for (; !is_nil (l); l= l->next)
+    if (l->item->contains (MACRO_FRAME) && strong_equal (l->item [MACRO_FRAME], f))
+      return true;
+  return false;
+}
+
 tree
 edit_env_rep::exec (tree t) {
   // cout << "Execute: " << t << "\n";
@@ -846,13 +854,14 @@ edit_env_rep::exec_compound (tree t) {
       return tree (_ERROR, "macro nesting too deep");
     // (a macro that calls itself several times: an error once the budget of
     // recursive applications is spent, not all the memory, #813)
-    macro_work_scope work (inside (f));
+    macro_work_scope work (inside (f), 1, macro_in_frames (macro_arg, f));
     if (work.over) return tree (_ERROR, "macro expansion too large");
     int i, n=N(f)-1, m=N(t)-d;
     macro_arg= list<hashmap<string,tree> > (
       hashmap<string,tree> (UNINIT), macro_arg);
     macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), macro_src);
+    macro_arg->item (MACRO_FRAME)= f; // (see macro_in_frames)
     if (L(f) == XMACRO) {
       if (is_atomic (f[0]))
 	macro_arg->item (f[0]->label)= t;

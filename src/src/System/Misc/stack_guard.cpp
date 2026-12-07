@@ -27,11 +27,12 @@ static thread_local std::unordered_map<const void*, macro_work_entry>*
   macro_active= NULL;
 
 bool
-macro_work_enter (const void* key, int weight) {
+macro_work_enter (const void* key, int weight, bool recursive) {
   if (macro_active == NULL)
     macro_active= new std::unordered_map<const void*, macro_work_entry> ();
   macro_work_entry& e= (*macro_active)[key];
   if (e.active++ == 0) { e.done= 0; e.spent= false; return false; }
+  if (!recursive) return false;
   e.done += weight;
   if (e.done <= MACRO_WORK_BUDGET) return false;
   e.spent= true;

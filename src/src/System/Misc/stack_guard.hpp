@@ -65,8 +65,9 @@ extern char* (*scheme_stack_low) ();
 // <assign|d|<macro|x|<d|<arg|x>><d|<arg|x>>>>, is stopped at each of its
 // 2^800 branches: its expansion took all the memory (#813, item 3). The
 // evaluator (exec_compound) and the typesetter (concat_macro.cpp,
-// bridge_compound.cpp) count, for each macro, its applications made while
-// it is already being applied (the recursive ones), from its outermost
+// bridge_compound.cpp, lazy_typeset.cpp) count, for each macro, its
+// applications made in its own body, also through other macros (the
+// recursive ones, not those in its arguments), from its outermost
 // application, which starts its count again: past MACRO_WORK_BUDGET, the
 // macro gives an error, and its applications under way drop what they made
 // and give the error too, so that one error is left in place of the
@@ -80,8 +81,9 @@ extern char* (*scheme_stack_low) ();
 #define MACRO_WORK_BLOCK 16
 
 // enter the application of the macro @key (its tree), which counts @weight
-// if it is recursive: is the macro past the budget?
-bool macro_work_enter (const void* key, int weight);
+// if it is @recursive (made in the body of the macro, see macro_in_frames in
+// env.hpp): is the macro past the budget?
+bool macro_work_enter (const void* key, int weight, bool recursive);
 // has the macro @key, being applied, spent the budget?
 bool macro_work_is_spent (const void* key);
 void macro_work_leave (const void* key);
@@ -89,8 +91,9 @@ void macro_work_leave (const void* key);
 struct macro_work_scope {
   const void* key; // the macro applied, or nullptr
   bool over;       // is this application past the budget?
-  inline macro_work_scope (const void* key2, int weight= 1):
-    key (key2), over (key2 != nullptr && macro_work_enter (key2, weight)) {}
+  inline macro_work_scope (const void* key2, int weight, bool recursive):
+    key (key2),
+    over (key2 != nullptr && macro_work_enter (key2, weight, recursive)) {}
   // has the budget been spent by this macro, here or within?
   inline bool spent () { return key != nullptr && macro_work_is_spent (key); }
   inline ~macro_work_scope () { if (key != nullptr) macro_work_leave (key); }

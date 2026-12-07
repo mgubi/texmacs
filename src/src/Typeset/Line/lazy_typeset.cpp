@@ -333,7 +333,7 @@ make_lazy_compound (edit_env env, tree t, path ip) {
     f= tree (_ERROR, "macro nesting too deep");
   tree keep= f; // (the key of the scope stays the macro while it is counted)
   macro_work_scope work (is_applicable (f)? (const void*) inside (f): nullptr,
-                         MACRO_WORK_BLOCK);
+                         MACRO_WORK_BLOCK, macro_in_frames (env->macro_arg, f));
   if (work.over)
     f= tree (_ERROR, "macro expansion too large");
 
@@ -343,6 +343,7 @@ make_lazy_compound (edit_env env, tree t, path ip) {
       hashmap<string,tree> (UNINIT), env->macro_arg);
     env->macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), env->macro_src);
+    env->macro_arg->item (MACRO_FRAME)= f; // (see macro_in_frames)
     if (L(f) == XMACRO) {
       if (is_atomic (f[0])) {
 	string var= f[0]->label;

@@ -1087,4 +1087,14 @@ void graphics_notify_update (tree var);
 void players_set_elapsed (tree t, double el);
 void players_set_speed (tree t, double sp);
 
+// The frame of the arguments of a macro also holds the macro, under this
+// name (which cannot be the name of an argument): is @f applied in one of
+// the frames @l, those of the macros whose bodies are being expanded (the
+// argument of a macro is expanded in the frames of its caller)? Only such
+// applications are recursive for the budget of stack_guard.hpp (#813: a
+// list of 1400 items with sublists, all of them made by the macro list,
+// was cut when all the applications of list under way were counted).
+#define MACRO_FRAME "\1macro"
+bool macro_in_frames (list<hashmap<string,tree> > l, tree f);
+
 #endif // defined ENV_H

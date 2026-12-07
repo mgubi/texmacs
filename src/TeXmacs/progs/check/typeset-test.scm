@@ -3738,7 +3738,16 @@
     (with r (tree->stree
              (texmacs-expand
               `(concat ,rep ,w (w (concat ,@(make-list 200 '(rep "150")))))))
-      (check= (cAr r) (string-append "[" (make-string 30000 #\x) "]"))))
+      (check= (cAr r) (string-append "[" (make-string 30000 #\x) "]")))
+    ;; nor are the uses of a macro in its own argument, which belong to the
+    ;; caller: 21000 of them (as a list of items with sublists, all made by
+    ;; the macro list)
+    (with r (tree->stree
+             (texmacs-expand
+              `(concat ,w (w (concat ,@(make-list 21000 '(w "a")))))))
+      (check= (cAr r) (string-append "[" (apply string-append
+                                                (make-list 21000 "[a]"))
+                                     "]"))))
   ;; as blocks, its applications cost more: a few pages, not hundreds; also
   ;; in a footnote and in a cell broken into lines, which are typeset by
   ;; lazy boxes (they crashed), as a macro which calls itself once there
