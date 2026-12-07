@@ -29,9 +29,9 @@ have the details, and the problems go to the
   is typeset again): sections, figures and tables have those of the table
   of contents and of the lists of figures and tables, equations and
   theorems one only when they hold a label. The lists are made again
-  when the typing pauses (longer for a long document: a document of
-  1500 sections takes about half a second); a list shows its first 400
-  items. The panel is made of the Scheme widgets of the side tools, so
+  when the typing pauses (a document of 1500 sections, equations and
+  theorems takes about 0.2 s); a list shows the 400 items around the
+  cursor. The panel is made of the Scheme widgets of the side tools, so
   that it is the same in Qt, Cocoa, Vue and the browser.
 
 - **Drops of HTML and of long texts on a picture**

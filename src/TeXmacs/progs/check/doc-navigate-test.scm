@@ -215,6 +215,105 @@
       (check= (doc-entry-text (car (entries 'label)))
               "ch  Chapter 1, not referred to"))))
 
+;; What the walk leaves out or takes in: the bodies of macros in the
+;; preamble, the citations of the bibliography, the theorem whose label
+;; comes after a numbered equation inside it, a label in an unnumbered
+;; section, figures inside a figure, an appendix of an article, a footnote
+;; in a title, a long title of Cork symbols.
+(define (cork n)
+  ;; a title of @n Cyrillic letters, as Cork symbols
+  (apply string-append (make-list n "<#43F>")))
+
+(define article
+  `(document
+     (hide-preamble
+       (document (assign "myfig" (macro "c" (big-figure "img" (arg "c"))))
+                 (assign "mythm" (macro "b" (theorem (arg "b"))))))
+     (section (concat "T" (footnote "fn")))
+     (myfig "Alpha")
+     (concat "See " (cite "knuth") ".")
+     (equation (document "x=y"))
+     (theorem (document (concat "T " (equation (document "u=v"))
+                                " more" (label "thm"))))
+     (section* (concat "Notes" (label "sn")))
+     (big-figure (concat (small-figure "a" "cap a") (small-figure "b" "cap b"))
+                 "Both")
+     (section ,(cork 70))
+     (appendix "App")
+     (bib-list "1" (document (concat (label "bib-knuth") "Knuth.")))))
+
+(define (test-walk)
+  (check-group "what the lists hold")
+  (with-doc article
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      ;; nothing from the preamble
+      (check= (column doc-entry-tag 'figure) '(big-figure small-figure small-figure))
+      (check= (column doc-entry-tag 'environment) '(theorem))
+      ;; the figures in a figure: theirs first, then the one around them
+      (check= (column doc-entry-title 'figure) '("Both" "cap a" "cap b"))
+      ;; (the numbers of the list of figures, which the macro myfig starts)
+      (check= (column doc-entry-number 'figure) '("4" "3" "4"))
+      ;; the label after the equation would give the theorem its number
+      (check= (column doc-entry-number 'environment) '(#f))
+      (check= (column doc-entry-title 'environment) '("T  u=v  more"))
+      ;; the label of an unnumbered section has no number
+      (with e (list-find (entries 'label)
+                         (lambda (e) (== (doc-entry-title e) "sn")))
+        (check= (doc-entry-tag e) 'section*)
+        (check-false (doc-entry-number e)))
+      ;; a citation refers to the label of the bibliography
+      (with e (list-find (entries 'label)
+                         (lambda (e) (== (doc-entry-title e) "bib-knuth")))
+        (check= (and e (doc-entry-refs e)) 1))
+      ;; the footnote is not in the title, and the section has its number
+      (check= (doc-entry-text (car (entries 'section))) "1  T")
+      ;; a long title is cut between two symbols
+      (check= (doc-entry-title (caddr (entries 'section)))
+              (string-append (cork 57) "..."))
+      ;; the appendix of an article is at the level of the sections
+      (check= (column doc-entry-tag 'section) '(section section* section appendix))
+      (check= (column doc-entry-level 'section) '(0 0 0 0)))))
+
+;; At most panel-max lines, around the item of the cursor.
+(define (test-long)
+  (check-group "a long list")
+  (with-doc `(document
+               ,@(map (lambda (i)
+                        `(equation (document (concat "x" (label ,(string-append "e" (number->string i)))))))
+                      (.. 0 450)))
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      (with r (doc-navigate-panel-lines 'equation)
+        (check= (length (cDr r)) 400)
+        (check= (cAr r) 50)
+        (check= (car (car (cDr r))) 0))
+      (go-to (at 430 0 0 0))
+      (with r (doc-navigate-panel-lines 'equation)
+        (check= (car (car (cDr r))) 50)
+        (check= (map car (list-filter (cDr r) caddr)) '(430))
+        (check= (cadr (list-find (cDr r) caddr)) "(431)  x")))))
+
+;; With the panel shown, a change makes the lists out of date, and they
+;; are made again at idle time (doc-navigate-refresh, which the suite calls).
+(define (test-refresh)
+  (check-group "the lists made again with the panel")
+  (with-doc sample
+    (lambda ()
+      (toggle-navigation-panel)
+      (check-true (navigation-panel-shown?))
+      (tree-insert! (buffer-tree) 0 '((section "First")))
+      (update-forced)
+      (notify-buffer-changed (url->string (current-buffer)))
+      (check-true (doc-navigate-cached?))
+      (doc-navigate-refresh (url->string (current-buffer)))
+      (check= (column doc-entry-title 'section)
+              '("First" "Intro" "Sub one" "Unnumbered" "Second"))
+      (toggle-navigation-panel)
+      (check-false (navigation-panel-shown?)))))
+
 ;; A file loaded again after it was closed has new trees: its lists are
 ;; made again, and closing forgets them.
 (define (test-reopen)
@@ -406,6 +505,9 @@
   (test-unchanged)
   (test-empty)
   (test-odd)
+  (test-walk)
+  (test-long)
+  (test-refresh)
   (test-reopen)
   (test-current)
   (test-jumps)
