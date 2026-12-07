@@ -3739,12 +3739,19 @@
              (texmacs-expand
               `(concat ,rep ,w (w (concat ,@(make-list 200 '(rep "150")))))))
       (check= (cAr r) (string-append "[" (make-string 30000 #\x) "]"))))
-  ;; as blocks, its applications cost more: a few pages, not hundreds
-  (with-typeset-body
-   '(document (assign "db" (macro "x" (document (db (arg "x")) (db (arg "x")))))
-              (db "a") "end")
-   (lambda ()
-     (check-true (< 0 (get-page-count) 100))))
+  ;; as blocks, its applications cost more: a few pages, not hundreds; also
+  ;; in a footnote and in a cell broken into lines, which are typeset by
+  ;; lazy boxes (they crashed), as a macro which calls itself once there
+  (let ((db '(assign "db" (macro "x" (document (db (arg "x")) (db (arg "x"))))))
+        (r1 '(assign "r1" (macro "x" (document (r1 (arg "x")))))))
+    (for (body (list '(db "a")
+                     '(concat "x" (footnote (db "a")))
+                     '(concat "x" (footnote (r1 "a")))
+                     '(tformat (cwith "1" "1" "1" "1" "cell-hyphen" "t")
+                               (table (row (cell (document (db "a"))))))))
+      (with-typeset-body `(document ,db ,r1 ,body "end")
+        (lambda ()
+          (check-true (< 0 (get-page-count) 100))))))
   ;; a macro which doubles 10 times is not cut (1024 leaves), nor are two
   ;; outermost ones of 16382 recursive applications each (together past
   ;; the budget, 20000: the count starts again at each)
@@ -3788,8 +3795,23 @@
                 (lambda ()
                   (list (box-width (deep-with-tree 20000 "x"))
                         (box-width (deep-with-tree 10 "x")))))
+        ;; (the error text of the concater, or the error box of the
+        ;; evaluator, if its guard comes first with other frames)
         (when r
-          (check= r (list (width "[nesting too deep]") (width "x")))))))
+          (check-true (and (number? (car r)) (> (car r) (width "x"))))
+          (check= (cadr r) (width "x"))))))
+  ;; deep in a recursion of Scheme (Guile goes down to 16 MB on macOS, where
+  ;; 8 MB were counted for the guards: below, everything was cut, a list
+  ;; made into a tree at 64 levels and a <with> evaluated to an error)
+  (let* ((probe (lambda ()
+                  (list (tree->stree (stree->tree (deep-with 200)))
+                        (tree->stree (texmacs-expand
+                                      (stree->tree '(with "color" "red" "b")))))))
+         (down (lambda (self n) (if (= n 0) (probe)
+                                    (let ((r (self self (- n 1)))) r))))
+         (r (catch #t (lambda () (down down 5000)) (lambda args #f))))
+    (when r
+      (check= r (list (deep-with 200) '(with "color" "red" "b")))))
   ;; brackets nested 10000 deep in a line, and 40000 nested <with> as
   ;; blocks (under the limit of Guile, which keeps the bridges fewer: the
   ;; time of their paths grows as the square of their depth) are typeset

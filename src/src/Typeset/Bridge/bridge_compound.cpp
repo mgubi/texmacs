@@ -206,6 +206,7 @@ bridge_compound_rep::my_typeset (int desired_status) {
   // error box once the budget of recursive applications is spent (#813).
   // A bridge costs more than a box, and what it made is not dropped (its
   // items are already in the stack of the typesetter): it counts more.
+  tree keep= f; // (the key of the scope stays the macro while it is counted)
   macro_work_scope work (is_applicable (f)? (const void*) inside (f): nullptr,
                          MACRO_WORK_BLOCK);
   if (work.over)
