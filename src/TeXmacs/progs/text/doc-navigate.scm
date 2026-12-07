@@ -110,8 +110,11 @@
         ((in? (car x) '(label eq-number leq-number req-number next-number no-number
                         footnote footnote-anchor))
          "")
-        ((in? (car x) '(equation eqnarray align alignat flalign gather
-                        multline))
+        ((or (in? (car x) '(equation eqnarray align alignat flalign gather
+                            multline))
+             (in? (car x) (numbered-tag-list)))
+         ;; (the numbers of the items inside, counted again, are not those
+         ;; of the document)
          (cons (symbol-append (car x) '*) (map title-markup (cdr x))))
         (else (cons (car x) (map title-markup (cdr x))))))
 
@@ -235,13 +238,17 @@
 (define new-environment-tags '(new-theorem new-remark new-exercise))
 
 (define (document-new-tags body)
-  ;; the environments (new-theorem, new-remark, new-exercise) and the
-  ;; figures (new-figure) defined in the preamble of the document @body (a
-  ;; tree): its first paragraphs, also inside hide-preamble
-  (let ((envs '()) (figs '()))
+  ;; the environments (new-theorem, new-remark, new-exercise), the figures
+  ;; (new-figure) and the macros which hold numbered markup, defined in the
+  ;; preamble of the document @body (a tree): its first paragraphs, also
+  ;; inside hide-preamble, as (envs figs numbering-macros)
+  (let ((envs '()) (figs '()) (macs '()))
     (define (scan x)
       (when (pair? x)
-        (cond ((and (in? (car x) new-environment-tags) (pair? (cdr x))
+        (cond ((and (== (car x) 'assign) (= (length x) 3) (string? (cadr x))
+                    (numbering-markup? (caddr x)))
+               (set! macs (cons (string->symbol (cadr x)) macs)))
+              ((and (in? (car x) new-environment-tags) (pair? (cdr x))
                     (string? (cadr x)))
                (set! envs (cons (string->symbol (cadr x)) envs)))
               ((and (== (car x) 'new-figure) (pair? (cdr x))
@@ -255,10 +262,20 @@
     (when (tree-is? body 'document)
       (for (i (.. 0 (min 20 (tree-arity body))))
         (with t (tree-ref body i)
-          (when (tree-in? t (append '(hide-preamble show-preamble new-figure)
+          (when (tree-in? t (append '(hide-preamble show-preamble new-figure
+                                      assign)
                                     new-environment-tags))
             (scan (tree->stree t))))))
-    (cons envs figs)))
+    (list envs figs macs)))
+
+(define (numbering-markup? x)
+  ;; does the stree @x (the body of a macro) hold markup which numbers
+  ;; something?
+  (and (pair? x)
+       (or (in? (car x) '(footnote item item* eq-number leq-number req-number
+                          next-number next-counter))
+           (in? (car x) (numbered-tag-list))
+           (list-or (map numbering-markup? (cdr x))))))
 
 (define (environment-tags extra)
   (numbered-unnumbered-append (append (enunciation-tag-list) extra)))
@@ -296,13 +313,14 @@
     (for (tag row-equation-tags) (ahash-set! h tag 'rows))
     (for (tag (environment-tags (car new-tags)))
       (ahash-set! h tag 'environment))
-    (for (tag (figure-tags (cdr new-tags))) (ahash-set! h tag 'figure))
+    (for (tag (figure-tags (cadr new-tags))) (ahash-set! h tag 'figure))
     (for (tag (numbered-unnumbered-append (section-tag-list)))
       (ahash-set! h tag 'section))
     (for (tag skip-tags) (ahash-set! h tag 'skip))
     (for (tag (append plain-tags (textual-tag-list)))
       (ahash-set! h tag 'plain))
-    (for (tag numbering-tags) (ahash-set! h tag 'numbering))
+    (for (tag (append numbering-tags (caddr new-tags)))
+      (ahash-set! h tag 'numbering))
     (for (tag row-number-tags) (ahash-set! h tag 'row-number))
     (ahash-set! h 'label 'label)
     h))

@@ -536,7 +536,22 @@
       (set-main-style "article")
       (update-forced)
       (doc-navigate-update)
-      (check= (column doc-entry-number 'environment) '(#f "2")))))
+      (check= (column doc-entry-number 'environment) '(#f "2"))))
+  ;; a macro of the document which holds a footnote, in an equation; a
+  ;; lemma in a remark, whose number is not shown in the title
+  (with-doc '(document (assign "fn" (macro (footnote "m")))
+                       (equation (document "y")) (equation (document "z"))
+                       (equation (document (concat "x" (fn) (label "a"))))
+                       (lemma (document "a")) (lemma (document "b"))
+                       (remark (document (lemma (document "inner")) "rest")))
+    (lambda ()
+      (set-main-style "article")
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'equation) '(#f #f #f))
+      (with title (doc-entry-title (caddr (entries 'environment)))
+        (check-true (string-starts? title "Lemma"))
+        (check= (string-search-forwards "1" 0 title) -1)))))
 
 (define (test-style-change)
   (check-group "a change of the style")
