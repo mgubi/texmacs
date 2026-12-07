@@ -57,8 +57,9 @@ int timeout_time;
 static void
 ns_file_watch_wakeup () {
   dispatch_async (dispatch_get_main_queue (), ^{
+      if (the_gui == NULL) return; // (closed meanwhile)
       file_watch_dispatch ();
-      if (the_gui != NULL) the_gui->need_update ();
+      the_gui->need_update ();
     });
 }
 
@@ -2048,6 +2049,7 @@ void gui_close ()
   // widgets let go while the gui is deleted must not queue commands in it
   // (#776)
   ns_gui_rep* gui= the_gui;
+  set_file_watch_wakeup (NULL); // (no wakeup of a gui which is gone)
   the_gui = NULL;
   tm_delete (gui);
 }

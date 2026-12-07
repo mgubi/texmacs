@@ -67,6 +67,7 @@ told_within (string name, int ms) {
 
 static bool
 make_folder () {
+  // (a new folder each time: folder is set to "" to make another)
   if (N(folder) > 0) return true;
 #ifdef OS_MINGW
   const char* tmp= getenv ("TEMP");
@@ -176,6 +177,58 @@ test_changes () {
 #endif
 }
 
+// an ancestor of the folder of two watched files moved away, and the same
+// path made again: the files watched again (as Scheme does after a change
+// it was not told) are told, though their folder was known (#1037)
+void
+test_ancestor_moved () {
+#ifdef OS_MINGW
+  SKIP ("the folder handles of Windows: checked every 10 s");
+#else
+  if (file_watch_backend_name () == "none") SKIP ("no watch on this system");
+  folder= "";
+  if (!make_folder ()) SKIP ("no temporary folder");
+  string top= folder;
+  string p= top * "/P", d= p * "/D";
+  CHECK (mkdir ((char*) c_string (p), 0700) == 0);
+  CHECK (mkdir ((char*) c_string (d), 0700) == 0);
+  folder= d;
+  write_file ("a.tm", "one");
+  write_file ("b.tm", "other");
+  CHECK (file_watch (url_system (in_folder ("a.tm"))));
+  CHECK (file_watch (url_system (in_folder ("b.tm"))));
+  string old= top * "/P.old";
+  CHECK (rename ((char*) c_string (p), (char*) c_string (old)) == 0);
+  CHECK (mkdir ((char*) c_string (p), 0700) == 0);
+  CHECK (mkdir ((char*) c_string (d), 0700) == 0);
+  std::this_thread::sleep_for (std::chrono::milliseconds (200));
+  file_watch_drain ();
+  // (the re-watch of one file renews the watch of the folder)
+  file_unwatch (url_system (in_folder ("a.tm")));
+  CHECK (file_watch (url_system (in_folder ("a.tm"))));
+  file_watch_drain ();
+  write_file ("a.tm.tmp", "two");
+  CHECK (rename ((char*) c_string (in_folder ("a.tm.tmp")),
+                 (char*) c_string (in_folder ("a.tm"))) == 0);
+  CHECK (told_within ("a.tm", 3000));
+  file_watch_drain ();
+  write_file ("b.tm", "other two");
+  CHECK (told_within ("b.tm", 3000));
+  file_unwatch (url_system (in_folder ("a.tm")));
+  file_unwatch (url_system (in_folder ("b.tm")));
+  remove ((char*) c_string (in_folder ("a.tm")));
+  remove ((char*) c_string (in_folder ("b.tm")));
+  rmdir ((char*) c_string (d));
+  rmdir ((char*) c_string (p));
+  remove ((char*) c_string (old * "/D/a.tm"));
+  remove ((char*) c_string (old * "/D/b.tm"));
+  rmdir ((char*) c_string (old * "/D"));
+  rmdir ((char*) c_string (old));
+  rmdir ((char*) c_string (top));
+  folder= "";
+#endif
+}
+
 void
 test_not_watchable () {
   if (file_watch_backend_name () == "none") SKIP ("no watch on this system");
@@ -189,6 +242,7 @@ int
 main () {
   RUN (test_backend);
   RUN (test_changes);
+  RUN (test_ancestor_moved);
   RUN (test_not_watchable);
   return test_report ();
 }

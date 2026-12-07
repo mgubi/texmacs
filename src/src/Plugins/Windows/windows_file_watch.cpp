@@ -113,8 +113,8 @@ class windows_file_watch: public file_watch_backend {
   }
 
   // (with the lock) the folder cannot be watched now: looked for again in
-  // 2 s; after 5 failures in a row (a share which does not tell its
-  // changes but accepts the request), given up
+  // 2 s; after 5 failures in a row of a folder which is there (a share
+  // which does not tell its changes but accepts the request), given up
   void lose (watched_folder* w) {
     if (w->pending) {
       CancelIoEx (w->dir, &w->ov);
@@ -125,7 +125,11 @@ class windows_file_watch: public file_watch_backend {
     if (w->dir != INVALID_HANDLE_VALUE) CloseHandle (w->dir);
     w->dir= INVALID_HANDLE_VALUE;
     w->retry_at= GetTickCount64 () + 2000;
-    if (++w->failures >= 5) w->given_up= true;
+    // (a folder which went away, as git does on a change of branch, is no
+    // failure of its reads)
+    bool there= (GetFileAttributesW (to_wide (w->path).c_str ()) !=
+                 INVALID_FILE_ATTRIBUTES);
+    if (there && ++w->failures >= 5) w->given_up= true;
   }
 
   void free_folder (watched_folder* w) {

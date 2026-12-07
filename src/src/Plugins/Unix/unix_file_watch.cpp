@@ -13,7 +13,12 @@
 // TeXmacs' allocator; see file_watch.hpp)
 #include "file_watch.hpp"
 
-#if (defined (__APPLE__) || defined (__FreeBSD__) || defined (__NetBSD__) || \
+// (not with the allocator of the X11 build, which replaces the global new
+// and delete and is not thread safe, see fast_alloc.cpp: the thread of a
+// backend allocates)
+#if defined (X11TEXMACS) && !defined (NO_FAST_ALLOC)
+#define TM_FILE_WATCH_NONE
+#elif (defined (__APPLE__) || defined (__FreeBSD__) || defined (__NetBSD__) || \
      defined (__OpenBSD__) || defined (__DragonFly__)) && \
     !defined (__EMSCRIPTEN__)
 #define TM_FILE_WATCH_KQUEUE
@@ -210,7 +215,16 @@ public:
     std::string folder= folder_of (f);
     std::lock_guard<std::mutex> guard (lock);
     if (file_fd.count (f)) return true;
-    if (!folder_fd.count (folder)) {
+    if (folder_fd.count (folder)) {
+      // (watched for another file: still the folder of that name? an
+      // ancestor moved away takes the folder with it; the re-watch of a
+      // file by Scheme, after a change it was not told, comes here)
+      if (rearm_folder (folder)) {
+        std::vector<std::string> ignored;
+        tell_folder (folder, ignored);
+      }
+    }
+    else {
       struct stat st;
       if (stat (folder.c_str (), &st) != 0) return false;
       int fd= open (folder.c_str (), TM_WATCH_OPEN | O_CLOEXEC);
@@ -297,12 +311,27 @@ class inotify_file_watch: public file_watch_backend {
     IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO |
     IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF;
 
-  // (with the lock) watch a folder, or look for it again; true if watched
+  // (with the lock) watch a folder, or look for it again (also a folder
+  // already watched: the watch of the folder now of that name, which may
+  // be another one, an ancestor having moved); true if watched
   bool watch_folder (const std::string& folder) {
     int wd= inotify_add_watch (fd, folder.c_str (), mask);
     if (wd < 0) return false; // (gone, too many watches, no notifications)
     auto it= folder_wd.find (folder);
-    if (it != folder_wd.end () && it->second < 0) dead--;
+    if (it != folder_wd.end ()) {
+      if (it->second < 0) dead--;
+      else if (it->second != wd) {
+        // (the old folder of that name is no longer watched for it)
+        auto fs= wd_folders.find (it->second);
+        if (fs != wd_folders.end ()) {
+          fs->second.erase (folder);
+          if (fs->second.empty ()) {
+            inotify_rm_watch (fd, it->second);
+            wd_folders.erase (fs);
+          }
+        }
+      }
+    }
     folder_wd[folder]= wd;
     wd_folders[wd].insert (folder);
     return true;
@@ -404,7 +433,7 @@ class inotify_file_watch: public file_watch_backend {
   // (with the lock) watch @f under the name @name of @folder
   bool add_place (const std::string& f, const std::string& folder,
                   const std::string& name) {
-    if (!folder_wd.count (folder) && !watch_folder (folder)) return false;
+    if (!watch_folder (folder) && !folder_wd.count (folder)) return false;
     names[folder][name].insert (f);
     file_places[f].push_back (folder + "\n" + name);
     return true;

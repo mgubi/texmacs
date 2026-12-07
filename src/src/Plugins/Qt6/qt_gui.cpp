@@ -133,8 +133,9 @@ qt_file_watch_wakeup () {
 #if QT_VERSION >= 0x050A00
   if (QCoreApplication::instance () == NULL) return;
   QMetaObject::invokeMethod (QCoreApplication::instance (), [] () {
+      if (the_gui == NULL) return; // (closed meanwhile)
       file_watch_dispatch ();
-      if (the_gui != NULL) the_gui->need_update ();
+      the_gui->need_update ();
     }, Qt::QueuedConnection);
 #endif
 }
@@ -732,6 +733,7 @@ gui_close () {
   // widgets let go while the gui is deleted must not queue commands in
   // it (#776)
   qt_gui_rep* gui= the_gui;
+  set_file_watch_wakeup (NULL); // (no wakeup of a gui which is gone)
   the_gui = NULL;
   tm_delete (gui);
   

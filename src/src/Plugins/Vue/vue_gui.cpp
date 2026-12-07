@@ -4000,6 +4000,7 @@ void gui_close () {
   // cleanly close the gui; the widgets let go from now on queue no command
   // in cmd_list (their drop commands, #776), which is not run again
   vue_commands_open= false;
+  set_file_watch_wakeup (NULL); // (no event pushed once SDL quits)
   retire_windows (true);
   if (!is_headless ()) SDL_Quit();
 }
@@ -7083,7 +7084,7 @@ process_event (SDL_Event *event) {
   if (DEBUG_VUE_EVENTS && event->type != SDL_EVENT_MOUSE_MOTION)
     sdl_log_event (event);
   if (vue_file_watch_event != 0 && event->type == vue_file_watch_event) {
-    file_watch_dispatch ();
+    if (vue_commands_open) file_watch_dispatch ();
     return;
   }
   if (vue_dialog_event != 0 && event->type == vue_dialog_event) {
