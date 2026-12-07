@@ -3767,8 +3767,8 @@ vue_file_watch_wakeup () {
 
 #if defined(__EMSCRIPTEN__)
 // The functions of Scheme for the page (web-files, web-javascript...), on
-// the interface of the Scheme interpreters (tmscm), for S7, femtolisp and
-// guile_cpp
+// the interface of the Scheme interpreters (tmscm), for S7, femtolisp,
+// guile_cpp and Chez
 #include "Scheme/object.hpp"
 
 // (web-files): the panel of the files of the page (misc/wasm/files.js)
@@ -3890,7 +3890,14 @@ static bool wheel_watch (void* userdata, SDL_Event* event);
 
 void gui_open (int& argc, char** argv) {
   // start the gui
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) && defined(USE_CHEZ)
+  // Chez: defined once the heap is built (chez_tm.hpp), after gui_open
+  chez_install_procedure ("web-files", (void*) web_files_tm, 0);
+  chez_install_procedure ("web-open-pdf", (void*) web_open_pdf_tm, 2);
+  chez_install_procedure ("web-open-external", (void*) web_open_external_tm, 3);
+  chez_install_procedure ("web-javascript", (void*) web_javascript_tm, 1);
+  chez_install_procedure ("web-paste-dialog", (void*) web_paste_dialog_tm, 2);
+#elif defined(__EMSCRIPTEN__)
   tmscm_install_procedure ("web-files", web_files_tm, 0, 0, 0);
   tmscm_install_procedure ("web-open-pdf", web_open_pdf_tm, 2, 0, 0);
   tmscm_install_procedure ("web-open-external", web_open_external_tm, 3, 0, 0);
@@ -3917,6 +3924,9 @@ void gui_open (int& argc, char** argv) {
 #endif
 #ifdef USE_GUILE_CPP
     info << ",\"scheme\":\"guile_cpp\"";
+#endif
+#ifdef USE_CHEZ
+    info << ",\"scheme\":\"Chez\"";
 #endif
 #ifdef USE_THORVG
     // the GPU renderer (vue_gpu.cpp): whether the page draws with it is

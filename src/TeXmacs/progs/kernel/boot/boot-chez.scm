@@ -1152,6 +1152,8 @@
                          'wrong-type-arg)
                         ((tm-string-starts? msg "Value out of range")
                          'out-of-range)
+                        ((tm-string-starts? msg "Wrong number of arguments")
+                         'wrong-number-of-args)
                         (else 'misc-error))
                   (list #f msg '() #f)
                   msg))))
@@ -1256,6 +1258,19 @@
 
 
 (define-top-level-value 'boot-chez-loaded? #t)
+
+;; [C++] (tm-define-installed! name i): a routine of C++ outside the glue
+;; (chez_install_procedure: the functions of the page of the browser build,
+;; web-files...), the i-th one, called through chez_call_installed with the
+;; list of its arguments; its errors are those of the glue (tm-glue-check).
+;; Called by chez_cache_runtime_procedures below, before the modules of
+;; texmacs.boot run, without eval (which compiles), as the glue is defined
+(define tm-call-installed
+  (foreign-procedure "chez_call_installed" (int scheme-object) scheme-object))
+
+(define (tm-define-installed! name i)
+  (define-top-level-value name
+    (lambda args (tm-glue-check (tm-call-installed i args)))))
 
 ;; Notify C++ to cache runtime procedures now that boot-chez has fully defined them.
 ;; This enables C++ to call scheme functions properly.
