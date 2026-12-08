@@ -343,6 +343,18 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
               is_compound (v, "endhead", 0) ||
               is_compound (v, "endfoot", 0) ||
               is_compound (v, "endlastfoot", 0))) {
+      // (the mark also ends a row which has no \\)
+      bool pending= N(L) > 0 || N(F) > 0;
+      for (int j=0; j<N(E); j++) pending= pending || (E[j] != " " && E[j] != "");
+      if (pending) {
+        L << simplify_concat (E);
+        for (int j=0; j<N(F); j++) L << F[j];
+        V << L;
+        cols= max (cols, N(L));
+        L= tree (CONCAT);
+        E= tree (CONCAT);
+        F= tree (CONCAT);
+      }
       marks << N(V);
       string kind= "endlastfoot";
       if (is_apply (v, "endfirsthead") || is_compound (v, "endfirsthead"))
@@ -2388,7 +2400,11 @@ remove_compound (tree t, string name, tree& found) {
   if (is_atomic (t)) return t;
   tree r (t, 0);
   for (int i=0; i<N(t); i++)
-    if (is_compound (t[i], name)) found= t[i];
+    if (is_compound (t[i], name)) {
+      found= t[i];
+      // (a cell or a script keeps its place)
+      if (!is_concat (t) && !is_document (t)) r << "";
+    }
     else r << remove_compound (t[i], name, found);
   if (is_concat (r) && N(r) == 0) return "";
   if (is_concat (r) && N(r) == 1) return r[0];

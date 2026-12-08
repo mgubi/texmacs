@@ -592,18 +592,8 @@ latex_parser::parse_backslash (string s, int& i, int change) {
     i+=13;
     return parse_alltt (s, i, "\\end{alltt}", "verbatim-code");
   }
-  if (word == "url") {
-    i= e;
-    while (i<n && (s[i] == ' ' || s[i] == '\n' || s[i] == '\t')) i++;
-    string ss;
-    if (i<n && s[i] == '{') {
-      i++;
-      int start= i;
-      while ((i<n) && s[i] != '}') i++;
-      ss= s (start, i++);
-    }
-    return tree (TUPLE, "\\url", ss);
-  }
+  // (\url{...} is read as an argument, which unescapes \# and the like:
+  // the raw branch which was here was only taken by a prefix match)
   if (word == "href") {
     i= e;
     while (i<n && (s[i] == ' ' || s[i] == '\n' || s[i] == '\t')) i++;
