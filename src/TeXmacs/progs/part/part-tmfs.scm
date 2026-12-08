@@ -351,9 +351,12 @@
 
 (define (part-loaded-files name)
   ;; the files of which the part view @name keeps what it read
-  (list-filter (map (lambda (x) (and (== (caar x) name) (unix->url (cdar x))))
-                    (ahash-table->list part-loaded))
-               identity))
+  ;; (sorted: the state of the view, disk-state, is compared as a list)
+  (map unix->url
+       (sort (list-filter (map (lambda (x) (and (== (caar x) name) (cdar x)))
+                               (ahash-table->list part-loaded))
+                          identity)
+             string<?)))
 
 (tm-define (buffer-dependencies u)
   (:require (part-view? u))
@@ -387,48 +390,48 @@
   ;; master, its style are not what the view read or saved, nor what the
   ;; view shows now (a save made elsewhere in TeXmacs, of the buffer of an
   ;; included file or of the master, wrote what the view shows). The file
-  ;; is read and parsed again only when its date or size, or what the view
-  ;; remembers, changed
+  ;; is read and parsed again only when its date or size changed
   (let* ((key (cons name (url->unix u)))
          (body? (!= (url->unix u) (url->unix m)))
          (body? (or body? (== (url->unix m) (url->unix f))))
          (style? (== (url->unix u) (url->unix m)))
-         (known (list (and body? (part-loaded-disk name u))
-                      (and style? (ahash-ref part-loaded-style name))))
          (st (if (url-exists? u)
                  (cons (url-last-modified u) (url-size u))
                  'removed))
-         (c (ahash-ref part-change-cache key)))
-    (if (and c (== (car c) st) (eq? (car (cadr c)) (car known))
-             (eq? (cadr (cadr c)) (cadr known)))
-        (caddr c)
-        (with r (cond ((== st 'removed) #t)
-                      ((not (or (car known) (cadr known))) #f)
-                      (else
-                       (let* ((doc (tree-import u "texmacs"))
-                              (b (and doc (tmfile-extract doc 'body)))
-                              (b (and b (tm->stree b)))
-                              (sty (and style?
-                                        (part-style (tmfile-extract doc 'style))))
-                              (shown #f)
-                              (now (lambda ()
-                                     (when (not shown)
-                                       (set! shown (part-shown name buf u m f)))
-                                     shown)))
-                         (when (and (car known) (!= b (car known))
-                                    (== b (car (now))))
-                           ;; (written elsewhere in TeXmacs as the view
-                           ;; shows it: what the view has of the file now)
-                           (part-remember name u b (part-loaded-start name u))
-                           (set-car! known (part-loaded-disk name u)))
-                         (when (and (cadr known) (!= sty (cadr known))
-                                    (== sty (cdr (now))))
-                           (part-remember-style name sty)
-                           (set-car! (cdr known) (ahash-ref part-loaded-style name)))
-                         (or (and (car known) (!= b (car known)))
-                             (and (cadr known) (!= sty (cadr known)))))))
-          (ahash-set! part-change-cache key (list st known r))
-          r))))
+         (c (ahash-ref part-change-cache key))
+         ;; (the body and the style of the file, parsed again only when its
+         ;; date or size changed; what they are compared with is not kept,
+         ;; since what the view shows changes with its edits)
+         (parsed (if (and c (== (car c) st)) (cdr c)
+                     (with p (if (== st 'removed) (cons #f #f)
+                                 (let* ((doc (tree-import u "texmacs"))
+                                        (b (and doc (tmfile-extract doc 'body))))
+                                   (cons (and b (tm->stree b))
+                                         (and style? doc
+                                              (part-style (tmfile-extract doc 'style))))))
+                       (ahash-set! part-change-cache key (cons st p))
+                       p)))
+         (b (car parsed))
+         (sty (cdr parsed))
+         (known-b (and body? (part-loaded-disk name u)))
+         (known-s (and style? (ahash-ref part-loaded-style name)))
+         (shown #f)
+         (now (lambda ()
+                (when (not shown) (set! shown (part-shown name buf u m f)))
+                shown)))
+    (cond ((== st 'removed) #t)
+          ((not (or known-b known-s)) #f)
+          (else
+           (when (and known-b (!= b known-b) (== b (car (now))))
+             ;; (written elsewhere in TeXmacs as the view shows it: what
+             ;; the view has of the file now)
+             (part-remember name u b (part-loaded-start name u))
+             (set! known-b b))
+           (when (and known-s (!= sty known-s) (== sty (cdr (now))))
+             (part-remember-style name sty)
+             (set! known-s sty))
+           (or (and known-b (!= b known-b))
+               (and known-s (!= sty known-s)))))))
 
 (tm-define (buffer-dependencies-removed? u)
   (:require (part-view? u))
@@ -646,11 +649,18 @@
   (set! part-save-written (append part-save-written (list u)))
   (part-wrote-file))
 
+(define part-wrote? #f)
+
 (define (part-wrote-file)
-  ;; (a file written by the save: a document which includes it shows the
-  ;; new version, and the watch of the inclusions finds it read already,
-  ;; with no message about a change made by another program, #818)
-  (inclusions-gc))
+  ;; (a file written by the save: at its end, a document which includes it
+  ;; shows the new version, and the watch of the inclusions finds it read
+  ;; already, with no message about a change made by another program, #818)
+  (set! part-wrote? #t))
+
+(define (part-wrote-flush)
+  (when part-wrote?
+    (set! part-wrote? #f)
+    (inclusions-gc)))
 
 (define (part-save-copies name copies)
   (with refuse part-save-refuse
@@ -999,10 +1009,12 @@
              (begin (set! part-save-written (cons f part-save-written))
                         (part-wrote-file)))))
     (part-save-copies name (part-copies body))
-    (when (and (!= f m) own-ok?)
-      ;; (the master does not get the style of a view whose file could not
-      ;; be written: the view stays modified)
-      (part-save-master-style name m style))))
+    (with r (when (and (!= f m) own-ok?)
+              ;; (the master does not get the style of a view whose file
+              ;; could not be written: the view stays modified)
+              (part-save-master-style name m style))
+      (part-wrote-flush)
+      r)))
 
 (tmfs-wrap-handler (part name)
   (part-file name))

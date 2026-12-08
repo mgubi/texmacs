@@ -2554,6 +2554,12 @@
         (check-true (string-contains? (object->string t) "fourth, longer still!")))
       (write c "book" '(document (chapter "One") "fourth, longer still!"))
       (check-false (buffer-disk-change pv))
+      ;; and when the view comes to show it after a look said it changed
+      (write c "book" '(document (chapter "One") "fourth, longer still!?"))
+      (check= (buffer-disk-change pv) 'changed)
+      (edit (tree-go-to (tree-ref (buffer-get-body pv) 0 2 1) :end)
+            (insert "?"))
+      (check-false (buffer-disk-change pv))
       ;; its file removed: Save writes it again
       (system-remove c)
       (check= (buffer-disk-change pv) 'removed)
