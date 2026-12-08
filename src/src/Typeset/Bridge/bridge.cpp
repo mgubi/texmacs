@@ -10,6 +10,7 @@
 ******************************************************************************/
 
 #include "bridge.hpp"
+#include "drd_std.hpp"
 #include "sys_utils.hpp" // get_env
 #include "Boxes/construct.hpp"
 #include "Stack/stacker.hpp"
@@ -69,6 +70,34 @@ make_inactive_bridge (typesetter ttt, tree st, path ip) {
   else return bridge_auto (ttt, st, ip, inactive_auto, false);
 }
 
+bool
+bridge_indexes_children (tree_label l) {
+  // does the bridge of this primitive read its children by their index (a
+  // body, the variables of a with...)? It is made for the number of
+  // children of its tree: when an edit changes that number, the bridge is
+  // made again (see notify_insert in typesetter.cpp, #817)
+  switch (l) {
+  case DATOMS: case DLINES: case DPAGES: case TFORMAT:
+  case WITH: case SURROUND: case LOCUS: case MARK: case VAR_MARK:
+  case EXPAND_AS: case CANVAS: case ORNAMENT: case ART_BOX:
+  case COMPOUND: case ARG: case INCLUDE: case STYLE_ONLY: case VAR_STYLE_ONLY:
+  case ACTIVE: case VAR_ACTIVE: case HLINK: case ACTION:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool
+bridge_body_missing (tree t) {
+  // has t, whose bridge reads its children by their index, a wrong number
+  // of them (a format or a with whose last child an edit removed...)? Its
+  // bridge read the children which are not there; the concater shows it
+  // as an error (#817)
+  return is_compound (t) && bridge_indexes_children (L(t)) &&
+         !std_drd->correct_arity (L(t), N(t));
+}
+
 bridge
 make_bridge (typesetter ttt, tree st, path ip) {
   // cout << "Make bridge " << st << ", " << ip << LF;
@@ -82,9 +111,9 @@ make_bridge (typesetter ttt, tree st, path ip) {
     return bridge_default (ttt, st, ip);
   if (ttt->env->preamble)
     return make_inactive_bridge (ttt, st, ip);
-  if ((L(st) == DATOMS || L(st) == DLINES || L(st) == DPAGES ||
-       L(st) == TFORMAT) && N(st) == 0)
-    // (a format with no body: the concater shows it as an error, #817)
+  if (bridge_body_missing (st))
+    // (a format with no body, a with, a mark... without the children which
+    // their bridges read: the concater shows it as an error, #817)
     return bridge_default (ttt, st, ip);
   switch (L(st)) {
   case _ERROR:

@@ -174,12 +174,21 @@ specular_light (array<triangle> ts, array<color> cs,
   return cs2;
 }
 
+static bool
+is_light_point (tree t) {
+  // a point of a light: three coordinates, or four (homogeneous); with
+  // fewer, the vectors of the light have fewer coordinates than the normal
+  // vectors of the triangles, and the light is wrong (#817)
+  return is_func (t, _POINT) && (N(t) == 3 || N(t) == 4);
+}
+
 spacial
 triangulated_rep::enlighten (tree light) {
   array<color> cs2;
   (void) light;
+  // (a light which is not well formed is ignored)
   if (is_func (light, LIGHT_DIFFUSE, 3) &&
-      is_func (light[0], _POINT) &&
+      is_light_point (light[0]) &&
       is_atomic (light[1]) &&
       is_atomic (light[2])) {
     point p = as_point (light[0]);
@@ -188,8 +197,8 @@ triangulated_rep::enlighten (tree light) {
     cs2= diffuse_light (ts, cs, p, c1, c2);
   }
   else if (is_func (light, LIGHT_SPECULAR, 3) &&
-           is_func (light[0], _POINT) &&
-           is_func (light[1], _POINT) &&
+           is_light_point (light[0]) &&
+           is_light_point (light[1]) &&
            is_atomic (light[2])) {
     point p1= as_point (light[0]);
     point p2= as_point (light[1]);

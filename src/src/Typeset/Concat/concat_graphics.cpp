@@ -16,6 +16,7 @@
 #include "analyze.hpp"
 #include "scheme.hpp"
 #include "matrix.hpp"
+#include "effect.hpp"
 
 #define BEGIN_MAGNIFY                                           \
   tree new_mag= as_string (env->magn * env->mgfy);              \
@@ -212,10 +213,12 @@ concater_rep::typeset_gr_transform (tree t, path ip) {
 void
 concater_rep::typeset_gr_effect (tree t, path ip) {
   if (N(t) < 2) { typeset_error (t, ip); return; }
+  tree eff= env->exec (t[N(t)-1]);
+  // (an argument of the effect which the tag does not have, #817)
+  if (!effect_arguments_fit (eff, N(t)-1)) { typeset_error (t, ip); return; }
   array<box> bs (N(t)-1);
   for (int i=0; i<N(t)-1; i++)
     bs[i]= typeset_as_atomic (env, t[i], descend (ip, i));
-  tree eff= env->exec (t[N(t)-1]);
   print (effect_box (ip, bs, eff));
 }
 

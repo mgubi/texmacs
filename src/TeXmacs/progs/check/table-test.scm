@@ -1616,6 +1616,153 @@
               (check= (body) doc)
               (check-false (typeset-failed-buffer? (current-buffer))))))))))
 
+;; Tables with rows of different lengths, as a file can hold: the
+;; typesetter shows the columns of the narrowest row, and the table editor
+;; now counts them as well (it took the length of the first row: Delete at
+;; the end of a shorter row went to a cell which is not there, and TeXmacs
+;; aborted, "Precorrecting"); in a longer row, the cursor in a cell which is
+;; not shown is in the last column for the commands of the Table menu,
+;; which read the shorter rows beyond their end (#817)
+(define ragged-tables
+  (list (tab '() '("a" "b" "c") '("d"))
+        (tab '() '("a") '("b" "c"))
+        (tab '() '("a" "b") '("c" "d") '("e"))
+        (rows '("a" "b") '("c"))
+        (tab (list (cwith "1" "1" "1" "1" "cell-col-span" "2"))
+             '("a" "b") '("c"))
+        (tab (list (cwith "1" "-1" "-1" "-1" "cell-halign" "r"))
+             '("a" "b" "c") '("d") '("e" "f"))))
+
+(define ragged-commands
+  (list (lambda () (table-insert-row #t)) (lambda () (table-insert-row #f))
+        (lambda () (table-insert-column #t))
+        (lambda () (table-insert-column #f))
+        (lambda () (table-remove-row #t)) (lambda () (table-remove-row #f))
+        (lambda () (table-remove-column #t))
+        (lambda () (table-remove-column #f))
+        (lambda () (cell-set-format "cell-halign" "r"))
+        (lambda () (table-set-format "table-width" "1par"))
+        (lambda () (table-go-to 1 1)) (lambda () (table-go-to 2 3))
+        (lambda () (table-row-decoration #f))
+        (lambda () (table-column-decoration #f))
+        (lambda () (table-set-extents 3 3))))
+
+(define (test-ragged-tables)
+  (check-group "ragged tables")
+  ;; a selection from a cell which is not shown, copied and cut: the cells
+  ;; read in the shorter rows were not there (SIGSEGV)
+  (for (sel '(((0 0 0 2 0 0) (0 0 1 0 0 1)) ((0 0 0 0 0 0) (0 0 0 2 0 1))))
+    (for (cut? '(#f #t))
+      (let ((doc `(document "p" ,(tab '() '("a" "b" "c") '("d")) "q")))
+        (with-table-body doc '(0 0)
+          (lambda ()
+            (edit (selection-set (apply at 1 (car sel)) (apply at 1 (cadr sel))))
+            (edit (if cut? (clipboard-cut "table-test")
+                      (clipboard-copy "table-test")))
+            (check-true (string-contains?
+                         (object->string (tm->stree (clipboard-get "table-test")))
+                         "(cell \"a\")"))
+            (when (not cut?) (check= (body) doc))
+            (check-false (typeset-failed-buffer? (current-buffer))))))))
+  (for (ex ragged-tables)
+    (let ((doc `(document "p" ,ex "q")))
+      (for (sp (string-paths doc '()))
+        (for (key '(backspace delete))
+          (let* ((s (string-at doc sp))
+                 (pos (rcons sp (if (== key 'backspace) 0 (string-length s)))))
+            (with-table-body doc pos
+              (lambda ()
+                (edit (if (== key 'backspace) (kbd-backspace) (kbd-delete)))
+                (edit (insert "w"))
+                (check-true (string-contains? (object->string (body)) "w"))
+                (check-false (typeset-failed-buffer? (current-buffer))))))))
+      (for (sp (string-paths ex '(1)))
+        (for (cmd ragged-commands)
+          (with-table-body doc (rcons sp 0)
+            (lambda ()
+              (edit (cmd))
+              (check-false (typeset-failed-buffer? (current-buffer))))))))))
+
+;; A row or a cell outside a table, as the copy of cells of a malformed
+;; table gives (a fragment of the row) once it is pasted, is edited as any
+;; other tag: Backspace and Delete next to it or inside it did nothing,
+;; since the table editor looked for its table, and it could not be removed
+;; (#817)
+(define (count-tag t tag)
+  (cond ((not (pair? t)) 0)
+        (else (+ (if (== (car t) tag) 1 0)
+                 (apply + (map (cut count-tag <> tag) (cdr t)))))))
+
+(define (test-rows-outside-tables)
+  (check-group "rows and cells outside a table")
+  (for (ex '((row (cell "a") (cell "b")) (cell "a") (row (cell "a"))
+             (tformat (row (cell "a")))))
+    (let* ((doc `(document "p" (concat "q" ,ex "r")))
+           (tag (if (== (car ex) 'cell) 'cell 'row)))
+      ;; Delete before it, Backspace after it, again and again: it goes
+      (for (key '(backspace delete))
+        (with-table-body doc (if (== key 'delete) '(1 0 1) '(1 1 1))
+          (lambda ()
+            (for (i (.. 0 8))
+              (edit (if (== key 'backspace) (kbd-backspace) (kbd-delete))))
+            (check= (list key (count-tag (body) tag)) (list key 0))
+            (check-false (typeset-failed-buffer? (current-buffer))))))
+      ;; and at both ends of each of its strings: the key does something
+      ;; (it changes the document or moves the cursor: at the border of a
+      ;; cell, into the next one, or out of the fragment; it did nothing)
+      (for (sp (string-paths doc '()))
+        (for (key '(backspace delete))
+          (let* ((s (string-at doc sp))
+                 (pos (rcons sp (if (== key 'backspace) 0 (string-length s)))))
+            (with-table-body doc pos
+              (lambda ()
+                (let ((before (list (body) (cursor))))
+                  (edit (if (== key 'backspace) (kbd-backspace) (kbd-delete)))
+                  ;; (in the fragment: the strings around it are not)
+                  (when (list-starts? sp '(1 1))
+                    (check= (list ex pos (== (list (body) (cursor)) before))
+                            (list ex pos #f))))
+                (edit (insert "w"))
+                (check-true (string-contains? (object->string (body)) "w"))
+                (check-false (typeset-failed-buffer? (current-buffer)))))))))
+    ;; within a row, from cell to cell
+    (with-table-body '(document "p" (concat "q" (row (cell "a") (cell "b")) "r"))
+                     '(1 1 1 0 0)
+      (lambda ()
+        (edit (kbd-backspace))
+        (check= (cursor) '(1 1 0 0 1))
+        (edit (kbd-backspace))
+        (check= (body) '(document "p" (concat "q" (row (cell "") (cell "b"))
+                                              "r")))))
+    (with-table-body '(document "p" (concat "q" (row (cell "a") (cell "b")) "r"))
+                     '(1 1 0 0 0)
+      (lambda ()
+        (edit (kbd-backspace))
+        (check= (cursor) '(1 0 1))))
+    ;; the fragment of a malformed table, copied and pasted
+    (with-table-body '(document "p" (table (row (cell "a") (cell "b")) "Z")
+                                "qr")
+                     '(0 0)
+      (lambda ()
+        (edit (selection-set (at 1 0 0 0 0) (at 1 0 1 0 1)))
+        (edit (clipboard-copy "table-test"))
+        (edit (selection-cancel) (go-to (at 2 1)))
+        (edit (clipboard-paste "table-test"))
+        ;; (one row in the table, one pasted)
+        (check= (count-tag (body) 'row) 2)
+        (for (i (.. 0 8)) (edit (kbd-backspace)))
+        (check= (count-tag (body) 'row) 1)
+        (check-false (typeset-failed-buffer? (current-buffer)))))
+    ;; a row inside the cell of a table which is well formed
+    (with doc `(document "p" ,(tab '() (list '(concat "x" (row (cell "a")) "y")))
+                         "q")
+      (with-table-body doc '(1 0 0 0 0 0 0 1)
+        (lambda ()
+          (for (i (.. 0 8)) (edit (kbd-delete)))
+          ;; (the row of the table is left)
+          (check= (count-tag (body) 'row) 1)
+          (check-false (typeset-failed-buffer? (current-buffer))))))))
+
 ;; Row > decoration on a table whose decoration is malformed or has no
 ;; marker (ignored by the typesetter): it is replaced by a new one, which
 ;; gets the row (the row was removed and lost, or put in a decoration which
@@ -1682,4 +1829,6 @@
   (test-malformed-tables)
   (test-malformed-decorations)
   (test-malformed-numbering)
+  (test-ragged-tables)
+  (test-rows-outside-tables)
   (check-end))

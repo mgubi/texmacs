@@ -58,7 +58,10 @@ bridge_formatting (typesetter ttt, tree st, path ip, string v) {
 void
 bridge_formatting_rep::notify_assign (path p, tree u) {
   // cout << "Assign " << p << ", " << u << " in " << st << "\n";
-  ASSERT (!is_nil (p) || is_func (u, TFORMAT), "nil path");
+  // (a nil path comes from this bridge itself, for a child inserted or
+  // removed at its level, see bridge_rep::notify_insert: a format with the
+  // same label, #817)
+  ASSERT (!is_nil (p) || is_func (u, TFORMAT) || L(u) == L(st), "nil path");
   if (is_nil (p)) {
     st=u;
     initialize ();

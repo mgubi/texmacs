@@ -358,7 +358,7 @@ edit_env_rep::rewrite_inactive_default (
 {
   int i, d= 0, n= N(t);
   tree op= as_string (L(t));
-  if ((L(t) == COMPOUND) &&
+  if ((L(t) == COMPOUND) && N(t) > 0 &&  // (an empty one: an error, #817)
       is_atomic (t[0]) &&
       (src_special >= SPECIAL_NORMAL))
     {

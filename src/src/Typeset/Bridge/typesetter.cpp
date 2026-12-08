@@ -399,29 +399,89 @@ notify_assign (typesetter ttt, path p, tree u) {
   else ttt->br->notify_assign (p, u);
 }
 
+static bool
+made_again (typesetter ttt, path q, tree t, tree r) {
+  // children inserted into, removed from, split or joined in the tree t at
+  // q (now r): if its bridge reads its children by their index, it is made
+  // again for r, by an assignment of q (as for notify_assign_node). Such a
+  // bridge took its own children as those of its last edit, and read one
+  // which is not there: a format, a with, a mark... whose body an edit
+  // removed (SIGSEGV), or a child removed from an action ("nil path", #817)
+  (void) t;
+  ttt->br->notify_assign (q, r);
+  return true;
+}
+
+static bool
+indexed (typesetter ttt, path q, tree& t) {
+  // is the tree at q one whose bridge reads its children by their index?
+  if (is_nil (q)) return false;
+  t= subtree (ttt->br->st, q);
+  return is_compound (t) && bridge_indexes_children (L(t));
+}
+
 void
 notify_insert (typesetter ttt, path p, tree u) {
   // cout << "Insert " << p << ", " << u << "\n";
+  path q= path_up (p);
+  tree t;
+  if (is_compound (u) && indexed (ttt, q, t)) {
+    int l= last_item (p);
+    made_again (ttt, q, t, (t (0, l) * u) * t (l, N(t)));
+    return;
+  }
   ttt->br->notify_insert (p, u);
 }
 
 void
 notify_remove (typesetter ttt, path p, int nr) {
   // cout << "Remove " << p << ", " << nr << "\n";
+  path q= path_up (p);
+  tree t;
+  if (indexed (ttt, q, t)) {
+    int l= last_item (p);
+    made_again (ttt, q, t, t (0, l) * t (l+nr, N(t)));
+    return;
+  }
   ttt->br->notify_remove (p, nr);
 }
 
 void
 notify_split (typesetter ttt, path p) {
   // cout << "Split " << p << "\n";
+  path q= path_up (p, 2);
+  tree t;
+  if (indexed (ttt, q, t)) {
+    int pos= last_item (path_up (p)), l= last_item (p);
+    tree c= t[pos], c1, c2;
+    if (is_atomic (c)) {
+      c1= c->label (0, l); c2= c->label (l, N(c->label)); }
+    else { c1= c (0, l); c2= c (l, N(c)); }
+    tree r= t (0, pos);
+    r << c1 << c2;
+    made_again (ttt, q, t, r * t (pos+1, N(t)));
+    return;
+  }
   ttt->br->notify_split (p);
 }
 
 void
 notify_join (typesetter ttt, path p) {
   // cout << "Join " << p << "\n";
+  path q= path_up (p);
+  tree t;
+  if (indexed (ttt, q, t)) {
+    int pos= last_item (p);
+    tree j= (is_atomic (t[pos]) && is_atomic (t[pos+1]))?
+      tree (t[pos]->label * t[pos+1]->label): t[pos] * t[pos+1];
+    tree r= t (0, pos);
+    r << j;
+    made_again (ttt, q, t, r * t (pos+2, N(t)));
+    return;
+  }
   ttt->br->notify_join (p);
 }
+
 
 void
 notify_assign_node (typesetter ttt, path p, tree_label op) {
