@@ -2507,6 +2507,14 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(tree-includes <scm-arg|tree>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|tree_includes> which returns
+    <scm|array_string>.
+  </explain>
+
+  <\explain>
     <scm|(tree-as-string <scm-arg|content>)>
 <explain-synopsis|no synopsis>
   <|explain>

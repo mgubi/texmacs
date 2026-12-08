@@ -1056,6 +1056,7 @@ void given_inclusions_clear (int n);   // those after the first n
 bool is_given_inclusion (tree t);
 bool refresh_inclusions ();
 array<url> inclusion_files (); // the files of the cache of the inclusions
+array<string> tree_includes (tree t); // the names which t includes
 // (whether the typesetting looked up a picture, see edit_env_rep::picture_value)
 bool typeset_pictures_used ();
 // the included document of a file, as the cache of the inclusions has it

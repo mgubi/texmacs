@@ -89,6 +89,10 @@
   (:synopsis "Did a file of the buffer @u of the TeXmacs file system change?")
   #f)
 
+(tm-define (buffer-dependencies-removed? u)
+  (:synopsis "Was a main file of the buffer @u of the TeXmacs file system removed?")
+  #f)
+
 (define (file-state u)
   ;; what the file @u is now: (date . size), or removed
   (if (url-exists? u)
@@ -159,9 +163,12 @@
   ;; and the person did not choose to keep the version of the buffer
   (let ((kept (ahash-ref disk-kept (url->string u))))
     (cond ((url-rooted-tmfs? u)
-           ;; (a part view: one of its files changed, #818)
-           (and (buffer-dependencies-changed? u)
-                (!= kept (disk-state u)) 'changed))
+           ;; (a part view: its own file or its master removed, or one of
+           ;; its files changed, #818)
+           (and (!= kept (disk-state u))
+                (cond ((buffer-dependencies-removed? u) 'removed)
+                      ((buffer-dependencies-changed? u) 'changed)
+                      (else #f))))
           ((buffer-changed-on-disk? u)
            (and (!= kept (disk-state u)) 'changed))
           ((buffer-removed-on-disk? u)
@@ -265,10 +272,12 @@
       (else
         (let ((p (and (== u (current-buffer)) (cursor-path))))
           ;; (not shown if it was not: the watch reloads any buffer)
-          (revert-buffer-from-file u)
           (if (if (url-rooted-tmfs? u)
-                  (buffer-dependencies-changed? u)
-                  (or (not (url-test? u "fr")) (buffer-changed-on-disk? u)))
+                  ;; (a part view is read from several files)
+                  (not (revert-buffer-from-file u))
+                  (begin
+                    (revert-buffer-from-file u)
+                    (or (not (url-test? u "fr")) (buffer-changed-on-disk? u))))
               ;; the file could not be read (revert-buffer-from-file said why):
               ;; the buffer keeps its changes, the copy is not needed
               (begin
@@ -304,9 +313,15 @@
   (with u (if (null? l) (current-buffer) (car l))
     (when (not (buffer-modified? u))
       (buffer-pretend-modified u))
-    (if (buffer-modified? u)
-        (save-buffer u)
-        (set-message "The document cannot be saved" "Changed on disk"))))
+    (cond ((and (url-rooted-tmfs? u)
+                (with l (buffer-dependencies u)
+                  ;; (the first is its own file, which the save writes)
+                  (and (pair? l) (not (list-and (map url-exists? (cdr l)))))))
+           ;; (a part view whose master or an included file is gone)
+           (set-message "A file of this part of a document was removed: it cannot be saved"
+                        "Changed on disk"))
+          ((buffer-modified? u) (save-buffer u))
+          (else (set-message "The document cannot be saved" "Changed on disk")))))
 
 (tm-define (disk-change-compare . l)
   (:synopsis "Compare the buffer with its file, which changed on disk")
@@ -421,10 +436,28 @@
                (lambda (f) (not (or (url-rooted-tmfs? f) (url-rooted-web? f))))))
 
 (define (disk-inclusions)
-  ;; the files included by the documents (the cache of the inclusions), on
-  ;; disk
-  (list-filter (inclusion-files)
-               (lambda (f) (not (or (url-rooted-tmfs? f) (url-rooted-web? f))))))
+  ;; the files which the open documents include (their tags include, and
+  ;; those of the included files which the cache of the inclusions holds),
+  ;; on disk; not the other files of the cache, which keeps those of the
+  ;; documents closed since
+  (let* ((cached (map url->string (inclusion-files)))
+         (seen (make-ahash-table))
+         (r (list)))
+    (define (add! base name)
+      (let* ((f (url-relative base name))
+             (key (url->string f)))
+        (when (and (not (ahash-ref seen key))
+                   (not (url-rooted-tmfs? f)) (not (url-rooted-web? f)))
+          (ahash-set! seen key #t)
+          (set! r (cons f r))
+          (when (in? key cached)
+            (for (n (tree-includes (tree-load-inclusion f)))
+              (add! f n))))))
+    (for (u (buffer-list))
+      (when (and (disk-watchable? u) (not (url-rooted-tmfs? u)))
+        (for (n (tree-includes (buffer-get-body u)))
+          (add! u n))))
+    (reverse r)))
 
 (define (disk-watch-file f)
   (with key (url->string f)
@@ -485,6 +518,12 @@
 
 (tm-define (disk-inclusion-look f)
   (:synopsis "Look at the included file @f; 'updated when it was read again")
+  (if (nin? (url->string f) (map url->string (inclusion-files)))
+      ;; (not read by the cache yet: nothing to read again)
+      #f
+      (disk-inclusion-look* f)))
+
+(define (disk-inclusion-look* f)
   (let* ((key (url->string f))
          (now (file-state f))
          (prev (ahash-ref incl-prev key))
@@ -512,14 +551,16 @@
 
 (define (disk-inclusion-look-until-stable f n)
   (with r (disk-inclusion-look f)
-    (with key (url->string f)
+    (let* ((key (url->string f))
+           ;; (a file may be a buffer too, with a look of its own)
+           (rkey (string-append "include:" key)))
       (when (and (not r) (> n 0)
                  (!= (ahash-ref incl-prev key) (ahash-ref incl-done key))
-                 (not (ahash-ref disk-relook key)))
-        (ahash-set! disk-relook key #t)
+                 (not (ahash-ref disk-relook rkey)))
+        (ahash-set! disk-relook rkey #t)
         (delayed
           (:pause 700)
-          (ahash-remove! disk-relook key)
+          (ahash-remove! disk-relook rkey)
           (when (and (not disk-watch-paused?) (ahash-ref disk-watched key))
             (disk-inclusion-look-until-stable f (- n 1))))))))
 
@@ -1732,7 +1773,8 @@
                   (say (if (url-exists? name)
                            (replace "Could not load %1" (url->system name))
                            "Error: file not found")
-                       "Revert buffer"))
+                       "Revert buffer")
+                  #f)
                 (begin
                   (typeset-failure-forget name)
                   (buffer-set name t)
@@ -1744,7 +1786,9 @@
                   ;; in the host of a shared file, the participants get the
                   ;; date of the file, as after a save (docs/shared-files.md)
                   (when (shared-files-in-use?)
-                    (shared-file-reverted name))))))))
+                    (shared-file-reverted name))
+                  ;; (#t: read again)
+                  #t))))))
 
 (tm-define (revert-buffer . l)
   (with name (if (null? l) (current-buffer) (car l))

@@ -2546,11 +2546,20 @@
       (check-false (buffer-disk-change pv))
       (write m "article" (append master '("more")))
       (check-false (buffer-disk-change pv))
-      ;; the file removed: changed
+      ;; the same text as the view shows, written by another program: no
+      ;; change (nothing to read again)
+      (edit (tree-go-to (tree-ref (buffer-get-body pv) 0 2 1) :end)
+            (insert "!"))
+      (with t (tm->stree (buffer-get-body pv))
+        (check-true (string-contains? (object->string t) "fourth, longer still!")))
+      (write c "book" '(document (chapter "One") "fourth, longer still!"))
+      (check-false (buffer-disk-change pv))
+      ;; its file removed: Save writes it again
       (system-remove c)
-      (check= (buffer-disk-change pv) 'changed)
-      (write c "book" '(document (chapter "One") "back"))
-      (disk-change-reload pv)
+      (check= (buffer-disk-change pv) 'removed)
+      (disk-change-save pv)
+      (check-true (url-exists? c))
+      (check-false (buffer-disk-change pv))
       (buffer-close pv))
     ;; a part view of the master: the files which it includes
     (with pv (string->url (part-url m m))
@@ -2566,7 +2575,39 @@
       (save-buffer pv)
       (check-false (buffer-modified? pv))
       (check-false (buffer-disk-change pv))
+      ;; the style of the master (its own file) changed
+      (write m "article" master)
+      (check= (buffer-disk-change pv) 'changed)
+      (disk-change-reload pv)
+      (check-false (buffer-disk-change pv))
+      ;; a file moved by another program (git mv), the master including it
+      ;; under its new name, with changes in the view: Reload keeps them in
+      ;; the recovered folder, and the old file is no longer one of the view
+      (let ((c3 (tmp-file* "dep-three.tm"))
+            (r0 (recovered-files)))
+        (edit (go-end) (insert "MYEDIT"))
+        (system-move c2 c3)
+        (write m "article" '(document (include "dep-one.tm")
+                                      (include "dep-three.tm") "end"))
+        (check= (buffer-disk-change pv) 'changed)
+        (with copy (disk-change-reload pv)
+          (check-true (url? copy))
+          (check= (length (recovered-files)) (+ (length r0) 1))
+          (when (and (url? copy) (url-exists? copy))
+            (check-true (string-contains?
+                         (object->string (tree->stree (tree-import copy "texmacs")))
+                         "MYEDIT"))
+            (system-remove copy)))
+        (check= (sys (buffer-dependencies pv)) (sys (list m c c3)))
+        (check-false (buffer-disk-change pv))
+        ;; an included file removed: Reload keeps the include
+        (system-remove c3)
+        (check= (buffer-disk-change pv) 'changed)
+        (check= (disk-change-reload pv) #t)
+        (check-false (buffer-disk-change pv)))
       (buffer-close pv))
+    (write m "book" master)
+    (write c2 "book" '(document (chapter "Two") "two, changed"))
     ;; a document which includes files: the cache of the inclusions is read
     ;; again when one changes, without a question
     (load-buffer m)
@@ -2584,7 +2625,7 @@
                                   "changed again"))
     (check-false (disk-inclusion-look c2))
     ;; watched with the files of the buffers, and no longer once the
-    ;; buffers are closed
+    ;; buffers are closed (the cache of the inclusions keeps them)
     (with-global file-watch-available? (lambda () #t)
       (disk-watch-sync))
     (when (!= (file-watch-backend) "none")
@@ -2593,8 +2634,14 @@
       (check-true (in? (url->system c) (drain-within 3000))))
     (buffer-close m)
     (check-restore-buffer old)
+    (with-global file-watch-available? (lambda () #t)
+      (disk-watch-sync))
+    (check-true (in? (url->string c) (map url->string (inclusion-files))))
+    (when (!= (file-watch-backend) "none")
+      (file-watch-drain)
+      (write c "book" '(document (chapter "One") "no longer watched"))
+      (check-false (in? (url->system c) (drain-within 500))))
     (inclusions-gc)
-    (disk-watch-sync)
     (disk-watch-reset)
     (file-watch-drain)
     (check= (length (buffer-list)) (length before))))

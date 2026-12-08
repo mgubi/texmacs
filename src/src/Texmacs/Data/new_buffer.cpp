@@ -890,6 +890,27 @@ inclusion_files () {
   return r;
 }
 
+// the names of the files which the tags include and include* of t name
+// (as they are written, relative to the document): the included files of
+// the open documents are watched (disk-watch-sync)
+static void
+collect_includes (tree t, array<string>& r) {
+  if (is_atomic (t)) return;
+  if ((is_func (t, INCLUDE) || is_func (t, VAR_INCLUDE)) && N(t) >= 1 &&
+      is_atomic (t[0])) {
+    r << t[0]->label;
+    return;
+  }
+  for (int i=0; i<N(t); i++) collect_includes (t[i], r);
+}
+
+array<string>
+tree_includes (tree t) {
+  array<string> r;
+  collect_includes (t, r);
+  return r;
+}
+
 tree
 load_inclusion (url name) {
   // url name= relative (base_file_name, file_name);
