@@ -1733,10 +1733,11 @@ pdf_hummus_renderer_rep::make_pdf_font (string fontname, string encoding)
       native_fonts (fontname)= font;
       std::string _ps_name= font->GetFreeTypeFont()->GetPostscriptName();
       string ps_name (_ps_name.c_str ());
-      // (the encoding of the TeX font which draws the glyphs, the first of
-      // its list, else the EC fonts by their name: the Adobe ec-fonts,
-      // ec-Times-medium-right..., are in the Cork encoding too, #1052)
-      if (encoding == "cork" || starts (encoding, "cork+") ||
+      // (the encodings of the TeX fonts which draw the glyphs, a list
+      // joined by "+", else the EC fonts by their name: the Adobe
+      // ec-fonts, ec-Times-medium-right..., are in the Cork encoding too,
+      // #1052)
+      if (occurs ("+cork+", "+" * encoding * "+") ||
           starts (ps_name, "EuropeanComputerModern"))
 	cork_fonts->insert (fontname);
       return;
