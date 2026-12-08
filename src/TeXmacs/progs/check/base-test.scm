@@ -471,6 +471,11 @@
   (check= (buffer-in-menu? (string->url "tmfs://remote-file/a")) #t)
   (check= (buffer-in-menu? (string->url "tmfs://grep/a")) #f)
   (check= (buffer-exists? "/no/such/buffer/for-base-test.tm") #f)
+  ;; the properties of symbols, which S7 has not (prologue.scm): the
+  ;; documentation of the Scheme functions reads them
+  (set-symbol-property! 'base-test-symbol 'base-test-prop 42)
+  (check= (symbol-property 'base-test-symbol 'base-test-prop) 42)
+  (check= (symbol-property 'base-test-symbol 'base-test-other) #f)
   ;; the directory of the check suites lists this very file
   (check-true
    (in? "base-test.scm"

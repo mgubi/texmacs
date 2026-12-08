@@ -65,6 +65,17 @@
 (define-public (symbol-prop symb prop)
   (ahash-ref symbol-property-table (list symb prop)))
 
+;; the properties of symbols of Guile, where the Scheme has none (S7): the
+;; documentation of the Scheme functions reads them (doc/apidoc-funcs.scm)
+(provide-public (symbol-property symb prop)
+  (symbol-prop symb prop))
+
+(provide-public (set-symbol-property! symb prop val)
+  (set-symbol-prop! symb prop val))
+
+(provide-public (source-property obj key)
+  #f)
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Sorting lists
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
