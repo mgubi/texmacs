@@ -304,6 +304,10 @@
   <paragraph|8 December 2026>
 
   <\itemize>
+    <item>The navigation panel (<menu|View|Navigation panel>) shows the
+    numbers of the equations and the theorems, those which the document
+    shows.
+
     <item>A big parenthesis, bracket or brace which a mathematical font
     builds from pieces is copied from a PDF as one character, not as its
     pieces, in the readers which take the actual text of a PDF.

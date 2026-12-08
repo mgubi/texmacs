@@ -2214,6 +2214,26 @@ edit_env_rep::write_binding (string key, tree value, string extra) {
   if (rec_bindings != NULL) (*rec_bindings) << tuple (key, stored, extra);
 }
 
+void
+edit_env_rep::record_number (path ip, tree value) {
+  // the node of the buffer: the path of a tag in the body of a macro, or
+  // in a tree which the typesetter made, is decorated (DECORATION_RIGHT...
+  // in front of the path of the tag which was expanded, boxes.hpp); the
+  // node is that tag, the nearest one of the document (an eq-number in a
+  // row, an equation, a theorem; a footnote in a formula is its own node)
+  if (rec_bindings == NULL || typesetting == 0 || !is_compound (auto_buffer))
+    return;
+  path p= ip;
+  while (!is_nil (p) && p->item < 0) p= p->next;
+  if (is_nil (p) || is_nil (p->next)) return;
+  for (path r= p; !is_nil (r); r= r->next)
+    if (r->item < 0) return;
+  path q= reverse (p);
+  if (!has_subtree (the_et, q) || !strong_equal (the_et[q->item], auto_buffer))
+    return;
+  (*rec_bindings) << tree (HIDDEN_BINDING, subtree (the_et, q), value);
+}
+
 bool
 edit_env_rep::was_rewritten (string key, tree value) {
   // whether one of the bindings of a key which the last complete pass
