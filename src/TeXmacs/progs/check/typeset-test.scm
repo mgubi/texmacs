@@ -3748,6 +3748,31 @@
       (check= (cAr r) (string-append "[" (apply string-append
                                                 (make-list 21000 "[a]"))
                                      "]"))))
+  ;; nor are the recursions of uses of a macro in its own argument, which
+  ;; have counts of their own: 200 uses which recurse 150 deep, in the
+  ;; argument of one more use (the 30000 recursive applications were added
+  ;; up, and the whole was the error)
+  (let ((r2 '(assign "r2" (macro "n" "body"
+                                 (if (greater (arg "n") "0")
+                                     (concat "x" (r2 (minus (arg "n") "1")
+                                                     (arg "body")))
+                                     (arg "body"))))))
+    (with r (tree->stree
+             (texmacs-expand
+              `(concat ,r2 (r2 "1" (concat ,@(make-list 200 '(r2 "150" "y")))))))
+      (check= (cAr r) (string-append
+                       "x" (apply string-append
+                                  (make-list 200 (string-append
+                                                  (make-string 150 #\x) "y")))))))
+  ;; the cursor goes over the error (Right stopped before it)
+  (with-typeset-body
+   '(document (assign "d" (macro "x" (concat (d (arg "x")) (d (arg "x")))))
+              (concat "before " (d "a") " after") "end")
+   (lambda ()
+     (go-to (append (buffer-path) '(1 0 0)))
+     (update-forced) (apply-changes)
+     (for (i (iota 40)) (kbd-right) (update-forced) (apply-changes))
+     (check= (cDr (cursor-path)) (append (buffer-path) '(2)))))
   ;; as blocks, its applications cost more: a few pages, not hundreds; also
   ;; in a footnote and in a cell broken into lines, which are typeset by
   ;; lazy boxes (they crashed), as a macro which calls itself once there

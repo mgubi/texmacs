@@ -119,7 +119,7 @@ concater_rep::typeset_compound (tree t, path ip) {
     // recursive applications is spent, not all the memory, #813)
     macro_work_scope work (inside (f), 1, macro_in_frames (env->macro_arg, f));
     if (work.over) {
-      typeset (tree ("[macro expansion too large]"), ip);
+      typeset (tree ("[macro expansion too large]"), decorate (ip));
       return;
     }
     int i, n=N(f)-1, m=N(t)-d;
@@ -154,9 +154,10 @@ concater_rep::typeset_compound (tree t, path ip) {
     env->macro_src= env->macro_src->next;
     if (work.spent ()) {
       // (spent by this macro, within: the boxes made are dropped, and each
-      // of its applications under way gives the error)
+      // of its applications under way gives the error; on a decorated path,
+      // as in concater_rep::typeset, so that the cursor goes over it)
       if (N(a) > start) a->resize (start);
-      typeset (tree ("[macro expansion too large]"), ip);
+      typeset (tree ("[macro expansion too large]"), decorate (ip));
     }
   }
   else {
