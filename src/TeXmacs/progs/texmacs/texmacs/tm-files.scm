@@ -451,12 +451,16 @@
           (ahash-set! seen key #t)
           (set! r (cons f r))
           (when (in? key cached)
+            ;; (the includes of an included document are relative to the
+            ;; document which is typeset, as the typesetter reads them:
+            ;; base_file_name, the master of the buffer)
             (for (n (tree-includes (tree-load-inclusion f)))
-              (add! f n))))))
+              (add! base n))))))
     (for (u (buffer-list))
       (when (and (disk-watchable? u) (not (url-rooted-tmfs? u)))
-        (for (n (tree-includes (buffer-get-body u)))
-          (add! u n))))
+        (with base (or (buffer-get-master u) u)
+          (for (n (tree-includes (buffer-get-body u)))
+            (add! base n)))))
     (reverse r)))
 
 (define (disk-watch-file f)
@@ -544,7 +548,9 @@
                       (tree-eq? before (tree-load-inclusion f)))
                  #f
                  (let ((say set-message))
-                   (say `(concat "Included document read again: "
+                   (say `(concat ,(if (== now 'removed)
+                                      "Included document removed: "
+                                      "Included document read again: ")
                                  (verbatim ,(url->system f)))
                         "Changed on disk")
                    'updated)))))))

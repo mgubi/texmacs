@@ -415,10 +415,18 @@
                                      (when (not shown)
                                        (set! shown (part-shown name buf u m f)))
                                      shown)))
-                         (or (and (car known) (!= b (car known))
-                                  (!= b (car (now))))
-                             (and (cadr known) (!= sty (cadr known))
-                                  (!= sty (cdr (now))))))))
+                         (when (and (car known) (!= b (car known))
+                                    (== b (car (now))))
+                           ;; (written elsewhere in TeXmacs as the view
+                           ;; shows it: what the view has of the file now)
+                           (part-remember name u b (part-loaded-start name u))
+                           (set-car! known (part-loaded-disk name u)))
+                         (when (and (cadr known) (!= sty (cadr known))
+                                    (== sty (cdr (now))))
+                           (part-remember-style name sty)
+                           (set-car! (cdr known) (ahash-ref part-loaded-style name)))
+                         (or (and (car known) (!= b (car known)))
+                             (and (cadr known) (!= sty (cadr known)))))))
           (ahash-set! part-change-cache key (list st known r))
           r))))
 
@@ -635,7 +643,14 @@
   (set! part-save-refused (append part-save-refused (list (cons u why)))))
 
 (define (part-save-wrote u)
-  (set! part-save-written (append part-save-written (list u))))
+  (set! part-save-written (append part-save-written (list u)))
+  (part-wrote-file))
+
+(define (part-wrote-file)
+  ;; (a file written by the save: a document which includes it shows the
+  ;; new version, and the watch of the inclusions finds it read already,
+  ;; with no message about a change made by another program, #818)
+  (inclusions-gc))
 
 (define (part-save-copies name copies)
   (with refuse part-save-refuse
@@ -958,7 +973,8 @@
                      (part-remember-init name (tmfile-extract doc 'initial)
                                          (and now (cdr now))))
                    (set! own-ok? #t)
-                   (set! part-save-written (cons f part-save-written)))))
+                   (begin (set! part-save-written (cons f part-save-written))
+                        (part-wrote-file)))))
             ((tree-export (tm->tree com) f "texmacs")
              (buffer-pretend-modified f)
              (part-save-refuse f "the file could not be written"))
@@ -980,7 +996,8 @@
              (part-remember-init name (tmfile-extract doc 'initial)
                                  (tmfile-extract com 'initial))
              (set! own-ok? #t)
-             (set! part-save-written (cons f part-save-written)))))
+             (begin (set! part-save-written (cons f part-save-written))
+                        (part-wrote-file)))))
     (part-save-copies name (part-copies body))
     (when (and (!= f m) own-ok?)
       ;; (the master does not get the style of a view whose file could not

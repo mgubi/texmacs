@@ -2624,6 +2624,38 @@
     (check-true (string-contains? (object->string (tree->stree (tree-load-inclusion c2)))
                                   "changed again"))
     (check-false (disk-inclusion-look c2))
+    ;; an included document which includes another one: its name is
+    ;; relative to the document which is typeset (dep-b.tm is next to the
+    ;; master, not in dep-sub), and that file is the one watched
+    (let* ((sub (tmp-file "dep-sub"))
+           (n (tmp-file* "dep-nest.tm"))
+           (a (tmp-file* "dep-sub/dep-a.tm"))
+           (b (tmp-file* "dep-b.tm"))
+           (wrong (tmp-file* "dep-sub/dep-b.tm")))
+      (when (not (url-exists? sub)) (system-mkdir sub))
+      (write n "book" '(document (include "dep-sub/dep-a.tm") "end"))
+      (write a "book" '(document "a" (include "dep-b.tm")))
+      (write b "book" '(document "b"))
+      (load-buffer n)
+      (update-forced)
+      (check-true (in? (url->string b) (map url->string (inclusion-files))))
+      (with-global file-watch-available? (lambda () #t)
+        (disk-watch-sync))
+      (when (!= (file-watch-backend) "none")
+        (file-watch-drain)
+        (write b "book" '(document "b, changed"))
+        (check-true (in? (url->system b) (drain-within 3000))))
+      (check-false (url-exists? wrong))
+      ;; a removed included file is said as such
+      (system-remove b)
+      (with msg #f
+        (with-global set-message (lambda (x . l) (set! msg x))
+          (disk-inclusion-look b)
+          (disk-inclusion-look b))
+        (check-true (string-contains? (object->string msg) "removed")))
+      (buffer-close n)
+      (system-remove a)
+      (system-rmdir sub))
     ;; watched with the files of the buffers, and no longer once the
     ;; buffers are closed (the cache of the inclusions keeps them)
     (with-global file-watch-available? (lambda () #t)
