@@ -2047,6 +2047,15 @@ tmg_busy_versioningP () {
 }
 
 tmscm
+tmg_busy_redoingP () {
+  // TMSCM_DEFER_INTS;
+  bool out= is_busy_redoing ();
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
 tmg_players_set_elapsed (tmscm arg1, tmscm arg2) {
   TMSCM_ASSERT_TREE (arg1, TMSCM_ARG1, "players-set-elapsed");
   TMSCM_ASSERT_DOUBLE (arg2, TMSCM_ARG2, "players-set-elapsed");
@@ -13530,6 +13539,7 @@ initialize_glue_basic () {
   tmscm_install_procedure ("hand-tuned-math-fonts?",  tmg_hand_tuned_math_fontsP, 0, 0, 0);
   tmscm_install_procedure ("tmtm-eqnumber->nonumber",  tmg_tmtm_eqnumber_2nonumber, 1, 0, 0);
   tmscm_install_procedure ("busy-versioning?",  tmg_busy_versioningP, 0, 0, 0);
+  tmscm_install_procedure ("busy-redoing?",  tmg_busy_redoingP, 0, 0, 0);
   tmscm_install_procedure ("players-set-elapsed",  tmg_players_set_elapsed, 2, 0, 0);
   tmscm_install_procedure ("players-set-speed",  tmg_players_set_speed, 2, 0, 0);
   tmscm_install_procedure ("apply-effect",  tmg_apply_effect, 5, 0, 0);

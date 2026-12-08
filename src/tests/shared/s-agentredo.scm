@@ -2,8 +2,8 @@
 ;; the change of the agent and redoes everything (#957): the change of the
 ;; agent undone reads the neutral "resolved" (its block was replaced); after
 ;; the redos, a proposal resolved inside its block or by keeping a block is
-;; found again from its block (accepted), one whose block was removed reads
-;; "resolved"; two blocks of pending proposals joined by hand stay pending,
+;; found again from its block (accepted), one whose block was removed by a
+;; Reject gets the outcome of the Reject redone (rejected); two blocks of pending proposals joined by hand stay pending,
 ;; and Keep New resolves both.
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
@@ -137,7 +137,7 @@
    (list
     (timed-wait 600)
     (act "check 2b" (check "p2: accepted after redoing everything" (== (status-of "p2") "accepted"))
-         (check "p3: its block removed, resolved (neutral) after redoing everything" (== (status-of "p3") "resolved"))
+         (check "p3: its block removed, rejected after redoing everything (the Reject redone)" (== (status-of "p3") "rejected"))
          (check "p1: still accepted" (== (status-of "p1") "accepted"))
          (check "the texts" (== (texts) '((section "Intro") "Hello big world." "Second new paragraph." "TThird one.")))
          (sync-set! (sync-n 2 "a"))))

@@ -124,6 +124,7 @@ observer highlight_observer (int lan, array<int> cols);
 
 extern bool busy_modifying;
 extern bool busy_versioning;
+extern bool busy_redoing;
 bool busy_tree (tree& ref);
 
 void assign      (tree& ref, tree t);

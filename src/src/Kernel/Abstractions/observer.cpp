@@ -376,6 +376,7 @@ raw_apply (tree& t, modification mod) {
 
 bool busy_modifying= false;
 bool busy_versioning= false;
+bool busy_redoing= false;  // a redo of the history is being applied
 static bool is_busy= false;
 static list<path> busy_paths;
 static list<modification> upcoming;

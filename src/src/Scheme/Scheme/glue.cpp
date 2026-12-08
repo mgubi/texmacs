@@ -190,6 +190,11 @@ is_busy_versioning () {
   return busy_versioning;
 }
 
+bool
+is_busy_redoing () {
+  return busy_redoing;
+}
+
 array<SI>
 get_screen_size () {
   array<SI> r;

@@ -1419,6 +1419,14 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(busy-redoing?)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|is_busy_redoing> which returns
+    <scm|bool>.
+  </explain>
+
+  <\explain>
     <scm|(players-set-elapsed <scm-arg|tree> <scm-arg|double>)>
 <explain-synopsis|no synopsis>
   <|explain>
