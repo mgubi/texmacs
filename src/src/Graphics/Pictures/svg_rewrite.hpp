@@ -1,0 +1,41 @@
+
+/******************************************************************************
+* MODULE     : svg_rewrite.hpp
+* DESCRIPTION: rewriting SVG for the renderers which miss some of its features
+* COPYRIGHT  : (C) 2026  Massimiliano Gubinelli
+*******************************************************************************
+* This software falls under the GNU general public license version 3 or later.
+* It comes WITHOUT ANY WARRANTY WHATSOEVER. For details, see the file LICENSE
+* in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
+******************************************************************************/
+
+#ifndef SVG_REWRITE_H
+#define SVG_REWRITE_H
+#include "string.hpp"
+
+// What svg_rewrite does (or-ed together)
+//
+// SVG_CURRENT_COLOR: a <use> of an element painted in currentColor becomes a
+//   copy of that element, and currentColor is replaced by the colour it
+//   stands for (the inherited "color"). A renderer which resolves
+//   currentColor where the element is defined (QSvgRenderer) or not at all
+//   (MuPDF) paints the point markers of gnuplot in black otherwise.
+// SVG_TEXT_RUNS: a <text> whose <tspan>s are moved (x, y, dx, dy) becomes
+//   one <text> per run, each at its own place, the widths of the runs being
+//   given by the measure function. QSvgRenderer ignores the positions of
+//   <tspan> (the superscripts of gnuplot's enhanced text are on the line).
+// SVG_TEXT_UNITS: x, y, dx and dy of <text> and <tspan> lose their unit px
+//   (dy="-6.00px"), which some renderers ignore.
+
+#define SVG_CURRENT_COLOR 1
+#define SVG_TEXT_RUNS     2
+#define SVG_TEXT_UNITS    4
+
+// the advance width, in the units of size, of the text (UTF-8) in a font
+typedef double (*svg_text_measure) (string family, double size,
+                                    bool bold, bool italic, string text);
+
+// s rewritten; s itself when it needs nothing or cannot be parsed
+string svg_rewrite (string s, int what, svg_text_measure measure= NULL);
+
+#endif // SVG_REWRITE_H
