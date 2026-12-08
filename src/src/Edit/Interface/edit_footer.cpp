@@ -266,6 +266,11 @@ edit_interface_rep::set_message (tree l, tree r, bool temp) {
     last_r= r;
   }
   notify_change (THE_DECORATIONS);
+  // the footer is updated with the menus, which wait for the editor to be
+  // idle with the keyboard: an editor without it (a dialog has it, in Tau
+  // a part of the page where the footer stays in view) shows the message
+  // at once
+  if (!got_focus) set_footer ();
 }
 
 void

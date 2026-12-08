@@ -1959,6 +1959,20 @@ test("ink and a colour in a dialog", async p => {
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
+// A message given while a dialog has the keyboard (Chrome takes it from
+// the view): the footer of the page, which stays in view, shows it
+test("a message while a dialog is open", async p => {
+	await p.open();
+	await p.newDocument();
+	await p.scheme('(dialogue-window (lambda (cmd) (list (quote vertical) (list (quote text) "A dialog"))) noop "A dialog")');
+	await p.until("the dialog", async () => (await p.count(".tau-dialog")) === 1);
+	await sleep(500);
+	await p.forget();
+	await p.scheme('(set-message "A message over the dialog" "")');
+	await p.until("the footer says it", async () => (await p.got("footer")).some(m => m.text === "A message over the dialog"));
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;

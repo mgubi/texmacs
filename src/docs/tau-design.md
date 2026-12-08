@@ -2318,10 +2318,14 @@ and the shell:
   the pointer, as in the Vue port; `color-input` is the picker of the
   browser and the colours proposed. `tree-view` is still not shown:
   nothing of TeXmacs uses it.
+- **A message while a dialog is open.** The footer is updated with the
+  menus, which wait for the editor to be idle with the keyboard; in
+  Chrome a dialog takes the keyboard from the view, and a message given
+  then (`set-message`) never reached the footer of the page, which stays
+  in view. An editor without the keyboard now shows a message at once
+  (`edit_footer.cpp`).
 - Not done: tooltips other than titles (a balloon which is not a text);
-  the dialogs of the Remote menu were not gone through. In Chrome, while
-  a dialog is open, a message of `set-message` does not reach the footer
-  (the tests tell the page directly).
+  the dialogs of the Remote menu were not gone through.
 
 ## Order of the work
 
