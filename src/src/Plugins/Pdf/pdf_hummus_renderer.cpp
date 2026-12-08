@@ -82,6 +82,20 @@ static bool hummus_tagged_type3= false;
 #include <map>
 
 static int hummus_glyph_unicode (PDFUsedFont* f, unsigned int gid);
+
+// The UTF-16BE of the character u in hexadecimal (a surrogate pair beyond
+// U+FFFF), after the byte order mark: a text string of the PDF
+static std::string
+hummus_utf16_hex (int u) {
+  char buf[16];
+  if (u <= 0xffff) snprintf (buf, sizeof (buf), "FEFF%04X", u);
+  else {
+    int v= u - 0x10000;
+    snprintf (buf, sizeof (buf), "FEFF%04X%04X",
+              0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff));
+  }
+  return std::string (buf);
+}
  
 /******************************************************************************
  * pdf_hummus_renderer
@@ -1923,15 +1937,35 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     contentContext->WriteFreeCode (" EMC\r\n");
   }
   else {
+    // A glyph drawn by its number which is also a character of the font
+    // (the pieces of an assembly: the hooks and the extender of a big
+    // parenthesis are U+239B to U+239D) says per occurrence what it stands
+    // for, as the map of the font gives one character per glyph: the first
+    // piece the delimiter, the further ones nothing, so that a big
+    // parenthesis is copied as one "(" (as in mupdf_pdf_renderer)
+    int  own = 0xfffd;
+    bool wrap= false;
+    if (cfid != NULL && by_number) {
+      own = hummus_glyph_unicode (cfid, gl_index);
+      wrap= (code == 0) || (code > 0 && own != code && own != 0xfffd);
+    }
+    if (wrap) {
+      std::string act= "/Span << /ActualText <";
+      if (code > 0) act += hummus_utf16_hex (code);
+      act += "> >> BDC ";
+      contentContext->WriteFreeCode (act);
+    }
     if (cfid != NULL) {
-      if (by_number && code <= 0 && tagger != NULL)
-        // a tagged PDF maps every glyph drawn to a character (PDF/UA): those
-        // of no character known (#943) to that of the name of the glyph,
-        // or which the font maps to it, as readers read them; else U+FFFD
-        glyphs.push_back (GlyphUnicodeMapping (gl_index,
-                            hummus_glyph_unicode (cfid, gl_index)));
-      else if (by_number && code <= 0)
-        glyphs.push_back (GlyphUnicodeMapping (gl_index, ULongVector ()));
+      if (by_number && (code <= 0 || wrap)) {
+        // the character of the glyph for the map of the font, which the
+        // other occurrences of the glyph share, or (no character known,
+        // #943) that of the name of the glyph, as readers read them; a
+        // tagged PDF maps every glyph drawn (PDF/UA), to U+FFFD if need be
+        if (own != 0xfffd || tagger != NULL)
+          glyphs.push_back (GlyphUnicodeMapping (gl_index, own));
+        else
+          glyphs.push_back (GlyphUnicodeMapping (gl_index, ULongVector ()));
+      }
       else {
         int uc= code;
         if (EuropeanComputerModern_fonts->contains (cfn))
@@ -1968,7 +2002,8 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
       std::string buf; buf.push_back (gl_index);
       contentContext->TjLow (buf);
     }
-  }    
+    if (wrap) contentContext->WriteFreeCode (" EMC\r\n");
+  }
 }
 
 /******************************************************************************

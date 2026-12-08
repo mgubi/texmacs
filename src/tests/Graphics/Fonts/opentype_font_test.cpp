@@ -23,6 +23,8 @@
 #include "analyze.hpp"
 #include "Freetype/tt_file.hpp"
 #include "Freetype/tt_tools.hpp"
+#include "Freetype/tt_face.hpp"
+#include "Freetype/free_type.hpp"
 #include "convert.hpp"
 #include "file.hpp"
 #include "hashset.hpp"
@@ -1035,6 +1037,66 @@ test_glyph_unicode () {
   CHECK_EQ (native_glyph_get_unicode (fng->res_name, 0xfffe), -1);
 }
 
+// The character recorded for what the font f draws for s by its glyph
+// number; -2 when it is not drawn by its number
+static int
+recorded_unicode (font f, string s) {
+  font_metric fnm;
+  font_glyphs fng;
+  int c= f->index_glyph (s, fnm, fng);
+  if (c < 0xc000000 || is_nil (fng)) return -2;
+  return native_glyph_get_unicode (fng->res_name, c - 0xc000000);
+}
+
+// #943: the larger sizes of the hand-tuned TeX Gyre math fonts, which the
+// font draws by glyph number from names of its own and not through the
+// MATH table, stand for the character of their base glyph, at every size
+// and resolution (a PDF is drawn at another resolution than the screen);
+// the pieces of an assembly of the MATH table stand for the delimiter (the
+// first one) or for nothing (the further ones), so that the text layer
+// of a PDF has one parenthesis per assembled parenthesis.
+static void
+test_glyph_unicode_of_sizes_and_pieces () {
+  if (!tt_font_exists ("texgyretermes-math"))
+    SKIP ("TeX Gyre Termes Math missing");
+  for (int i= 0; i < 2; i++) {
+    font ter= unicode_font ("texgyretermes-math", i == 0? LM_SIZE: 12,
+                            i == 0? LM_DPI: 1200);
+    CHECK_EQ (recorded_unicode (ter, "<left-langle-5>"), 0x27E8);
+    CHECK_EQ (recorded_unicode (ter, "<right-rangle-5>"), 0x27E9);
+    CHECK_EQ (recorded_unicode (ter, "<left-(-2>"), 0x28);
+    CHECK_EQ (recorded_unicode (ter, "<right-}-4>"), 0x7D);
+    CHECK_EQ (recorded_unicode (ter, "<mid-|-5>"), 0x2223);
+    CHECK_EQ (recorded_unicode (ter, "<left-||-6>"), 0x2225);
+    CHECK_EQ (recorded_unicode (ter, "<left-rfloor-3>"), 0x230B);
+    CHECK_EQ (recorded_unicode (ter, "<large-sqrt-1>"), 0x221A);
+    CHECK_EQ (recorded_unicode (ter, "<large-sqrt-6>"), 0x221A);
+    CHECK_EQ (recorded_unicode (ter, "<big-sum-2>"), 0x2211);
+    CHECK_EQ (recorded_unicode (ter, "<big-amalg-2>"), 0x2210);
+    CHECK_EQ (recorded_unicode (ter, "<big-upoiintlim-2>"), 0x222F);
+    CHECK_EQ (recorded_unicode (ter, "<big-cap-2>"), 0x22C2);
+    CHECK_EQ (recorded_unicode (ter, "<wide-hat-0>"), 0x2C6);
+    CHECK_EQ (recorded_unicode (ter, "<wide-hat-6>"), 0x302);
+    CHECK_EQ (recorded_unicode (ter, "<wide-underbrace*-5>"), 0x23DF);
+  }
+  if (!have_lm) SKIP ("no Latin Modern Math");
+  // the pieces of the assembled left parenthesis, bottom to top
+  font rf= rubber_font (lm);
+  metric ex;
+  rf->get_extents ("<left-(-20>", ex);
+  tt_face face= load_tt_face ("latinmodern-math");
+  CHECK (!is_nil (face) && !is_nil (face->math_table));
+  if (is_nil (face) || is_nil (face->math_table)) return;
+  unsigned int g= ft_get_char_index (face->ft_face, 0x28);
+  CHECK (face->math_table->ver_glyph_assembly->contains (g));
+  GlyphAssembly gass= face->math_table->ver_glyph_assembly (g);
+  CHECK (N (gass.partRecords) >= 2);
+  for (int i= 0; i < N (gass.partRecords); i++) {
+    string part= "<@" * as_hexadecimal (gass.partRecords[i].glyphID, 4) * ">";
+    CHECK_EQ (recorded_unicode (lm, part), i == 0? 0x28: 0);
+  }
+}
+
 // The same string as the unicode font u draws it under a feature, glyph by
 // glyph: what a font made of several fonts must give for the characters it
 // takes from u
@@ -1362,6 +1424,7 @@ main () {
   RUN (test_sizes_beyond_the_last);
   RUN (test_correction_of_a_word);
   RUN (test_glyph_unicode);
+  RUN (test_glyph_unicode_of_sizes_and_pieces);
   RUN (test_feature_on_smart_font);
   RUN (test_feature_on_fallback_font);
   RUN (test_math_letters_of_text_font);

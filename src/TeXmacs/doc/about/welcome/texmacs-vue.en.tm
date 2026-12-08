@@ -301,6 +301,14 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|8 December 2026>
+
+  <\itemize>
+    <item>A big parenthesis, bracket or brace which a mathematical font
+    builds from pieces is copied from a PDF as one character, not as its
+    pieces.
+  </itemize>
+
   <paragraph|7 December 2026>
 
   <\itemize>

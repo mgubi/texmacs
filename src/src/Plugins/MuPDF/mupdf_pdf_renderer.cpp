@@ -122,10 +122,20 @@ struct pdf_font_item {
   hashmap<int,int> named;
   // a CID font: the glyphs drawn, whose characters the map gives
   hashmap<int,bool> used;
+  // a CID font: the characters its cmap maps to its glyphs, the glyphs in
+  // the order of the cmap, and whether a character of a compatibility
+  // block gave way to another one (see read_cmap)
+  bool cmap_read;
+  hashmap<int,int> cmap;
+  array<int> cmap_gids;
+  bool cmap_changed;
   pdf_font_item ()
     : font (NULL), obj (NULL), num (0), simple (false), t3 (false), chunk (0),
-      lig (""), drawn (0), named (0), used (false) {}
+      lig (""), drawn (0), named (0), used (false), cmap_read (false),
+      cmap (0), cmap_changed (false) {}
 };
+
+static bool compatibility_char (int u);
 
 // The UTF-16 of the character u in hexadecimal, as a CMap wants it: a
 // surrogate pair beyond U+FFFF
@@ -290,6 +300,7 @@ class mupdf_pdf_renderer_rep : public renderer_rep {
   void end_actual_text ();
   void draw_invisible (int c, font_glyphs fn, SI x, SI y, double hscale);
   void fix_to_unicode (pdf_font_item& it);
+  void read_cmap (pdf_font_item& it);
   void select_fill (color c);
   void select_stroke (color c);
   void select_width (SI w);
@@ -1168,11 +1179,25 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   // of an assembly, which then add nothing to the text (as in
   // pdf_hummus_renderer)
   bool blank= false;
+  int  actual= 0;
   if (!font_list[k].simple && !font_list[k].t3)
     font_list[k].used ((int) gl->index)= true;
   if (ch >= 0xc000000 && !font_list[k].simple && !font_list[k].t3) {
     int code= native_glyph_get_unicode (fn->res_name, ch - 0xc000000);
-    if (code > 0) font_list[k].drawn ((int) gl->index)= code;
+    if (code > 0) {
+      font_list[k].drawn ((int) gl->index)= code;
+      // a glyph which is also a character of the font keeps it in the map
+      // (fix_to_unicode), which other occurrences of the glyph share: the
+      // first piece of an assembly (the lower hook of a big parenthesis,
+      // U+239D) says per occurrence that it stands for the delimiter, so
+      // that a big parenthesis is copied as one "(" (as in
+      // pdf_hummus_renderer)
+      read_cmap (font_list[k]);
+      int own= font_list[k].cmap [(int) gl->index];
+      if (N(lig) == 0 && own > 0 && own != code &&
+          !(compatibility_char (own) && !compatibility_char (code)))
+        actual= code;
+    }
     else if (code == 0) blank= (N(lig) == 0);
     else {
       // nothing recorded (the variants of the MATH table, #943): the name
@@ -1187,6 +1212,10 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
                       (const char*) cl);
   }
   else if (blank) put ("/Span << /ActualText () >> BDC\n");
+  else if (actual > 0) {
+    c_string ca (utf16_hex (actual));
+    app ("/Span << /ActualText <FEFF%s> >> BDC\n", (const char*) ca);
+  }
   if (font_list[k].simple || font_list[k].t3) {
     // one byte per glyph; the code is the one TeXmacs uses, and the
     // Differences array will say which glyph it selects
@@ -1197,7 +1226,7 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   }
   else
     app ("<%04x> Tj\n", ((int) gl->index) & 0xffff);
-  if (N(lig) > 0 || blank) put ("EMC\n");
+  if (N(lig) > 0 || blank || actual > 0) put ("EMC\n");
 }
 
 // The name of the glyph a font draws for key -- the code in a simple
@@ -1255,6 +1284,36 @@ compatibility_char (int u) {
          (u >= 0xe000 && u <= 0xf8ff) || u >= 0xf0000;
 }
 
+// The characters the cmap of the font maps to its glyphs: for each glyph
+// the first one, which gives way to one which is not of a compatibility
+// block (a Kangxi radical, a private use code), once for each font
+void
+mupdf_pdf_renderer_rep::read_cmap (pdf_font_item& it) {
+  if (it.cmap_read) return;
+  it.cmap_read= true;
+  if (it.font == NULL) return;
+  FT_Face face= (FT_Face) fz_font_ft_face (ctx, it.font);
+  if (face == NULL) return;
+  fz_ft_lock (ctx);
+  FT_UInt gid= 0;
+  FT_ULong ucs= FT_Get_First_Char (face, &gid);
+  while (gid > 0) {
+    if (gid < (FT_UInt) face->num_glyphs && gid <= 0xffff && ucs >= 0x20) {
+      if (!it.cmap->contains ((int) gid)) {
+        it.cmap ((int) gid)= (int) ucs;
+        it.cmap_gids << (int) gid;
+      }
+      else if (compatibility_char (it.cmap [(int) gid]) &&
+               !compatibility_char ((int) ucs)) {
+        it.cmap ((int) gid)= (int) ucs;
+        it.cmap_changed= true;
+      }
+    }
+    ucs= FT_Get_Next_Char (face, ucs, &gid);
+  }
+  fz_ft_unlock (ctx);
+}
+
 // The character map of a CID font (glyph to characters) as MuPDF writes it
 // gives the characters beyond U+FFFF as <1f600>, which no reader takes:
 // they are in UTF-16, two units (the emoji, the mathematical letters). And
@@ -1271,27 +1330,10 @@ mupdf_pdf_renderer_rep::fix_to_unicode (pdf_font_item& it) {
   if (it.font == NULL || it.obj == NULL) return;
   FT_Face face= (FT_Face) fz_font_ft_face (ctx, it.font);
   if (face == NULL) return;
-  hashmap<int,int> uni (0);
-  array<int> gids;
-  bool beyond= false, changed= false;
-  fz_ft_lock (ctx);
-  FT_UInt gid= 0;
-  FT_ULong ucs= FT_Get_First_Char (face, &gid);
-  while (gid > 0) {
-    if (gid < (FT_UInt) face->num_glyphs && gid <= 0xffff && ucs >= 0x20) {
-      if (!uni->contains ((int) gid)) {
-        uni ((int) gid)= (int) ucs;
-        gids << (int) gid;
-      }
-      else if (compatibility_char (uni [(int) gid]) &&
-               !compatibility_char ((int) ucs)) {
-        uni ((int) gid)= (int) ucs;
-        changed= true;
-      }
-    }
-    ucs= FT_Get_Next_Char (face, ucs, &gid);
-  }
-  fz_ft_unlock (ctx);
+  read_cmap (it);
+  hashmap<int,int> uni= copy (it.cmap);
+  array<int> gids= copy (it.cmap_gids);
+  bool beyond= false, changed= it.cmap_changed;
   // the characters the font recorded for the glyphs drawn by their number,
   // which also replace a private use code of the cmap (the variants of
   // KpMath: lparen.v4 is U+E327); the characters of the names, a guess,

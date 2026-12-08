@@ -12,6 +12,18 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 8 December 2026
+
+- **Big delimiters in the text of a PDF** ([#943](https://github.com/mgubi/texmacs/issues/943)):
+  the larger sizes of a delimiter, a radical, a wide accent or a big
+  operator of the TeX Gyre math fonts (Termes, Pagella, Bonum, Schola),
+  drawn by glyph number, had no character in the text of a PDF made by
+  PDFHummus without tagging (a copy gave nothing); they now stand for
+  their character in both PDF writers. A delimiter which an OpenType math
+  font assembles from pieces is now copied as one character, `(` rather
+  than `⎛⎜⎜⎝` (PDFHummus) or `⎝` (MuPDF): the first piece stands for it,
+  the other ones for nothing.
+
 ## 7 December 2026
 
 - **Raster images as PDF without another program** (also in the browser):
