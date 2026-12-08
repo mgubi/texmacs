@@ -865,9 +865,8 @@ fixed later, see "The files in the browser".)
 
 Not done here: the caret and the selection are still drawn by the core
 (with the rectangles, a caret which moves is a small paint); what is
-copied is text only, as in the other ports; and the keyboard has still
-not been tried on a real dead key, an input method, a keyboard which is
-not US, or in Chrome.
+copied is text only, as in the other ports. (The keyboard in Chrome, with
+an input method and a dead key made by the browser: 2026-12-08 below.)
 
 **Preview, full screen, tooltips** (2026-10-09).
 
@@ -1828,7 +1827,7 @@ character before the cursor. Messages stay text.
   view; in a narrow window the outer tags fold into `…`, the innermost
   one and the character stay in view. The page keeps nothing in the tests
   (`?nohome`): the preference does not stay.
-- Not done: the page has no dark mode to follow; the budget is the
+- Not done: the budget is the
   estimate of upsilon (measuring the names would be exact); the desktop
   shell does not draw the bold of the innermost tag (Vue's widgets of a
   description have no bold yet), and still sets the budget by a command
@@ -2271,6 +2270,36 @@ and the shell:
   M2: the start of a session; M3: the zoom and presentation mode; M4: the
   documents of the fields and boxes of dialogs; M5: the bibliographies,
   and when a session quits).
+
+### The windows of Scheme, Chrome, dark colours (2026-12-08)
+
+- **The windows of Scheme.** A window made by `alt-window-handle` and
+  `alt-window-create-...` of a menu (the font inspector, the documentation
+  window) was kept by nothing and shown by nobody: the page now shows it
+  as a dialog. While such a window is built, `make-menu-widget` only
+  remembers the menu (`window-menu-only?`, `tm-registry.scm`), which the
+  page describes when the window is made, so that its fields are made
+  once; the user closing the dialog runs the command of the window. A
+  window which hides itself ends: the page keeps nothing of a dialog which
+  it does not show, and the documentation window makes itself again. The
+  windows and their openings, and the fields made in each, are kept by
+  the registry: deleting a window or a failed build ends its fields at
+  once, as in the other ports (the suites `editing` and `read-only`).
+- **Chrome.** The tests of the page pass in Chrome too (`--browser` with
+  the program of Chrome; the `BROWSER=` of make does not take a path with
+  spaces). Chrome sometimes makes the document of a tab opened by
+  `window.open` again, and what the page wrote into it was lost: a picture
+  of the files panel is now a small page of its own (a blob), to which the
+  tab goes. A test in Chrome alone types with an input method and a dead
+  key as the browser makes them (the protocol of its DevTools:
+  `Input.imeSetComposition`, `Input.insertText`, `Input.dispatchKeyEvent`):
+  the word comes once, its preview goes, the dead key sends no key.
+- **Dark colours.** The page follows the colours of the system
+  (`prefers-color-scheme`), or `?theme=dark` or `?theme=light`: the
+  colours are the variables of `index.html`, and the icons, made for light
+  bars, are inverted with their hues kept. The document keeps its own
+  colours, and so does what is drawn over it (the scroll bars, the
+  tooltips).
 
 ## Order of the work
 

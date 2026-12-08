@@ -1799,6 +1799,30 @@ test("the interactive footer in a narrow window", async p => {
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
+// The colours of the page: those of the system, or chosen by ?theme=; the
+// document keeps its own
+test("dark and light", async p => {
+	const colours = () => p.page.evaluate(() => {
+		const lum = c => { const m = c.match(/\d+(\.\d+)?/g).map(Number); return (0.3 * m[0] + 0.59 * m[1] + 0.11 * m[2]) / 255; };
+		const bg = e => lum(getComputedStyle(document.querySelector(e)).backgroundColor);
+		const fg = e => lum(getComputedStyle(document.querySelector(e)).color);
+		const icon = document.querySelector(".tau-icon");
+		return { menu: bg("#tau-menu"), text: fg("#tau-menu .tau-entry"), footer: bg("#tau-footer"),
+			icon: icon ? getComputedStyle(icon).filter : "" };
+	});
+	await p.open("theme=dark");
+	let c = await colours();
+	check("dark bars", c.menu < 0.3 && c.footer < 0.3, c);
+	check("light text", c.text > 0.7, c);
+	check("light icons", /invert/.test(c.icon), c);
+	await p.open("theme=light");
+	c = await colours();
+	check("light bars", c.menu > 0.7 && c.footer > 0.7, c);
+	check("dark text", c.text < 0.3, c);
+	check("icons as they are", !/invert/.test(c.icon), c);
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 // In Chrome, the events of an input method and of a dead key are made by
 // the browser itself (the protocol of its DevTools), as a keyboard makes
 // them: they are trusted, and come in the order of the browser
