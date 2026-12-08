@@ -1152,6 +1152,8 @@ latex_symbol_to_tree (string s) {
     if (N(s) > 3 && s(0,3) == "var" && latex_type ("\\" * s) == "command" &&
         is_upcase (s[3]) && !user_commands->contains ("\\" * s))
       return tree (WITH, MATH_FONT_FAMILY, "it", "<" * s(3,N(s)) * ">");
+    // \numberwithin and \@addtoreset without their arguments (in a text)
+    if (s == "numberwithin" || s == "@addtoreset") return "";
     // gathered and subarray are centered stacks (#780)
     if (s == "begin-gathered") return tree (BEGIN, "stack");
     if (s == "end-gathered")   return tree (END, "stack");
@@ -1455,16 +1457,6 @@ next_is_script (tree t, int i) {
   while (j<N(t) && (t[j] == " " || is_tuple (t[j], "\\limits", 0) ||
                     is_tuple (t[j], "\\nolimits", 0))) j++;
   return j<N(t) && (is_tuple (t[j], "\\<sub>") || is_tuple (t[j], "\\<sup>"));
-}
-
-static bool
-is_counter_name (tree t) {
-  // the argument of \@addtoreset: a name of letters (and @ or *)
-  string s= trim_spaces (string_arg (t));
-  if (N(s) == 0) return false;
-  for (int i=0; i<N(s); i++)
-    if (!is_alpha (s[i]) && s[i] != '@' && s[i] != '*') return false;
-  return true;
 }
 
 static bool
@@ -1998,11 +1990,8 @@ latex_command_to_tree (tree t) {
     tree r= latex_counter_reset_to_tree (trim_spaces (string_arg (t[1])),
                                          trim_spaces (string_arg (t[2])),
                                          is_tuple (t, "\\numberwithin", 2));
-    // (arguments which are not names of counters, as in a text about the
-    // command, \@addtoreset~ below: they are kept as text; a real command
-    // with a parent which is not a sectional unit gives nothing)
-    if (r == "" && (!is_counter_name (t[1]) || !is_counter_name (t[2])))
-      return concat (l2e (t[1]), l2e (t[2]));
+    // (a parent which is not a sectional unit, or macros as arguments:
+    // nothing; a text about the command has no arguments, see parsetex)
     return r;
   }
   // \caption*{x} (of the package caption, and in a longtable): the caption

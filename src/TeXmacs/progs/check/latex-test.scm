@@ -1099,7 +1099,21 @@
                             (macro "nr" (concat (the-section) "."
                                                 (arg "nr")))))))
   ;; (\@addtoreset in a text about it keeps what follows)
-  (check= (lt "the ~\\@addtoreset~ below") '(concat "the " (nbsp) "~below"))
+  (check= (lt "the ~\\@addtoreset~ below") '(concat "the " (nbsp) (nbsp) " below"))
+  (check= (lt "The \\numberwithin command") "The command")
+  (check= (lt "B \\newcommand{\\m}{equation}\\numberwithin{\\m}{section} C")
+          '(concat "B " (assign "m" (macro "equation")) " C"))
+  ;; (the format of \numberwithin[\alph] is not used)
+  (check= (doc-preamble "\\numberwithin[\\alph]{equation}{chapter}")
+          '(document
+            (concat (assign "latex-chapter-clean" (value "chapter-clean"))
+                    (assign "chapter-clean"
+                            (macro (concat (latex-chapter-clean)
+                                           (if (equal (value "chapter-numbered") "false") ""
+                                               (reset-equation)))))
+                    (assign "display-equation"
+                            (macro "nr" (concat (the-chapter) "."
+                                                (arg "nr")))))))
   ;; (a real command with another parent than a sectional unit: nothing)
   (check= (doc-preamble "\\numberwithin{equation}{part}") '(document ""))
   (check= (doc-preamble "\\numberwithin{equation}{theorem}") '(document ""))
