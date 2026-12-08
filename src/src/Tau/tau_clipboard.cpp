@@ -8,8 +8,8 @@
 * It comes WITHOUT ANY WARRANTY WHATSOEVER. For details, see the file LICENSE
 * in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
 *******************************************************************************
-* What is copied is kept here as a tree, and its text is given to the page
-* for the clipboard of the browser. The browser gives its clipboard only
+* What is copied is kept here as a tree, and its text and its HTML are
+* given to the page for the clipboard of the browser. The browser gives its clipboard only
 * when the user pastes: the page sends the text then, and it replaces what
 * is kept here unless it is the text which came from here.
 ******************************************************************************/
@@ -37,16 +37,9 @@ set_selection (string cb, tree t,
   selection_strings (cb)= s;
   if (cb == "primary") {
     copied_text= without_returns (sv);
-    string u= "\"";
-    for (int i=0; i<N(sv); i++) {
-      unsigned char c= (unsigned char) sv[i];
-      if (c == '"' || c == '\\') u << '\\' << sv[i];
-      else if (c == '\n') u << "\\n";
-      else if (c == '\t') u << "\\t";
-      else if (c < 32) continue;
-      else u << sv[i];
-    }
-    tau_post_json ("clipboard", "", "{\"text\":" * u * "\"}");
+    // the text and the HTML, which carries the snippet of TeXmacs
+    // (tau-clipboard-post, kernel/gui/tau-turn.scm)
+    call ("tau-clipboard-post", object (t), object (sv));
   }
   return true;
 }

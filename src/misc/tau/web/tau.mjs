@@ -818,20 +818,29 @@ function evictionNotice() {
 		"Save a backup", () => files.backup());
 }
 
-// What was copied goes to the clipboard of the browser. The browser may
-// refuse it (it wants a click or a key of the user just before, and the
-// core answered later): a line then offers to copy it with a click, which
-// it accepts. (The keys of the browser would not do: they are the core's.)
-let copyBar = null, copyText = "";
-function copy(text) {
-	const write = t => navigator.clipboard && navigator.clipboard.writeText
-		? navigator.clipboard.writeText(t) : Promise.reject(new Error("no clipboard"));
-	write(text).then(() => { if (copyBar) { copyBar.remove(); copyBar = null; } }, error => {
+// What was copied goes to the clipboard of the browser, as text and as
+// HTML (which carries the document for a page of Tau which pastes it:
+// tau-clipboard-post, kernel/gui/tau-turn.scm). The browser may refuse it
+// (it wants a click or a key of the user just before, and the core
+// answered later): a line then offers to copy it with a click, which it
+// accepts. (The keys of the browser would not do: they are the core's.)
+let copyBar = null, copied = { text: "", html: "" };
+function copy(text, html) {
+	const write = c => {
+		if (!navigator.clipboard) return Promise.reject(new Error("no clipboard"));
+		if (c.html && navigator.clipboard.write && typeof ClipboardItem !== "undefined")
+			return navigator.clipboard.write([new ClipboardItem({
+				"text/plain": new Blob([c.text], { type: "text/plain" }),
+				"text/html": new Blob([c.html], { type: "text/html" }) })])
+				.catch(() => navigator.clipboard.writeText(c.text));
+		return navigator.clipboard.writeText ? navigator.clipboard.writeText(c.text) : Promise.reject(new Error("no clipboard"));
+	};
+	write({ text, html: html || "" }).then(() => { if (copyBar) { copyBar.remove(); copyBar = null; } }, error => {
 		if (verbose) console.log("clipboard: " + error.message);
-		copyText = text;
+		copied = { text, html: html || "" };
 		if (copyBar && copyBar.isConnected) return;
 		copyBar = notice("The browser did not let Tau write to the clipboard.", "Copy", () => {
-			write(copyText).then(() => { copyBar.remove(); copyBar = null; },
+			write(copied).then(() => { copyBar.remove(); copyBar = null; },
 				() => notice("The browser does not let Tau write to its clipboard."));
 		});
 	});
@@ -1370,7 +1379,7 @@ worker.onmessage = event => {
 		else if (statusLine.textContent) setStatus("");
 		break;
 	}
-	case "clipboard": copy(m.text); break;
+	case "clipboard": copy(m.text, m.html); break;
 	case "paste-request": pasteFromBrowser(); break;
 	case "files": files.choose(m); break;
 	case "fs": fsAnswer(m); break;

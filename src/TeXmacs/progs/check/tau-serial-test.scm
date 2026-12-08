@@ -174,6 +174,46 @@
     (check-true (has? "\"t\":\"close\"" (tau-outbox)))
     (check-restore-buffer old)))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The clipboard: what is copied is text and HTML, which carries the document
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (json-field s name)
+  ;; the string of the field @name in the JSON @s (without escapes)
+  (let* ((key (string-append "\"" name "\":\""))
+         (i (string-search-forwards key 0 s)))
+    (and (>= i 0)
+         (let loop ((j (+ i (string-length key))) (r '()))
+           (cond ((>= j (string-length s)) #f)
+                 ((char=? (string-ref s j) #\\)
+                  (loop (+ j 2) (cons (string-ref s (+ j 1)) r)))
+                 ((char=? (string-ref s j) #\") (list->string (reverse r)))
+                 (else (loop (+ j 1) (cons (string-ref s j) r))))))))
+
+(define (test-clipboard)
+  (check-group "the clipboard")
+  (let* ((t (stree->tree '(concat "a " (strong "b<c>") " 100% & \"d\"")))
+         (tm (convert t "texmacs-tree" "texmacs-snippet")))
+    (tau-outbox)
+    ;; (what the core copies: format, content, mode, language)
+    (tau-clipboard-post (tree 'tuple "texmacs" t "text" "english")
+                        "a b<c> 100% & \"d\"")
+    (let* ((s (tau-outbox))
+           (html (json-field s "html")))
+      (check-true (has? "\"t\":\"clipboard\"" s))
+      (check= (json-field s "text") "a b<c> 100% & \"d\"")
+      (check-true (string? html))
+      (when (string? html)
+        ;; the HTML of TeXmacs for other programs
+        (check-true (or (has? "<strong" html) (has? "<b>" html)))
+        ;; and the document, as it was, for Tau
+        (check= (tau-paste-convert "a b<c> 100% & \"d\"" html) tm))))
+  ;; HTML of another program is converted, text is text
+  (with r (tau-paste-convert "x" "<b>x</b>")
+    (check-true (or (has? "strong" r) (has? "bold" r))))
+  (with r (tau-paste-convert "x" "")
+    (check-false (or (has? "strong" r) (has? "bold" r)))))
+
 (define (run-group thunk)
   (catch #t thunk
     (lambda err
@@ -186,5 +226,6 @@
     (run-group test-menus)
     (run-group test-state)
     (run-group test-visible)
-    (run-group test-windows))
+    (run-group test-windows)
+    (run-group test-clipboard))
   (check-end))

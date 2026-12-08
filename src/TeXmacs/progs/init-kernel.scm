@@ -71,4 +71,4 @@
 (lazy-define (kernel gui tau-turn)
              tau-get-visible tau-set-visible tau-fullscreen tau-part-name
   tau-chrome tau-describe-part tau-forget-parts tau-popup tau-footer tau-footer-menus tau-state tau-state-changed
-  tau-turn-end tau-paste-convert tau-drop-tree tau-call)
+  tau-turn-end tau-paste-convert tau-clipboard-post tau-drop-tree tau-call)

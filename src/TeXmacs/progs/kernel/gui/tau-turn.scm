@@ -256,18 +256,75 @@
   (tau-outbox))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; What is pasted and dropped
+;; What is copied, pasted and dropped
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; What is copied goes to the clipboard of the browser as text and as HTML
+;; (the export of TeXmacs), and the HTML carries the snippet of TeXmacs in
+;; an attribute (data-texmacs-snippet), so that a page of Tau which pastes
+;; it, this one or another, gets the document as it was; other programs
+;; read the HTML or the text. In the attribute, the characters which HTML
+;; or its readers would change are written %XX.
+
+(define (snippet-char-escape c)
+  (with n (char->integer c)
+    (if (or (< n 33) (> n 126) (in? c '(#\% #\" #\' #\< #\> #\&)))
+        (string-append "%" (if (< n 16) "0" "") (number->string n 16))
+        (string c))))
+
+(define (snippet-escape s)
+  (apply string-append (map snippet-char-escape (string->list s))))
+
+(define (snippet-unescape s)
+  (let loop ((i 0) (r '()))
+    (cond ((>= i (string-length s)) (list->string (reverse r)))
+          ((and (char=? (string-ref s i) #\%) (<= (+ i 3) (string-length s)))
+           (with n (string->number (substring s (+ i 1) (+ i 3)) 16)
+             (if n (loop (+ i 3) (cons (integer->char n) r))
+                 (loop (+ i 1) (cons #\% r)))))
+          (else (loop (+ i 1) (cons (string-ref s i) r))))))
+
+(define snippet-attribute "data-texmacs-snippet=\"")
+
+(define (selection-content t)
+  ;; what is copied is (tuple format content mode language): its content
+  (if (and (tree-is? t 'tuple) (>= (tree-arity t) 2)) (tree-ref t 1) t))
+
+(define (selection-html t)
+  ;; the HTML of the selection @t, with its snippet of TeXmacs
+  (let* ((c (selection-content t))
+         (tm (convert c "texmacs-tree" "texmacs-snippet"))
+         (h (convert c "texmacs-tree" "html-snippet")))
+    (string-append "<div " snippet-attribute (snippet-escape tm) "\">"
+                   h "</div>")))
+
+(define (html-snippet-of html)
+  ;; the snippet of TeXmacs which the HTML @html carries, or #f
+  (let ((i (string-search-forwards snippet-attribute 0 html)))
+    (and (>= i 0)
+         (let* ((b (+ i (string-length snippet-attribute)))
+                (e (string-search-forwards "\"" b html)))
+           (and (> e b) (snippet-unescape (substring html b e)))))))
+
+(tm-define (tau-clipboard-post t text)
+  (:synopsis "Give what is copied, the tree @t with its text @text, to the page")
+  (with html (catch #t (lambda () (selection-html t))
+               (lambda err (display* "tau: the HTML of a copy: " err "\n") ""))
+    (tau-post "clipboard" "" `((text . ,text) (html . ,html)))))
 
 (tm-define (tau-paste-convert text html)
   (:synopsis "The snippet of TeXmacs for @html, or else @text, of the page")
   ;; (as the other interfaces read the clipboard of the system: HTML when
-  ;; there is some, else text)
-  (if (!= html "")
-      (let* ((s (convert html "html-snippet" "texmacs-snippet"))
-             (t (convert s "texmacs-snippet" "texmacs-tree")))
-        (convert (tau-default-with-simplify t) "texmacs-tree" "texmacs-snippet"))
-      (convert text "verbatim-snippet" "texmacs-snippet")))
+  ;; there is some, else text; the HTML of a copy of Tau carries its
+  ;; snippet of TeXmacs, which is taken as it is)
+  (let ((own (and (!= html "") (html-snippet-of html))))
+    (cond (own own)
+          ((!= html "")
+           (let* ((s (convert html "html-snippet" "texmacs-snippet"))
+                  (t (convert s "texmacs-snippet" "texmacs-tree")))
+             (convert (tau-default-with-simplify t) "texmacs-tree"
+                      "texmacs-snippet")))
+          (else (convert text "verbatim-snippet" "texmacs-snippet")))))
 
 ;; A name of a file or of a buffer from the other side: one with a control
 ;; character (a new line...) is none which TeXmacs can have, and making an

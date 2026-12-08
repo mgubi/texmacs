@@ -1888,6 +1888,48 @@ for (const [lang, input, want, what] of [
 		check("no error of the core", (await p.errors()).length === 0, await p.errors());
 	});
 
+// What is copied goes to the clipboard of the browser as text and HTML, and
+// the HTML carries the document: pasted in another page of Tau (here
+// another document, with a text which is not the one copied, as a paste
+// from another page would be), it is the document as it was
+test("a copy, pasted in another page", async p => {
+	await p.open();
+	await p.newDocument();
+	await p.page.evaluate(() => {
+		window.clips = [];
+		tau.worker.addEventListener("message", e => {
+			const m = e.data || {};
+			if (m.t === "clipboard") window.clips.push({ text: m.text, html: m.html });
+		});
+	});
+	await p.scheme('(begin (insert (quote (strong "Bold"))) (insert " and plain") (select-all) (clipboard-copy "primary"))');
+	await p.until("the copy reaches the page", () => p.page.evaluate(() => window.clips.length > 0));
+	const c = await p.page.evaluate(() => window.clips[0]);
+	check("its text", c.text === "Bold and plain", c.text);
+	check("its HTML, with the document", /<strong|<b>/.test(c.html) && /data-texmacs-snippet=/.test(c.html), c.html);
+	await p.newDocument();
+	// (the view takes the keyboard, as when the user clicks in it to paste)
+	await p.page.click(".tau-pane .tau-canvas");
+	await sleep(300);
+	await p.page.evaluate(c => {
+		const data = new DataTransfer();
+		data.setData("text/plain", "from another page");
+		data.setData("text/html", c.html);
+		// (Firefox makes a ClipboardEvent without the data it is given)
+		const e = new Event("paste", { bubbles: true, cancelable: true });
+		Object.defineProperty(e, "clipboardData", { value: data });
+		document.querySelector(".tau-keyboard").dispatchEvent(e);
+	}, c);
+	await p.until("the paste reaches the core", async () => (await p.sent("paste")).length > 0);
+	const said = await p.until("the document has the strong text", async () => {
+		await p.scheme('(set-message (if (>= (string-search-forwards "(strong \\"Bold\\")" 0 (object->string (tree->stree (buffer-tree)))) 0) "PASTED-OK" (object->string (tree->stree (buffer-tree)))) "")');
+		await sleep(500);
+		const t = await p.page.$eval("#tau-footer-left", e => e.textContent);
+		return /PASTED-OK/.test(t) && t;
+	}, 20000);
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;
