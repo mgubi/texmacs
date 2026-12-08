@@ -37,6 +37,15 @@
 
 (define (bytes . l) (list->string (map integer->char l)))
 
+;; The first bytes of a PNG of 200 by 100 pixels: its signature and its
+;; header, which is all the converters read of it. A picture which is not
+;; one in a format of the office programs (as "PNGDATA") is written as the
+;; picture which the editor makes of it, which needs a window: without one
+;; (texmacs -headless) only its name is written (tmof-picture, #980).
+(define png-data
+  (string-append (bytes 137 80 78 71 13 10 26 10 0 0 0 13) "IHDR"
+                 (bytes 0 0 0 200 0 0 0 100) "rest"))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Zip archives
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -563,16 +572,16 @@
                                               "<w:r><w:fldChar w:fldCharType='separate'/></w:r>"
                                               (wr "1") "<w:r><w:fldChar w:fldCharType='end'/></w:r>")
                                           "</w:hdr>"))
-                     (cons "word/media/p.png" "PNGDATA"))))
+                     (cons "word/media/p.png" png-data))))
       (check= (list-find l (lambda (b) (func? b 'header)))
               '(header (@ (place "header") (kind "default"))
                        (p "Title" (tab) (field (@ (code " PAGE ")) "1"))))
       (check= (bare (no-setup l))
-              '((p "x" (comment (@ (author "Ann")) (p "a remark")))
+              `((p "x" (comment (@ (author "Ann")) (p "a remark")))
                 (p "one")
                 (columns (@ (count "2"))
                          (p "two")
-                         (p (image (@ (name "p.png") (data "PNGDATA") (width "2cm")
+                         (p (image (@ (name "p.png") (data ,png-data) (width "2cm")
                                       (height "1cm") (crop "0.25 0 0.25 0")))))))
       (let* ((doc (faithful (cons 'office l)))
              (init (cdr (cadr (cAr doc)))))
@@ -580,11 +589,11 @@
                                      (concat "Title" (htab "5mm") (page-the-page)))
                          init))
         (check= (faithful-body (cons 'office l))
-                '((concat "x" (office-comment "Ann" "" "a remark"))
+                `((concat "x" (office-comment "Ann" "" "a remark"))
                   "one"
                   (office-columns "2"
                     (document "two"
-                              (clipped (image (tuple (raw-data "PNGDATA") "p.png")
+                              (clipped (image (tuple (raw-data ,png-data) "p.png")
                                               "4cm" "1cm" "" "")
                                        "0.25w" "0h" "0.75w" "1h")))))
         ;; written again: the comment, the section, the part of the picture
@@ -825,28 +834,28 @@
                    "</wp:positionV><wp:extent cx='720000' cy='360000'/>"
                    "<wp:wrapSquare wrapText='bothSides'/><a:blip r:embed='rId2'/>"
                    "</wp:anchor></w:drawing></w:r>" (wr "Text around.")))
-         (blocks (docx body))
+         (blocks (docx body png-data))
          (doc (office->texmacs (cons 'office blocks)
                                (list (cons "office->texmacs:faithful" "on"))))
          (back (convert doc "texmacs-stree" "docx-document"))
          (text (archive-entry back "word/document.xml"))
          (odt2 (archive-entry (convert doc "texmacs-stree" "odt-document") "content.xml")))
     (check= blocks
-            '((p (image (@ (name "pic.png") (data "PNGDATA") (width "2cm") (height "1cm")
+            `((p (image (@ (name "pic.png") (data ,png-data) (width "2cm") (height "1cm")
                            (float "right") (wrap "square") (wrap-side "both")
                            (h-pos "right") (h-rel "column") (v-pos "offset")
                            (v-rel "paragraph") (v-offset "0.1cm")))
                  "Text around.")))
     (check= (cadr (cadr doc))
-            '(document (with "par-mode" "right"
+            `(document (with "par-mode" "right"
                          (office-float "right" "wrap=square wrap-side=both h-pos=right h-rel=column v-pos=offset v-rel=paragraph v-offset=0.1cm next=true"
-                                       (image (tuple (raw-data "PNGDATA") "pic.png")
+                                       (image (tuple (raw-data ,png-data) "pic.png")
                                               "2cm" "1cm" "" "")))
                        "Text around."))
     ;; (without the style office: the picture on its side, in the line)
     (check= (cadr (cadr (office->texmacs (cons 'office blocks))))
-            '(document (with "par-mode" "right"
-                         (image (tuple (raw-data "PNGDATA") "pic.png") "2cm" "1cm" "" ""))
+            `(document (with "par-mode" "right"
+                         (image (tuple (raw-data ,png-data) "pic.png") "2cm" "1cm" "" ""))
                        "Text around."))
     ;; (read again: the same place, in the same paragraph)
     (with p (car (no-setup (cdr (parse-docx-document back))))
@@ -1163,8 +1172,9 @@
     "<w:r><w:t xml:space='preserve'> The note.</w:t></w:r></w:p></w:footnote>"
     "</w:footnotes>"))
 
-(define (docx-archive body)
-  ;; a Word document with this body
+(define (docx-archive body . picture)
+  ;; a Word document with this body, and the bytes of its picture (by
+  ;; default not those of an image)
   (zip-pack
     '("[Content_Types].xml" "word/document.xml" "word/styles.xml"
       "word/numbering.xml" "word/_rels/document.xml.rels"
@@ -1172,7 +1182,8 @@
     (list "<Types/>"
           (string-append "<?xml version='1.0'?><w:document" docx-ns "><w:body>"
                          body "<w:sectPr/></w:body></w:document>")
-          docx-styles docx-numbering docx-rels docx-footnotes "PNGDATA")))
+          docx-styles docx-numbering docx-rels docx-footnotes
+          (if (pair? picture) (car picture) "PNGDATA"))))
 
 (define (bare-office x)
   (cons (car x) (bare (cdr x))))
@@ -1182,9 +1193,9 @@
   ;; named styles, the headers and footers
   (list-filter l (lambda (b) (not (and (pair? b) (in? (car b) '(package styles header)))))))
 
-(define (docx body)
+(define (docx body . picture)
   ;; the blocks of the office tree of a Word document with this body
-  (bare (cdr (parse-docx-document (docx-archive body)))))
+  (bare (cdr (parse-docx-document (apply docx-archive (cons body picture))))))
 
 (define (wp . l)
   ;; a paragraph of runs of text
@@ -3316,7 +3327,11 @@
                      (list-find (ox-children (cadr r)) (lambda (x) (func? x 'image))))))
     (check= (car r) '(p "a"))
     (check= (cAr r) '(p "b"))
-    (check-true (pair? image))
+    ;; (without a window, as texmacs -headless, the editor makes no
+    ;; picture: the drawing is left out, see tmof-picture)
+    (if (headless?)
+        (check= r '((p "a") (p "b")))
+        (check-true (pair? image)))
     (when image
       ;; a PNG of the size of the drawing
       (check-true (string-starts? (ox-attr image 'data)
@@ -4579,7 +4594,7 @@
               "<Relationship Id='rL' Type='" audit5-rel "image' Target='media/logo.png'/>"
               "</Relationships>")
             (string-append "<w:ftr" docx-ns ">" (wp (wr "Old foot")) "</w:ftr>")
-            "PNGDATA" "LOGODATA" "OLDDATA" "JPEGDATA")
+            png-data "LOGODATA" "OLDDATA" "JPEGDATA")
       (if comments?
           (list (string-append "<w:comments" docx-ns "><w:comment w:id='0' w:author='Ann'>"
                                (wp (wr "a remark")) "</w:comment></w:comments>"))

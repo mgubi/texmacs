@@ -16,6 +16,7 @@
 #include "sys_utils.hpp" // get_env
 #include "Boxes/construct.hpp"
 #include "Stack/stacker.hpp"
+#include "stack_guard.hpp"
 #include <stdint.h>
 #include <unordered_map>
 #include <algorithm>
@@ -89,6 +90,13 @@ bridge
 make_bridge (typesetter ttt, tree st, path ip) {
   // cout << "Make bridge " << st << ", " << ip << LF;
   // cout << "Preamble mode= " << ttt->env->preamble << LF;
+  // (a tree nested very deep, as 20000 nested <with> made level by level by
+  // a program: the bridges nest by recursion, and their construction
+  // overflowed the stack, #803; below this depth, the rest of the tree has
+  // a bridge of its own, which typesets it in a line, where the guard of
+  // concater_rep::typeset gives an error box)
+  if (stack_nearly_full ())
+    return bridge_default (ttt, st, ip);
   if (ttt->env->preamble)
     return make_inactive_bridge (ttt, st, ip);
   // A `with' with no argument (or with the wrong number) is indexed by its
@@ -302,6 +310,18 @@ bridge_rep::my_typeset (int desired_status) {
     ttt->insert_paragraph (st, ip);
   if ((desired_status & WANTED_MASK) == WANTED_PARUNIT)
     ttt->insert_parunit (st, ip);
+}
+
+void
+bridge_rep::my_typeset_guarded (int desired_status) {
+  // (the bridges typeset their children by recursion, with larger frames
+  // than when they were made by make_bridge: a tree nested very deep, made
+  // into bridges down to the guard there, overflowed the stack when they
+  // were typeset, #803; when the stack is nearly full, the tree is typeset
+  // as a paragraph, where the guard of concater_rep::typeset gives an error
+  // box, and the bridges below are left as they are)
+  if (stack_nearly_full ()) bridge_rep::my_typeset (desired_status);
+  else my_typeset (desired_status);
 }
 
 /******************************************************************************
@@ -910,7 +930,7 @@ bridge_rep::typeset_unrecorded (int desired_status) {
   env->link_env= link_env;
   my_stack_start ();
   if (env->hl_lan != 0) env->lan->highlight (st);
-  my_typeset (desired_status);
+  my_typeset_guarded (desired_status);
   my_stack_end ();
   env->link_env= old_link_env;
   status= desired_status;
@@ -979,7 +999,7 @@ bridge_rep::typeset_by_inputs (int desired_status) {
                                     &my_keys, &my_values,
                                     &my_vars, &my_vals);
   edit_env_rep::binding_record bindings (env.operator-> (), &out_bindings);
-  my_typeset (desired_status);
+  my_typeset_guarded (desired_status);
   bindings.stop ();
   bool known= record.complete () && N(my_vars) <= INPUTS_MAX &&
               N(my_keys) <= LOOKUPS_MAX;
@@ -1143,7 +1163,7 @@ bridge_rep::typeset (int desired_status) {
     my_stack_start ();
     env->local_start (prev_back);
     if (env->hl_lan != 0) env->lan->highlight (st);
-    my_typeset (desired_status);
+    my_typeset_guarded (desired_status);
     env->local_update (ttt->old_patch, changes);
     env->local_end (prev_back);
     my_stack_end ();

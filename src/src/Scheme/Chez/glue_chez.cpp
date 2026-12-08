@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1419 routines.
+* 1420 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -493,6 +493,7 @@ extern tmscm tmg_tree_emptyP (tmscm);
 extern tmscm tmg_tree_multi_lineP (tmscm);
 extern tmscm tmg_tree_is_bufferP (tmscm);
 extern tmscm tmg_tree_search_sections (tmscm);
+extern tmscm tmg_tree_auto_ids (tmscm);
 extern tmscm tmg_tree_search_tree (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_search_tree_at (tmscm, tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_search_from (tmscm, tmscm, tmscm, tmscm, tmscm, tmscm, tmscm);
@@ -2018,6 +2019,7 @@ TMG_GUARDED_1 ("tree-empty?", tmg_tree_emptyP)
 TMG_GUARDED_1 ("tree-multi-line?", tmg_tree_multi_lineP)
 TMG_GUARDED_1 ("tree-is-buffer?", tmg_tree_is_bufferP)
 TMG_GUARDED_1 ("tree-search-sections", tmg_tree_search_sections)
+TMG_GUARDED_1 ("tree-auto-ids", tmg_tree_auto_ids)
 TMG_GUARDED_4 ("tree-search-tree", tmg_tree_search_tree)
 TMG_GUARDED_5 ("tree-search-tree-at", tmg_tree_search_tree_at)
 TMG_GUARDED_7 ("tree-search-from", tmg_tree_search_from)
@@ -3556,6 +3558,7 @@ static const tmg_entry tmg_entries[]= {
   { "tree-multi-line?", 1, (void*) tmgc_tmg_tree_multi_lineP },
   { "tree-is-buffer?", 1, (void*) tmgc_tmg_tree_is_bufferP },
   { "tree-search-sections", 1, (void*) tmgc_tmg_tree_search_sections },
+  { "tree-auto-ids", 1, (void*) tmgc_tmg_tree_auto_ids },
   { "tree-search-tree", 4, (void*) tmgc_tmg_tree_search_tree },
   { "tree-search-tree-at", 5, (void*) tmgc_tmg_tree_search_tree_at },
   { "tree-search-from", 7, (void*) tmgc_tmg_tree_search_from },

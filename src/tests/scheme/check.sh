@@ -14,7 +14,8 @@
 #                loaded and its suite foo-test-failures is run
 #
 # TeXmacs is run with TEXMACS_PATH set to the source tree and a scratch
-# TEXMACS_HOME_PATH (tests/build/scheme/home, or TM_TEST_HOME). An error in
+# TEXMACS_HOME_PATH (tests/build/scheme/home, or TM_TEST_HOME), with
+# -headless for the Vue build (TM_TEST_HEADLESS overrides, see below). An error in
 # a -x expression keeps TeXmacs from quitting, so the expression catches
 # every error and exits itself, and a run which takes longer than
 # TM_TEST_TIMEOUT seconds (default 600) is stopped and fails. A TeXmacs
@@ -39,6 +40,17 @@ export TEXMACS_VUE_CLIPBOARD=private
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$out" "$TEXMACS_HOME_PATH"
 timeout=${TM_TEST_TIMEOUT:-600}
+# the Vue build has no offscreen platform: without -headless its window
+# would open (#980). It is found by the makefile of configure: a Vue build
+# made otherwise (CMake, a binary from elsewhere) needs TM_TEST_HEADLESS=1.
+# TM_TEST_HEADLESS=0 runs without -headless (the Vue build with its window),
+# any other value with it.
+headless=${TM_TEST_HEADLESS:-}
+if [ -z "$headless" ]; then
+  headless=0
+  grep -q -- '-DVUETEXMACS' "$top/src/makefile" 2> /dev/null && headless=1
+fi
+[ "$headless" = 0 ] && headless= || headless=-headless
 sentinel="check.sh: the suite returned"
 
 [ $# -eq 0 ] && set -- all typeset-check code-lines-check
@@ -70,7 +82,7 @@ for suite in "$@"; do
                                      (display \"\\n$sentinel\\n\")
                                      (force-output) r))
                         (lambda args (display* \"error: \" args \"\\n\") 2)))" \
-    -q > "$log" 2>&1
+    $headless -q > "$log" 2>&1
   code=$?
   [ $code -eq 0 ] && ! grep -q "^$sentinel" "$log" && code=stopped
   grep -E '^ *(FAILED|FAIL |Total|Test suite|Suites:|error|Regression failure)' \

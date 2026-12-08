@@ -14,6 +14,17 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
+  Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
+  the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New
+  Century Schoolbook fonts of TeXmacs (`font|times`...) lost glyphs in
+  the exported PDF (an `A` or an `Æ` next to an accented letter was not
+  in the embedded font, and some viewers drew nothing), some widths
+  were those of another glyph, and the accents of letters such as
+  `č`, `ě` or `ñ` were drawn a little too far to the left. The fonts
+  are now embedded with every glyph which the text draws, at its
+  width, and with the accents in place; `tests/documents/check.sh`
+  checks the fonts of every sample.
 - **Big delimiters in the text of a PDF** ([#943](https://github.com/mgubi/texmacs/issues/943)):
   the larger sizes of a delimiter, a radical, a wide accent or a big
   operator of the TeX Gyre math fonts (Termes, Pagella, Bonum, Schola),
@@ -29,6 +40,46 @@ have the details, and the problems go to the
 
 ## 7 December 2026
 
+- **Runaway macros and very deep nesting: an error, not all the memory or
+  a crash** ([#813](https://github.com/mgubi/texmacs/issues/813),
+  [#803](https://github.com/mgubi/texmacs/issues/803)): a macro which
+  calls itself twice, as `<assign|d|<macro|x|<d|<arg|x>><d|<arg|x>>>>`, took
+  all the memory when it was typeset or exported; past 20000 recursive
+  applications it now gives "macro expansion too large". Trees nested too
+  deep for the typesetter (3000 nested brackets, 20000 nested `<with>` made
+  by a program) show "[nesting too deep]" instead of crashing, and the
+  import of LaTeX leaves brackets nested more than 1000 deep (or more than
+  1000 big operators) unmatched: 20000 nested `\left(` took minutes,
+  20000 `\sum` crashed.
+
+- **A navigation panel for documents**
+  ([#820](https://github.com/mgubi/texmacs/issues/820), first stage):
+  View > Navigation panel opens a side panel, on the left, with the
+  sections of the document (indented by level, with their numbers), its
+  numbered equations (also the numbered rows of `eqnarray`, `align`...),
+  its theorems and other environments (also those which the preamble
+  defines with `new-theorem`), its figures and tables (with their
+  numbers), and its labels, each with its number, what it labels and the
+  number of references to it, and the references to labels which do not
+  exist. Equations and environments are shown by their kind and their
+  label, without a number (their numbers are not known without
+  typesetting them again), and with a preview: in the Qt application,
+  the formula and the start of the body typeset with the style and the
+  macros of the document, for the 40 items around the cursor (a click on
+  the header of an item goes to it); elsewhere, their first words. A
+  click goes to the item and is recorded in the history of the cursor
+  (Browse back and forward, `Alt+Left`/`Alt+Right`); the item of the
+  cursor is in bold (marked in a preview) and follows it. The numbers of
+  sections, figures and tables are those of the last typesetting: each
+  has the number of the label which it makes for the table of contents
+  or the list of figures (a new primitive, `tree-auto-ids`, gives the
+  labels which a tag keeps), when its entry there shows it (an item whose
+  entry the last typesetting left out of date has no number until
+  Document > Update). The lists are made again when the typing pauses (a
+  document of 1500 sections, equations and theorems takes 0.2 to 0.4 s);
+  a list of text shows the 400 items around the cursor. The panel is made
+  of the Scheme widgets of the side tools, the same in Qt, Cocoa, Vue and
+  the browser, but for the typeset previews (Qt only).
 - **Raster images as PDF without another program** (also in the browser):
   a PNG, JPEG, GIF, TIFF or PNM image becomes a PDF of one page of its
   size by MuPDF itself, in builds with MuPDF, after Ghostscript and Qt

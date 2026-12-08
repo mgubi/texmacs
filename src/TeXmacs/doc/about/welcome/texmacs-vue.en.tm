@@ -312,6 +312,13 @@
   <paragraph|7 December 2026>
 
   <\itemize>
+    <item><menu|View|Navigation panel> shows the sections, the
+    numbered equations, the theorems, the figures and the labels of the
+    document in a panel on the left; a click goes there, and the item of
+    the cursor is in bold. Sections, figures and labels have their
+    numbers; equations and theorems are shown by their kind, their label
+    and their first words (the desktop application with Qt shows them typeset).
+
     <item>Raster images (PNG, JPEG, GIF, TIFF, PNM) are made into PDF by
     the browser version itself: the images linked by a document are
     exported with LaTeX.
