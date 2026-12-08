@@ -117,7 +117,9 @@ concater_rep::typeset_compound (tree t, path ip) {
   if (is_applicable (f)) {
     // (a macro that calls itself several times: an error once the budget of
     // recursive applications is spent, not all the memory, #813)
-    macro_work_scope work (inside (f), 1, macro_in_frames (env->macro_arg, f));
+    tree key= f; // (see macro_in_frames)
+    bool rec= macro_in_frames (env->macro_arg, key);
+    macro_work_scope work (inside (key), 1, rec);
     if (work.over) {
       typeset (tree ("[macro expansion too large]"), decorate (ip));
       return;
@@ -127,7 +129,7 @@ concater_rep::typeset_compound (tree t, path ip) {
       hashmap<string,tree> (UNINIT), env->macro_arg);
     env->macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), env->macro_src);
-    env->macro_arg->item (MACRO_FRAME)= f; // (see macro_in_frames)
+    env->macro_arg->item (MACRO_FRAME)= key; // (see macro_in_frames)
     if (L(f) == XMACRO) {
       if (is_atomic (f[0])) {
         string var= f[0]->label;

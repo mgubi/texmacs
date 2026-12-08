@@ -3709,6 +3709,12 @@
     ;; the evaluator: one error, what was made is dropped
     (check= (tree->stree (texmacs-expand `(concat ,def "b" (d "a") "e")))
             `(concat ,def "b" (error "macro expansion too large") "e"))
+    ;; the same through <value|dv>, which gives a copy of the macro at each
+    ;; application (it escaped the budget, compared by pointer)
+    (let ((dv '(assign "dv" (macro "x" (concat (compound (value "dv") (arg "x"))
+                                               (compound (value "dv") (arg "x")))))))
+      (check= (tree->stree (texmacs-expand `(concat ,dv (dv "a"))))
+              `(concat ,dv (error "macro expansion too large"))))
     ;; a macro around it keeps the rest of its content, and the macros
     ;; after it are expanded
     (let ((w '(assign "w" (macro "y" (concat "[" (arg "y") "]")))))
