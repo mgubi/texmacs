@@ -4145,6 +4145,13 @@ bool dismiss_finished_wait (); // below: the operation which waited is over
 hashmap<int, tree> payloads;
 static int  drop_serial= 0;
 static tree drop_doc (CONCAT);
+// a drop of a script ("drop x y text:..."): the pasteboard of the system,
+// which keeps the last drag, is not read for it
+static bool drop_scripted= false;
+// the text of the drop was read whole from the pasteboard of the drag: the
+// lines which SDL gives one by one are left out
+static bool drop_text_taken= false;
+
 
 // the width and height of a dropped image as a pretty TeXmacs length
 // (the policy of qt_pretty_image_size: a wide image fills the line)
@@ -6251,6 +6258,7 @@ script_exec (string line) {
       cout << "vue script: no SDL window for the drop, skipped" << LF;
       return 0;
     }
+    drop_scripted= true;
     SDL_Event ev;
     SDL_zero (ev);
     ev.type= SDL_EVENT_DROP_BEGIN;
@@ -6594,6 +6602,17 @@ under_tooltip (vue_window win, float& x, float& y) {
   return (vue_window) Window_to_window [best];
 }
 
+// a text of a drop, with its HTML when there is one (UTF-8): the HTML and the
+// text are given to dropped-object (kbd-handlers.scm), which reads the one
+// which the mode where the drop lands takes, as the Qt and Cocoa ports do
+// (#927); a plain text is read as a pasted one (#918): utf8_to_cork of the
+// whole text kept its newlines and tabs, the dot accents and macrons of Cork
+static void
+drop_add_text (string html, string text) {
+  if (N(html) > 0) drop_doc << compound ("dropped-html", html, text);
+  else if (N(text) > 0) drop_doc << as_tree (call ("dropped-text", text));
+}
+
 // a file of a drop: images are inserted as such, everything else by name
 static void
 drop_add_file (string item) {
@@ -6668,10 +6687,27 @@ drop_deliver (vue_window win, float x, float y) {
   in.mouse_x= (int) (x * win->density);
   in.mouse_y= (int) (y * win->density);
   in.mouse_ticket= ++drop_serial;
-  // a text of several lines alone: its document, not a concat of it
-  if (N(drop_doc) == 1 && is_func (drop_doc[0], DOCUMENT))
+  // the element under the drop is the one under the pointer: no motion
+  // comes while something is dragged (neither from the browser nor from
+  // SDL), and the pointer was elsewhere, or out of the window, so that the
+  // editor did not take the drop unless the pointer had been left on it
+  {
+    with_window frame (win);
+    Clay_SetPointerState ((Clay_Vector2) { (float) in.mouse_x, (float) in.mouse_y },
+                         false);
+  }
+  // a text of several lines alone: its document, not a concat of it; an
+  // HTML alone as such, for dropped-object; with other items, its HTML
+  if (N(drop_doc) == 1 && (is_func (drop_doc[0], DOCUMENT) ||
+                           is_compound (drop_doc[0], "dropped-html", 2)))
     payloads (in.mouse_ticket)= drop_doc[0];
-  else payloads (in.mouse_ticket)= drop_doc;
+  else {
+    for (int i=0; i<N(drop_doc); i++)
+      if (is_compound (drop_doc[i], "dropped-html", 2))
+        drop_doc[i]= as_tree (call ("dropped-html", drop_doc[i][0]->label,
+                                    drop_doc[i][1]->label));
+    payloads (in.mouse_ticket)= drop_doc;
+  }
   if (DEBUG_VUE_EVENTS)
     debug_events << "drop of " << N(drop_doc) << " item(s) at "
                  << in.mouse_x << "," << in.mouse_y << LF;
@@ -6689,6 +6725,16 @@ vue_web_drop_files (float x, float y, const char* paths) {
   array<string> l= tokenize (utf8_to_cork (string (paths)), "\n");
   for (int i= 0; i < N(l); i++)
     if (N(l[i]) > 0) drop_add_file (l[i]);
+  if (the_host != NULL) drop_deliver (the_host, x, y);
+}
+
+// and a text dropped at (x, y) of the canvas, with the HTML of the drop
+// (text/html and text/plain of its DataTransfer, UTF-8; empty when it has
+// none): SDL gives the plain text alone (#927)
+extern "C" EMSCRIPTEN_KEEPALIVE void
+vue_web_drop_text (float x, float y, const char* html, const char* text) {
+  drop_doc= tree (CONCAT);
+  drop_add_text (string (html), string (text));
   if (the_host != NULL) drop_deliver (the_host, x, y);
 }
 
@@ -7425,7 +7471,7 @@ process_event (SDL_Event *event) {
     // to open (see system_files above).
     case SDL_EVENT_DROP_BEGIN:
       if (event->drop.windowID == 0) system_files= array<string> ();
-      else drop_doc= tree (CONCAT);
+      else { drop_doc= tree (CONCAT); drop_text_taken= false; }
       break;
     case SDL_EVENT_DROP_FILE:
     case SDL_EVENT_DROP_TEXT:
@@ -7438,11 +7484,23 @@ process_event (SDL_Event *event) {
         system_files << system_file_path (raw);
         break;
       }
-      if (event->type == SDL_EVENT_DROP_TEXT)
-        // read as a pasted plain text (#918): utf8_to_cork of the whole
-        // text kept its newlines and tabs, the dot accents and macrons of
-        // Cork
-        drop_doc << as_tree (call ("dropped-text", raw));
+      if (event->type == SDL_EVENT_DROP_TEXT) {
+#ifdef OS_MACOS
+        // the whole text and its HTML, from the pasteboard of the drag
+        // (SDL gives one line at a time, and no HTML)
+        if (drop_text_taken) break;
+        char *text= NULL, *html= NULL;
+        if (!drop_scripted && vue_mac_drag_text (event->drop.data, &text, &html)) {
+          drop_add_text (html == NULL ? string ("") : string (html),
+                         string (text));
+          free (text);
+          if (html != NULL) free (html);
+          drop_text_taken= true;
+          break;
+        }
+#endif
+        drop_add_text ("", raw);
+      }
       else drop_add_file (utf8_to_cork (raw));
       break;
     }
@@ -7450,6 +7508,8 @@ process_event (SDL_Event *event) {
       if (event->drop.windowID == 0) system_files_deliver ();
       else drop_deliver (get_window_from_ID (event->drop.windowID),
                          event->drop.x, event->drop.y);
+      drop_scripted= false;
+      drop_text_taken= false;
       break;
     case SDL_EVENT_TEXT_EDITING:
     {

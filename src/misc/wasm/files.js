@@ -19,6 +19,7 @@
 // - the files and folders dropped on the page: copied into ~/Documents,
 //   keeping their structure; the documents are opened, the images dropped
 //   on a document inserted where they fall, a folder shown in the panel;
+//   a text dropped on a document inserted with its HTML (as a paste);
 // - a document given in the address of the page (texmacs.html?open=<url>),
 //   opened once TeXmacs runs: the page as a viewer of documents on the web;
 //   or a document kept in the browser (?file=<path>).
@@ -947,6 +948,30 @@ var tmFiles = (function () {
         if (folders.length > 0) panel ('browse', { dir: folders[0] }, null);
         toast ('Copied to Documents: ' + names.map (function (n) { return renamed[n]; }).join (', '));
       }).catch (function (err) { console.error ('TeXmacs: the drop failed', err); });
+    }, true);
+    // a text dropped on the canvas (a selection of a web page or of a word
+    // processor), with its HTML: read as a paste of it (#927), as by the
+    // desktop applications; SDL would give the plain text alone
+    window.addEventListener ('drop', function (e) {
+      var canvas = document.getElementById ('canvas');
+      if (!canvas || e.target !== canvas || !e.dataTransfer || hasFiles (e)) return;
+      var types = Array.prototype.slice.call (e.dataTransfer.types);
+      var hasHtml = types.indexOf ('text/html') >= 0;
+      var hasText = types.indexOf ('text/plain') >= 0;
+      if (!hasHtml && !hasText) return;
+      e.preventDefault ();
+      e.stopImmediatePropagation ();
+      var html = hasHtml ? e.dataTransfer.getData ('text/html') : '';
+      var text = hasText ? e.dataTransfer.getData ('text/plain') : '';
+      // (on the stack of the module, 16 MB: a larger HTML is left out)
+      if (html.length > 2000000) html = '';
+      if (text.length > 2000000) return;
+      var r = canvas.getBoundingClientRect ();
+      withStackSave (function () {
+        _vue_web_drop_text (e.clientX - r.left, e.clientY - r.top,
+                            stringToUTF8OnStack (html),
+                            stringToUTF8OnStack (text));
+      });
     }, true);
   }
   if (typeof window !== 'undefined') installDrop ();

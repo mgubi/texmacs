@@ -14,6 +14,19 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **Drag and drop of HTML in the browser and in the Vue application**
+  ([#927](https://github.com/mgubi/texmacs/issues/927)): a selection
+  dragged from a web page or a word processor and dropped on a document is
+  now read as a paste of its HTML, with its links, emphasis and lists, as
+  in the Qt and Cocoa applications (#1033, #1034). In code, sessions and
+  verbatim, its plain text is inserted, with its lines. In the browser,
+  the page reads the HTML and the text of the drop. Dropped texts were
+  not inserted at all there before: the editor did not take a drop unless
+  the pointer had been left on it, because no pointer motion comes while
+  something is dragged. In the Vue application on macOS, the pasteboard of
+  the drag gives the HTML and the whole text: SDL gives only the plain
+  text, cut into lines, so a dropped text of several lines had lost its
+  line breaks. On Linux and Windows, SDL still gives only the plain text.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New
