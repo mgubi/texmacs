@@ -202,7 +202,6 @@
 "hand-tuned-math-fonts?"
 "tmtm-eqnumber->nonumber"
 "busy-versioning?"
-"busy-redoing?"
 "players-set-elapsed"
 "players-set-speed"
 "apply-effect"

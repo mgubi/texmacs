@@ -589,12 +589,7 @@ archiver_rep::redo_one (int i) {
     ASSERT (is_applicable (p, the_et), "future corrupted");
     patch q= invert (p, the_et);
     //cout << "q= " << q << "\n";
-    // (the observers can tell a redo of the newest branch, the one that
-    // the last undo made, from an undo or another branch: busy-redoing?)
-    bool old_redoing= busy_redoing;
-    busy_redoing= (i == 0);
     apply (p);
-    busy_redoing= old_redoing;
     patch other= make_branches (append (branches (re, 0, i),
                                         branches (re, i+1, n)));
     //cout << "other= " << other << "\n";

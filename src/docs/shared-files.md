@@ -453,34 +453,38 @@ process hosts, or only headless ones), the agent edits directly, as before.
   the block, and the notes of their differences when they are the same
   differences in the same order (`proposal-renote!`). (#963 had recorded
   the contents of each difference, refreshed at each poll, at most 50, and
-  matched copies by content; the notes replace that.) A choice of the
-  Version tools is followed by the identity of its difference too: its key
-  is the note of the difference (`agent-choice <n>` for a difference
-  without a note, markup of another origin in the block), which the copy
-  put back by an undo has. Accept and Reject in Tools > Agents are
-  choices for each difference present, keyed the same way, as Retain all.
-  The keys in the block are observed after each change of the history and
-  at each poll (`proposal-observe!`): a key that appears by the history
-  was undone, and its choice is set aside; one that goes by a redo of the
-  newest branch (`busy-redoing?`, below) was redone, and its undone choice
-  is made again; one that goes by another change of the history (an undo
-  of the change of the agent, Edit > Redo > Branch of an older branch,
-  which may replay another choice or a hand edit) stays set aside, and the
-  outcome is then found from the block; one that goes by an edit (typed
-  over, kept again, its block made again without the same differences)
-  makes its undone choice forgotten. An outcome
-  counts the choices made and the differences present, so one typed over
-  makes it `resolved`. A change of the history is looked at by a delayed
-  command queued by the first change of the step, so before the next step
-  (a repeated Undo key is faster than the polls). Not when the interface
-  handles several keys in one pass (Qt takes up to 40 queued keys after
-  the delayed commands, on a busy document): an Undo and a typing over the
-  difference it puts back are then seen together, as a change of the
-  history which leaves the key absent, and the choice still counts (as
-  before #957). The observer also notes whether every change of the
-  history since the last look was made by a redo of the newest branch,
-  the one that the last undo made (`busy-redoing?`, set by
-  `archiver_rep::redo_one` for the branch 0 only). After a change of the history
+  matched copies by content; the notes replace that.) **The choices are
+  tied to the states of the document**, not to the history steps that an
+  undo or a redo replays: the choices of the Version tools (and Accept and
+  Reject in Tools > Agents, which are choices for each difference present,
+  as Retain all) are recorded with the state of the document after each of
+  them, and so is the outcome, at the creation of the proposal and when
+  its markup went away otherwise (`proposal-record-state!`: the state is
+  the `tree-hash` of the body; an undo or a redo puts back exactly the
+  document of a former state, structure included). After a change of the
+  history, a proposal whose recorded state is the document again gets the
+  choices and the outcome of that state, whatever branch or step led there
+  (`proposals-restore-states!`): the redo of a Keep, an Accept or a Reject
+  (also of a difference corrected by hand, of a Keep Old or a Reject that
+  removed the block, of a Retain all that made the body again) gives the
+  outcome as it was, and Edit > Redo > Branch of an older branch the
+  outcome of the step it replays (a Keep Old, a deletion by hand). Two
+  records of the same state that disagree (the same document reached by a
+  choice and by a hand edit) give nothing. In a state never recorded (a
+  step that did not concern the proposal, or several steps seen at once),
+  the choices are followed by the identity of their difference: the key of
+  a choice is the note of the difference (`agent-choice <n>` for a
+  difference without a note, markup of another origin in the block), which
+  the copy put back by an undo has, and a key that appears again by the
+  history (`proposal-observe!`) is that of a choice undone, which no
+  longer counts; nothing is made again from the keys. An outcome counts the choices made and
+  the differences present, so one typed over makes it `resolved`. A change
+  of the history is looked at by a delayed command queued by the first
+  change of the step, so before the next step (a repeated Undo key is
+  faster than the polls). Not when the interface handles several keys in
+  one pass (Qt takes up to 40 queued keys after the delayed commands, on a
+  busy document): the steps are then seen together, and the states in
+  between are not looked at. After a change of the history
   (`busy-versioning?`: undo, redo, a cancellation), at that moment, or at
   the next poll, Keep, Tools > Agents or withdrawal:
   - a pending proposal goes to the block with its note (the undo of a Keep
@@ -495,27 +499,17 @@ process hosts, or only headless ones), the agent edits directly, as before.
     block comes back with its own markup is pending again: its resolution
     was undone (the agent hears `pending`, Tools > Agents can resolve it),
     also when its block was edited in place in between and that edit was
-    undone. The choices are kept with it: those whose difference came back
-    are set aside (their keys, above), the others still count, so that
-    resolving it again gives the outcome as before;
-  - after a redo of the newest branch only, a pending proposal without a
-    block with its note
-    (Keep Old on an insertion, Reject, Keep New on a deletion: the block
-    was removed) has its keys looked for in the whole body: those gone were
-    redone with the block, and their choices are made again. Not after an
-    undo, which also takes the block away when it undoes the change of the
-    agent, with no choice redone;
-  - a pending proposal whose markup went away by the history (a redo of its
-    resolution, an undo of the change of the agent) gets the outcome of its
-    choices when the choices made again cover every difference (a Keep or
-    an Accept of a difference corrected by hand, the inline proposals of a
-    Keep that made the body again, a removed block: as when the choices
-    were made); otherwise it is found from its block with its note only:
-    `accepted` or `rejected` when that block (and the following ones) is
-    its new or old version, else the neutral `resolved` (no block with its
-    note: the block was replaced, e.g. the change of the agent undone). The
-    comparison with the whole document is not used then, since the history
-    may bring back an equal block elsewhere.
+    undone. Its choices are those of the state recorded, or, in another
+    state, those whose difference did not come back;
+  - the recorded states are looked at (above);
+  - a pending proposal whose markup went away by the history to a state
+    not recorded (an undo of the change of the agent) is found from its
+    block with its note only: `accepted` or `rejected` when that block (and
+    the following ones) is its new or old version, else the neutral
+    `resolved` (no block with its note: the block was replaced, e.g. the
+    change of the agent undone). The comparison with the whole document is
+    not used then, since the history may bring back an equal block
+    elsewhere.
 
   Known limits, and why they stay:
   - **Return inside a pending block** (a split) is not followed: the note
@@ -531,12 +525,18 @@ process hosts, or only headless ones), the agent edits directly, as before.
     range, the focus bar and the Accept that replaces one block all assume
     one block. The undo of the split is a join, which puts the
     differences back in the block of the proposal.
-  - **Redo > Branch** of an older branch is not taken as the redo of a
-    choice (the key of a difference is its note, the same in every branch,
-    and which patch the branch replays is not seen by Scheme): the outcome
-    is then found from the block with the note, as for a hand edit, so a
-    branch that replays the Keep of a difference corrected by hand, or
-    that removes the block, reads the neutral `resolved`.
+  - **Two blocks of proposals joined by hand** (Delete at the end of the
+    first): the joined block has neither note, and both proposals are
+    followed by their pointers (as before #957). The undo of the join is a
+    split, not a copy: both pointers stay on the first part, and Tools >
+    Agents on the proposal of the second block then resolves the first
+    block, which holds the other one's markup (also on base). It needs the
+    same proposals over several blocks as a split.
+  - **States not recorded**: after an undo or a redo to a state in which
+    no choice of the proposal was recorded (several steps handled in one
+    pass, or a step that also changed something else), its outcome is
+    found from its block, so a difference corrected by hand reads
+    `resolved` there, as before.
   - **An undo made by a participant** (another person, marked so) reaches
     the host as an ordinary patch of new trees, without notes: the host's
     history and its notes are its own. The markup it puts back is then
@@ -787,7 +787,7 @@ started by the test: nobody hosts, then one hosts and the other joins),
 `corrupt` (entries that are empty or of a program that serves nothing make no
 difference), `off` (preference off), `stale` (an entry of a dead process; a
 wrong token and a packet that is not a message are closed), `slow`, `attack`,
-`conflict`, `meta`, `save`, `lockdel` (the lock file removed under a host: made again, or the host stops and joins), `race` (a host that closed the file opens it again at once while its participant has confirmed work: it waits, read-only, and joins), `seeksave` (a Save with no host is queued; a process that is not TeXmacs holds the lock), `diffdir` (different `TMPDIR` and `XDG_RUNTIME_DIR`, one folder), `dupe` (a patch sent twice; a replaced document saved whole), `agent` (the host applies the modes to a participant that is an agent: proposals accepted, rejected, withdrawn, the person's undo, direct, read-only, the content rules in each mode, a saved file with a pending proposal) `agentversion` (the person resolves proposals with the Version tools: accepted or rejected, an insertion, a deletion, next to equal or empty paragraphs, several at once with a selection or Retain all; a comparison made afterwards is not a proposal) `agentundo` (the person undoes and redoes the resolution of proposals: pending again, then resolved again, the other proposals in their blocks) `agentedit` (the person edits inside a pending difference, then undoes its Keep or that of another proposal: pending again in its block; a choice undone, then typed over: `resolved`; equal differences: a choice redone, typed over, the undo of an Accept or of another proposal's Keep) `agentredo` (undoing past the change of the agent gives the neutral `resolved`, redoing everything gives the outcomes back, a block removed by Reject `rejected`; two proposal blocks joined stay pending) `agentlimits` (the differences known by their identity, #957: a resolved block edited in place, then the edit and the resolution undone: pending again; the proposal's own difference pasted back into its resolved block: still accepted; a difference corrected and typed over, the typing undone: pending; the redo of a Keep or an Accept of a corrected difference, of Retain all over an inline and a block proposal, of a Keep Old or a Reject that removed a block: the outcome, not `resolved`; another proposal's Keep that made the body again keeps the notes of the differences; Redo > Branch of an older branch: a hand deletion replayed `resolved`, a Keep Old replayed `rejected`; a Keep of a version made of a tag that made the paragraph again, then the undo of Retain all: pending again) `agentcross` (undo of unrelated changes, a withdrawal after it, changes crossing a Keep, the markup of another proposal copied or moved into the block of a resolved one: nothing confidently wrong, nothing lost) `agentplain` (a headless participant that does not say it is an agent is treated as one, until the person marks it), `malformed` (patches and messages of a wrong shape, a dishonest inverse) `agentmode` (the mode survives a handover) `agenthost` (the person's process, with a pending and an accepted proposal of the agent, closes the file: the agent's process hosts with no record and no error, the markup stays; the person comes back, the agent proposes again, the old markup is resolved with Retain all) `fuzz` (random patches with hostile integers, no crash) `edfuzz` (random patches applied to a real buffer) and `diskchange` (the host's saves are not changes on disk; a write by another program is said by the host only; the host's Revert reaches the participant with the date of the file, so that after a handover the new host says nothing and saves without asking). The tests pause the polling
+`conflict`, `meta`, `save`, `lockdel` (the lock file removed under a host: made again, or the host stops and joins), `race` (a host that closed the file opens it again at once while its participant has confirmed work: it waits, read-only, and joins), `seeksave` (a Save with no host is queued; a process that is not TeXmacs holds the lock), `diffdir` (different `TMPDIR` and `XDG_RUNTIME_DIR`, one folder), `dupe` (a patch sent twice; a replaced document saved whole), `agent` (the host applies the modes to a participant that is an agent: proposals accepted, rejected, withdrawn, the person's undo, direct, read-only, the content rules in each mode, a saved file with a pending proposal) `agentversion` (the person resolves proposals with the Version tools: accepted or rejected, an insertion, a deletion, next to equal or empty paragraphs, several at once with a selection or Retain all; a comparison made afterwards is not a proposal) `agentundo` (the person undoes and redoes the resolution of proposals: pending again, then resolved again, the other proposals in their blocks) `agentedit` (the person edits inside a pending difference, then undoes its Keep or that of another proposal: pending again in its block; a choice undone, then typed over: `resolved`; equal differences: a choice redone, typed over, the undo of an Accept or of another proposal's Keep) `agentredo` (undoing past the change of the agent gives the neutral `resolved`, redoing everything gives the outcomes back, a block removed by Reject `rejected`; two proposal blocks joined stay pending) `agentlimits` (the differences known by their identity, #957: a resolved block edited in place, then the edit and the resolution undone: pending again; the proposal's own difference pasted back into its resolved block: still accepted; a difference corrected and typed over, the typing undone: pending; the redo of a Keep or an Accept of a corrected difference, of Retain all over an inline and a block proposal, of a Keep Old or a Reject that removed a block: the outcome, not `resolved`; another proposal's Keep that made the body again keeps the notes of the differences; Redo > Branch of an older branch: a hand deletion replayed `resolved`, a Keep Old replayed `rejected`, and the same after an undo and a plain redo; a Keep of a version made of a tag that made the paragraph again, then the undo of Retain all: pending again) `agentcross` (undo of unrelated changes, a withdrawal after it, changes crossing a Keep, the markup of another proposal copied or moved into the block of a resolved one: nothing confidently wrong, nothing lost) `agentplain` (a headless participant that does not say it is an agent is treated as one, until the person marks it), `malformed` (patches and messages of a wrong shape, a dishonest inverse) `agentmode` (the mode survives a handover) `agenthost` (the person's process, with a pending and an accepted proposal of the agent, closes the file: the agent's process hosts with no record and no error, the markup stays; the person comes back, the agent proposes again, the old markup is resolved with Retain all) `fuzz` (random patches with hostile integers, no crash) `edfuzz` (random patches applied to a real buffer) and `diskchange` (the host's saves are not changes on disk; a write by another program is said by the host only; the host's Revert reaches the participant with the date of the file, so that after a handover the new host says nothing and saves without asking). The tests pause the polling
 (`shared-pause!`) to make changes cross, set a process interactive
 (`shared-set-interactive!`) and read counters (`shared-stat`). Each scenario
 checks that the two documents end equal. Running them with

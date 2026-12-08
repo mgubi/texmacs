@@ -711,11 +711,6 @@
           ;; (an undo, a redo or a cancellation: the blocks of the
           ;; proposals may be copies put back, see proposals-after-history!)
           (when (busy-versioning?)
-            ;; (were all the changes of the history since the last look
-            ;; those of a redo? see proposals-after-history!)
-            (sf-put! sf 'prop-redo (and (or (not (sf-get sf 'prop-history))
-                                            (sf-get sf 'prop-redo))
-                                        (busy-redoing?)))
             (sf-put! sf 'prop-history #t)
             ;; (looked at as soon as the step is done, before the next
             ;; one: a repeated Undo key is faster than the polls, and a
@@ -1715,21 +1710,27 @@
                 l rest))))
 
 ;; The choices of the Version tools for the differences of a proposal
-;; ('retained: (node version key), the newest first) are followed through
-;; undo and redo by the identity of their difference, not by its content
-;; (#957): the key of a choice is the note of its difference (above; a
-;; difference without a note, markup of another origin in the block, gets
-;; one, "agent-choice <n>", when the choice is made), which the copy put back
-;; by an undo has too. Accept and Reject in Tools > Agents are choices for
-;; each difference present, as Retain all. The keys in the block are observed
-;; after each change of the history and at each poll ('keys):
-;; - a key that appears by the history: its choice was undone, it is set
-;;   aside ('undone);
-;; - a key that goes by the history: its choice was redone, it is made again;
-;; - a key that goes by an edit (the difference typed over, kept again, or
-;;   its block made again): its undone choice is forgotten.
-;; An outcome counts the choices made and the differences present: one
-;; typed over has neither, and makes it "resolved".
+;; ('retained: (node version key), the newest first; Accept and Reject in
+;; Tools > Agents are choices for each difference present, as Retain all)
+;; are tied to the states of the document in which they were made, not to
+;; the history steps that an undo or a redo replays (#957). After each
+;; choice, at the creation of the proposal and when its outcome is found,
+;; the host records the state of the document (tree-hash of the body: an
+;; undo or a redo puts back exactly the document of a former state) with
+;; the choices made and the outcome ('states). After a change of the
+;; history, a proposal whose recorded state is the document again has the
+;; choices and the outcome of that state, whatever branch led there (see
+;; proposals-restore-states!); two records of the same state that disagree
+;; give nothing. In a state never recorded (a step that did not concern the
+;; proposal, several steps seen at once), the choices are followed by the
+;; identity of their difference: the key of a choice is the note of its
+;; difference (a difference without a note, markup of another origin in
+;; the block, gets one, "agent-choice <n>"), which the copy put back by an
+;; undo has too, and a key that appears again by the history is that of a
+;; choice undone, which no longer counts. Nothing is made again from the
+;; keys: a choice comes back only with a recorded state. An outcome counts
+;; the choices made and the differences present: one typed over has
+;; neither, and makes it "resolved".
 
 (define choice-counter 0)
 
@@ -1745,10 +1746,8 @@
 
 (define (proposal-observe! pr t history?)
   ;; the keys of the choices of @pr in its block @t (#f: none) since the last
-  ;; time; @history?: a change of the history happened in between ('redo:
-  ;; every change was a redo of the newest branch, see busy-redoing?)
-  (let* ((all (map caddr (append (or (prop-get pr 'retained) '())
-                                 (or (prop-get pr 'undone) '()))))
+  ;; time; @history?: a change of the history happened in between
+  (let* ((all (map caddr (or (prop-get pr 'retained) '())))
          (now (if (not t) '()
                   (list-filter (map tree-note (version-nodes t))
                                (lambda (n) (member n all)))))
@@ -1757,24 +1756,53 @@
     (prop-put! pr 'keys now)
     (for (k now)
       (when (and history? (not (member k before)))
-        (with l (list-filter (or (prop-get pr 'retained) '()) (key? k))
-          (when (pair? l)
-            (prop-put! pr 'retained (list-filter (prop-get pr 'retained)
-                                                 (lambda (c) (not ((key? k) c)))))
-            (prop-put! pr 'undone (append l (or (prop-get pr 'undone) '())))))))
-    ;; (a key gone by a redo: its choice is made again; by an edit: its
-    ;; undone choice is forgotten; by another change of the history (an
-    ;; undo of the change of the agent, a redo of an older branch, which
-    ;; may replay another choice): it stays set aside, and the outcome is
-    ;; found from the block, see proposals-classify-noted!)
-    (for (k before)
-      (when (and (not (member k now)) (or (not history?) (eq? history? 'redo)))
-        (with l (list-filter (or (prop-get pr 'undone) '()) (key? k))
-          (when (pair? l)
-            (prop-put! pr 'undone (list-filter (prop-get pr 'undone)
-                                               (lambda (c) (not ((key? k) c)))))
-            (when history?
-              (prop-put! pr 'retained (append l (or (prop-get pr 'retained) '()))))))))))
+        (prop-put! pr 'retained (list-filter (prop-get pr 'retained)
+                                             (lambda (c) (not ((key? k) c)))))))))
+
+(define proposal-states-max 30)   ; the states recorded for a proposal
+
+(define (sf-body-state sf) (tree-hash (sf-body sf)))
+
+(define (proposal-record-state! pr h)
+  ;; @pr in the state @h of the document: its choices and its outcome
+  ;; (another record of the same state that disagrees is kept: the two
+  ;; then give nothing)
+  (let ((r (or (prop-get pr 'retained) '())) (st (prop-get pr 'status)))
+    (prop-put! pr 'states
+               (list-head* (cons (list h r st)
+                                 (list-filter (or (prop-get pr 'states) '())
+                                              (lambda (x) (not (and (== (car x) h) (== (caddr x) st)
+                                                                    (choices-same? (cadr x) r))))))
+                           proposal-states-max))))
+
+(define (choices-same? r1 r2)
+  ;; the same choices (versions and keys), whatever the nodes
+  (== (map cdr r1) (map cdr r2)))
+
+(define (proposals-restore-states! sf)
+  ;; after a change of the history: the proposals whose recorded state is
+  ;; the document again get its choices and its outcome. A pending one
+  ;; stays pending (its block was found by its note); one whose markup is
+  ;; gone gets the outcome recorded, when the records of that state agree
+  (let ((h (sf-body-state sf)))
+    (for (pr (list-filter (or (sf-get sf 'proposals) '())
+                          (lambda (x) (and (not (list? x))
+                                           (!= (prop-get x 'status) "withdrawn")))))
+      (let ((l (list-filter (or (prop-get pr 'states) '()) (lambda (x) (== (car x) h)))))
+        (when (and (pair? l)
+                   (list-and (map (lambda (y) (and (== (caddr y) (caddr (car l)))
+                                                   (choices-same? (cadr y) (cadr (car l)))))
+                                  l)))
+          (let* ((x (car l)) (st (caddr x)) (t (proposal-tree sf pr))
+                 (markup? (and t (== (tree-note t) (proposal-note pr))
+                               (proposal-own-markup? pr t))))
+            (cond ((and (== st "pending") (proposal-pending? pr) markup?)
+                   (prop-put! pr 'retained (cadr x)))
+                  ((and (!= st "pending") (not markup?))
+                   (prop-put! pr 'retained (cadr x))
+                   (when (!= (prop-get pr 'status) st)
+                     (prop-put! pr 'status st)
+                     (sf-put! sf 'prop-changed #t))))))))))
 
 (define (proposals-observe! sf history?)
   ;; the pending proposals in their noted blocks
@@ -1835,7 +1863,6 @@
           (prop-put! pr 'retained
                      (append now (list-filter (or (prop-get pr 'retained) '())
                                               (lambda (c) (not (in? (caddr c) keys)))))))
-        (prop-put! pr 'undone '())
         (prop-put! pr 'keys '())
         (with-buffer (sf-buffer sf)
           (start-editing)
@@ -1849,6 +1876,7 @@
                                      (stree->tree (cons 'document (cdr blocks)))))))
           (end-editing))))
     (prop-put! pr 'status status)
+    (proposal-record-state! pr (sf-body-state sf))
     (sf-put! sf 'prop-changed #t)
     (host-flush! sf)))
 
@@ -1943,20 +1971,12 @@
                      (else "resolved")))))
 
 (define (proposals-classify-noted! sf pr)
-  ;; as proposals-classify!, after an undo or a redo. When the choices made
-  ;; again by the redo (see proposal-observe!) cover every difference, the
-  ;; outcome is theirs, as when they were made (#957: a difference edited
-  ;; by hand before its Keep, inline proposals of a Keep that made the body
-  ;; again). Otherwise only the blocks from the block with the note of @pr
-  ;; are compared with its versions (an undo or a redo may bring back an
-  ;; equal block elsewhere); without that block (its block was replaced or
-  ;; removed), the neutral "resolved"
-  (with ks (map cadr (or (prop-get pr 'retained) '()))
-    (if (and (pair? ks) (>= (length ks) (or (prop-get pr 'ndiffs) 0)))
-        (prop-put! pr 'status (choices-outcome pr ks))
-        (proposals-classify-by-block! sf pr))))
-
-(define (proposals-classify-by-block! sf pr)
+  ;; as proposals-classify!, after an undo or a redo to a state in which
+  ;; no outcome of @pr was recorded (see proposals-restore-states!): only
+  ;; the blocks from the block with the note of @pr are compared with its
+  ;; versions (an undo or a redo may bring back an equal block elsewhere);
+  ;; without that block (its block was replaced or removed), the neutral
+  ;; "resolved"
   (let* ((l (tree-children (sf-body sf)))
          (t (list-find l (lambda (u) (== (tree-note u) (proposal-note pr)))))
          (sts (if t (map (lambda (u) (block-normalize (tm->stree u)))
@@ -2070,7 +2090,9 @@
                             (tree-ref body j)))))
            (when (and u (proposal-pending? pr)
                       (version-tag-in? (tm->stree u))
-                      (!= (tree-note u) (proposal-note pr)))
+                      ;; (a copy has no note; a note there is not taken
+                      ;; from another proposal)
+                      (== (tree-note u) ""))
              (proposal-attach! sf pr u)
              (tree-set-note u (proposal-note pr))
              (proposal-renote! u rs))))
@@ -2086,6 +2108,8 @@
     ;; (the keys of the choices just made are gone, by an edit)
     (for (e touched)
       (proposal-observe! (car e) (proposal-tree sf (car e)) #f))
+    (with h (sf-body-state sf)
+      (for (e touched) (proposal-record-state! (car e) h)))
     r))
 
 (define (choices-outcome pr ks)
@@ -2155,20 +2179,11 @@
               (proposal-attach! sf pr t)
               (prop-put! pr 'status "pending")
               (sf-put! sf 'prop-changed #t))))
-        (proposals-observe! sf (if (sf-get sf 'prop-redo) 'redo #t))
-        ;; a pending proposal without a block with its note, after a redo
-        ;; only: the keys of its choices went with its block (Keep Old on
-        ;; an insertion, Reject, Keep New on a deletion redone), so those
-        ;; choices are made again. Not after an undo: the change of the
-        ;; agent undone also takes its block away, with no choice redone
-        ;; (busy-redoing?: the observer notes whether every change of the
-        ;; history since the last look was made by a redo of the newest
-        ;; branch, the one that the last undo made)
-        (when (sf-get sf 'prop-redo)
-          (for (pr (list-filter (or (sf-get sf 'proposals) '())
-                                (lambda (x) (and (not (list? x)) (proposal-pending? x)))))
-            (unless (ahash-ref h (proposal-note pr))
-              (proposal-observe! pr body 'redo))))
+        (proposals-observe! sf #t)
+        ;; the state of the document is one in which the choices of a
+        ;; proposal were recorded (an undo or a redo back to it): its
+        ;; choices and its outcome are those of that state
+        (proposals-restore-states! sf)
         (sf-put! sf 'prop-history-seen #t)))))
 
 (define (retain-sf)
@@ -2217,7 +2232,9 @@
                  (foreign? (> (stree-version-count (tm->stree (sf-body sf))) tracked)))
             (if (sf-get sf 'prop-history-seen)
                 (for (pr lost) (proposals-classify-noted! sf pr))
-                (for (pr lost) (proposals-classify! sf pr foreign?)))))
+                (for (pr lost) (proposals-classify! sf pr foreign?)))
+            (with h (sf-body-state sf)
+              (for (pr lost) (proposal-record-state! pr h)))))
         (sf-put! sf 'prop-history-seen #f)))))
 
 (define (proposals-sync! sf)
@@ -2270,8 +2287,7 @@
   (sf-put! sf 'prop-sent #f)
   (sf-put! sf 'prop-polled #f)
   (sf-put! sf 'prop-history #f)
-  (sf-put! sf 'prop-history-seen #f)
-  (sf-put! sf 'prop-redo #f))
+  (sf-put! sf 'prop-history-seen #f))
 
 (define (list-head* l n)
   (if (or (null? l) (<= n 0)) '() (cons (car l) (list-head* (cdr l) (- n 1)))))
@@ -2324,6 +2340,7 @@
     (prop-put! pr 'ndiffs (stree-version-count markup))
     (tree-set-note (tree-ref body p) (proposal-note pr))
     (proposal-note-diffs! pr (tree-ref body p))
+    (proposal-record-state! pr (sf-body-state sf))
     (let ((l (cons pr (or (sf-get sf 'proposals) '()))))
       ;; (the resolved ones are kept for a while, so that the agent hears of them)
       (sf-put! sf 'proposals

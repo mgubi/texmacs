@@ -17,11 +17,11 @@
 ;; 7. the differences of a pending proposal keep their notes when another
 ;;    proposal's Keep makes the body again;
 ;; 8. 9. the redo of a Keep Old or a Reject that removed the block of an
-;;    insertion gives "rejected", not "resolved" (a redo is told from an
-;;    undo by busy-redoing?);
-;; 10. 11. Edit > Redo > Branch of an older branch is not taken as the redo
-;;    of the newest choice undone: a hand deletion replayed is "resolved",
-;;    a Keep Old replayed "rejected" (found from the block);
+;;    insertion gives "rejected", not "resolved";
+;; 10. 11. Edit > Redo > Branch gives the outcome of the step it replays,
+;;    and so do an undo and a plain redo after it: a hand deletion replayed
+;;    is "resolved", a Keep Old "rejected", a Keep New "accepted" (the
+;;    choices are tied to the states of the document);
 ;; 12. a Keep whose version is a tag makes the paragraph again: the copy
 ;;    gets the notes, and the undo of a later Retain all makes the proposal
 ;;    pending again.
@@ -330,6 +330,13 @@
     (timed-wait 600)
     (act "check 10c" (check "p12: the deletion replayed" (not (find-para "Tenth new para.")))
          (check "p12: not accepted after the replay of the deletion" (== (status-of "p12") "resolved")))
+    (act "undo 10c" (step-undo!))
+    (timed-wait 600)
+    (act "check 10d" (check "p12: pending after the undo of the replayed deletion" (holds-markup? "p12")))
+    (act "redo 10" (step-redo!))
+    (timed-wait 600)
+    (act "check 10e" (check "p12: the deletion redone" (not (find-para "Tenth new para.")))
+         (check "p12: resolved after the redo of the deletion" (== (status-of "p12") "resolved")))
     (act "sig 10" (sync-set! (sync-n 10 "a"))))
    ;; 11. Redo > Branch replaying an older choice: a word change kept Old,
    ;; undo, kept New, undo, Edit > Redo > Branch 2 (the Keep Old):
@@ -351,6 +358,15 @@
     (timed-wait 600)
     (act "check 11b" (check "p13: the Keep Old replayed" (find-para "Eleventh para."))
          (check "p13: rejected after the replay of the Keep Old" (== (status-of "p13") "rejected")))
+    (act "undo 11c" (step-undo!))
+    (timed-wait 600)
+    (act "check 11c" (check "p13: pending after the undo of the replayed Keep Old" (holds-markup? "p13")))
+    (act "redo 11" (step-redo!))
+    (timed-wait 600)
+    (act "check 11d" (check "p13: rejected after the redo of the Keep Old" (== (status-of "p13") "rejected")))
+    (act "redo 11b" (person-step! (lambda () (undo 0) (redo 1))))
+    (timed-wait 600)
+    (act "check 11e" (check "p13: accepted after the replay of the Keep New" (== (status-of "p13") "accepted")))
     (act "sig 11" (sync-set! (sync-n 11 "a"))))
    ;; 12. a difference whose new version is a tag: its Keep New makes the
    ;; paragraph again (tree-normalize of a nested concat); the notes go to
@@ -365,7 +381,7 @@
     (act "keep 12" (check "p14: Keep New on the first" (keep-step! "p14" 1)))
     (timed-wait 600)
     (act "check 12" (check "p14: pending after the Keep, in its block" (holds-markup? "p14")))
-    (act "type 12" (person-step! (lambda () (tree-insert (first-leaf (para (find-para "Eleventh para."))) 0 "Z"))))
+    (act "type 12" (person-step! (lambda () (tree-insert (first-leaf (para 0)) 0 "Z"))))
     (timed-wait 300)
     (act "undo 12" (step-undo!))
     (timed-wait 600)
@@ -443,7 +459,7 @@
    (list (wait-sync (sync-n 10 "p")) (step "10 there" (find-para "Tenth para.")))
    (round 10 (lambda () (tree-assign (para (find-para "Tenth para.")) "Tenth new para.")) "p12" "resolved")
    (list (wait-sync (sync-n 11 "p")) (step "11 there" (find-para "Eleventh para.")))
-   (round 11 (lambda () (tree-assign (para (find-para "Eleventh para.")) "Eleventh new para.")) "p13" "rejected")
+   (round 11 (lambda () (tree-assign (para (find-para "Eleventh para.")) "Eleventh new para.")) "p13" "accepted")
    (list (wait-sync (sync-n 12 "p")) (step "12 there" (find-para "Twelfth paragraph.")))
    (round 12 (lambda () (tree-assign (para (find-para "Twelfth paragraph."))
                                      (stree->tree '(concat (with "font-shape" "italic" "First") " paragraph. More words.")))) "p14" "resolved")

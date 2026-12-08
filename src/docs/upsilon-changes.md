@@ -20,14 +20,15 @@ have the details, and the problems go to the
   (a note on it, which the copies kept by the history have), not by its
   content. A block of a resolved proposal edited in place (a word typed in
   it) still stands for it: undoing that edit and then the resolution makes
-  the proposal pending again (its markup stayed plain version markup). A
-  redo gives the outcome of the choice redone: a Keep or an Accept of a
+  the proposal pending again (its markup stayed plain version markup).
+  The choices and the outcome are recorded with the state of the document
+  in which they were made, so that an undo or a redo back to that state,
+  by any branch of Edit > Redo, gives them again: a Keep or an Accept of a
   difference corrected by hand, the inline proposals of a Retain all over
   an inline and a block proposal, and a Keep Old or a Reject that removed
   an inserted block now read `accepted` or `rejected` after their redo,
-  not `resolved`; Edit > Redo > Branch of an older branch is no longer
-  taken for the redo of the newest choice (the outcome is found from the
-  block). A copy of a proposal's difference pasted into its block is not
+  not `resolved`, and a branch that replays an older choice gives that
+  choice. A copy of a proposal's difference pasted into its block is not
   taken for the proposal's markup, and a Keep of a version made of a tag
   (which makes the paragraph again) no longer loses the proposal.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
