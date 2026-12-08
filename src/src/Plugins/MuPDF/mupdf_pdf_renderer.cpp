@@ -122,10 +122,20 @@ struct pdf_font_item {
   hashmap<int,int> named;
   // a CID font: the glyphs drawn, whose characters the map gives
   hashmap<int,bool> used;
+  // a CID font: the characters its cmap maps to its glyphs, the glyphs in
+  // the order of the cmap, and whether a character of a compatibility
+  // block gave way to another one (see read_cmap)
+  bool cmap_read;
+  hashmap<int,int> cmap;
+  array<int> cmap_gids;
+  bool cmap_changed;
   pdf_font_item ()
     : font (NULL), obj (NULL), num (0), simple (false), t3 (false), chunk (0),
-      lig (""), drawn (0), named (0), used (false) {}
+      lig (""), drawn (0), named (0), used (false), cmap_read (false),
+      cmap (0), cmap_changed (false) {}
 };
+
+static bool compatibility_char (int u);
 
 // The UTF-16 of the character u in hexadecimal, as a CMap wants it: a
 // surrogate pair beyond U+FFFF
@@ -237,6 +247,7 @@ class mupdf_pdf_renderer_rep : public renderer_rep {
     cur_width= -1; cur_alpha= -1;
   }
   bool   in_text;
+  int    actual_depth; // the open begin_actual_text
   int    cur_font;           // index in font_list, -1 if none
   double cur_size, text_x, text_y;
 
@@ -290,6 +301,7 @@ class mupdf_pdf_renderer_rep : public renderer_rep {
   void end_actual_text ();
   void draw_invisible (int c, font_glyphs fn, SI x, SI y, double hscale);
   void fix_to_unicode (pdf_font_item& it);
+  void read_cmap (pdf_font_item& it);
   void select_fill (color c);
   void select_stroke (color c);
   void select_width (SI w);
@@ -419,7 +431,8 @@ mupdf_pdf_renderer_rep::mupdf_pdf_renderer_rep (
     pen (black), bgb (white), fgb (black), clip_level (0),
     cur_fill (0), cur_stroke (0), has_fill (false), has_stroke (false),
     cur_width (-1), cur_alpha (255),
-    in_text (false), cur_font (-1), cur_size (0), text_x (0), text_y (0),
+    in_text (false), actual_depth (0),
+    cur_font (-1), cur_size (0), text_x (0), text_y (0),
     font_index (-1), font_by_file (-1), dest_index (-1), alpha_gs (-1),
     image_pool (-1), xobj_num (-1), pattern_pool (-1), n_pat (0),
     transform_level (0),
@@ -1093,16 +1106,16 @@ tm_font_size (string name) {
   return size * d / 72.0;
 }
 
-// The span is in the text object, as the glyphs it covers (draw does not
-// end the text object)
+// The span holds whole text objects: what it covers may end the text
+// object (a delimiter which is built from clipped slices of a glyph), and
+// a block of marked content may not cross a text object
 void
 mupdf_pdf_renderer_rep::begin_actual_text (string s) {
   if (contents == NULL) return;
   tag_mark (0);
   if (tagger != NULL) tg ()->span++;   // no new block in the span
-  if (!in_text) {
-    put ("BT\n"); in_text= true; cur_font= -1; text_x= text_y= 0;
-  }
+  actual_depth++;
+  end_text ();
   c_string hex (utf8_to_pdf_hex_string (s));
   app ("/Span << /ActualText %s >> BDC\n", (const char*) hex);
 }
@@ -1111,6 +1124,8 @@ void
 mupdf_pdf_renderer_rep::end_actual_text () {
   if (contents == NULL) return;
   if (tagger != NULL && tg ()->span > 0) tg ()->span--;
+  if (actual_depth > 0) actual_depth--;
+  end_text ();
   put ("EMC\n");
 }
 
@@ -1164,16 +1179,30 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     lig= ligature_of (font_list[k], key, (int) gl->index);
   }
   // A glyph drawn by its number stands for the character the font recorded
-  // for it (a larger variant of a symbol), or for none: the further pieces
-  // of an assembly, which then add nothing to the text (as in
-  // pdf_hummus_renderer)
+  // for it (a larger variant of a symbol), or for none: the pieces of an
+  // assembly, which add nothing to the text, the assembly as a whole
+  // standing for the delimiter (begin_actual_text in rubber_unicode_font;
+  // as in pdf_hummus_renderer)
   bool blank= false;
+  int  actual= 0;
   if (!font_list[k].simple && !font_list[k].t3)
     font_list[k].used ((int) gl->index)= true;
   if (ch >= 0xc000000 && !font_list[k].simple && !font_list[k].t3) {
     int code= native_glyph_get_unicode (fn->res_name, ch - 0xc000000);
-    if (code > 0) font_list[k].drawn ((int) gl->index)= code;
-    else if (code == 0) blank= (N(lig) == 0);
+    if (code > 0) {
+      font_list[k].drawn ((int) gl->index)= code;
+      // a glyph which is also a character of the font keeps it in the map
+      // (fix_to_unicode), which other occurrences of the glyph share: it
+      // says per occurrence that it stands for another one
+      read_cmap (font_list[k]);
+      int own= font_list[k].cmap [(int) gl->index];
+      if (N(lig) == 0 && actual_depth == 0 && own > 0 && own != code &&
+          !(compatibility_char (own) && !compatibility_char (code)))
+        actual= code;
+    }
+    // (inside a begin_actual_text, which says it for all its glyphs: a
+    // reader takes the place of that text from its glyphs)
+    else if (code == 0) blank= (N(lig) == 0 && actual_depth == 0);
     else {
       // nothing recorded (the variants of the MATH table, #943): the name
       // of the glyph says it often enough (uni27E8.size1, braceleft.v2)
@@ -1187,6 +1216,10 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
                       (const char*) cl);
   }
   else if (blank) put ("/Span << /ActualText () >> BDC\n");
+  else if (actual > 0) {
+    c_string ca (utf16_hex (actual));
+    app ("/Span << /ActualText <FEFF%s> >> BDC\n", (const char*) ca);
+  }
   if (font_list[k].simple || font_list[k].t3) {
     // one byte per glyph; the code is the one TeXmacs uses, and the
     // Differences array will say which glyph it selects
@@ -1197,7 +1230,7 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   }
   else
     app ("<%04x> Tj\n", ((int) gl->index) & 0xffff);
-  if (N(lig) > 0 || blank) put ("EMC\n");
+  if (N(lig) > 0 || blank || actual > 0) put ("EMC\n");
 }
 
 // The name of the glyph a font draws for key -- the code in a simple
@@ -1255,6 +1288,36 @@ compatibility_char (int u) {
          (u >= 0xe000 && u <= 0xf8ff) || u >= 0xf0000;
 }
 
+// The characters the cmap of the font maps to its glyphs: for each glyph
+// the first one, which gives way to one which is not of a compatibility
+// block (a Kangxi radical, a private use code), once for each font
+void
+mupdf_pdf_renderer_rep::read_cmap (pdf_font_item& it) {
+  if (it.cmap_read) return;
+  it.cmap_read= true;
+  if (it.font == NULL) return;
+  FT_Face face= (FT_Face) fz_font_ft_face (ctx, it.font);
+  if (face == NULL) return;
+  fz_ft_lock (ctx);
+  FT_UInt gid= 0;
+  FT_ULong ucs= FT_Get_First_Char (face, &gid);
+  while (gid > 0) {
+    if (gid < (FT_UInt) face->num_glyphs && gid <= 0xffff && ucs >= 0x20) {
+      if (!it.cmap->contains ((int) gid)) {
+        it.cmap ((int) gid)= (int) ucs;
+        it.cmap_gids << (int) gid;
+      }
+      else if (compatibility_char (it.cmap [(int) gid]) &&
+               !compatibility_char ((int) ucs)) {
+        it.cmap ((int) gid)= (int) ucs;
+        it.cmap_changed= true;
+      }
+    }
+    ucs= FT_Get_Next_Char (face, ucs, &gid);
+  }
+  fz_ft_unlock (ctx);
+}
+
 // The character map of a CID font (glyph to characters) as MuPDF writes it
 // gives the characters beyond U+FFFF as <1f600>, which no reader takes:
 // they are in UTF-16, two units (the emoji, the mathematical letters). And
@@ -1271,27 +1334,10 @@ mupdf_pdf_renderer_rep::fix_to_unicode (pdf_font_item& it) {
   if (it.font == NULL || it.obj == NULL) return;
   FT_Face face= (FT_Face) fz_font_ft_face (ctx, it.font);
   if (face == NULL) return;
-  hashmap<int,int> uni (0);
-  array<int> gids;
-  bool beyond= false, changed= false;
-  fz_ft_lock (ctx);
-  FT_UInt gid= 0;
-  FT_ULong ucs= FT_Get_First_Char (face, &gid);
-  while (gid > 0) {
-    if (gid < (FT_UInt) face->num_glyphs && gid <= 0xffff && ucs >= 0x20) {
-      if (!uni->contains ((int) gid)) {
-        uni ((int) gid)= (int) ucs;
-        gids << (int) gid;
-      }
-      else if (compatibility_char (uni [(int) gid]) &&
-               !compatibility_char ((int) ucs)) {
-        uni ((int) gid)= (int) ucs;
-        changed= true;
-      }
-    }
-    ucs= FT_Get_Next_Char (face, ucs, &gid);
-  }
-  fz_ft_unlock (ctx);
+  read_cmap (it);
+  hashmap<int,int> uni= copy (it.cmap);
+  array<int> gids= copy (it.cmap_gids);
+  bool beyond= false, changed= it.cmap_changed;
   // the characters the font recorded for the glyphs drawn by their number,
   // which also replace a private use code of the cmap (the variants of
   // KpMath: lparen.v4 is U+E327); the characters of the names, a guess,
@@ -2140,6 +2186,53 @@ mupdf_svg_to_pdf (fz_context* ctx, url svg, url pdf) {
   }
   fz_catch (ctx) {
     cout << "TeXmacs] SVG to PDF: " << fz_caught_message (ctx) << LF;
+    ok= false;
+  }
+  return ok;
+}
+
+// A raster image as a PDF of one page of its size (at the resolution which
+// the image gives, 72 dpi without one), drawn by MuPDF: what the converters
+// of TeXmacs did with programs (ps2pdf, convert) which a web browser does
+// not have, as for the images of a LaTeX export. Its contents are read with
+// load_string, so that an image of the ramdisc is read too.
+bool
+mupdf_image_to_pdf (url image, url pdf) {
+  string data;
+  if (load_string (image, data, false) || N(data) == 0) return false;
+  fz_context* ctx= mupdf_context ();
+  // made before fz_try: a throw is a longjmp, which skips destructors
+  c_string out (concretize (pdf));
+  const unsigned char* bytes= (const unsigned char*) &(data[0]);
+  size_t len= N(data);
+  bool ok= false;
+  fz_buffer* buf= NULL;
+  fz_image* img= NULL;
+  fz_document_writer* w= NULL;
+  fz_var (buf); fz_var (img); fz_var (w); fz_var (ok);
+  fz_try (ctx) {
+    buf= fz_new_buffer_from_copied_data (ctx, bytes, len);
+    img= fz_new_image_from_buffer (ctx, buf);
+    int xres= 72, yres= 72;
+    fz_image_resolution (img, &xres, &yres);
+    if (xres <= 0) xres= 72;
+    if (yres <= 0) yres= 72;
+    float pw= img->w * 72.0f / xres, ph= img->h * 72.0f / yres;
+    w= fz_new_pdf_writer (ctx, out, NULL);
+    fz_device* dev= fz_begin_page (ctx, w, fz_make_rect (0, 0, pw, ph));
+    fz_fill_image (ctx, dev, img, fz_make_matrix (pw, 0, 0, ph, 0, 0),
+                   1.0f, fz_default_color_params);
+    fz_end_page (ctx, w);
+    fz_close_document_writer (ctx, w);
+    ok= true;
+  }
+  fz_always (ctx) {
+    fz_drop_document_writer (ctx, w);
+    fz_drop_image (ctx, img);
+    fz_drop_buffer (ctx, buf);
+  }
+  fz_catch (ctx) {
+    cout << "TeXmacs] image to PDF: " << fz_caught_message (ctx) << LF;
     ok= false;
   }
   return ok;

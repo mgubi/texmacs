@@ -536,6 +536,9 @@ filter_preamble (tree t) {
         preamble << u << "\n" << "\n";
       else if (is_declaration (u))
         preamble << u << "\n" << "\n";
+      else if (is_tuple (u, "\\@addtoreset", 2) ||
+               is_tuple (u, "\\numberwithin", 2))
+        preamble << u << "\n" << "\n";
       else if (is_tuple (u, "\\newdef", 2))
         preamble << tuple("\\newtheorem", u[1], u[2]) << "\n" << "\n";
       else if (is_tuple (u, "\\declaretheorem", 1) ||
@@ -749,6 +752,9 @@ latex_fallback_on_pictures (string s, tree t) {
 tree l2e (tree);
 tree latex_command_to_tree (tree t);
 string latex_to_texmacs_languages (string s);
+
+// the commands which the document defines (\newcommand...)
+static hashset<string> user_commands;
 
 tree
 latex_symbol_to_tree (string s) {
@@ -1143,6 +1149,16 @@ latex_symbol_to_tree (string s) {
       else return tree (BIG, s);
     }
 
+    // \varGamma...: the italic capital Greek letters of amsmath (#780)
+    if (N(s) > 3 && s(0,3) == "var" && latex_type ("\\" * s) == "command" &&
+        is_upcase (s[3]) && !user_commands->contains ("\\" * s))
+      return tree (WITH, MATH_FONT_FAMILY, "it", "<" * s(3,N(s)) * ">");
+    // \numberwithin and \@addtoreset without their arguments (in a text)
+    if (s == "numberwithin" || s == "@addtoreset") return "";
+    // gathered and subarray are centered stacks (#780)
+    if (s == "begin-gathered") return tree (BEGIN, "stack");
+    if (s == "end-gathered")   return tree (END, "stack");
+    if (s == "end-subarray")   return tree (END, "stack");
     if ((N(s) > 6) && (s(0,6) == "begin-")) {
       if (s == "begin-center") return tree (BEGIN, "padded-center");
       if (s == "begin-flushleft") return tree (BEGIN, "padded-left-aligned");
@@ -1322,6 +1338,168 @@ latex_key_arg (tree t) {
   return r;
 }
 
+static tree
+latex_counter_value (string c) {
+  // the value of the counter c, in \arabic{c} and the like: the theorems
+  // of TeXmacs share the counter of their group, which counter-c gives
+  // (#869); the other counters are c-nr
+  if (latex_type ("\\begin-" * c) == "enunciation")
+    return tree (VALUE, compound ("value-counter", c));
+  return tree (APPLY, c * "-nr");
+}
+
+static bool
+has_sized_delimiter (string s) {
+  return N(s) == 1 || s == "||" || s == "langle" || s == "rangle" ||
+         s == "lfloor" || s == "rfloor" || s == "lceil" || s == "rceil" ||
+         s == "lvert" || s == "rvert" || s == "lVert" || s == "rVert";
+}
+
+static bool
+is_optional_command (string s) {
+  // the commands of MathJax and of packages which the import converts
+  // since #780, unless the document defines them
+  return s == "\\unicode" || s == "\\class" || s == "\\cssId" ||
+         s == "\\style" || s == "\\rlap" || s == "\\llap" ||
+         s == "\\mathrlap" || s == "\\mathllap" || s == "\\tag" ||
+         s == "\\tag*" || s == "\\brace" || s == "\\brack" ||
+         s == "\\unicode*" ||
+         s == "\\sideset";
+}
+
+// the macros of \DeclareMathOperator, defined as \operatorname (#869)
+static hashset<string> math_operator_macros;
+// the counters reset by each sectional unit (\@addtoreset, \numberwithin)
+static hashmap<string,tree> counter_resets;
+static hashset<string> counter_displays;
+
+void
+reset_math_operator_macros () {
+  math_operator_macros= hashset<string> ();
+  counter_resets= hashmap<string,tree> ();
+  user_commands= hashset<string> ();
+  counter_displays= hashset<string> ();
+}
+
+static string
+sectional_child (string p) {
+  if (p == "chapter")       return "section";
+  if (p == "section")       return "subsection";
+  if (p == "subsection")    return "subsubsection";
+  if (p == "subsubsection") return "paragraph";
+  if (p == "paragraph")     return "subparagraph";
+  return "";
+}
+
+static tree
+latex_counter_reset_to_tree (string c, string p, bool display) {
+  // \@addtoreset{c}{p}: c is reset with p, by p-clean; \numberwithin{c}{p}
+  // also numbers c within p. The theorems of TeXmacs share the counter of
+  // the group theorem-env (#869). The p-clean of the style is kept, as
+  // latex-p-clean, and called first.
+  if (c == "" || sectional_child (p) == "") return "";
+  // (exercise, problem and solution have their own counters, in the group
+  // exercise-env)
+  if (latex_type ("\\begin-" * c) == "enunciation" &&
+      c != "exercise" && c != "problem" && c != "solution")
+    c= "theorem-env";
+  string ch= sectional_child (p);
+  tree resets= counter_resets->contains (p)? copy (counter_resets [p]):
+                                             tree (CONCAT);
+  tree reset= compound ("reset-" * c);
+  bool found= (c == ch);
+  for (int i=0; i<N(resets); i++) found= found || resets[i] == reset;
+  tree r (CONCAT);
+  if (!found) {
+    if (N(resets) == 0)
+      r << tree (ASSIGN, "latex-" * p * "-clean",
+                 tree (VALUE, p * "-clean"));
+    resets << reset;
+    counter_resets (p)= resets;
+    tree body (CONCAT);
+    // (not for \section* and the like, which call p-clean with
+    // p-numbered false, and step no counter in LaTeX)
+    tree rs (CONCAT);
+    rs << A(resets);
+    body << compound ("latex-" * p * "-clean")
+         << tree (IF, tree (EQUAL, tree (VALUE, p * "-numbered"), "false"),
+                  "", rs);
+    r << tree (ASSIGN, p * "-clean", tree (FUNC, body));
+  }
+  if (display && !counter_displays->contains (c * "/" * p)) {
+    counter_displays->insert (c * "/" * p);
+    r << tree (ASSIGN, "display-" * c,
+               tree (FUNC, "nr", concat (compound ("the-" * p), ".",
+                                         tree (ARG, "nr"))));
+  }
+  if (N(r) == 0) return "";
+  if (N(r) == 1) return r[0];
+  return r;
+}
+
+static bool
+is_math_operator (tree t) {
+  // an operator, such as \sin, \operatorname{tr} or a macro of
+  // \DeclareMathOperator: its argument is separated by an application
+  // space, which TeXmacs spaces like an operator
+  if (!is_tuple (t) || N(t) == 0 || !is_atomic (t[0])) return false;
+  string s= t[0]->label;
+  if (N(t) == 1)
+    return latex_type (s) == "operator" || math_operator_macros->contains (s);
+  return N(t) == 2 && (s == "\\operatorname" || s == "\\operatorname*" ||
+                       (s == "\\mathop" && t[1] != "" &&
+                        t[1] != tree (CONCAT)));
+}
+
+static bool
+next_is_script (tree t, int i) {
+  // the item after t[i], past spaces, \limits and \nolimits, is a script
+  int j= i+1;
+  while (j<N(t) && (t[j] == " " || is_tuple (t[j], "\\limits", 0) ||
+                    is_tuple (t[j], "\\nolimits", 0))) j++;
+  return j<N(t) && (is_tuple (t[j], "\\<sub>") || is_tuple (t[j], "\\<sup>"));
+}
+
+static bool
+next_is_bracket (tree t, int i) {
+  // the item after t[i] opens a bracket: \tr(A), \E[X], \Hom\left(...
+  int j= i+1;
+  while (j<N(t) && t[j] == " ") j++;
+  if (j >= N(t)) return false;
+  if (is_atomic (t[j]))
+    return N(t[j]->label) > 0 &&
+           (t[j]->label[0] == '(' || t[j]->label[0] == '[');
+  if (!is_tuple (t[j]) || N(t[j]) == 0 || !is_atomic (t[j][0])) return false;
+  string s= t[j][0]->label;
+  return s == "\\{" || s == "\\left" || s == "\\langle" ||
+         s == "\\lbrace" || s == "\\lbrack" || starts (s, "\\bigl") ||
+         starts (s, "\\Bigl") || s == "\\lvert" || s == "\\lVert";
+}
+
+static bool
+next_is_space (tree t, int i) {
+  // the item after t[i] is a space, such as \, or \quad
+  if (i+1 >= N(t) || !is_tuple (t[i+1]) || N(t[i+1]) == 0 ||
+      !is_atomic (t[i+1][0])) return false;
+  string s= t[i+1][0]->label;
+  return s == "\\," || s == "\\;" || s == "\\:" || s == "\\!" ||
+         s == "\\ " || s == "\\quad" || s == "\\qquad" ||
+         s == "\\hspace" || s == "\\thinspace" || s == "\\enspace";
+}
+
+static tree
+left_scripts (tree t) {
+  // the scripts of \sideset on the left
+  if (is_func (t, RSUB, 1)) return tree (LSUB, t[0]);
+  if (is_func (t, RSUP, 1)) return tree (LSUP, t[0]);
+  if (is_concat (t)) {
+    tree r (CONCAT);
+    for (int i=0; i<N(t); i++) r << left_scripts (t[i]);
+    return r;
+  }
+  return t;
+}
+
 tree
 latex_concat_to_tree (tree t, bool& new_flag) {
   int i, n=N(t);
@@ -1355,16 +1533,33 @@ latex_concat_to_tree (tree t, bool& new_flag) {
       continue;
     }
 
-    bool operator_flag=
-      is_tuple (t[i]) && (N(t[i])==1) &&
-      (latex_type (t[i][0]->label) == "operator");
+    // \sideset{_a^b}{_c^d}\sum: the scripts on both sides of the operator
+    // which follows (#780)
+    if (is_tuple (t[i], "\\sideset", 2) &&
+        !user_commands->contains ("\\sideset") &&
+        command_type ["!mode"] == "math") {
+      tree side= t[i];
+      r << left_scripts (l2e (side[1]));
+      int j= i+1;
+      while (j<n && t[j] == " ") j++;
+      // (the operator: a big symbol, as \sum, or \mathop{...})
+      if (j<n && is_tuple (t[j]) && N(t[j]) > 0 && is_atomic (t[j][0]) &&
+          (latex_type (t[j][0]->label) == "big-symbol" ||
+           is_tuple (t[j], "\\mathop", 1))) {
+        r << l2e (t[j]);
+        i= j;
+      }
+      r << l2e (side[2]);
+      new_flag= false;
+      continue;
+    }
+    bool operator_flag= is_math_operator (t[i]);
     bool cc_flag= is_concat (t[i]);
     tree u= (cc_flag? latex_concat_to_tree (t[i], new_flag): l2e (t[i]));
     if (is_atomic (u)) {
       if (u == " ") {
         if (command_type ["!mode"] == "math") {
-          if ((i==0) || (!is_tuple (t[i-1])) || (N(t[i-1])!=1) ||
-              (latex_type (t[i-1][0]->label) != "operator"))
+          if ((i==0) || !is_math_operator (t[i-1]))
             continue;
         }
         else {
@@ -1391,8 +1586,7 @@ latex_concat_to_tree (tree t, bool& new_flag) {
       }
 
       string s= u->label;
-      if (operator_flag && i+1<n
-          && !(is_tuple (t[i+1], "\\<sub>") || is_tuple (t[i+1], "\\<sup>")))
+      if (operator_flag && i+1<n && !next_is_script (t, i))
         s << " ";
       bool old_flag= new_flag;
       if (!cc_flag) new_flag= ((N(s)==1) && is_alpha(s));
@@ -1412,6 +1606,10 @@ latex_concat_to_tree (tree t, bool& new_flag) {
       }
       r << u;
       if (!cc_flag) new_flag= false;
+      if (operator_flag && command_type ["!mode"] == "math" && i+1<n &&
+          !next_is_script (t, i) && !next_is_space (t, i) &&
+          !next_is_bracket (t, i))
+        r << " ";
     }
   }
 
@@ -1507,7 +1705,7 @@ is_mid_type (string s) {
 }
 
 static bool
-is_large_delimiter (tree t, int& type) {
+is_large_delimiter (tree t, int& type, int& size) {
   if (!is_tuple (t) || N(t) != 2 || is_compound (t[0])) return false;
   string br;
   if (is_atomic (t[1]))
@@ -1516,8 +1714,16 @@ is_large_delimiter (tree t, int& type) {
     br= t[1][0]->label;
   else return false;
   string s= t[0]->label;
-  if (starts (s, "\\Big")) s= "\\big" * s(4,N(s));
-  if (starts (s, "\\bigg")) s= "\\big" * s(5,N(s));
+  // \big, \Big, \bigg and \Bigg have the sizes 1 to 4 of TeXmacs, as the
+  // export writes them (#780); \left, \right and \middle none
+  size= 0;
+  if (starts (s, "\\big")) size= 1;
+  if (starts (s, "\\Big")) size= 2;
+  if (starts (s, "\\bigg")) size= 3;
+  if (starts (s, "\\Bigg")) size= 4;
+  if (starts (s, "\\Bigg")) s= "\\big" * s(5,N(s));
+  else if (starts (s, "\\Big")) s= "\\big" * s(4,N(s));
+  else if (starts (s, "\\bigg")) s= "\\big" * s(5,N(s));
   if ((s == "\\left") || (s == "\\bigl") ||
       ((s == "\\big") && is_left_type (br))) {
     type= -1;
@@ -1643,7 +1849,7 @@ abs_length(tree t) {
   tree r;
   if (is_atomic(t)) {
     s = as_string(t);
-    if (s[0] == '-')
+    if (N(s) > 0 && s[0] == '-')
       return tree(s(1,N(s)));
     else
       return s;
@@ -1778,6 +1984,47 @@ emoji_arg (tree t) {
 
 tree
 latex_command_to_tree (tree t) {
+  if ((is_tuple (t, "\\def") || is_tuple (t, "\\def*") ||
+       is_tuple (t, "\\def**")) && N(t) > 1) {
+    string var= string_arg (t[1]);
+    user_commands->insert ((N(var)>0 && var[0]=='\\')? var: "\\" * var);
+  }
+  // a document which defines itself a command which only MathJax or some
+  // packages know, such as \unicode, keeps its definition
+  if (is_tuple (t) && N(t) > 1 && is_atomic (t[0]) &&
+      is_optional_command (t[0]->label) &&
+      (user_commands->contains (t[0]->label) ||
+       (ends (t[0]->label, "*") &&
+        user_commands->contains (t[0]->label (0, N(t[0]->label) - 1))))) {
+    tree r (APPLY, t[0]->label (1, N(t[0]->label)));
+    for (int i=1; i<N(t); i++) r << l2e (t[i]);
+    return r;
+  }
+  // the optional argument of \pagebreak[n] and the like is a priority
+  // (below 4, \linebreak and \pagebreak only allow a break)
+  if (is_tuple (t, "\\linebreak*", 1)  || is_tuple (t, "\\nolinebreak*", 1) ||
+      is_tuple (t, "\\pagebreak*", 1)  || is_tuple (t, "\\nopagebreak*", 1)) {
+    string s= as_string (t[0]);
+    if ((s == "\\linebreak*" || s == "\\pagebreak*") &&
+        trim_spaces (string_arg (t[1])) != "4")
+      return "";
+    return latex_symbol_to_tree (s (0, N(s)-1));
+  }
+  if (is_tuple (t, "\\@addtoreset", 2) || is_tuple (t, "\\numberwithin", 2)) {
+    tree r= latex_counter_reset_to_tree (trim_spaces (string_arg (t[1])),
+                                         trim_spaces (string_arg (t[2])),
+                                         is_tuple (t, "\\numberwithin", 2));
+    // (a parent which is not a sectional unit, or macros as arguments:
+    // nothing; a text about the command has no arguments, see parsetex)
+    return r;
+  }
+  // \caption*{x} (of the package caption, and in a longtable): the caption
+  // (\caption[short]{long} has two arguments)
+  // (TeXmacs has no caption without number: its text)
+  if (is_tuple (t, "\\caption*", 1)) return l2e (t[1]);
+  // \begin{subarray}{c}: a stack (#780), also \begin{gathered}[t]
+  if (is_tuple (t, "\\begin-gathered*", 1)) return tree (BEGIN, "stack");
+  if (is_tuple (t, "\\begin-subarray", 1)) return tree (BEGIN, "stack");
   if (is_tuple (t) && N(t)>1) {
     string s= as_string (t[0]);
     s= s(1,N(s));
@@ -1786,6 +2033,11 @@ latex_command_to_tree (tree t) {
   }
   if (is_tuple (t, "\\def", 2)) {
     string var= string_arg (t[1]);
+    if (is_tuple (t[2], "\\operatorname", 1) ||
+        is_tuple (t[2], "\\operatorname*", 1) ||
+        is_tuple (t[2], "\\mathop", 1))
+      math_operator_macros->insert ((N(var)>0 && var[0]=='\\')? var: "\\" * var);
+    else math_operator_macros->remove ((N(var)>0 && var[0]=='\\')? var: "\\" * var);
     if ((N(var)>0) && (var[0]=='\\')) var= var (1, N(var));
     if (is_func (t, TUPLE, 3) && is_func (t[2], TUPLE, 1) &&
         latex_type (as_string (t[2][0])) != "undefined"   &&
@@ -2106,37 +2358,37 @@ latex_command_to_tree (tree t) {
   if (is_tuple (t, "\\Roman", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "Roman");
+    return tree (NUMBER, latex_counter_value (u->label), "Roman");
   }
 
    if (is_tuple (t, "\\roman", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "roman");
+    return tree (NUMBER, latex_counter_value (u->label), "roman");
   }
 
   if (is_tuple (t, "\\Alph", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "Alpha");
+    return tree (NUMBER, latex_counter_value (u->label), "Alpha");
   }
 
   if (is_tuple (t, "\\alph", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "alpha");
+    return tree (NUMBER, latex_counter_value (u->label), "alpha");
   }
 
   if (is_tuple (t, "\\fnsymbol", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "fnsymbol");
+    return tree (NUMBER, latex_counter_value (u->label), "fnsymbol");
   }
 
   if (is_tuple (t, "\\arabic", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "arabic");
+    return tree (NUMBER, latex_counter_value (u->label), "arabic");
   }
 
   if (is_tuple (t, "\\equal", 2))
@@ -2241,6 +2493,43 @@ latex_command_to_tree (tree t) {
   if (is_tuple (t, "\\operatorname", 1) ||
       is_tuple (t, "\\operatorname*", 1))
     return var_m2e (t, MATH_FONT_FAMILY, "rm");
+  // \tag{x} numbers the equation x, \tag*{x} without the parentheses
+  // (#780); eq-lab* is replaced in finalize_textm
+  if (is_tuple (t, "\\tag", 1))
+    return compound ("eq-lab", t2e (t[1], false));
+  if (is_tuple (t, "\\tag*", 1))
+    return compound ("eq-lab*", t2e (t[1], false));
+  // \rlap and \llap: a box of width zero, the content on the right or on
+  // the left of it (#780)
+  if (is_tuple (t, "\\rlap", 1) || is_tuple (t, "\\mathrlap", 1))
+    return tree (RESIZE, l2e (t[1]), "", "", "1l", "");
+  if (is_tuple (t, "\\llap", 1) || is_tuple (t, "\\mathllap", 1))
+    return tree (RESIZE, l2e (t[1]), "1r", "", "", "");
+  // \unicode{x263A} or \unicode{9786} of MathJax: the character (#780);
+  // the font of \unicode[font]{...} is not used
+  if (is_tuple (t, "\\unicode", 1) || is_tuple (t, "\\unicode*", 2)) {
+    string c= trim_spaces (string_arg (t[N(t)-1]));
+    int code= 0;
+    if (N(c) > 1 && (c[0] == 'x' || c[0] == 'X')) {
+      c= c (1, N(c));
+      bool hex= N(c) > 0 && N(c) <= 6;
+      for (int k=0; k<N(c); k++) hex= hex && is_hex_digit (c[k]);
+      if (hex) code= from_hexadecimal (c);
+    }
+    else if (N(c) > 0 && N(c) <= 7 && is_int (c)) code= as_int (c);
+    if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) code= 0;
+    if (code <= 0) return "";
+    if (code == 60) return "<less>";
+    if (code == 62) return "<gtr>";
+    if (code < 128 && code >= 32) return string ((char) code);
+    return "<#" * upcase_all (as_hexadecimal (code)) * ">";
+  }
+  // \class, \cssId and \style of MathJax only style their content (in
+  // formulas: in text, they are the commands of a document or a package)
+  if ((is_tuple (t, "\\class", 2) || is_tuple (t, "\\cssId", 2) ||
+       is_tuple (t, "\\style", 2)) && command_type ["!mode"] == "math" &&
+      !user_commands->contains (as_string (t[0])))
+    return l2e (t[2]);
   if (is_tuple (t, "\\smash*", 2)) {
     // \smash[t] keeps the depth, \smash[b] the height
     string where= string_arg (t[1]);
@@ -2411,6 +2700,13 @@ latex_command_to_tree (tree t) {
     return compound ("choose", l2e (t[1]), l2e (t[2]));
   if (is_tuple (t, "\\atop", 2))
     return compound ("atop", l2e (t[1]), l2e (t[2]));
+  // {n \brace k} and {n \brack k}: \atop between braces or brackets (#780)
+  if (is_tuple (t, "\\brace", 2))
+    return tree (VAR_AROUND, "{", compound ("ontop", l2e (t[1]), l2e (t[2])),
+                 "}");
+  if (is_tuple (t, "\\brack", 2))
+    return tree (VAR_AROUND, "[", compound ("ontop", l2e (t[1]), l2e (t[2])),
+                 "]");
   if (is_tuple (t, "\\sqrt", 1))  return tree (SQRT, l2e (t[1]));
   if (is_tuple (t, "\\sqrt*", 2)) return tree (SQRT, l2e (t[2]), l2e (t[1]));
   if (is_tuple (t, "\\<sub>", 1)) return tree (RSUB, l2e (t[1]));
@@ -2650,8 +2946,8 @@ latex_command_to_tree (tree t) {
     return compound ("mini-paragraph", v2e (t[2]),
                      var_m2e (tuple ("\\text", t[3]), MODE, "text"));
 
-  int dtype= 0;
-  if (is_large_delimiter (t, dtype)) {
+  int dtype= 0, dsize= 0;
+  if (is_large_delimiter (t, dtype, dsize)) {
     string s;
     if (is_atomic (t[1])) s= t[1]->label;
     else s= t[1][0]->label;
@@ -2660,9 +2956,12 @@ latex_command_to_tree (tree t) {
     if (s == "Vert" || s == "Arrowvert") s= "||";
     if (s == "lbrace") s= "{";
     if (s == "rbrace") s= "}";
-    if (dtype == -1) return tree (LEFT, s);
-    else if (dtype == 1) return tree (RIGHT, s);
-    else return tree (MID, s);
+    if (s == "backslash") s= "\\";
+    tree_label l= (dtype == -1? LEFT: (dtype == 1? RIGHT: MID));
+    // (the sizes of TeXmacs exist for the brackets, not for the arrows)
+    if (dsize > 0 && has_sized_delimiter (s))
+      return tree (l, s, as_string (dsize));
+    return tree (l, s);
   }
   if (is_tuple (t, "\\cite", 1) || is_tuple (t, "\\nocite", 1)) {
     string cite_type= t[0]->label (1, N(t[0]->label));

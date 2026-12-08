@@ -66,8 +66,28 @@ public:
     (void) pixel; return pics[which (N(pics))]; }
 };
 
+// the smallest and the largest argument number of the effects which
+// build_effect makes (see effect_arguments_fit)
+static int argument_min= 0, argument_max= -1;
+
 effect argument_effect (int nr) {
+  argument_min= min (argument_min, nr);
+  argument_max= max (argument_max, nr);
   return tm_new<argument_effect_rep> (nr); }
+
+bool
+effect_arguments_fit (tree t, int n) {
+  // are the arguments of the effect t among the n of its tag? An argument
+  // which is not there (<gr-effect|a|2>, with one argument) takes the last
+  // one (see argument_effect_rep); the typesetter shows it as an error
+  // (#817). The check is build_effect itself, which knows its arguments
+  int old_min= argument_min, old_max= argument_max;
+  argument_min= 0; argument_max= -1;
+  (void) build_effect (t);
+  bool ok= argument_min >= 0 && argument_max < n;
+  argument_min= old_min; argument_max= old_max;
+  return ok;
+}
 
 /******************************************************************************
 * Turbulence effect

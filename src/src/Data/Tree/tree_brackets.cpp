@@ -221,6 +221,11 @@ detect_probable (array<tree> a, array<int> tp_in) {
 static tree
 make_small (tree br) {
   if (is_atomic (br)) return br;
+  // a delimiter of a fixed size, such as (left "(" "2") for \Bigl(, keeps
+  // it: the typesetter of around* draws it at that size (#780)
+  if ((is_func (br, LEFT, 2) || is_func (br, RIGHT, 2)) &&
+      is_atomic (br[0]) && is_int (br[1]))
+    return br;
   if (is_func (br, LEFT) ||
       is_func (br, MID) ||
       is_func (br, RIGHT) ||
@@ -479,6 +484,35 @@ upgrade_brackets (array<tree> a, int level) {
   return a;
 }
 
+// Brackets nested very deep, or very many big operators: the brackets of a
+// formula are matched pass after pass, the innermost first, and the big
+// operators split it by recursion, so that the time grows as the square of
+// the depth (20000 nested \left( imported from LaTeX took minutes, #803)
+// and the stack as the number of big operators (20000 \sum crashed); the
+// nested trees made were also deeper than the typesetter takes. Past
+// MAX_BRACKET_NESTING (1000 nested brackets are matched in 0.3 s), the
+// formula is left as it is: its brackets are typeset as they come,
+// unmatched.
+#define MAX_BRACKET_NESTING 1000
+
+static bool
+brackets_too_deep (array<int> tp) {
+  int depth= 0, bigs= 0;
+  for (int i=0; i<N(tp); i++)
+    if (tp[i] == SYMBOL_OPEN || tp[i] == SYMBOL_PROBABLE_OPEN ||
+        tp[i] == SYMBOL_DUBIOUS_OPEN) {
+      if (++depth > MAX_BRACKET_NESTING) return true;
+    }
+    else if (tp[i] == SYMBOL_CLOSE || tp[i] == SYMBOL_PROBABLE_CLOSE ||
+             tp[i] == SYMBOL_DUBIOUS_CLOSE) {
+      if (depth > 0) depth--;
+    }
+    else if (tp[i] == SYMBOL_OPEN_BIG) {
+      if (++bigs > MAX_BRACKET_NESTING) return true;
+    }
+  return false;
+}
+
 static tree
 upgrade_brackets_bis (tree t, string mode) {
   //cout << "Upgrade " << t << ", " << mode << "\n";
@@ -497,6 +531,11 @@ upgrade_brackets_bis (tree t, string mode) {
       
   if (mode == "math") {
     array<tree> a= concat_tokenize (r);
+    if (brackets_too_deep (symbol_types (a))) {
+      convert_warning << "brackets nested more than " << MAX_BRACKET_NESTING
+                      << " deep (or as many big operators) not matched" << LF;
+      return r;
+    }
     a= upgrade_brackets (a, 0);
     tree ret= concat_recompose (a);
     //if (ret != r) cout << "< " << r << LF << "> " << ret << LF;
@@ -572,8 +611,10 @@ downgrade_brackets (tree t, bool delete_missing, bool big_dot) {
     r= concat (lb, r[1], rb);
   }
   if (is_func (r, VAR_AROUND, 3)) {
-    tree lb= tree (LEFT, downgrade_bracket (r[0], true));
-    tree rb= tree (RIGHT, downgrade_bracket (r[2], true));
+    tree lb= is_func (r[0], LEFT, 2)? r[0]:
+               tree (LEFT, downgrade_bracket (r[0], true));
+    tree rb= is_func (r[2], RIGHT, 2)? r[2]:
+               tree (RIGHT, downgrade_bracket (r[2], true));
     if (delete_missing) {
       if (lb == tree (LEFT, ".") && rb == tree (RIGHT, "."));
       else if (lb == tree (LEFT, ".")) lb= "";

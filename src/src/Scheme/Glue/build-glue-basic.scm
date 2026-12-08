@@ -300,6 +300,8 @@
 
   ;; routines for images and animations
   (image->psdoc image_to_psdoc (string url))
+  (supports-native-image->pdf? supports_native_image_to_pdf (bool))
+  (native-image->pdf native_image_to_pdf (bool url url))
   (anim-control-times get_control_times (array_double content))
 
   ;; routines for trees
@@ -349,12 +351,15 @@
   (tree-descendant-env* get_env_descendant (tree content path content))
   (tree-descendant-env get_env_descendant (tree content path string content))
   (tree-load-inclusion load_inclusion (tree url))
+  (inclusion-files inclusion_files (array_url))
+  (tree-includes tree_includes (array_string tree))
   (tree-as-string tree_as_string (string content))
   (tree-extents tree_extents (tree content))
   (tree-empty? is_empty (bool content))
   (tree-multi-line? is_multi_line (bool content))
   (tree-is-buffer? admits_edit_observer (bool tree))
   (tree-search-sections search_sections (array_tree tree))
+  (tree-auto-ids tree_auto_ids (array_int tree))
   (tree-search-tree search (array_path content content path int))
   (tree-search-tree-at search (array_path content content path path int))
   (tree-search-from search_from (array_path content content path path int bool bool))

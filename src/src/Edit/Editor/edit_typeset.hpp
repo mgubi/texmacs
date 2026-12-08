@@ -34,6 +34,16 @@ protected:
   bool                 recording_html;    // exec_html records the formulas
   edit_env env;                           // the environment for typesetting
   typesetter ttt;                         // the (not) yet typesetted document
+  // the numbers of the nodes of the buffer at the last typesetting (see
+  // edit_env_rep::record_number): the record of the root they were read
+  // from, its entries <hidden-binding|node|value>, the index of the entry
+  // of a node (-1: entries with other values) and a hash of the table
+  array<tree>          numbers_record;
+  int                  numbers_record_n;
+  array<tree>          numbers_entries;
+  hashmap<pointer,int> numbers_index;
+  int                  numbers_stamp;
+  void                 update_numbers ();
 
 public:
   // The environments of the formulas of the last expansion of the buffer for
@@ -175,6 +185,8 @@ public:
   tree     get_ref (string key);
   tree     get_aux (string key);
   tree     get_att (string key);
+  tree     get_typeset_number (tree t);
+  int      get_typeset_numbers_stamp ();
   void     set_ref (string key, tree im);
   void     set_aux (string key, tree im);
   void     set_att (string key, tree im);

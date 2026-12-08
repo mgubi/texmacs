@@ -1,0 +1,86 @@
+pages: 2
+--- page 1
+The Type 1 fonts of the Adobe ec-fonts (fonts/type1/adobe), which the PDF holds as CFF subsets:
+the accented letters made of a letter and an accent (seac), and other letters, in Danish, French,
+German, Polish, Czech and Turkish (#948).
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl ďábelské ódy,
+Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl ďábelské ódy,
+Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl ďábelské
+ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl ďábelské
+ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl ďábelské ódy,
+Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl ďábelské
+ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl
+ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl ďábelské
+ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl
+ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl
+ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl
+ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň
+úpěl ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl
+ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň
+úpěl ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň
+úpěl ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň
+úpěl ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký
+kůň úpěl ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký
+kůň úpěl ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ.
+Zażółć gęślą jaźń, Łódź, Świeży.
+Příliš žluťoučký kůň úpěl ďábelské ódy, Čtvrtek, Řeka.
+Işık, İstanbul,
+Şehir, ağaç.
+
+
+--- page 2
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ.
+Zażółć gęślą jaźń, Łódź, Świeży.
+Příliš žluťoučký kůň úpěl ďábelské ódy, Čtvrtek, Řeka.
+Işık, İstanbul,
+Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký kůň úpěl
+ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Æsop, Æ, œ, Ø, ø, Straße, cœur, æ. Zażółć gęślą jaźń, Łódź, Świeży. Příliš žluťoučký
+kůň úpěl ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
+
+Some codes of the ec encoding have no glyph in some of these fonts (the capital SS in all of them,
+IJ and ij in Palatino, Avant Garde, Bookman and New Century Schoolbook): they are not drawn
+as .notdef (#1052), but the SS as two letters S of the font, IJ and ij with another font: STRASSE,
+Ĳĳ SS, SS, Ĳĳ SS, Ĳĳ SS, Ĳĳ SS.
+
+

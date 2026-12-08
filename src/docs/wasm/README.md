@@ -501,6 +501,37 @@ conversion (the loading of the converters and of the style), the second
 conversions are the same with the three. femtolisp takes the least
 memory everywhere.
 
+Chez Scheme with its WebAssembly backend (`SCHEME=chez`, see
+[docs/chez/08-browser.md](../chez/08-browser.md)), measured on 4 December
+against S7, femtolisp and guile_cpp built from the same tree
+(`wip_chez_wasm`, from dee98e059c), the same method (five interleaved runs, warm homes,
+medians; load 3.6 to 6.6):
+
+| | fib30 | fib30c | lists | strings | sort | hash tables | total | memory |
+|---|---|---|---|---|---|---|---|---|
+| S7 | 8 | 107 | 349 | 75 | 245 | 45 | 830 | 886 MB |
+| femtolisp | 48 | 65 | 292 | 94 | 281 | 47 | 831 | 449 MB |
+| guile_cpp | 37 | 70 | 344 | 170 | 45 | 77 | 736 | 599 MB |
+| Chez | 9 | 13 | 97 | 213 | 32 | 198 | 563 | 843 MB |
+
+| | start | welcome page | `glue-auto-doc` | change log |
+|---|---|---|---|---|
+| S7 | 1141 ms, 499 MB | 1928 / 572, 653 MB | 3048 / 2177, 759 MB | 2321 / 590, 639 MB |
+| femtolisp | 1199 ms, 398 MB | 1841 / 584, 558 MB | 3240 / 2202, 651 MB | 2292 / 584, 545 MB |
+| guile_cpp | 1246 ms, 467 MB | 1814 / 545, 573 MB | 2858 / 2157, 757 MB | 2062 / 583, 660 MB |
+| Chez | 1922 ms, 828 MB | 2297 / 581, 959 MB | 3288 / 2188, 1028 MB | 2564 / 585, 970 MB |
+
+- Chez compiles the Scheme code ahead of time to WebAssembly: the fastest
+  on pure Scheme but for strings and hash tables (slow on the native Chez
+  build of TeXmacs too), about 2.5 times its native speed.
+- Its start is 0.7 s longer and its memory 300 MB larger (the boot image of
+  18 MB, the machine code of its modules); a first conversion is 250 to
+  400 ms longer, the second ones are the same. The four give the same pages,
+  pixel for pixel.
+- `texmacs.wasm`: 25.95 MB (brotli 6.10 MB), with besides `petite.boot` and
+  `scheme.boot` (5.3 MB), `texmacs.boot` (18.4 MB) and the other modules
+  (41 MB), which the page does not carry yet.
+
 `?debug=bench` prints the steps of the start. After the start, three modules
 are loaded when the user is idle (`math-adjust-en`, `math-adjust-fr`,
 `tmtex-widgets`), about 100 ms each.

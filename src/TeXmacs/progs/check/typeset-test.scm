@@ -1345,6 +1345,167 @@
             (check= (tree->stree (buffer-tree))
                     `(document "pz" ,par "q"))))))))
 
+;; A row, a cell or a subtable outside a table (the copy of cells of a
+;; malformed table, pasted) is shown as an error: it was not shown at all
+;; (#817; its editing is checked in table-test.scm)
+(define (test-rows-outside-tables)
+  (check-group "rows and cells outside a table")
+  (for (ex '((row (cell "a") (cell "b")) (cell "a") (subtable "a")))
+    (with-typeset-body `(document "p" (concat "q" ,ex "r"))
+      (lambda ()
+        (check-false (typeset-failed-buffer? (current-buffer)))
+        ;; (a box of its own, after q: without one, the rectangle of the
+        ;; tree was that of q)
+        (let ((r (tree-bounding-rectangle (tree-ref (buffer-tree) 1 1)))
+              (q (tree-bounding-rectangle (tree-ref (buffer-tree) 1 0))))
+          (check-true (and (pair? r) (pair? q) (>= (car r) (caddr q))
+                           (> (- (caddr r) (car r)) 1000))))))))
+
+;; An effect of gr-effect on an argument which the tag does not have is
+;; shown as an error: it took the last argument, silently (#817). The width
+;; of the error, which shows the source, tells it from the effect
+(define (effect-width ex)
+  (let ((w #f))
+    (with-typeset-body `(document "p" ,ex "q")
+      (lambda ()
+        (check-false (typeset-failed-buffer? (current-buffer)))
+        (with r (tree-bounding-rectangle (tree-ref (buffer-tree) 1))
+          (set! w (- (caddr r) (car r))))))
+    w))
+
+(define (test-malformed-effects)
+  (check-group "effects on arguments which are not there")
+  (let ((ok (effect-width '(gr-effect "abc" "0")))
+        (ok2 (effect-width '(gr-effect "abc" "d" (eff-min "0" "1")))))
+    (for (ex '((gr-effect "abc" "1") (gr-effect "abc" "-1")
+               (gr-effect "abc" "d" (eff-min "0" "2"))
+               (gr-effect "abc" (eff-normalize "3"))))
+      (check-true (> (effect-width ex) (* 2 (max ok ok2)))))
+    ;; the effects on the arguments which are there are unchanged
+    (check= (effect-width '(gr-effect "abc" "")) ok)
+    (check-true (< ok2 ok))))
+
+;; The points of a light of a 3D object have three coordinates, or four:
+;; with fewer, the vectors of the light had fewer coordinates than the
+;; normals of the triangles, and gave colors of nothing. Such a light is now
+;; ignored, as any other light which is not well formed (#817)
+(define (test-malformed-lights)
+  (check-group "lights with points of too few coordinates")
+  (let* ((tri '(triangle-3d (point "0" "0" "0") (point "1" "0" "0")
+                            (point "0" "1" "0") "red"))
+         (dir (url-append (url-temp-dir) "typeset-lights"))
+         (shot (lambda (name obj)
+                 (let ((u (url-append dir name)))
+                   (print-snippet u (stree->tree `(document (graphics "" ,obj)))
+                                  #t)
+                   (with r (string-load u)
+                     (system-remove u)
+                     r))))
+         (plain (begin (system-mkdir dir) (shot "plain.png" tri))))
+    (for (light '((light-diffuse (point "0" "0") "black" "white")
+                  (light-diffuse (point "1") "black" "white")
+                  (light-specular (point "0" "0") (point "0" "0" "1") "white")
+                  (light-specular (point "0" "0" "1") (point "1" "1") "white")))
+      ;; (the images compared, not printed)
+      (check-true (== (shot "bad.png" `(light-3d ,tri ,light)) plain)))
+    ;; a light with points of three or four coordinates is applied
+    (for (light '((light-diffuse (point "0" "0" "1") "black" "white")
+                  (light-diffuse (point "0" "0" "1" "1") "black" "white")))
+      (check-false (== (shot "good.png" `(light-3d ,tri ,light)) plain)))
+    (system-remove dir)))
+
+;; A format (tformat, datoms, dlines, dpages) which an edit makes empty, by
+;; removing its last child, is typeset as an error, as one in a document as
+;; it is loaded: the bridge of the format read st[-1] or aborted on a "nil
+;; path" (#817). Its undo brings it back
+(define (test-formats-made-empty)
+  (check-group "formats made empty by an edit")
+  (for (c '(((dlines "x") () 0) ((datoms "x") () 0) ((dpages "x") () 0)
+            ((tformat (table (row (cell "x")))) () 0)
+            ((concat "a" (dlines "x") "b") (1) 0)
+            ((strong (dlines "x")) (0) 0)
+            ((dlines (twith "a" "b") "x") () 1)
+            ((dlines (twith "a" "b") "x") () 0)
+            ((tformat (twith "table-width" "1par") (table (row (cell "x"))))
+             () 1)
+            ;; inside another format, a with, a locus, a mark
+            ((dlines (dlines "x")) (0) 0)
+            ((with "color" "red" (dlines "x")) (2) 0)
+            ((locus (id "x") (dpages "x")) (1) 0)
+            ((mark "a" (dlines "x")) (1) 0)
+            ;; the other primitives whose bridge typesets their last child
+            ((with "color" "red" "x") () 0 3)
+            ((surround "a" "b" "x") () 0 3)
+            ((locus (id "x") "x") () 0 2)
+            ((mark "a" "x") () 0 2)
+            ((expand-as "a" "x") () 0 2)
+            ((mark "a" "x") () 1)
+            ((surround "a" "b" "x") () 2)
+            ((concat "a" (with "color" "red" "x") "b") (1) 0 3)
+            ;; and those whose bridge reads their children by index
+            ((ornament "x") () 0) ((art-box "x") () 0)
+            ((ornament "x" "y") () 0 2)
+            ((canvas "0cm" "0cm" "1cm" "1cm" "0cm" "0cm" "x") () 0 6)
+            ((canvas "0cm" "0cm" "1cm" "1cm" "0cm" "0cm" "x") () 6)
+            ((compound "strong" "x") () 0 2) ((arg "x") () 0)
+            ((hlink "text" "http://a") () 1)
+            ;; a well-formed action which loses an argument ("nil path")
+            ((action "t" "(noop)" "x" "y") () 3)))
+    (let* ((ex (car c)) (doc `(document "p" ,ex "q")))
+      (with-typeset-body doc
+        (lambda ()
+          (with t (path->tree (append (tree->path (buffer-tree)) '(1)
+                                      (cadr c)))
+            (archive-state) (start-editing) (end-editing)
+            (clear-undo-history)
+            (archive-state)
+            (start-editing)
+            (tree-remove! t (caddr c) (if (pair? (cdddr c)) (cadddr c) 1))
+            (end-editing)
+            (update-forced)
+            (check-false (typeset-failed-buffer? (current-buffer)))
+            ;; the format made empty: something is shown
+            (when (== (tree-arity t) 0)
+              (with r (tree-bounding-rectangle t)
+                (check-true (and (pair? r) (> (- (caddr r) (car r)) 1000)))))
+            (archive-state)
+            (start-editing)
+            (go-to (append (tree->path (buffer-tree)) '(0 1)))
+            (insert "z")
+            (end-editing)
+            (update-forced)
+            (check-false (typeset-failed-buffer? (current-buffer)))
+            (undo 0)
+            (undo 0)
+            (update-forced)
+            (check= (tree->stree (buffer-tree)) doc)
+            (check-false (typeset-failed-buffer? (current-buffer)))))))))
+
+;; Children joined or split in a tree whose bridge reads them by index
+;; (#817): its bridge is made again; it read the children of before
+(define (test-joins-in-indexed-trees)
+  (check-group "joins and splits in trees read by index")
+  (for (c '(((surround "a" "b" "x") join 1) ((mark "a" "x") join 0)
+            ((expand-as "a" "x") join 0) ((mark "ax") split 0)
+            ((with "color" "red" "xy") split 2)))
+    (let* ((ex (car c)) (doc `(document "p" ,ex "q")))
+      (with-typeset-body doc
+        (lambda ()
+          (with t (path->tree (append (tree->path (buffer-tree)) '(1)))
+            (archive-state) (start-editing) (end-editing)
+            (clear-undo-history)
+            (archive-state)
+            (start-editing)
+            (if (== (cadr c) 'join) (tree-join t (caddr c))
+                (tree-split t (caddr c) 1))
+            (end-editing)
+            (update-forced)
+            (check-false (typeset-failed-buffer? (current-buffer)))
+            (undo 0)
+            (update-forced)
+            (check= (tree->stree (buffer-tree)) doc)
+            (check-false (typeset-failed-buffer? (current-buffer)))))))))
+
 (define (test-typesetting-failure)
   (check-group "typesetting failure")
   (let* ((dir (url->url "$TEXMACS_HOME_PATH/system/recovered"))
@@ -3694,6 +3855,170 @@
       (system-rmdir-recursive dir))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; A macro which calls itself twice
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Each branch of <d|a> below is stopped by the guard of the stack, but
+;; there are 2^800 of them: the expansion and the typesetting took all the
+;; memory (#813, item 3). The applications of macros within an outermost one
+;; are counted (MACRO_WORK_BUDGET, stack_guard.hpp): past the budget, an
+;; error in place of the outermost macro.
+
+(define (test-doubling-macro)
+  (check-group "macro which calls itself twice")
+  (let ((def '(assign "d" (macro "x" (concat (d (arg "x")) (d (arg "x")))))))
+    ;; the evaluator: one error, what was made is dropped
+    (check= (tree->stree (texmacs-expand `(concat ,def "b" (d "a") "e")))
+            `(concat ,def "b" (error "macro expansion too large") "e"))
+    ;; the same through <value|dv>, which gives a copy of the macro at each
+    ;; application (it escaped the budget, compared by pointer)
+    (let ((dv '(assign "dv" (macro "x" (concat (compound (value "dv") (arg "x"))
+                                               (compound (value "dv") (arg "x")))))))
+      (check= (tree->stree (texmacs-expand `(concat ,dv (dv "a"))))
+              `(concat ,dv (error "macro expansion too large"))))
+    ;; a macro around it keeps the rest of its content, and the macros
+    ;; after it are expanded
+    (let ((w '(assign "w" (macro "y" (concat "[" (arg "y") "]")))))
+      (check= (tree->stree
+               (texmacs-expand `(concat ,def ,w (w (concat "k" (d "a") (w "m"))))))
+              `(concat ,def ,w "[k" (error "macro expansion too large")
+                       "[m]]")))
+    ;; the typesetter, in a paragraph and as a block of its own
+    (with-typeset-body
+     `(document ,def (concat "before " (d "a") " after") (d "b") "end")
+     (lambda ()
+       (check-false (typeset-failed-buffer? (current-buffer)))
+       (check= (tree->stree (buffer-tree))
+               `(document ,def (concat "before " (d "a") " after")
+                          (d "b") "end"))
+       (check-true (> (get-page-count) 0))))
+    ;; in a line, the box is the error text alone
+    (check= (box `(concat ,def (d "a")) "w")
+            (box "[macro expansion too large]" "w")))
+  ;; the count is for each macro: a macro which recurses 150 deep, used 200
+  ;; times in another one, is not cut (it was, when all the recursive
+  ;; applications within the outermost macro were counted together)
+  (let ((rep '(assign "rep" (macro "n" (if (greater (arg "n") "0")
+                                            (concat "x" (rep (minus (arg "n") "1")))
+                                            ""))))
+        (w '(assign "w" (macro "y" (concat "[" (arg "y") "]")))))
+    (with r (tree->stree
+             (texmacs-expand
+              `(concat ,rep ,w (w (concat ,@(make-list 200 '(rep "150")))))))
+      (check= (cAr r) (string-append "[" (make-string 30000 #\x) "]")))
+    ;; nor are the uses of a macro in its own argument, which belong to the
+    ;; caller: 21000 of them (as a list of items with sublists, all made by
+    ;; the macro list)
+    (with r (tree->stree
+             (texmacs-expand
+              `(concat ,w (w (concat ,@(make-list 21000 '(w "a")))))))
+      (check= (cAr r) (string-append "[" (apply string-append
+                                                (make-list 21000 "[a]"))
+                                     "]"))))
+  ;; nor are the recursions of uses of a macro in its own argument, which
+  ;; have counts of their own: 200 uses which recurse 150 deep, in the
+  ;; argument of one more use (the 30000 recursive applications were added
+  ;; up, and the whole was the error)
+  (let ((r2 '(assign "r2" (macro "n" "body"
+                                 (if (greater (arg "n") "0")
+                                     (concat "x" (r2 (minus (arg "n") "1")
+                                                     (arg "body")))
+                                     (arg "body"))))))
+    (with r (tree->stree
+             (texmacs-expand
+              `(concat ,r2 (r2 "1" (concat ,@(make-list 200 '(r2 "150" "y")))))))
+      (check= (cAr r) (string-append
+                       "x" (apply string-append
+                                  (make-list 200 (string-append
+                                                  (make-string 150 #\x) "y")))))))
+  ;; the cursor goes over the error (Right stopped before it)
+  (with-typeset-body
+   '(document (assign "d" (macro "x" (concat (d (arg "x")) (d (arg "x")))))
+              (concat "before " (d "a") " after") "end")
+   (lambda ()
+     (go-to (append (buffer-path) '(1 0 0)))
+     (update-forced) (apply-changes)
+     (for (i (iota 40)) (kbd-right) (update-forced) (apply-changes))
+     (check= (cDr (cursor-path)) (append (buffer-path) '(2)))))
+  ;; as blocks, its applications cost more: a few pages, not hundreds; also
+  ;; in a footnote and in a cell broken into lines, which are typeset by
+  ;; lazy boxes (they crashed), as a macro which calls itself once there
+  (let ((db '(assign "db" (macro "x" (document (db (arg "x")) (db (arg "x"))))))
+        (r1 '(assign "r1" (macro "x" (document (r1 (arg "x")))))))
+    (for (body (list '(db "a")
+                     '(concat "x" (footnote (db "a")))
+                     '(concat "x" (footnote (r1 "a")))
+                     '(tformat (cwith "1" "1" "1" "1" "cell-hyphen" "t")
+                               (table (row (cell (document (db "a"))))))))
+      (with-typeset-body `(document ,db ,r1 ,body "end")
+        (lambda ()
+          (check-true (< 0 (get-page-count) 100))))))
+  ;; a macro which doubles 10 times is not cut (1024 leaves), nor are two
+  ;; outermost ones of 16382 recursive applications each (together past
+  ;; the budget, 20000: the count starts again at each)
+  (let ((def '(assign "dd" (macro "n" (if (greater (arg "n") "0")
+                                          (concat (dd (minus (arg "n") "1"))
+                                                  (dd (minus (arg "n") "1")))
+                                          "x")))))
+    (with r (tree->stree (texmacs-expand `(concat ,def (dd "10"))))
+      (check= (cAr r) (make-string 1024 #\x)))
+    (with r (tree->stree (texmacs-expand `(concat ,def (dd "13") (dd "13"))))
+      (check= (cAr r) (make-string 16384 #\x)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Very deep nesting in the typesetter
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The typesetter recurses on the levels of the tree: 3000 nested brackets
+;; (as the import of LaTeX makes them) or 20000 nested <with> made level by
+;; level by a program overflowed the stack (#803). In a line, the concater
+;; gives "[nesting too deep]" in place of what is too deep; the bridges of
+;; blocks stop nesting there too, and typeset the rest in a line.
+
+(define (deep-brackets-tree n)
+  (let loop ((i 0) (t (stree->tree "x")))
+    (if (= i n) (tree 'math t)
+        (loop (+ i 1) (tree 'around* "(" (tree 'concat "a+" t) ")")))))
+
+(define (box-width t)
+  ;; the width of the box of the tree @t (deep: not made from a list)
+  (with r (tree->stree (texmacs-expand (tree 'box-info t "w")))
+    (and (pair? r) (string->number (cadr r)))))
+
+(define (test-deep-typesetting)
+  (check-group "deep nesting in the typesetter")
+  ;; with Guile stopping at 3 MB of stack, the guard of the concater stops
+  ;; before: what is too deep is the error text (it was the leaf, or a
+  ;; crash); a shallow tree is whole
+  (in-buffer
+    (lambda ()
+      (with r (with-guile-stack-limit 375000
+                (lambda ()
+                  (list (box-width (deep-with-tree 20000 "x"))
+                        (box-width (deep-with-tree 10 "x")))))
+        ;; (the error text of the concater, or the error box of the
+        ;; evaluator, if its guard comes first with other frames)
+        (when r
+          (check-true (and (number? (car r)) (> (car r) (width "x"))))
+          (check= (cadr r) (width "x"))))))
+  ;; brackets nested 10000 deep in a line, and 40000 nested <with> as
+  ;; blocks (under the limit of Guile, which keeps the bridges fewer: the
+  ;; time of their paths grows as the square of their depth) are typeset
+  (with-typeset-body '(document "before" "" "after")
+    (lambda ()
+      (tree-set (buffer-tree) 1 (deep-brackets-tree 10000))
+      (update-forced)
+      (check-true (> (get-page-count) 0))
+      (with r (with-guile-stack-limit 375000
+                (lambda ()
+                  (tree-set (buffer-tree) 1 (deep-with-tree 40000 "x"))
+                  (update-forced)
+                  (get-page-count)))
+        (when r (check-true (and (number? r) (> r 0)))))
+      (tree-set (buffer-tree) 1 "")
+      (update-forced))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Lists of Scheme nested very deep, made into trees
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -4303,6 +4628,11 @@
   (test-typesetting-failure)
   (test-malformed-graphics)
   (test-malformed-tables)
+  (test-malformed-effects)
+  (test-rows-outside-tables)
+  (test-malformed-lights)
+  (test-formats-made-empty)
+  (test-joins-in-indexed-trees)
   (test-hidden-documents)
   (test-derived-state)
   (test-renumbering-labels)
@@ -4327,9 +4657,11 @@
   (test-zoom)
   (test-included-files)
   (test-runaway-macro-recursion)
+  (test-doubling-macro)
   (test-deep-nesting)
   (test-beamer-overflow)
   (test-beamer-overflow-steps)
+  (test-deep-typesetting)
   (test-image-names)
   (test-deep-scheme-lists)
   (check-end))

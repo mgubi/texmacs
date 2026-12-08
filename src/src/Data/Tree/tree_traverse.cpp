@@ -14,6 +14,7 @@
 #include "drd_mode.hpp"
 #include "analyze.hpp"
 #include "hashset.hpp"
+#include "blackbox.hpp"
 #include "scheme.hpp"
 
 /******************************************************************************
@@ -705,4 +706,20 @@ search_sections (tree t) {
   array<tree> a;
   search_sections (a, t);
   return a;
+}
+
+/******************************************************************************
+* The numbers of the automatic labels of a tag
+******************************************************************************/
+
+array<int>
+tree_auto_ids (tree t) {
+  // the addendum ADDENDUM_AUTO_ID of @t (see exec_auto_id in env_exec.cpp):
+  // for a tag of the document, the epoch of its sequence and the numbers n
+  // of its labels auto-n; for the tree of a buffer, the epoch and the next
+  // number of its sequence, then those of its parts; empty if there is none
+  blackbox bb;
+  if (is_nil (t->obs) || !t->obs->get_contents (ADDENDUM_AUTO_ID, bb))
+    return array<int> ();
+  return copy (open_box<array<int> > (bb));
 }

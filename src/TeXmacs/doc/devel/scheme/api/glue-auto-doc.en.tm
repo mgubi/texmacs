@@ -2499,6 +2499,22 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(inclusion-files)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|inclusion_files> which returns
+    <scm|array_url>.
+  </explain>
+
+  <\explain>
+    <scm|(tree-includes <scm-arg|tree>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|tree_includes> which returns
+    <scm|array_string>.
+  </explain>
+
+  <\explain>
     <scm|(tree-as-string <scm-arg|content>)>
 <explain-synopsis|no synopsis>
   <|explain>
@@ -2544,6 +2560,14 @@ source code.
   <|explain>
     Calls the <c++> function <cpp|search_sections> which returns
     <scm|array_tree>.
+  </explain>
+
+  <\explain>
+    <scm|(tree-auto-ids <scm-arg|tree>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|tree_auto_ids> which returns
+    <scm|array_int>.
   </explain>
 
   <\explain>
@@ -8832,6 +8856,22 @@ source code.
   <|explain>
     Calls the <c++> function <cpp|get_aux> which returns
     <scm|tree>.
+  </explain>
+
+  <\explain>
+    <scm|(get-typeset-number <scm-arg|tree>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|get_typeset_number> which returns
+    <scm|tree>.
+  </explain>
+
+  <\explain>
+    <scm|(get-typeset-numbers-stamp)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|get_typeset_numbers_stamp> which returns
+    <scm|int>.
   </explain>
 
   <\explain>

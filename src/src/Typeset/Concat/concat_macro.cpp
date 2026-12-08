@@ -115,11 +115,21 @@ concater_rep::typeset_compound (tree t, path ip) {
   }
 
   if (is_applicable (f)) {
+    // (a macro that calls itself several times: an error once the budget of
+    // recursive applications is spent, not all the memory, #813)
+    tree key= f; // (see macro_in_frames)
+    bool rec= macro_in_frames (env->macro_arg, key);
+    macro_work_scope work (inside (key), 1, rec);
+    if (work.over) {
+      typeset (tree ("[macro expansion too large]"), decorate (ip));
+      return;
+    }
     int i, n=N(f)-1, m=N(t)-d;
     env->macro_arg= list<hashmap<string,tree> > (
       hashmap<string,tree> (UNINIT), env->macro_arg);
     env->macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), env->macro_src);
+    macro_frame_set (env->macro_arg->item, key);
     if (L(f) == XMACRO) {
       if (is_atomic (f[0])) {
         string var= f[0]->label;
@@ -134,6 +144,7 @@ concater_rep::typeset_compound (tree t, path ip) {
           i<m? t[i+d]: attach_dip (tree (UNINIT), decorate_right(ip));
         env->macro_src->item (var)= i<m? descend (ip,i+d): decorate_right(ip);
       }
+    int start= N(a);
     if (is_decoration (ip))
       typeset (attach_here (f[n], ip));
     else {
@@ -143,6 +154,13 @@ concater_rep::typeset_compound (tree t, path ip) {
     }
     env->macro_arg= env->macro_arg->next;
     env->macro_src= env->macro_src->next;
+    if (work.spent ()) {
+      // (spent by this macro, within: the boxes made are dropped, and each
+      // of its applications under way gives the error; on a decorated path,
+      // as in concater_rep::typeset, so that the cursor goes over it)
+      if (N(a) > start) a->resize (start);
+      typeset (tree ("[macro expansion too large]"), decorate (ip));
+    }
   }
   else {
     if (is_decoration (ip)) typeset (attach_here (f, ip));

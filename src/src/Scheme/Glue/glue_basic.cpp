@@ -3185,6 +3185,30 @@ tmg_image_2psdoc (tmscm arg1) {
 }
 
 tmscm
+tmg_supports_native_image_2pdfP () {
+  // TMSCM_DEFER_INTS;
+  bool out= supports_native_image_to_pdf ();
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
+tmg_native_image_2pdf (tmscm arg1, tmscm arg2) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "native-image->pdf");
+  TMSCM_ASSERT_URL (arg2, TMSCM_ARG2, "native-image->pdf");
+
+  url in1= tmscm_to_url (arg1);
+  url in2= tmscm_to_url (arg2);
+
+  // TMSCM_DEFER_INTS;
+  bool out= native_image_to_pdf (in1, in2);
+  // TMSCM_ALLOW_INTS;
+
+  return bool_to_tmscm (out);
+}
+
+tmscm
 tmg_anim_control_times (tmscm arg1) {
   TMSCM_ASSERT_CONTENT (arg1, TMSCM_ARG1, "anim-control-times");
 
@@ -3848,6 +3872,28 @@ tmg_tree_load_inclusion (tmscm arg1) {
 }
 
 tmscm
+tmg_inclusion_files () {
+  // TMSCM_DEFER_INTS;
+  array_url out= inclusion_files ();
+  // TMSCM_ALLOW_INTS;
+
+  return array_url_to_tmscm (out);
+}
+
+tmscm
+tmg_tree_includes (tmscm arg1) {
+  TMSCM_ASSERT_TREE (arg1, TMSCM_ARG1, "tree-includes");
+
+  tree in1= tmscm_to_tree (arg1);
+
+  // TMSCM_DEFER_INTS;
+  array_string out= tree_includes (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return array_string_to_tmscm (out);
+}
+
+tmscm
 tmg_tree_as_string (tmscm arg1) {
   TMSCM_ASSERT_CONTENT (arg1, TMSCM_ARG1, "tree-as-string");
 
@@ -3923,6 +3969,19 @@ tmg_tree_search_sections (tmscm arg1) {
   // TMSCM_ALLOW_INTS;
 
   return array_tree_to_tmscm (out);
+}
+
+tmscm
+tmg_tree_auto_ids (tmscm arg1) {
+  TMSCM_ASSERT_TREE (arg1, TMSCM_ARG1, "tree-auto-ids");
+
+  tree in1= tmscm_to_tree (arg1);
+
+  // TMSCM_DEFER_INTS;
+  array_int out= tree_auto_ids (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return array_int_to_tmscm (out);
 }
 
 tmscm
@@ -13581,6 +13640,8 @@ initialize_glue_basic () {
   tmscm_install_procedure ("logical-font-substitute",  tmg_logical_font_substitute, 1, 0, 0);
   tmscm_install_procedure ("font-family-main",  tmg_font_family_main, 1, 0, 0);
   tmscm_install_procedure ("image->psdoc",  tmg_image_2psdoc, 1, 0, 0);
+  tmscm_install_procedure ("supports-native-image->pdf?",  tmg_supports_native_image_2pdfP, 0, 0, 0);
+  tmscm_install_procedure ("native-image->pdf",  tmg_native_image_2pdf, 2, 0, 0);
   tmscm_install_procedure ("anim-control-times",  tmg_anim_control_times, 1, 0, 0);
   tmscm_install_procedure ("tree->stree",  tmg_tree_2stree, 1, 0, 0);
   tmscm_install_procedure ("stree->tree",  tmg_stree_2tree, 1, 0, 0);
@@ -13628,12 +13689,15 @@ initialize_glue_basic () {
   tmscm_install_procedure ("tree-descendant-env*",  tmg_tree_descendant_env_dot, 3, 0, 0);
   tmscm_install_procedure ("tree-descendant-env",  tmg_tree_descendant_env, 4, 0, 0);
   tmscm_install_procedure ("tree-load-inclusion",  tmg_tree_load_inclusion, 1, 0, 0);
+  tmscm_install_procedure ("inclusion-files",  tmg_inclusion_files, 0, 0, 0);
+  tmscm_install_procedure ("tree-includes",  tmg_tree_includes, 1, 0, 0);
   tmscm_install_procedure ("tree-as-string",  tmg_tree_as_string, 1, 0, 0);
   tmscm_install_procedure ("tree-extents",  tmg_tree_extents, 1, 0, 0);
   tmscm_install_procedure ("tree-empty?",  tmg_tree_emptyP, 1, 0, 0);
   tmscm_install_procedure ("tree-multi-line?",  tmg_tree_multi_lineP, 1, 0, 0);
   tmscm_install_procedure ("tree-is-buffer?",  tmg_tree_is_bufferP, 1, 0, 0);
   tmscm_install_procedure ("tree-search-sections",  tmg_tree_search_sections, 1, 0, 0);
+  tmscm_install_procedure ("tree-auto-ids",  tmg_tree_auto_ids, 1, 0, 0);
   tmscm_install_procedure ("tree-search-tree",  tmg_tree_search_tree, 4, 0, 0);
   tmscm_install_procedure ("tree-search-tree-at",  tmg_tree_search_tree_at, 5, 0, 0);
   tmscm_install_procedure ("tree-search-from",  tmg_tree_search_from, 7, 0, 0);

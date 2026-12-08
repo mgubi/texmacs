@@ -60,4 +60,51 @@ tree_too_deep (int depth, int max) {
 // Guile stopped at 8 MB, in the message of the reader of a deep file)
 extern char* (*scheme_stack_low) ();
 
+// The work of a macro. The guards above stop a macro which calls itself
+// before the stack is full, but one which calls itself twice, as
+// <assign|d|<macro|x|<d|<arg|x>><d|<arg|x>>>>, is stopped at each of its
+// 2^800 branches: its expansion took all the memory (#813, item 3). The
+// evaluator (exec_compound) and the typesetter (concat_macro.cpp,
+// bridge_compound.cpp, lazy_typeset.cpp) count the recursive applications
+// of a macro: those made in its body, also through other macros, not in its
+// arguments (see macro_in_frames in env.hpp). Each application which is not
+// recursive (a use of the macro in the document, or in the argument of
+// another use) has a count of its own, for the recursive applications in
+// it: past MACRO_WORK_BUDGET, the macro gives an error, and the
+// applications counted there, which are under way, drop what they made and
+// give the error too, so that one error is left in place of the application
+// which is not recursive. A macro which only calls itself once is stopped by
+// the guards of the stack before (at most about 1000 levels); in the
+// documents of the tests and all the documentation, at most 47 applications
+// of a macro are recursive. A macro which doubles spends the budget in about
+// 0.05 s and 50 MB. An application as a block (a bridge, about 40 KB) counts
+// as MACRO_WORK_BLOCK.
+#define MACRO_WORK_BUDGET 20000L
+#define MACRO_WORK_BLOCK 16
+
+// enter the application of the macro @key (its tree), which counts @weight
+// if it is @recursive (set to false if it gets a count of its own); @count
+// is set to the count it belongs to, and the result says if that count is
+// past the budget
+bool macro_work_enter (const void* key, int weight, bool& recursive, int& count);
+// has the count @count of the macro @key, being applied, been spent?
+bool macro_work_is_spent (const void* key, int count);
+void macro_work_leave (const void* key, bool recursive);
+
+struct macro_work_scope {
+  const void* key;  // the macro applied, or nullptr
+  bool recursive;   // is the application recursive?
+  int  count;       // the count to which the application belongs
+  bool over;        // is this application past the budget?
+  inline macro_work_scope (const void* key2, int weight, bool recursive2):
+    key (key2), recursive (recursive2), count (0),
+    over (key2 != nullptr &&
+          macro_work_enter (key2, weight, recursive, count)) {}
+  // has the budget of this application been spent, here or within?
+  inline bool spent () {
+    return key != nullptr && macro_work_is_spent (key, count); }
+  inline ~macro_work_scope () {
+    if (key != nullptr) macro_work_leave (key, recursive); }
+};
+
 #endif // STACK_GUARD_H

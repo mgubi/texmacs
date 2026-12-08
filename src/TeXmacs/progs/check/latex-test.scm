@@ -669,8 +669,9 @@
   (check= (lt "$\\mathbb{R}$") '(math "<bbb-R>"))
   (check= (lt "$\\mathcal{A}$") '(math "<cal-A>"))
   (check= (lt "$\\mathbf{x}$") '(math "<b-up-x>"))
+  ;; an operator name is followed by the space of application, like \sin
   (check= (lt "$\\operatorname{rank} A$")
-          '(math (concat (math-up "rank") "A")))
+          '(math (concat (math-up "rank") " A")))
   ;; a text separates the factors around it: no multiplication across it
   (check= (lt "$a\\text{if}b$") '(math (concat "a" (text "if") "b")))
   ;; (the space which begins the argument of \text is kept, as in LaTeX)
@@ -952,6 +953,473 @@
   (check= (lt (tl '(math (long-arrow "<rubber-rightarrow>" "a" "b"))))
           '(math (long-arrow "<rubber-rightarrow>" "a" "b"))))
 
+;; the cases of #869 (a manuscript in amsart style)
+(define (doc-preamble s)
+  ;; the preamble of the import of a document with the preamble s
+  (with b (body-of (ld (string-append "\\documentclass{article}" s
+                                      "\\begin{document}x\\end{document}")))
+    (and (pair? b) (pair? (cdr b)) (pair? (cadr b)) (pair? (cdadr b))
+         (cadadr b))))
+
+(define (test-import-869)
+  (check-group "import: macro names, theorems, numbers, tables (#869)")
+  ;; a macro name is matched whole: \pathaction is not \path with the
+  ;; argument "ction+...", nor \urlx, \verbx and \hrefy \url, \verb, \href
+  (check= (lt "\\newcommand{\\pathaction}{\\mathcal{A}}$\\pathaction+\\urlx$")
+          '(concat (assign "pathaction" (macro "<cal-A>"))
+                   (math (concat (pathaction) "+" (urlx)))))
+  (check= (lt "$\\verbx\\hrefy$ \\verb*|c d| \\path|a/b|")
+          '(concat (math (concat (verbx) (hrefy))) " " (verbatim "c d") " "
+                   (verbatim "a/b")))
+  (check= (lt "\\url|http://a| \\href{http://c}{C}")
+          '(concat (slink "http://a") " " (hlink "C" "http://c")))
+  ;; (\url{...} is an argument: \# is #)
+  (check= (lt "\\url{http://x.org/p\\#q\\%20r}")
+          '(slink "http://x.org/p#q%20r"))
+  ;; (an argument which does not begin with a letter is raw)
+  (check= (lt "C \\url{~/a%20b} D.") '(concat "C " (slink "~/a%20b") " D."))
+  ;; (the verbatim commands of packages, as \verbcode+...+)
+  (check= (lt "\\verbcode+\\usepackage{x}+ and \\verbatimfoo b")
+          '(concat (verbatim "\\usepackage{x}") " and " (verbatimfoo) "b"))
+  (check= (lt "Use {\\verbatimfont(}x{\\verbatimfont)} here (and) now.")
+          '(concat "Use " (verbatimfont) "(x" (verbatimfont) ") here (and) now."))
+  ;; (@ may delimit the argument of \verb, \url and \path)
+  (check= (lt "A \\verb@\\foo@ \\url@http://x@ \\path@a/b@")
+          '(concat "A " (verbatim "\\foo") " " (slink "http://x") " "
+                   (verbatim "a/b")))
+  (check= (lt "a\\hskip3em b\\vskip-2pt c")
+          '(concat "a" (space "3em") "b" (vspace "-2pt") "c"))
+  (check= (lt "$x\\sp2\\sb1$") '(math (concat "x" (rsup "2") (rsub "1"))))
+  (check= (lt "$\\overx\\atopy$") '(math (concat (overx) (atopy))))
+  ;; the optional title of a theorem of \newtheorem
+  (check= (body-of (ld (string-append
+                        "\\documentclass{article}\\newtheorem{lem}{Lemma}"
+                        "\\begin{document}\\begin{lem}[Bal]Text.\\end{lem}"
+                        "\\end{document}")))
+          '(document (hide-preamble (document ""))
+                     (lemma (document (concat (dueto "Bal") "Text.")))))
+  (check= (body-of (ld (string-append
+                        "\\documentclass{article}\\newtheorem{claim}{Claim}"
+                        "\\begin{document}\\begin{claim}[Bal]Text.\\end{claim}"
+                        "\\end{document}")))
+          '(document (hide-preamble (document (new-theorem "claim" "Claim")))
+                     (claim (document (concat (dueto "Bal") "Text.")))))
+  ;; a proof with a title, and the proof* of the export
+  (check= (lt "\\begin{proof}[Proof of Lemma 1]Done.\\end{proof}")
+          '(render-proof "Proof of Lemma 1" "Done."))
+  (check= (lt "\\begin{proof}[A]x\\begin{proof}y\\end{proof}\\end{proof}")
+          '(document (render-proof "A" (document "x" (proof (document "y"))))))
+  (check= (lt "\\begin{proof*}{T}x\\end{proof*}")
+          '(document (render-proof "T" (document "x"))))
+  (check= (lt "\\begin{proof}x\\end{proof}")
+          '(document (proof (document "x"))))
+  ;; \notag as \nonumber; multline has one number, on its last row
+  (check= (lt "\\begin{align}a&=b\\notag\\\\c&=d\\label{e}\\end{align}")
+          '(document (align (document (tformat (table
+             (row (cell "a") (cell "=b"))
+             (row (cell "c") (cell (concat "=d" (eq-number) (label "e"))))))))))
+  (check= (lt "\\begin{multline}a+b\\\\+c\\end{multline}")
+          '(document (multline (document (tformat (table
+             (row (cell "a+b")) (row (cell (concat "+c" (eq-number))))))))))
+  (check= (lt "\\begin{multline}a\\label{m}\\\\b\\end{multline}")
+          '(document (multline (document (tformat (table
+             (row (cell "a"))
+             (row (cell (concat "b" (eq-number) (label "m"))))))))))
+  (check= (lt "\\begin{multline}a\\\\b\\notag\\end{multline}")
+          '(document (multline (document (tformat (table
+             (row (cell "a")) (row (cell "b"))))))))
+  (check= (lt "\\begin{equation}a\\notag\\end{equation}")
+          '(document (equation* (document "a"))))
+  ;; an environment without numbers stays so
+  (check= (lt "\\begin{align*}a&=b\\notag\\\\c&=d\\end{align*}")
+          '(document (align* (document (tformat (table
+             (row (cell "a") (cell "=b")) (row (cell "c") (cell "=d"))))))))
+  (check= (lt "\\begin{gather*}a\\nonumber\\end{gather*}")
+          '(document (gather* (document (tformat (table (row (cell "a"))))))))
+  ;; the tag of multline goes to its last row
+  (check= (lt "\\begin{multline}a\\tag{T}\\\\b\\end{multline}")
+          '(document (multline (document (tformat (table
+             (row (cell "a")) (row (cell (concat "b" (eq-lab "T"))))))))))
+  (check= (lt "\\begin{multline}a\\label{m}\\\\b\\tag{M}\\end{multline}")
+          '(document (multline (document (tformat (table
+             (row (cell "a"))
+             (row (cell (concat "b" (eq-lab "M") (label "m"))))))))))
+  ;; the export of multline numbers it once
+  (check= (tl '(multline (document (tformat (table (row (cell "a"))
+                                                   (row (cell "b")))))))
+          "\\begin{multline}\n  a\\\\\n  b \\nonumber\n\\end{multline}")
+  ;; counters reset by sectional units, and numbered within them
+  ;; (the theorems only, not the equations, footnotes and figures which
+  ;; share std-env; the section-clean of the style is kept)
+  (check= (doc-preamble "\\newtheorem{theorem}{Theorem}[section]")
+          '(document
+            (concat (assign "latex-section-clean" (value "section-clean"))
+                    (assign "section-clean"
+                            (macro (concat (latex-section-clean)
+                                           (if (equal (value "section-numbered") "false") ""
+                                               (reset-theorem-env)))))
+                    (assign "display-theorem-env"
+                            (macro "nr" (concat (the-section) "."
+                                                (arg "nr")))))))
+  (check= (doc-preamble "\\makeatletter\\@addtoreset{equation}{subsection}")
+          '(document
+            (concat (assign "latex-subsection-clean" (value "subsection-clean"))
+                    (assign "subsection-clean"
+                            (macro (concat (latex-subsection-clean)
+                                           (if (equal (value "subsection-numbered") "false") ""
+                                               (reset-equation))))))))
+  (check= (doc-preamble (string-append "\\numberwithin{equation}{section}"
+                                       "\\numberwithin{equation}{section}"
+                                       "\\numberwithin{figure}{section}"))
+          '(document
+            (concat (assign "latex-section-clean" (value "section-clean"))
+                     (assign "section-clean"
+                             (macro (concat (latex-section-clean)
+                                           (if (equal (value "section-numbered") "false") ""
+                                               (reset-equation)))))
+                     (assign "display-equation"
+                             (macro "nr" (concat (the-section) "."
+                                                 (arg "nr")))))
+            (concat (assign "section-clean"
+                             (macro (concat (latex-section-clean)
+                                           (if (equal (value "section-numbered") "false") ""
+                                               (concat (reset-equation) (reset-figure))))))
+                     (assign "display-figure"
+                             (macro "nr" (concat (the-section) "."
+                                                 (arg "nr")))))))
+  ;; exercises, problems and solutions have their own counters
+  (check= (doc-preamble "\\newtheorem{exercise}{Exercise}[section]")
+          '(document
+            (concat (assign "latex-section-clean" (value "section-clean"))
+                    (assign "section-clean"
+                            (macro (concat (latex-section-clean)
+                                           (if (equal (value "section-numbered") "false") ""
+                                               (reset-exercise)))))
+                    (assign "display-exercise"
+                            (macro "nr" (concat (the-section) "."
+                                                (arg "nr")))))))
+  ;; (\@addtoreset in a text about it keeps what follows)
+  (check= (lt "the ~\\@addtoreset~ below") '(concat "the " (nbsp) (nbsp) " below"))
+  (check= (lt "The \\numberwithin command") "The command")
+  (check= (lt "A \\numberwithin[x B") "A [x B")
+  (check= (lt "\\numberwithin%\n{equation}{part}X") "X")
+  (check= (lt "B \\newcommand{\\m}{equation}\\numberwithin{\\m}{section} C")
+          '(concat "B " (assign "m" (macro "equation")) " C"))
+  ;; (the format of \numberwithin[\alph] is not used)
+  (check= (doc-preamble "\\numberwithin[\\alph]{equation}{chapter}")
+          '(document
+            (concat (assign "latex-chapter-clean" (value "chapter-clean"))
+                    (assign "chapter-clean"
+                            (macro (concat (latex-chapter-clean)
+                                           (if (equal (value "chapter-numbered") "false") ""
+                                               (reset-equation)))))
+                    (assign "display-equation"
+                            (macro "nr" (concat (the-chapter) "."
+                                                (arg "nr")))))))
+  ;; (a real command with another parent than a sectional unit: nothing)
+  (check= (doc-preamble "\\numberwithin{equation}{part}") '(document ""))
+  (check= (doc-preamble "\\numberwithin{equation}{theorem}") '(document ""))
+  (check= (doc-preamble "\\makeatletter\\@addtoreset{figure}{lecture}") '(document ""))
+  (check= (lt "\\numberwithin{equation}{part}x") "x")
+  ;; \ifnum<number><relation><number> ... \else ... \fi
+  (check= (doc-preamble
+           (string-append "\\renewcommand{\\thetheorem}{\\ifnum\\value"
+                          "{subsection}=0 \\thesection\\else\\thesubsection"
+                          "\\fi.\\arabic{theorem}}"))
+          '(document
+            (assign "the-theorem"
+                    (macro (concat (if (equal (value (value-counter "subsection")) "0")
+                                       (the-section) (the-subsection))
+                                   "."
+                                   (number (value (value-counter "theorem"))
+                                           "arabic"))))))
+  ;; (another conditional inside does not end it)
+  (check= (doc-preamble
+           "\\newcommand{\\x}{\\ifnum\\value{a}=1 \\ifx\\p\\q Y\\fi Z\\else W\\fi}")
+          '(document (assign "x" (macro (if (equal (value (value-counter "a")) "1")
+                                            (concat (ifx) (p) (q) "Y" (fi) "Z")
+                                            "W")))))
+  (check= (doc-preamble
+           "\\newcommand{\\x}{\\ifnum\\value{page}<3 a\\fi}")
+          '(document (assign "x" (macro (if (less (value (value-counter "page")) "3")
+                                            "a")))))
+  ;; the widths of p{} columns, one for each column
+  (check= (lt "\\begin{tabular}{p{0.24\\textwidth}p{2cm}|l}a&b&c\\\\\\end{tabular}")
+          '(tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-hyphen" "t")
+             (cwith "1" "-1" "1" "1" "cell-hmode" "exact")
+             (cwith "1" "-1" "1" "1" "cell-width" "0.24par")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "2" "2" "cell-hyphen" "t")
+             (cwith "1" "-1" "2" "2" "cell-hmode" "exact")
+             (cwith "1" "-1" "2" "2" "cell-width" "2cm")
+             (cwith "1" "-1" "2" "2" "cell-rborder" "1ln")
+             (cwith "1" "-1" "3" "3" "cell-halign" "l")
+             (cwith "1" "-1" "3" "3" "cell-rborder" "0ln")
+             (cwith "1" "-1" "1" "-1" "cell-valign" "c")
+             (table (row (cell "a") (cell "b") (cell "c"))))))
+  ;; @{}, >{...} and an expression as a width
+  (check= (lt "\\begin{tabular}{p{2cm}@{}l>{\\bfseries}p{1cm}}a&b&c\\\\\\end{tabular}")
+          '(tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-hyphen" "t")
+             (cwith "1" "-1" "1" "1" "cell-hmode" "exact")
+             (cwith "1" "-1" "1" "1" "cell-width" "2cm")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "2" "2" "cell-halign" "l")
+             (cwith "1" "-1" "3" "3" "cell-hyphen" "t")
+             (cwith "1" "-1" "3" "3" "cell-hmode" "exact")
+             (cwith "1" "-1" "3" "3" "cell-width" "1cm")
+             (cwith "1" "-1" "3" "3" "cell-rborder" "0ln")
+             (cwith "1" "-1" "1" "-1" "cell-valign" "c")
+             (table (row (cell "a") (cell "b") (cell "c"))))))
+  (check= (lt "\\begin{tabular}{p{\\dimexpr0.5\\textwidth-2cm}l}a&b\\\\\\end{tabular}")
+          '(tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-hyphen" "t")
+             (cwith "1" "-1" "1" "1" "cell-hmode" "exact")
+             (cwith "1" "-1" "1" "1" "cell-width" "0.5par")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "2" "2" "cell-halign" "l")
+             (cwith "1" "-1" "2" "2" "cell-rborder" "0ln")
+             (cwith "1" "-1" "1" "-1" "cell-valign" "c")
+             (table (row (cell "a") (cell "b"))))))
+  ;; longtable: one head and one foot, the caption outside
+  (check= (lt (string-append "\\begin{longtable}{ll}\\caption{C}\\\\ h1&h2\\\\"
+                             "\\endfirsthead h1&h2\\\\\\endhead a&b\\\\"
+                             "\\end{longtable}"))
+          '(big-table (tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-halign" "l")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "2" "2" "cell-halign" "l")
+             (cwith "1" "-1" "2" "2" "cell-rborder" "0ln")
+             (table (row (cell "h1") (cell "h2")) (row (cell "a") (cell "b")))))
+            "C"))
+  (check= (lt (string-append "\\begin{longtable}{l}h\\\\\\endhead f\\\\"
+                             "\\endfoot g\\\\\\endlastfoot a\\\\"
+                             "\\end{longtable}"))
+          '(tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-halign" "l")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "1" "1" "cell-rborder" "0ln")
+             (table (row (cell "h")) (row (cell "a")) (row (cell "g"))))))
+  ;; the label of the caption, a caption at the end, \caption[short]{long}
+  (check= (lt "\\begin{longtable}{l}\\caption{Cap}\\label{t}\\\\ a\\\\\\end{longtable}")
+          '(big-table (tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-halign" "l")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "1" "1" "cell-rborder" "0ln")
+             (table (row (cell "a")))))
+            (concat "Cap" (label "t"))))
+  (check= (lt "\\begin{longtable}{l}a\\\\\\caption[S]{Long}\\end{longtable}")
+          '(big-table (tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-halign" "l")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "1" "1" "cell-rborder" "0ln")
+             (table (row (cell "a")))))
+            "Long"))
+  ;; the caption of the first head, not of the heads of the other pages
+  (check= (lt (string-append "\\begin{longtable}{l}\\caption{Main}\\label{t}\\\\"
+                             "A\\\\\\endfirsthead \\caption*{(cont.)}\\\\A\\\\"
+                             "\\endhead a\\\\\\end{longtable}"))
+          '(big-table (tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-halign" "l")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "1" "1" "cell-rborder" "0ln")
+             (table (row (cell "A")) (row (cell "a")))))
+            (concat "Main" (label "t"))))
+  ;; a mark also ends a row without \\
+  (check= (lt "\\begin{longtable}{ll} Option & Usage \\endhead a & b\\\\ \\end{longtable}")
+          '(tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-halign" "l")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "2" "2" "cell-halign" "l")
+             (cwith "1" "-1" "2" "2" "cell-rborder" "0ln")
+             (table (row (cell "Option") (cell "Usage"))
+                    (row (cell "a") (cell "b"))))))
+  ;; an empty $$ in a cell is not a display which takes what follows
+  (check= (lt "\\begin{tabular}{ll}a & $$\\\\\\end{tabular}\n\n\\section{After}Text.")
+          '(document (tabular* (tformat
+                       (cwith "1" "-1" "1" "1" "cell-halign" "l")
+                       (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+                       (cwith "1" "-1" "2" "2" "cell-halign" "l")
+                       (cwith "1" "-1" "2" "2" "cell-rborder" "0ln")
+                       (cwith "1" "-1" "1" "-1" "cell-valign" "c")
+                       (table (row (cell "a") (cell "")))))
+                     (section "After") "Text."))
+  ;; a display in a p{} cell stays in the cell
+  (check= (lt "\\begin{tabular}{p{3cm}}x\\begin{gather*}a\\\\b\\end{gather*}\\\\\\end{tabular}")
+          '(document (tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-hyphen" "t")
+             (cwith "1" "-1" "1" "1" "cell-hmode" "exact")
+             (cwith "1" "-1" "1" "1" "cell-width" "3cm")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "1" "1" "cell-rborder" "0ln")
+             (cwith "1" "-1" "1" "-1" "cell-valign" "c")
+             (table (row (cell (document "x" (gather* (document (tformat (table
+               (row (cell "a")) (row (cell "b"))))))))))))))
+  ;; \DeclareMathOperator: upright, spaced like an operator
+  (check= (lt (string-append "\\DeclareMathOperator{\\tr}{tr}"
+                             "\\DeclareMathOperator*{\\Max}{Max}"
+                             "$\\operatorname{Re}\\tr u+\\Max_x$"))
+          '(concat (assign "tr" (macro (math-up "tr")))
+                   (assign "Max" (macro (math-up "Max")))
+                   (math (concat (math-up "Re") " " (tr) " u+" (Max)
+                                 (rsub "x")))))
+  (check= (lt "\\DeclareMathOperator*{\\argmax}{arg\\,max}$\\argmax x$")
+          '(concat (assign "argmax" (macro (concat "arg" (space "0.17em")
+                                                   "max")))
+                   (math (concat (argmax) " x"))))
+  ;; (nor before a bracket)
+  (check= (lt "$\\operatorname{tr}(A)\\operatorname{Re}\\left(z\\right)$")
+          '(math (concat (math-up "tr") (around "(" "A" ")") (math-up "Re")
+                         (around* "(" "z" ")"))))
+  ;; (no space of application before an explicit space)
+  (check= (lt "$\\operatorname{tr}\\,A$")
+          '(math (concat (math-up "tr") (space "0.17em") "A")))
+  ;; the brackets of a macro which is a formula, when they match
+  (check= (lt (string-append "\\newcommand{\\mref}[1]{m_{\\mathrm{ref}}(#1)}"
+                             "\\newcommand{\\lb}{f_1(}\\newcommand{\\see}{(see)}"))
+          '(concat (assign "mref" (macro "1" (concat "m" (rsub (math-up "ref"))
+                                                     (around "(" (arg "1") ")"))))
+                   (assign "lb" (macro (concat "f" (rsub "1") "(")))
+                   (assign "see" (macro "(see)"))))
+  ;; (a macro of text, with \textsuperscript, is not a formula)
+  (check= (lt "\\newcommand{\\ord}[1]{#1\\textsuperscript{th} (see [1])}")
+          '(assign "ord" (macro "1" (concat (arg "1") (rsup "th")
+                                            " (see [1])"))))
+  (check= (lt "\\newcommand{\\lw}{\\left\\langle_1}")
+          '(assign "lw" (macro (concat (left "langle") (rsub "1")))))
+  ;; samepage and the priorities of \pagebreak
+  (check= (lt "a\\linebreak[0] b\\pagebreak c\\pagebreak[4] d")
+          '(concat "a b" (page-break) "c" (page-break) "d"))
+  ;; \caption* (no number): its text
+  (check= (lt "\\caption*{Cap}") "Cap")
+  (check= (lt "{\\samepage text}") "text")
+  ;; (an optional \pagebreak in a length)
+  (check-true (pair? (ld (string-append
+                          "\\documentclass{article}\\makeatletter"
+                          "\\def\\section{\\@startsection{section}{1}\\z@"
+                          "{\\baselineskip\\pagebreak[3]}{1ex}{\\bfseries}}"
+                          "\\makeatother\\begin{document}\\section{A} x"
+                          "\\end{document}"))))
+  (check= (lt "\\begin{samepage}\nText.\n\\end{samepage}\na\\pagebreak[3] b\\nopagebreak[1] c")
+          '(concat "Text. a b" (no-page-break) "c")))
+
+;; more commands of the examples of MathJax (#780)
+(define (test-import-mathjax-more)
+  (check-group "import: more commands of the MathJax examples (#780)")
+  ;; \tag and \tag*
+  (check= (lt "\\begin{equation}a\\tag{x}\\label{e}\\end{equation}")
+          '(document (equation-lab (document (concat "a" (label "e"))) "x")))
+  (check= (lt "$$a\\tag{y}$$") '(document (equation-lab (document "a") "y")))
+  (check= (lt "\\begin{equation}a=b\\tag*{x}\\end{equation}")
+          '(document (equation* (document (concat (set-binding "x") "a=b"
+                                                  (htab "5mm") (text "x"))))))
+  (check= (lt "\\begin{equation}c\\label{e}\\tag*{y}\\end{equation}")
+          '(document (equation* (document (concat (set-binding "y") "c"
+                                                  (label "e") (htab "5mm")
+                                                  (text "y"))))))
+  (check= (lt "\\begin{gather}a\\label{g}\\tag*{T}\\end{gather}")
+          '(document (gather (document (tformat (table (row (cell
+             (concat "a" (set-binding "T") (htab "5mm") (text "T")
+                     (label "g"))))))))))
+
+  ;; a label before the tag goes after it, which sets it
+  (check= (lt "\\begin{align}a&=b\\label{la}\\tag{TA}\\end{align}")
+          '(document (align (document (tformat (table
+             (row (cell "a") (cell (concat "=b" (eq-lab "TA")
+                                           (label "la"))))))))))
+  ;; the argument of \tag is text; a label in another cell than the tag
+  (check= (lt "\\begin{align}a\\tag{*}\\\\\\label{x}b&=c\\tag{T}\\end{align}")
+          '(document (align (document (tformat (table
+             (row (cell "a") (cell (eq-lab "*")))
+             (row (cell "b") (cell (concat "=c" (eq-lab "T") (label "x"))))))))))
+  ;; a tag at the start of a row goes to its end
+  (check= (lt "\\begin{gather}a\\\\ \\tag{T}\\label{g} E=F\\end{gather}")
+          '(document (gather (document (tformat (table
+             (row (cell (concat "a" (eq-number))))
+             (row (cell (concat "E=F" (eq-lab "T") (label "g"))))))))))
+  (check= (lt "$\\mathop{\\lim}\\limits_{x} f$")
+          '(math (concat "lim" (rsub "x") " f")))
+  ;; the export writes \tag
+  (check= (tl '(equation-lab (document "a") "x"))
+          "\\begin{equation}\n  a\\tag{x}\n\\end{equation}")
+  (check= (lt "\\begin{align}a&=b\\tag{1.2}\\\\c&=d\\tag*{$\\ast$}\\\\e&=f\\end{align}")
+          '(document (align (document (tformat (table
+             (row (cell "a") (cell (concat "=b" (eq-lab "1.2"))))
+             (row (cell "c") (cell (concat "=d" (set-binding (math "<ast>"))
+                                           (htab "5mm")
+                                           (text (math "<ast>")))))
+             (row (cell "e") (cell (concat "=f" (eq-number))))))))))
+  ;; \mathop is an operator
+  (check= (lt "$a\\mathop{\\mathrm{sn}}x$")
+          '(math (concat "a" (math-up "sn") " x")))
+  ;; the sizes of \big, \Big, \bigg and \Bigg; \backslash as a delimiter
+  (check= (lt "$\\big(\\Big[\\bigg\\{\\Bigg\\langle x\\Biggr\\rangle\\biggr\\}\\Bigr]\\bigr) \\bigm| \\Big\\backslash$")
+          '(math (concat
+             (around* (left "(" "1")
+                      (around* (left "[" "2")
+                               (around* (left "{" "3")
+                                        (around* (left "langle" "4") "x"
+                                                 (right "rangle" "4"))
+                                        (right "}" "3"))
+                               (right "]" "2"))
+                      (right ")" "1"))
+             (mid "|" "1") (mid "\\" "2"))))
+  (check= (lt "$\\left( x \\right)$") '(math (around* "(" "x" ")")))
+  ;; (the arrows have no sizes)
+  (check= (lt "$\\Big\\uparrow$") '(math (mid "uparrow")))
+  ;; plain TeX matrices of MathJax, smallmatrix, Vmatrix and Bmatrix
+  (check= (lt "$\\bmatrix{1\\cr2}\\Vmatrix{a}$")
+          '(math (concat (around* "[" (tabular* (tformat (table (row (cell "1"))
+                                                               (row (cell "2")))))
+                                  "]")
+                         (around* "<||>" (tabular* (tformat (table (row (cell "a")))))
+                                  "<||>"))))
+  (check= (lt "$\\begin{smallmatrix}a\\end{smallmatrix}\\begin{Bmatrix}a\\end{Bmatrix}$")
+          '(math (concat (matrix* (tformat (table (row (cell "a")))))
+                         (around* "{" (tabular* (tformat (table (row (cell "a")))))
+                                  "}"))))
+  ;; \sideset, \varGamma, \unicode, \brace, \brack, \mkern
+  (check= (lt "$\\sideset{_1^2}{_3^4}\\sum x$")
+          '(math (concat (lsub "1") (lsup "2") (big "sum") (rsub "3") (rsup "4")
+                         "x")))
+  (check= (lt "$\\sideset{_a}{_b}$ and $x$")
+          '(concat (math (concat (lsub "a") (rsub "b"))) " and " (math "x")))
+  (check= (lt "$\\varGamma\\unicode{x263A}\\unicode{65}$")
+          '(math (concat (with "math-font-family" "it" "<Gamma>")
+                         "<#263A>*A")))
+  (check= (lt "$a\\unicode{xD800}b$") '(math "ab"))
+  (check= (lt "$\\unicode{x3C}x\\unicode{x3E}$") '(math "<less>x<gtr>"))
+  (check= (lt "$\\unicode{8364}\\unicode[sans-serif]{x263A}$")
+          '(math "<#20AC>*<#263A>"))
+  (check= (lt "${n\\brace k}{n\\brack k}$")
+          '(math (concat (around* "{" (ontop "n" "k") "}")
+                         (around* "[" (ontop "n" "k") "]"))))
+  (check= (lt "$\\mkern-9mu b\\mskip 18mu\\mkern3pt$")
+          '(math (concat (space "-0.5em") "b" (space "1em") (space "3pt"))))
+  ;; \rlap and \llap; \class, \style and \cssId keep their content
+  (check= (lt "$\\rlap{x}\\llap{y}\\class{c}{x}\\style{color:red}{y}\\cssId{i}{z}$")
+          '(math (concat (resize "x" "" "" "1l" "") (resize "y" "1r" "" "" "")
+                         "x*y*z")))
+  ;; subarray and gathered
+  (check= (lt "$\\sum_{\\begin{subarray}{c}i\\\\j\\end{subarray}}\\begin{gathered}a\\\\b\\end{gathered}$")
+          '(math (concat (big "sum")
+                         (rsub (stack (tformat (table (row (cell "i"))
+                                                      (row (cell "j"))))))
+                         (stack (tformat (table (row (cell "a"))
+                                                (row (cell "b"))))))))
+  (check= (lt "$\\begin{gathered}[t]x\\\\y\\end{gathered}\\mskip 3mu plus 1mu minus 2mu x$")
+          '(math (concat (stack (tformat (table (row (cell "x"))
+                                                (row (cell "y")))))
+                         (space "0.166667em") "x")))
+  ;; (in text, \class and \style are those of a document or a package)
+  (check= (lt "the \\class{memoir} and $\\class{c}{x}$")
+          '(concat "the " (class "memoir") " and " (math "x")))
+  ;; a document which defines \unicode itself keeps it
+  (check= (lt "\\newcommand{\\unicode}[1]{u+#1}\\unicode{2190}")
+          '(concat (assign "unicode" (macro "1" (concat "u+" (arg "1"))))
+                   (unicode "2190"))))
+
 (define (test-import-deep-nesting)
   (check-group "import: deep nesting")
   (let ((b (make-string 100 #\{)) (e (make-string 100 #\})))
@@ -1001,7 +1469,26 @@
               '("LaTeX import: environments nested more than 128 deep skipped"))
       (with r (object->string (lt big))
         (check-false (string-occurs? "\"x\"" r))
-        (check-true (string-occurs? "\"b\"" r))))))
+        (check-true (string-occurs? "\"b\"" r)))))
+  ;; brackets (#803): they are matched pass after pass, which took minutes
+  ;; for 20000 nested \left( (and 4000 crashed the typesetter), and 20000
+  ;; \sum crashed; beyond 1000, they are left as they come, unmatched
+  (let* ((rep (lambda (s n) (apply string-append (make-list n s))))
+         (left (lambda (n) (string-append "$" (rep "\\left( a+" n) "x"
+                                          (rep "\\right)" n) "$")))
+         (parens (lambda (n) (string-append "$" (rep "(a+" n) "x"
+                                            (rep ")" n) "$")))
+         (around? (lambda (t) (string-occurs? "around" (object->string t)))))
+    (check-true (around? (lt (left 100))))
+    (check-true (around? (lt (parens 100))))
+    (with t (lt (left 2000))
+      (check-false (around? t))
+      (check-true (string-occurs? "(left \"(\")" (object->string t))))
+    (check-false (around? (lt (parens 2000))))
+    (check= (length (cdadr (lt (string-append "$" (rep "\\sum " 1000) "x$"))))
+            1001)
+    (with t (lt (string-append "$" (rep "\\sum " 20000) "x$"))
+      (check= (length (cdadr t)) 20001))))
 
 (define (all-debug-messages)
   (tree-children (get-debug-messages "Debugging console" 100000000)))
@@ -1620,6 +2107,8 @@
   (test-import-string)
   (test-import-deep-nesting)
   (test-import-mathjax-commands)
+  (test-import-869)
+  (test-import-mathjax-more)
   (test-import-unknown)
   (test-import-parse)
   (test-import-documents)

@@ -90,6 +90,7 @@ public:
   virtual void my_exec_until (path p);
   virtual bool my_typeset_will_be_complete ();
   virtual void my_typeset (int desired_status);
+  void my_typeset_guarded (int desired_status);
   virtual void exec_until (path p, bool skip_flag= false);
   // how typeset handles the lines; a block of paragraphs (bridge_document)
   // stacks them where they go instead of in a stack of its own
@@ -152,6 +153,8 @@ class bridge {
 ABSTRACT_NULL_CODE(bridge);
 
 bridge make_bridge (typesetter ttt, tree t, path p);
+bool bridge_indexes_children (tree_label l);
+bool bridge_body_missing (tree t);
 tm_ostream& operator << (tm_ostream& out, bridge br);
 extern bridge nil_bridge;
 tree substitute (tree t, path p, tree u);

@@ -77,6 +77,21 @@
 
 ## 6.2 Fragile or surprising behavior
 
+- **`with-global` of a glue function does not reach every call of it.**
+  s7 binds a call of a C function (a glue routine such as `set-message`)
+  to that function when the closure which contains the call is optimized,
+  so a later `set!` of the global name, which is what `with-global` does,
+  is not seen there; it is seen by a call inside the expansion of a
+  run-time macro (`with`, `and-with`...), which is optimized at each use,
+  and by a reference to the name which is not a call. The test suites
+  replace `set-message` this way to collect the messages
+  (`open-formats-test.scm`, `convert-more-test.scm`): a message given by a
+  plain call in a closure of the progs is missed under s7 and not under
+  Guile. Found when `revert-buffer-from-file` (`tm-files.scm`, #1037) took
+  the message of a failed revert out of a `with`; it now reads the name
+  (`(let ((say set-message)) (say ...))`). Guile looks the name up at each
+  call.
+
 - **The user module must not be entered** with `with-let` or `with-module`
   after boot. It would make lookups slower, not wrong (§2.3).
 - **A `set!` of a public variable in its own module** is not seen by the

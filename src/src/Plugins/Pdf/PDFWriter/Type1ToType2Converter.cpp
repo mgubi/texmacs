@@ -406,8 +406,19 @@ EStatusCode Type1ToType2Converter::Type1Seac(const LongList& inOperandList)
 	// le'ts convert it already to the final EndChar...and stop any later recording
 	
 	// note that type2 endchar implementation avoids sidebearing
+	// (TeXmacs: so the accent moves by the side bearing of the glyph less
+	// that of the accent, asb: in Type 1, adx is the offset of the side
+	// bearing point of the accent from that of the glyph; the accents of
+	// the ec fonts were drawn too far to the left, by 14 units in ecaron)
+	if(inOperandList.size() < 5)
+		return PDFHummus::eFailure;
 	LongList params;
-	LongList::const_iterator it = inOperandList.begin();
+	LongList::const_iterator it = inOperandList.end();
+	for(int k = 0; k < 5; ++k)
+		--it; // the last five: asb adx ady bchar achar
+	long asb = *it;
+	++it;
+	params.push_back(*it + mSideBearing[0] - asb);
 	++it;
 	for(; it != inOperandList.end();++it)
 		params.push_back(*it);

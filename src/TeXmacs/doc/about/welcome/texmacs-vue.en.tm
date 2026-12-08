@@ -301,6 +301,41 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|8 December 2026>
+
+  <\itemize>
+    <item>The navigation panel (<menu|View|Navigation panel>) shows the
+    numbers of the equations and the theorems, those which the document
+    shows.
+
+    <item>A big parenthesis, bracket or brace which a mathematical font
+    builds from pieces is copied from a PDF as one character, not as its
+    pieces, in the readers which take the actual text of a PDF.
+
+    <item>A capital sharp s (SS) which a font does not have is drawn as two
+    letters S of the font, also in emulated small caps, and a dotless j as
+    a dotless j; the letters which the Adobe fonts of <TeXmacs> (Times,
+    Palatino...) lack are drawn with another font.
+  </itemize>
+
+  <paragraph|7 December 2026>
+
+  <\itemize>
+    <item><menu|View|Navigation panel> shows the sections, the
+    numbered equations, the theorems, the figures and the labels of the
+    document in a panel on the left; a click goes there, and the item of
+    the cursor is in bold. Sections, figures and labels have their
+    numbers; equations and theorems are shown by their kind, their label
+    and their first words (the desktop application with Qt shows them typeset).
+
+    <item>Raster images (PNG, JPEG, GIF, TIFF, PNM) are made into PDF by
+    the browser version itself: the images linked by a document are
+    exported with LaTeX.
+
+    <item>A character which the target encoding does not have (a Euro
+    sign into Latin-1) is replaced, not written as a star.
+  </itemize>
+
   <paragraph|5 December 2026>
 
   <\itemize>

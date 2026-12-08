@@ -12,7 +12,166 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 8 December 2026
+
+- **Navigation panel: the numbers of equations and theorems**
+  ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
+  the numbered rows of `eqnarray`, `align`... and the theorems and other
+  environments now show their numbers in the panel, in their lines and in
+  the headers of the typeset previews ("Equation (3), eq-a", "Lemma 2").
+  They are the numbers which the references to them show, which is what
+  the standard styles display at the item: the typesetter records
+  the number which each counter gives (`set-binding`) with the tag of the
+  document which it numbers, and a new primitive, `get-typeset-number`,
+  reads the number of a tag. A footnote, an item or a macro which numbers
+  something inside an equation is a tag of its own and does not give it
+  its number (a label after it may have that number, not the equation);
+  starred items have none, a theorem* or a macro which the document makes
+  numbered has its number, and the numbers follow the style and its
+  packages (`number-long-article`: "1.2"). They are those of the last
+  typesetting, and are read again when the lists are made, after a pause
+  in the typing.
+- **Text and missing letters of the Adobe fonts in a PDF** (the PDF text:
+  desktop application, Qt and Cocoa builds; the letters drawn: all builds,
+  [#1052](https://github.com/mgubi/texmacs/issues/1052),
+  [#948](https://github.com/mgubi/texmacs/issues/948)):
+  the text of the exported PDF (copy, search) now has the right letters
+  in the Times, Palatino, Helvetica... fonts of TeXmacs also without
+  tagging, and their ligatures read as `fi`, `ffi`... The letters which
+  these fonts do not have are no longer drawn as blanks: the capital
+  sharp s (`SS`) is drawn as two letters S, in every font, and `Ĳ`, `ĳ`
+  with another font in Palatino, Avant Garde, Bookman and New Century
+  Schoolbook; a dotless j is no longer drawn as a j. A TrueType font of
+  the system which writes `¾` or `³` is no longer marked as a symbol font,
+  whose encoding and `cmap` PDF/UA rejected.
+- **Files changed on disk: part views and included files**
+  ([#818](https://github.com/mgubi/texmacs/issues/818), phase 5): a part
+  view of a document (a chapter of a master) is told as changed on disk
+  when its own file, a file which it includes or the style of its master
+  changes. The footer and File > Changed on disk then offer Reload, which
+  makes the view again from the files, keeping the changes of the view in
+  the recovered folder, and Keep mine. Compare is not offered for a part
+  view. The included documents (`include`) are watched too: when one
+  changes, it is read again and the document which includes it is
+  typeset again, with a short message and nothing asked. These files are
+  watched by the system (kqueue, inotify, ReadDirectoryChangesW) like the
+  files of the documents, or polled where it cannot watch them.
+- **Malformed tables and graphics, the rest** ([#817](https://github.com/mgubi/texmacs/issues/817)):
+  in a table whose rows have different lengths, as a file can hold,
+  Delete at the end of a shorter row aborted TeXmacs, and the commands of
+  the Table menu crashed it; the editor now counts the columns of the
+  narrowest row, as they are shown. A `tformat`, `datoms`, `dlines` or
+  `dpages` whose last child is removed, or a `with`, `locus`, `mark` or
+  `surround` without its body, is shown as its markup instead of
+  aborting. Cells copied from a malformed table and pasted outside a
+  table are shown as an error and can be removed with Backspace and
+  Delete (they were invisible and stuck). A `gr-effect` whose effect
+  names an argument that the tag does not have is shown as an error, and
+  a light of a 3D object with points of fewer than three coordinates is
+  ignored.
+- **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
+  Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
+  the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New
+  Century Schoolbook fonts of TeXmacs (`font|times`...) lost glyphs in
+  the exported PDF (an `A` or an `Æ` next to an accented letter was not
+  in the embedded font, and some viewers drew nothing), some widths
+  were those of another glyph, and the accents of letters such as
+  `č`, `ě` or `ñ` were drawn a little too far to the left. The fonts
+  are now embedded with every glyph which the text draws, at its
+  width, and with the accents in place; `tests/documents/check.sh`
+  checks the fonts of every sample.
+- **Big delimiters in the text of a PDF** ([#943](https://github.com/mgubi/texmacs/issues/943)):
+  the larger sizes of a delimiter, a radical, a wide accent or a big
+  operator of the TeX Gyre math fonts (Termes, Pagella, Bonum, Schola),
+  drawn by glyph number, had no character in the text of a PDF made by
+  PDFHummus without tagging (a copy gave nothing); they now stand for
+  their character in both PDF writers. A delimiter which a math font
+  builds from pieces is now copied as one character, in the readers which
+  take the actual text of the PDF (Acrobat, MuPDF), `(` rather than its
+  hooks and extenders (`⎛⎜⎜⎝`, or `⎝` alone) for an OpenType math font, or
+  a column of `((((((` for the TeX Gyre fonts: the whole of it says which
+  character it is, also when other delimiters share its pieces (`[` and
+  `⌈`).
+- **LaTeX import of articles and of the formulas of MathJax**: a macro
+  whose name begins with `\path`, `\url`, `\verb` or `\href`
+  (`\pathaction`) no longer swallows the rest of the document; theorems
+  keep their title (`[Ba\l{}aban]`) and `\begin{proof}[Title]` its title;
+  `\notag` removes a number, `multline` has one number, `\tag{x}` and
+  `\tag*{x}` number an equation, and the labels refer to them;
+  `\newtheorem{x}{X}[section]`, `\numberwithin` and `\@addtoreset`
+  number within sections, `\ifnum...\else...\fi` becomes a condition;
+  each `p{}` column gets its width; `longtable` is a table with one head
+  and its caption; `\DeclareMathOperator` defines an upright operator,
+  spaced as `\sin`; `\big`...`\Bigg` keep their size; and `\sideset`,
+  `\varGamma`, `\unicode`, `\brace`, `\brack`, `\mkern`, `\rlap`,
+  `\llap`, `\bmatrix{...\cr...}`, `Vmatrix`, `subarray`, `gathered`
+  and others are no longer undefined (#869, #780).
+
 ## 7 December 2026
+
+- **Runaway macros and very deep nesting: an error, not all the memory or
+  a crash** ([#813](https://github.com/mgubi/texmacs/issues/813),
+  [#803](https://github.com/mgubi/texmacs/issues/803)): a macro which
+  calls itself twice, as `<assign|d|<macro|x|<d|<arg|x>><d|<arg|x>>>>`, took
+  all the memory when it was typeset or exported; past 20000 recursive
+  applications it now gives "macro expansion too large". Trees nested too
+  deep for the typesetter (3000 nested brackets, 20000 nested `<with>` made
+  by a program) show "[nesting too deep]" instead of crashing, and the
+  import of LaTeX leaves brackets nested more than 1000 deep (or more than
+  1000 big operators) unmatched: 20000 nested `\left(` took minutes,
+  20000 `\sum` crashed.
+
+- **A navigation panel for documents**
+  ([#820](https://github.com/mgubi/texmacs/issues/820), first stage):
+  View > Navigation panel opens a side panel, on the left, with the
+  sections of the document (indented by level, with their numbers), its
+  numbered equations (also the numbered rows of `eqnarray`, `align`...),
+  its theorems and other environments (also those which the preamble
+  defines with `new-theorem`), its figures and tables (with their
+  numbers), and its labels, each with its number, what it labels and the
+  number of references to it, and the references to labels which do not
+  exist. Equations and environments are shown by their kind and their
+  label, without a number (their numbers are not known without
+  typesetting them again), and with a preview: in the Qt application,
+  the formula and the start of the body typeset with the style and the
+  macros of the document, for the 40 items around the cursor (a click on
+  the header of an item goes to it); elsewhere, their first words. A
+  click goes to the item and is recorded in the history of the cursor
+  (Browse back and forward, `Alt+Left`/`Alt+Right`); the item of the
+  cursor is in bold (marked in a preview) and follows it. The numbers of
+  sections, figures and tables are those of the last typesetting: each
+  has the number of the label which it makes for the table of contents
+  or the list of figures (a new primitive, `tree-auto-ids`, gives the
+  labels which a tag keeps), when its entry there shows it (an item whose
+  entry the last typesetting left out of date has no number until
+  Document > Update). The lists are made again when the typing pauses (a
+  document of 1500 sections, equations and theorems takes 0.2 to 0.4 s);
+  a list of text shows the 400 items around the cursor. The panel is made
+  of the Scheme widgets of the side tools, the same in Qt, Cocoa, Vue and
+  the browser, but for the typeset previews (Qt only).
+- **Raster images as PDF without another program** (also in the browser):
+  a PNG, JPEG, GIF, TIFF or PNM image becomes a PDF of one page of its
+  size by MuPDF itself, in builds with MuPDF, after Ghostscript and Qt
+  and before the external converters. The images linked by a document
+  are so exported with LaTeX in the browser version, which has no
+  `ps2pdf`: none was written before.
+
+- **Conversion to an encoding which lacks a character** (browser): the
+  `iconv` of the browser version (musl) wrote `*` for a character which
+  the target encoding does not have (a Euro sign into Latin-1 gave
+  `a*b`); it is now replaced as with glibc (U+FFFD, or `?` when the
+  encoding has none).
+- **Files changed on disk, Windows** ([#818](https://github.com/mgubi/texmacs/issues/818)):
+  the file of a document which was closed stayed watched by the system,
+  which kept telling its changes for nothing; it is no longer watched.
+
+- **Chez Scheme in the browser build** (experiment, build only): the
+  browser build compiles with Chez Scheme and its WebAssembly backend
+  (`SCHEME=chez` of `misc/wasm/Makefile`); it runs under node, with the
+  same PDF pages as S7, and is not yet packaged as a page
+  ([`docs/chez/08-browser.md`](chez/08-browser.md)). The desktop Chez
+  build now starts also when `TEXMACS_BOOT_PATH` is set (it skipped the
+  last file of its start-up).
 
 - **HTML export with static formulas: faster for documents with many
   macros** ([#779](https://github.com/mgubi/texmacs/issues/779)): each

@@ -19,6 +19,7 @@
 #include "converter.hpp"
 #include "colors.hpp"
 #include "picture.hpp"
+#include "iterator.hpp"
 
 #ifdef USE_FREETYPE
 
@@ -607,126 +608,143 @@ unicode_font_rep::init_ot_math (tt_face face) {
 * Big operators in TeX Gyre fonts
 ******************************************************************************/
 
+// The larger sizes of the hand-tuned TeX Gyre math fonts are drawn by glyph
+// number, from the names below, and not through the MATH table, so that the
+// rubber font never records which character they stand for (#943): the
+// table gives it for every glyph, that of the base glyph of which the glyph
+// is a size (for the text layer of a PDF), as the font names it (the
+// n-ary forms of the big operators, but | and || as the delimiters of
+// the base size, U+007C and U+2016, rather than divides and parallel, the
+// combining accents for the wide ones but the four spacing accents of size
+// 0, which the font also draws for these characters)
+static hashmap<int,int> tex_gyre_unicode (0);
+
 static void
-bracket (hashmap<string,int>& h, string c, int n1, int n2, int im, int d) {
+native_glyph (hashmap<string,int>& h, string name, int im, int code) {
+  h (name)= im;
+  tex_gyre_unicode (im)= code;
+}
+
+static void
+bracket (hashmap<string,int>& h, string c, int n1, int n2, int im, int d,
+         int code) {
   for (int n= n1; n <= n2; n++, im += d) {
     string s= c * "-" * as_string (n) * ">";
     h ("<large-" * s)= im;
     h ("<left-" * s)= im;
     h ("<mid-" * s)= im;
     h ("<right-" * s)= im;
+    tex_gyre_unicode (im)= code;
   }
 }
 
 static void
-wide (hashmap<string,int>& h, string c, int n1, int n2, int im, int d) {
+wide (hashmap<string,int>& h, string c, int n1, int n2, int im, int d,
+      int code) {
   for (int n= n1; n <= n2; n++, im += d) {
     string s= c * "-" * as_string (n) * ">";
     h ("<wide-" * s)= im;
+    tex_gyre_unicode (im)= code;
   }
+}
+
+// a big operator and its variants with limits and upright
+static void
+big (hashmap<string,int>& h, string op, int im, int code) {
+  native_glyph (h, "<big-" * op * "-2>", im, code);
+  if (!ends (op, "int")) return;
+  native_glyph (h, "<big-" * op * "lim-2>", im, code);
+  native_glyph (h, "<big-up" * op * "-2>", im, code);
+  native_glyph (h, "<big-up" * op * "lim-2>", im, code);
 }
 
 static hashmap<string,int>
 tex_gyre_native () {
   static hashmap<string,int> native;
   if (N(native) != 0) return native;
-  native ("<big-prod-2>")= 4215;
-  native ("<big-amalg-2>")= 4216;
-  native ("<big-sum-2>")= 4217;
-  native ("<big-int-2>")= 4149;
-  native ("<big-iint-2>")= 4150;
-  native ("<big-iiint-2>")= 4151;
-  native ("<big-iiiint-2>")= 4152;
-  native ("<big-oint-2>")= 4153;
-  native ("<big-oiint-2>")= 4154;
-  native ("<big-oiiint-2>")= 4155;
-  native ("<big-wedge-2>")= 3833;
-  native ("<big-vee-2>")= 3835;
-  native ("<big-cap-2>")= 3827;
-  native ("<big-cup-2>")= 3829;
-  native ("<big-odot-2>")= 3864;
-  native ("<big-oplus-2>")= 3868;
-  native ("<big-otimes-2>")= 3873;
-  native ("<big-pluscup-2>")= 3861;
-  native ("<big-sqcap-2>")= 3852;
-  native ("<big-sqcup-2>")= 3854;
-  native ("<big-intlim-2>")= 4149;
-  native ("<big-iintlim-2>")= 4150;
-  native ("<big-iiintlim-2>")= 4151;
-  native ("<big-iiiintlim-2>")= 4152;
-  native ("<big-ointlim-2>")= 4153;
-  native ("<big-oiintlim-2>")= 4154;
-  native ("<big-oiiintlim-2>")= 4155;
-  native ("<big-upint-2>")= 4149;
-  native ("<big-upiint-2>")= 4150;
-  native ("<big-upiiint-2>")= 4151;
-  native ("<big-upiiiint-2>")= 4152;
-  native ("<big-upoint-2>")= 4153;
-  native ("<big-upoiint-2>")= 4154;
-  native ("<big-upoiiint-2>")= 4155;
-  native ("<big-upintlim-2>")= 4149;
-  native ("<big-upiintlim-2>")= 4150;
-  native ("<big-upiiintlim-2>")= 4151;
-  native ("<big-upiiiintlim-2>")= 4152;
-  native ("<big-upointlim-2>")= 4153;
-  native ("<big-upoiintlim-2>")= 4154;
-  native ("<big-upoiiintlim-2>")= 4155;
+  big (native, "prod", 4215, 0x220F);
+  big (native, "amalg", 4216, 0x2210);
+  big (native, "sum", 4217, 0x2211);
+  big (native, "int", 4149, 0x222B);
+  big (native, "iint", 4150, 0x222C);
+  big (native, "iiint", 4151, 0x222D);
+  big (native, "iiiint", 4152, 0x2A0C);
+  big (native, "oint", 4153, 0x222E);
+  big (native, "oiint", 4154, 0x222F);
+  big (native, "oiiint", 4155, 0x2230);
+  big (native, "wedge", 3833, 0x22C0);
+  big (native, "vee", 3835, 0x22C1);
+  big (native, "cap", 3827, 0x22C2);
+  big (native, "cup", 3829, 0x22C3);
+  big (native, "odot", 3864, 0x2A00);
+  big (native, "oplus", 3868, 0x2A01);
+  big (native, "otimes", 3873, 0x2A02);
+  big (native, "pluscup", 3861, 0x2A04);
+  big (native, "sqcap", 3852, 0x2A05);
+  big (native, "sqcup", 3854, 0x2A06);
 
-  native ("<large-sqrt-1>")= 4136;
-  native ("<large-sqrt-2>")= 4148;
-  native ("<large-sqrt-3>")= 4160;
-  native ("<large-sqrt-4>")= 4172;
-  native ("<large-sqrt-5>")= 4184;
-  native ("<large-sqrt-6>")= 4196;
+  native_glyph (native, "<large-sqrt-1>", 4136, 0x221A);
+  native_glyph (native, "<large-sqrt-2>", 4148, 0x221A);
+  native_glyph (native, "<large-sqrt-3>", 4160, 0x221A);
+  native_glyph (native, "<large-sqrt-4>", 4172, 0x221A);
+  native_glyph (native, "<large-sqrt-5>", 4184, 0x221A);
+  native_glyph (native, "<large-sqrt-6>", 4196, 0x221A);
 
-  bracket (native, "(", 1, 5, 3461, 22);
-  bracket (native, ")", 1, 5, 3462, 22);
-  bracket (native, "{", 1, 5, 3465, 22);
-  bracket (native, "}", 1, 5, 3466, 22);
-  bracket (native, "[", 1, 5, 3467, 22);
-  bracket (native, "]", 1, 5, 3468, 22);
-  bracket (native, "lceil", 1, 5, 3469, 22);
-  bracket (native, "rceil", 1, 5, 3470, 22);
-  bracket (native, "lfloor", 1, 5, 3471, 22);
-  bracket (native, "rfloor", 1, 5, 3472, 22);
-  bracket (native, "llbracket", 1, 5, 3473, 22);
-  bracket (native, "rrbracket", 1, 5, 3474, 22);
-  bracket (native, "langle", 1, 6, 3655, 4);
-  bracket (native, "rangle", 1, 6, 3656, 4);
-  bracket (native, "llangle", 1, 6, 3657, 4);
-  bracket (native, "rrangle", 1, 6, 3658, 4);
-  bracket (native, "/", 1, 6, 3742, 7);
-  bracket (native, "\\", 1, 6, 3743, 7);
-  bracket (native, "|", 1, 6, 3745, 7);
-  bracket (native, "||", 1, 6, 3746, 7);
+  bracket (native, "(", 1, 5, 3461, 22, 0x28);
+  bracket (native, ")", 1, 5, 3462, 22, 0x29);
+  bracket (native, "{", 1, 5, 3465, 22, 0x7B);
+  bracket (native, "}", 1, 5, 3466, 22, 0x7D);
+  bracket (native, "[", 1, 5, 3467, 22, 0x5B);
+  bracket (native, "]", 1, 5, 3468, 22, 0x5D);
+  bracket (native, "lceil", 1, 5, 3469, 22, 0x2308);
+  bracket (native, "rceil", 1, 5, 3470, 22, 0x2309);
+  bracket (native, "lfloor", 1, 5, 3471, 22, 0x230A);
+  bracket (native, "rfloor", 1, 5, 3472, 22, 0x230B);
+  bracket (native, "llbracket", 1, 5, 3473, 22, 0x27E6);
+  bracket (native, "rrbracket", 1, 5, 3474, 22, 0x27E7);
+  bracket (native, "langle", 1, 6, 3655, 4, 0x27E8);
+  bracket (native, "rangle", 1, 6, 3656, 4, 0x27E9);
+  bracket (native, "llangle", 1, 6, 3657, 4, 0x27EA);
+  bracket (native, "rrangle", 1, 6, 3658, 4, 0x27EB);
+  bracket (native, "/", 1, 6, 3742, 7, 0x2F);
+  bracket (native, "\\", 1, 6, 3743, 7, 0x5C);
+  bracket (native, "|", 1, 6, 3745, 7, 0x7C);
+  bracket (native, "||", 1, 6, 3746, 7, 0x2016);
 
-  native ("<wide-hat-0>")= 125;
-  native ("<wide-tilde-0>")= 126;
-  native ("<wide-breve-0>")= 128;
-  native ("<wide-check-0>")= 135;
-  wide (native, "breve", 1, 6, 3378, 10);
-  wide (native, "invbreve", 1, 6, 3380, 10);
-  wide (native, "check", 1, 6, 3382, 10);
-  wide (native, "hat", 1, 6, 3384, 10);
-  wide (native, "tilde", 1, 6, 3386, 10);
-  wide (native, "overbrace", 0, 5, 3453, 22);
-  wide (native, "overbrace*", 0, 5, 3453, 22);
-  wide (native, "underbrace", 0, 5, 3454, 22);
-  wide (native, "underbrace*", 0, 5, 3454, 22);
-  wide (native, "poverbrace", 0, 5, 3455, 22);
-  wide (native, "poverbrace*", 0, 5, 3455, 22);
-  wide (native, "punderbrace", 0, 5, 3456, 22);
-  wide (native, "punderbrace*", 0, 5, 3456, 22);
-  wide (native, "sqoverbrace", 0, 5, 3457, 22);
-  wide (native, "sqoverbrace*", 0, 5, 3457, 22);
-  wide (native, "squnderbrace", 0, 5, 3458, 22);
-  wide (native, "squnderbrace*", 0, 5, 3458, 22);
+  native_glyph (native, "<wide-hat-0>", 125, 0x2C6);
+  native_glyph (native, "<wide-tilde-0>", 126, 0x2DC);
+  native_glyph (native, "<wide-breve-0>", 128, 0x2D8);
+  native_glyph (native, "<wide-check-0>", 135, 0x2C7);
+  wide (native, "breve", 1, 6, 3378, 10, 0x306);
+  wide (native, "invbreve", 1, 6, 3380, 10, 0x311);
+  wide (native, "check", 1, 6, 3382, 10, 0x30C);
+  wide (native, "hat", 1, 6, 3384, 10, 0x302);
+  wide (native, "tilde", 1, 6, 3386, 10, 0x303);
+  wide (native, "overbrace", 0, 5, 3453, 22, 0x23DE);
+  wide (native, "overbrace*", 0, 5, 3453, 22, 0x23DE);
+  wide (native, "underbrace", 0, 5, 3454, 22, 0x23DF);
+  wide (native, "underbrace*", 0, 5, 3454, 22, 0x23DF);
+  wide (native, "poverbrace", 0, 5, 3455, 22, 0x23DC);
+  wide (native, "poverbrace*", 0, 5, 3455, 22, 0x23DC);
+  wide (native, "punderbrace", 0, 5, 3456, 22, 0x23DD);
+  wide (native, "punderbrace*", 0, 5, 3456, 22, 0x23DD);
+  wide (native, "sqoverbrace", 0, 5, 3457, 22, 0x23B4);
+  wide (native, "sqoverbrace*", 0, 5, 3457, 22, 0x23B4);
+  wide (native, "squnderbrace", 0, 5, 3458, 22, 0x23B5);
+  wide (native, "squnderbrace*", 0, 5, 3458, 22, 0x23B5);
   return native;
 }
 
 void
 unicode_font_rep::tex_gyre_operators () {
   native= tex_gyre_native ();
+  // the character of every glyph which the table draws by its number, for
+  // the glyphs of this size and resolution (see native_glyph_get_unicode)
+  iterator<int> it= iterate (tex_gyre_unicode);
+  while (it->busy ()) {
+    int im= it->next ();
+    native_glyph_set_unicode (fng->res_name, im, tex_gyre_unicode[im]);
+  }
 }
 
 /******************************************************************************
@@ -769,6 +787,7 @@ unicode_font_rep::read_unicode_char (string s, int& i) {
   else {
     unsigned int c= (unsigned int) s[i++];
     if (c >= 32 && c <= 127) return c;
+    if (c == 0x1a) return 0x237;   // (the Cork dotless j, not j)
     string ss= s (i-1, i);
     string uu= strict_cork_to_utf8 (ss);
     int j= 0;
@@ -865,6 +884,13 @@ unicode_font_rep::ligature_replace (unsigned int uc, string s, int& i) {
 bool
 unicode_font_rep::supports (string c) {
   if (N(c) == 0) return false;
+  if (N(c) == 1 && ((unsigned char) c[0]) >= 128) {
+    // (a Cork code of several characters, the SS: not its first letter)
+    string uu= strict_cork_to_utf8 (c);
+    int j= 0;
+    (void) decode_from_utf8 (uu, j);
+    if (j < N(uu)) return false;
+  }
   int i= 0;
   unsigned int uc= read_unicode_char (c, i);
   if (uc == 0 || !fnm->exists (uc)) return false;

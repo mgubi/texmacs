@@ -70,11 +70,13 @@ struct tex_font_rep: font_rep {
   double           unit;
   bool             exec;             // execute ligature and kerning program?
   bool             found;            // family found (else ecrm took its place)
+  bool             cork;             // glyphs in the Cork encoding
 
   tex_font_rep (string name, int status,
 		string family, int size, int dpi, int dsize);
 
   bool  raw_supports (unsigned char c);
+  bool  defines (unsigned char c);
   bool  supports (string c);
   void  get_extents (string s, metric& ex);
   void  get_xpositions (string s, SI* xpos, bool ligf);
@@ -116,6 +118,7 @@ tex_font_rep::tex_font_rep (string name, int status2,
   font_rep (name), status (status2), dsize (dsize2)
 {
   found= load_tex (family2, size2, dpi2, dsize, tfm, pk);
+  cork = (status == TEX_EC || !found);
 
   family       = family2;
   type         = FONT_TYPE_TEX;
@@ -631,6 +634,17 @@ tex_font_rep::raw_supports (unsigned char c) {
 }
 
 bool
+tex_font_rep::defines (unsigned char c) {
+  // whether the TFM defines the code: the Adobe ec-fonts have no Cork SS,
+  // Palatino, Avant Garde, Bookman and New Century Schoolbook no IJ and ij
+  // (and some no dotless j, ff, ffi, ffl, Eng and eng), in their TFM nor
+  // their Type 1 program, which drew .notdef for them; the smart font then
+  // draws them otherwise. The word joiner (0x17), which draws nothing, is
+  // left to the font whatever its TFM says, as before.
+  return c == 0x17 || tfm->exists (c);
+}
+
+bool
 tex_font_rep::supports (string s) {
   switch (status) {
     case TEX_ANY:
@@ -641,7 +655,8 @@ tex_font_rep::supports (string s) {
     case TEX_EC:
     case TEX_LA:
     case TEX_GR:
-      return N(s) == 1 || s == "<less>" || s == "<gtr>";
+      if (N(s) == 1) return defines (s[0]);
+      return s == "<less>" || s == "<gtr>";
     case TEX_CM:
     case TEX_ADOBE:
       if (N(s) != 1) return s == "<less>" || s == "<gtr>";
@@ -846,7 +861,9 @@ tex_font_rep::draw_fixed (renderer ren, string s, SI ox, SI y) {
     int c= buf[i];
     glyph gl= pk->get (c);
     if (is_nil (gl)) continue;
-    ren->draw (c, pk, x, y);
+    // (the Cork word joiner draws nothing, and its glyph is .notdef in
+    // the Type 1 fonts: the EC fonts, the Adobe ec-fonts)
+    if (!cork || c != 0x17) ren->draw (c, pk, x, y);
     x += conv (tfm->w(c)+ ker[i]);
   }
   STACK_DELETE_ARRAY (str);

@@ -65,6 +65,7 @@
         (check table-test)
         (check fonts-test)
         (check text-structure-test)
+        (check doc-navigate-test)
         (check graphics-edit-test)
         (check version-test)
         (check git-test)
@@ -186,6 +187,7 @@
     ("table" table-test-failures count)
     ("fonts" fonts-test-failures count)
     ("text-structure" text-structure-test-failures count)
+    ("doc-navigate" doc-navigate-test-failures count)
     ("graphics-edit" graphics-edit-test-failures count)
     ;; makes a throwaway git repository in the temporary directory
     ("version" version-test-failures count)

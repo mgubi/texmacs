@@ -725,6 +725,12 @@ public:
     if (rec_merged == NULL || N(a) == 0) return;
     (*rec_merged) (a.operator-> ())= true; (*rec_held) << a; }
   void write_binding (string key, tree value, string extra);
+  // The number which a set-binding without a key gives to the node of the
+  // buffer which it numbers (typeset_set_binding): in the record of the
+  // bindings, as <hidden-binding|node|value>, which a bridge used again
+  // writes again with the others, so that the record of the root holds
+  // those of the whole buffer (edit_typeset_rep::get_typeset_number)
+  void record_number (path ip, tree value);
   tree store_binding (string key, tree value, string extra);
   bool was_rewritten (string key, tree value);
   // An entry of an auxiliary table (<write|toc|...>: the table of contents,
@@ -757,6 +763,7 @@ public:
     for (int i=0; i<N(l); i++) {
       tree t= l[i];
       if (is_func (t, WRITE, 2)) { store_aux (t[0]->label, t[1]); continue; }
+      if (is_func (t, HIDDEN_BINDING, 2)) continue; // (record_number)
       tree stored= store_binding (t[0]->label, t[1], t[2]->label);
       if (stored.operator-> () != t[1].operator-> ()) t[1]= stored; } }
   // a record of the bindings written for the time of one typesetting,
@@ -1098,6 +1105,8 @@ int  given_inclusions_count ();
 void given_inclusions_clear (int n);   // those after the first n
 bool is_given_inclusion (tree t);
 bool refresh_inclusions ();
+array<url> inclusion_files (); // the files of the cache of the inclusions
+array<string> tree_includes (tree t); // the names which t includes
 // (whether the typesetting looked up a picture, see edit_env_rep::picture_value)
 bool typeset_pictures_used ();
 // the included document of a file, as the cache of the inclusions has it
@@ -1129,5 +1138,21 @@ void graphics_notify_update (tree var);
 
 void players_set_elapsed (tree t, double el);
 void players_set_speed (tree t, double sp);
+
+// The frame of the arguments of a macro also holds the macro, under this
+// name (which cannot be the name of an argument): is @f applied in one of
+// the frames @l, those of the macros whose bodies are being expanded (the
+// argument of a macro is expanded in the frames of its caller)? Only such
+// applications are recursive for the budget of stack_guard.hpp (#813: a
+// list of 1400 items with sublists, all of them made by the macro list,
+// was cut when all the applications of list under way were counted).
+#define MACRO_FRAME "\1macro"
+// (the macro is compared by value, not only by pointer: <value|d> gives a
+// copy of the macro at each application; @f is then set to the tree of the
+// frame where it was found, the key of the count of stack_guard.hpp, which
+// the frame of this application holds in turn)
+bool macro_in_frames (list<hashmap<string,tree> > l, tree& f);
+// mark the frame @h (just pushed) as that of the macro @f
+void macro_frame_set (hashmap<string,tree> h, tree f);
 
 #endif // defined ENV_H

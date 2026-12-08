@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1417 routines.
+* 1422 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -438,6 +438,8 @@ extern tmscm tmg_logical_font_patch (tmscm, tmscm);
 extern tmscm tmg_logical_font_substitute (tmscm);
 extern tmscm tmg_font_family_main (tmscm);
 extern tmscm tmg_image_2psdoc (tmscm);
+extern tmscm tmg_supports_native_image_2pdfP ();
+extern tmscm tmg_native_image_2pdf (tmscm, tmscm);
 extern tmscm tmg_anim_control_times (tmscm);
 extern tmscm tmg_tree_2stree (tmscm);
 extern tmscm tmg_stree_2tree (tmscm);
@@ -485,12 +487,15 @@ extern tmscm tmg_tree_child_env (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_descendant_env_dot (tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_descendant_env (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_load_inclusion (tmscm);
+extern tmscm tmg_inclusion_files ();
+extern tmscm tmg_tree_includes (tmscm);
 extern tmscm tmg_tree_as_string (tmscm);
 extern tmscm tmg_tree_extents (tmscm);
 extern tmscm tmg_tree_emptyP (tmscm);
 extern tmscm tmg_tree_multi_lineP (tmscm);
 extern tmscm tmg_tree_is_bufferP (tmscm);
 extern tmscm tmg_tree_search_sections (tmscm);
+extern tmscm tmg_tree_auto_ids (tmscm);
 extern tmscm tmg_tree_search_tree (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_search_tree_at (tmscm, tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_search_from (tmscm, tmscm, tmscm, tmscm, tmscm, tmscm, tmscm);
@@ -1230,6 +1235,8 @@ extern tmscm tmg_find_references (tmscm);
 extern tmscm tmg_list_references ();
 extern tmscm tmg_list_references_dot (tmscm);
 extern tmscm tmg_get_auxiliary (tmscm);
+extern tmscm tmg_get_typeset_number (tmscm);
+extern tmscm tmg_get_typeset_numbers_stamp ();
 extern tmscm tmg_set_auxiliary (tmscm, tmscm);
 extern tmscm tmg_reset_auxiliary (tmscm);
 extern tmscm tmg_list_auxiliaries ();
@@ -1961,6 +1968,8 @@ TMG_GUARDED_2 ("logical-font-patch", tmg_logical_font_patch)
 TMG_GUARDED_1 ("logical-font-substitute", tmg_logical_font_substitute)
 TMG_GUARDED_1 ("font-family-main", tmg_font_family_main)
 TMG_GUARDED_1 ("image->psdoc", tmg_image_2psdoc)
+TMG_GUARDED_0 ("supports-native-image->pdf?", tmg_supports_native_image_2pdfP)
+TMG_GUARDED_2 ("native-image->pdf", tmg_native_image_2pdf)
 TMG_GUARDED_1 ("anim-control-times", tmg_anim_control_times)
 TMG_GUARDED_1 ("tree->stree", tmg_tree_2stree)
 TMG_GUARDED_1 ("stree->tree", tmg_stree_2tree)
@@ -2008,12 +2017,15 @@ TMG_GUARDED_4 ("tree-child-env", tmg_tree_child_env)
 TMG_GUARDED_3 ("tree-descendant-env*", tmg_tree_descendant_env_dot)
 TMG_GUARDED_4 ("tree-descendant-env", tmg_tree_descendant_env)
 TMG_GUARDED_1 ("tree-load-inclusion", tmg_tree_load_inclusion)
+TMG_GUARDED_0 ("inclusion-files", tmg_inclusion_files)
+TMG_GUARDED_1 ("tree-includes", tmg_tree_includes)
 TMG_GUARDED_1 ("tree-as-string", tmg_tree_as_string)
 TMG_GUARDED_1 ("tree-extents", tmg_tree_extents)
 TMG_GUARDED_1 ("tree-empty?", tmg_tree_emptyP)
 TMG_GUARDED_1 ("tree-multi-line?", tmg_tree_multi_lineP)
 TMG_GUARDED_1 ("tree-is-buffer?", tmg_tree_is_bufferP)
 TMG_GUARDED_1 ("tree-search-sections", tmg_tree_search_sections)
+TMG_GUARDED_1 ("tree-auto-ids", tmg_tree_auto_ids)
 TMG_GUARDED_4 ("tree-search-tree", tmg_tree_search_tree)
 TMG_GUARDED_5 ("tree-search-tree-at", tmg_tree_search_tree_at)
 TMG_GUARDED_7 ("tree-search-from", tmg_tree_search_from)
@@ -2753,6 +2765,8 @@ TMG_GUARDED_1 ("find-references", tmg_find_references)
 TMG_GUARDED_0 ("list-references", tmg_list_references)
 TMG_GUARDED_1 ("list-references*", tmg_list_references_dot)
 TMG_GUARDED_1 ("get-auxiliary", tmg_get_auxiliary)
+TMG_GUARDED_1 ("get-typeset-number", tmg_get_typeset_number)
+TMG_GUARDED_0 ("get-typeset-numbers-stamp", tmg_get_typeset_numbers_stamp)
 TMG_GUARDED_2 ("set-auxiliary", tmg_set_auxiliary)
 TMG_GUARDED_1 ("reset-auxiliary", tmg_reset_auxiliary)
 TMG_GUARDED_0 ("list-auxiliaries", tmg_list_auxiliaries)
@@ -3497,6 +3511,8 @@ static const tmg_entry tmg_entries[]= {
   { "logical-font-substitute", 1, (void*) tmgc_tmg_logical_font_substitute },
   { "font-family-main", 1, (void*) tmgc_tmg_font_family_main },
   { "image->psdoc", 1, (void*) tmgc_tmg_image_2psdoc },
+  { "supports-native-image->pdf?", 0, (void*) tmgc_tmg_supports_native_image_2pdfP },
+  { "native-image->pdf", 2, (void*) tmgc_tmg_native_image_2pdf },
   { "anim-control-times", 1, (void*) tmgc_tmg_anim_control_times },
   { "tree->stree", 1, (void*) tmgc_tmg_tree_2stree },
   { "stree->tree", 1, (void*) tmgc_tmg_stree_2tree },
@@ -3544,12 +3560,15 @@ static const tmg_entry tmg_entries[]= {
   { "tree-descendant-env*", 3, (void*) tmgc_tmg_tree_descendant_env_dot },
   { "tree-descendant-env", 4, (void*) tmgc_tmg_tree_descendant_env },
   { "tree-load-inclusion", 1, (void*) tmgc_tmg_tree_load_inclusion },
+  { "inclusion-files", 0, (void*) tmgc_tmg_inclusion_files },
+  { "tree-includes", 1, (void*) tmgc_tmg_tree_includes },
   { "tree-as-string", 1, (void*) tmgc_tmg_tree_as_string },
   { "tree-extents", 1, (void*) tmgc_tmg_tree_extents },
   { "tree-empty?", 1, (void*) tmgc_tmg_tree_emptyP },
   { "tree-multi-line?", 1, (void*) tmgc_tmg_tree_multi_lineP },
   { "tree-is-buffer?", 1, (void*) tmgc_tmg_tree_is_bufferP },
   { "tree-search-sections", 1, (void*) tmgc_tmg_tree_search_sections },
+  { "tree-auto-ids", 1, (void*) tmgc_tmg_tree_auto_ids },
   { "tree-search-tree", 4, (void*) tmgc_tmg_tree_search_tree },
   { "tree-search-tree-at", 5, (void*) tmgc_tmg_tree_search_tree_at },
   { "tree-search-from", 7, (void*) tmgc_tmg_tree_search_from },
@@ -4289,6 +4308,8 @@ static const tmg_entry tmg_entries[]= {
   { "list-references", 0, (void*) tmgc_tmg_list_references },
   { "list-references*", 1, (void*) tmgc_tmg_list_references_dot },
   { "get-auxiliary", 1, (void*) tmgc_tmg_get_auxiliary },
+  { "get-typeset-number", 1, (void*) tmgc_tmg_get_typeset_number },
+  { "get-typeset-numbers-stamp", 0, (void*) tmgc_tmg_get_typeset_numbers_stamp },
   { "set-auxiliary", 2, (void*) tmgc_tmg_set_auxiliary },
   { "reset-auxiliary", 1, (void*) tmgc_tmg_reset_auxiliary },
   { "list-auxiliaries", 0, (void*) tmgc_tmg_list_auxiliaries },
