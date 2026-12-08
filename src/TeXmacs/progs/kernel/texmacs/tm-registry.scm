@@ -227,7 +227,7 @@
           (place (view-place u)))
       ;; the place of an embedded editor (texmacs-input) goes with its
       ;; dialog and is deleted with its buffer: it is left alone
-      (when (and (!= place 0) (not (buffer-embedded? name)))
+      (when (and (!= place 0) (not (buffer-in-field? name)))
         (with other (view-replacement u name)
           (if (url-none? other) (cpp-view-detach u)
               (place-set-view (place-number->url place) other
@@ -413,11 +413,83 @@
                                               (buffer-get-body new-name))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Windows and openings
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A window is a number: one which Scheme asks for (alt-window-handle) or a
+;; dialog of the page (tau-dialog-new, menu-serial.scm). While a window is
+;; built, it is the current opening, and the fields (texmacs-input) made then
+;; are its own (#776): they edit their buffers in it once it is made
+;; (alt-window-create-..., a dialog shown), and they go with it (the window
+;; deleted, its build failed). The page shows only the dialogs; the other
+;; windows only keep their fields (Texmacs/Window/tm_window.cpp).
+
+(define window-next 1)
+(define current-opening 0)
+(define opening-parents (make-ahash-table)) ;; window -> opening before it
+(define windows-made (make-ahash-table))    ;; window -> #t once it is made
+(define windows-ended (make-ahash-table))   ;; window -> #t once it is gone
+
+(tm-define (window-new)
+  (:synopsis "A number for a new window")
+  (with win window-next
+    (set! window-next (+ win 1))
+    win))
+
+(tm-define (opening-begin win)
+  (:synopsis "The window @win is built: its opening is the current one")
+  (ahash-set! opening-parents win current-opening)
+  (set! current-opening win))
+
+(define (opening-end win)
+  ;; the window @win is built (or gone): the opening before it is current
+  (when (== current-opening win)
+    (set! current-opening (or (ahash-ref opening-parents win) 0)))
+  (ahash-remove! opening-parents win))
+
+(tm-define (window-handle-new)
+  (:synopsis "A new window, whose opening is current until it is made")
+  (with win (window-new)
+    (opening-begin win)
+    win))
+
+(tm-define (window-made win)
+  (:synopsis "The window @win is made: its fields are in it")
+  (ahash-set! windows-made win #t)
+  (opening-end win))
+
+(tm-define (window-end win)
+  (:synopsis "The window @win is gone (deleted, or its build failed)")
+  ;; its fields end with it, now, as when its widgets go in the other ports
+  (for (place (ahash-table->list fields))
+    (when (== (caddr (cdr place)) win)
+      (field-close (car place))))
+  (ahash-remove! windows-made win)
+  (ahash-set! windows-ended win #t)
+  (opening-end win))
+
+(tm-define (window-delete win)
+  (:synopsis "Delete the window @win (alt-window-delete)")
+  (window-end win)
+  (tau-dialog-close win))
+
+(tm-define (opening-current)
+  (:synopsis "The current opening (embedded-opening)")
+  current-opening)
+
+(tm-define (opening-set win)
+  (:synopsis "Make @win the current opening; whether it still lives")
+  (set! current-opening win)
+  (or (== win 0) (not (ahash-ref windows-ended win))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The buffers edited in dialogs (texmacs-input, Texmacs/Window/tm_window.cpp)
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; the number of the fields which edit each buffer
-(define embedded-buffers (make-ahash-table))
+;; the fields which live: the place of each -> (name focus window), where
+;; name is the buffer edited, focus the place which had the keyboard when
+;; it was made, window its opening (0 for none)
+(define fields (make-ahash-table))
 
 (define (view-place-number v)
   ;; the number of the place of @v, also of a place which is no longer
@@ -425,50 +497,71 @@
     (if (not (string-starts? s "tmfs://place/")) 0
         (or (string->number (substring s 13 (string-length s))) 0))))
 
-(tm-define (embedded-open name)
-  (:synopsis "A field of a dialog edits the buffer @name")
-  (with k (url->string name)
-    (ahash-set! embedded-buffers k (+ (or (ahash-ref embedded-buffers k) 0) 1))))
+(tm-define (embedded-open name place foc)
+  (:synopsis "A field at @place edits the buffer @name")
+  (ahash-set! fields place (list name foc current-opening)))
+
+(define (field-windows name)
+  ;; the windows, made, of the fields which edit the buffer @name
+  (let loop ((l (ahash-table->list fields)) (r '()))
+    (cond ((null? l) (sort r <))
+          ((and (same-url? (cadr (car l)) name)
+                (ahash-ref windows-made (caddr (cdr (car l))))
+                (nin? (caddr (cdr (car l))) r))
+           (loop (cdr l) (cons (caddr (cdr (car l))) r)))
+          (else (loop (cdr l) r)))))
+
+(tm-define (buffer-in-field? name)
+  (:synopsis "Whether a field of a dialog, a bar or a tool edits @name")
+  (list-or (map (lambda (x) (same-url? (cadr x) name))
+                (ahash-table->list fields))))
 
 (tm-define (buffer-embedded? name)
-  (:synopsis "Whether the buffer @name is edited in a dialog")
-  (and (ahash-ref embedded-buffers (url->string name)) #t))
+  (:synopsis "Whether the buffer @name is edited in a window")
+  (nnull? (field-windows name)))
 
 (tm-define (alt-window-search name)
-  (:synopsis "Not empty when the buffer @name is edited in a dialog")
-  (if (buffer-embedded? name) (list 1) (list)))
+  (:synopsis "The windows in which the buffer @name is edited")
+  (field-windows name))
 
 (tm-define (embedded-view name)
   (:synopsis "The view of the buffer @name which a new field shows")
   ;; the view of a field made before with the same name (a texmacs-input
   ;; made again: an editor in a tool which is refreshed) is taken over, so
   ;; that its editor keeps its history; its former place goes with the
-  ;; former widget (embedded-close)
+  ;; former widget (embedded-close). Otherwise a view of its own: the views
+  ;; which Scheme made are left alone
   (with v (first-view (buffer->views name)
                       (lambda (v) (< (view-place-number v) 0)))
-    (if (url-none? v) (view-passive name)
-        (begin (cpp-view-detach v) v))))
+    (cond ((not (url-none? v)) (cpp-view-detach v) v)
+          ((cpp-buffer-insist name) (view-new name))
+          (else (url-none)))))
+
+(define (field-close place)
+  ;; the field at @place is gone: the keyboard goes back to the place which
+  ;; opened it, or to any place, and its buffer is closed, unless a later
+  ;; field took its view
+  (and-with x (ahash-ref fields place)
+    (ahash-remove! fields place)
+    (let* ((name (car x))
+           (v (first-view (buffer->views name)
+                          (lambda (v) (== (view-place-number v) place))))
+           (places (place-list))
+           (foc (cadr x))
+           (foc (if (or (url-none? foc)
+                        (not (list-or (map (lambda (p) (same-url? p foc))
+                                           places))))
+                    (if (null? places) (url-none) (car places))
+                    foc)))
+      (when (and (not (url-none? foc))
+                 (not (same-url? foc (place-number->url place))))
+        (place-focus foc))
+      (when (not (url-none? v))
+        (cpp-view-detach v)
+        (buffer-remove name))
+      (place-delete place))))
 
 (tm-define (embedded-close name place foc)
-  (:synopsis "The field at @place, which edited the buffer @name, is gone")
-  ;; the keyboard goes back to the place @foc which opened it, or to any
-  ;; place, and the buffer is closed, unless a later field took its view
-  (let* ((v (first-view (buffer->views name)
-                        (lambda (v) (== (view-place-number v) place))))
-         (places (place-list))
-         (foc (if (or (url-none? foc)
-                      (not (list-or (map (lambda (p) (same-url? p foc))
-                                         places))))
-                  (if (null? places) (url-none) (car places))
-                  foc)))
-    (when (and (not (url-none? foc))
-               (not (same-url? foc (place-number->url place))))
-      (place-focus foc))
-    (with k (url->string name)
-      (with n (- (or (ahash-ref embedded-buffers k) 0) 1)
-        (if (<= n 0) (ahash-remove! embedded-buffers k)
-            (ahash-set! embedded-buffers k n))))
-    (when (not (url-none? v))
-      (cpp-view-detach v)
-      (buffer-remove name))
-    (place-delete place)))
+  (:synopsis "The widget of the field at @place, which edited @name, is gone")
+  ;; (nothing when its window ended it before)
+  (field-close place))

@@ -360,7 +360,8 @@
   "The document has not been saved. Really close it?")
 
 (tm-define (safely-kill-buffer)
-  (cond ((buffer-embedded? (current-buffer))
+  ;; (Tau: a field of a bar or a tool is in no window, and stays)
+  (cond ((buffer-in-field? (current-buffer))
          (alt-windows-delete (alt-window-search (current-buffer))))
         ((buffer-modified? (current-buffer))
          (user-confirm (buffer-close-question (current-buffer)) #f
@@ -405,7 +406,7 @@
          ;; interface which ran after the window was killed): nothing to
          ;; do, and above all no quit when one place is left (#970)
          (noop))
-        ((and (buffer-embedded? (current-buffer)) (null? opt-name))
+        ((and (buffer-in-field? (current-buffer)) (null? opt-name))
          (alt-windows-delete (alt-window-search (current-buffer))))
         ((<= (places-number) 1)
          ;; Tau: the last place stays, the page has nothing else to show

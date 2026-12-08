@@ -1343,28 +1343,35 @@
   (:interactive #t)
   (with (bufs qqq) (decode-options opts)
     ;; Tau: a dialog of the page (menu-serial.scm); it goes even when what
-    ;; is done as it closes fails (its numbers were kept otherwise)
-    (let* ((win (tau-dialog-new))
-           (del (make-window-deleter win bufs))
-           (qui (lambda ()
-                  (catch #t qqq
-                    (lambda err (display* "dialog quit: " err "\n")))
-                  (del)))
-           (men (menu-promise)))
-      (tau-dialog-show win (list 'vertical men) name qui))))
+    ;; is done as it closes fails (its numbers were kept otherwise). It is
+    ;; built in its opening: a build which fails ends the fields made in it
+    (let* ((win (tau-dialog-new)))
+      (opening-begin win)
+      (window-build win
+        (lambda ()
+          (let* ((del (make-window-deleter win bufs))
+                 (qui (lambda ()
+                        (catch #t qqq
+                          (lambda err (display* "dialog quit: " err "\n")))
+                        (del)))
+                 (men (menu-promise)))
+            (tau-dialog-show win (list 'vertical men) name qui)))))))
 
 (tm-define (dialogue-window menu-promise cmd name . opts)
   (:interactive #t)
   (with (bufs qqq) (decode-options opts)
-    (let* ((win (tau-dialog-new))
-           (del (make-window-deleter win bufs))
-           (qui (lambda ()
-                  (catch #t qqq
-                    (lambda err (display* "dialog quit: " err "\n")))
-                  (del)))
-           (lbd (lambda x (apply cmd x) (del)))
-           (men (menu-promise lbd)))
-      (tau-dialog-show win (list 'vertical men) name qui))))
+    (let* ((win (tau-dialog-new)))
+      (opening-begin win)
+      (window-build win
+        (lambda ()
+          (let* ((del (make-window-deleter win bufs))
+                 (qui (lambda ()
+                        (catch #t qqq
+                          (lambda err (display* "dialog quit: " err "\n")))
+                        (del)))
+                 (lbd (lambda x (apply cmd x) (del)))
+                 (men (menu-promise lbd)))
+            (tau-dialog-show win (list 'vertical men) name qui)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Other top-level windows

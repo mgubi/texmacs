@@ -804,10 +804,11 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; A dialog is a part of the interface as a bar is, which the page shows in
-;; a window of its own. It has a number; the page says when the user closes
-;; it (tau-dialog-closed), and takes it away when the core says so.
+;; a window of its own. It has the number of a window (window-new,
+;; kernel/texmacs/tm-registry.scm), whose fields (texmacs-input) are made in
+;; its opening and end with it; the page says when the user closes it
+;; (tau-dialog-closed), and takes it away when the core says so.
 
-(define dialog-next 1)
 (define dialog-quits (make-ahash-table)) ;; number -> what is done on closing
 
 (define (dialog-part id)
@@ -815,25 +816,39 @@
 
 (tm-define (tau-dialog-new)
   (:synopsis "A number for a new dialog")
-  (with id dialog-next
-    (set! dialog-next (+ id 1))
-    id))
+  (window-new))
+
+(define (in-dialog-opening id thunk)
+  ;; @thunk with the dialog @id as the current opening, and the former one
+  ;; current again afterwards
+  (let* ((old (opening-current)))
+    (opening-set id)
+    (with r (catch #t thunk
+              (lambda err (opening-set old) (apply throw err)))
+      (opening-set old)
+      r)))
 
 (tm-define (tau-dialog-show id menu name quit . props)
   (:synopsis "Show the dialog @id with the contents @menu and the title @name")
   (with part (dialog-part id)
     (serial-forget part)
     (ahash-set! dialog-quits id quit)
-    (tau-post "dialog" part
-              `((id . ,id)
-                (title . ,(serial-text (translate name)))
-                ,@props
-                (items . ,(list->vector
-                           (serial-in-part
-                            part (lambda () (serial-items menu 0 #f)))))))))
+    ;; (the fields of the dialog are made as it is described)
+    (let ((items (in-dialog-opening id
+                   (lambda ()
+                     (serial-in-part
+                      part (lambda () (serial-items menu 0 #f)))))))
+      (window-made id)
+      (tau-post "dialog" part
+                `((id . ,id)
+                  (title . ,(serial-text (translate name)))
+                  ,@props
+                  (items . ,(list->vector items)))))))
 
 (tm-define (tau-dialog-close id)
   (:synopsis "Take the dialog @id away")
+  ;; (its fields end at once: window-end)
+  (window-end id)
   (when (ahash-ref dialog-quits id)
     (ahash-remove! dialog-quits id)
     (serial-forget (dialog-part id))

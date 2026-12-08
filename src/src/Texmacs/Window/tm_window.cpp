@@ -37,9 +37,10 @@ get_doc_zoom_factor (tree doc) {
 * A view in a dialog: a document which is edited there (texmacs-input)
 ******************************************************************************/
 
-// Which buffers are edited in dialogs, which view a field takes over, and
-// what is done when the dialog goes are kept in Scheme (embedded-open,
-// embedded-view, embedded-close: kernel/texmacs/tm-registry.scm)
+// Which buffers are edited in dialogs, in which window, which view a field
+// takes over, and what is done when the field or its window goes are kept
+// in Scheme (embedded-open, embedded-view, embedded-close, window-end:
+// kernel/texmacs/tm-registry.scm)
 
 class close_embedded_command_rep: public command_rep {
   // The command keeps the name of the buffer and the place of its view,
@@ -50,13 +51,11 @@ class close_embedded_command_rep: public command_rep {
   int place;     // the place of the view in the dialog
   url main_foc;  // the place of the view which was current at creation
 public:
-  close_embedded_command_rep (tm_view vw, url n2, int place2):
-    name (n2), place (place2), main_foc (url_none ()) {
-      if (vw->ed->mvw != NULL && vw->ed->mvw->place != 0)
-        main_foc= place_url (vw->ed->mvw->place);
-      call ("embedded-open", object (name)); }
+  close_embedded_command_rep (url n2, int place2, url foc2):
+    name (n2), place (place2), main_foc (foc2) {}
   void apply () {
-    // (run at a safe point, never during a collection: tau_stubs.cpp)
+    // (run at a safe point, never during a collection: tau_stubs.cpp; it
+    // does nothing when the window of the field ended it before)
     call ("embedded-close", object (name), object (place),
           object (main_foc)); }
   tm_ostream& print (tm_ostream& out) {
@@ -154,67 +153,67 @@ texmacs_input_widget (tree doc, tree style, url wname) {
   attach_view (place_url (place), u);
   set_current_view (temp);
   vw->ed->mvw= curvw;
-  command close_cmd= tm_new<close_embedded_command_rep> (vw, name, place);
+  url main_foc= url_none ();
+  if (curvw != NULL && curvw->place != 0) main_foc= place_url (curvw->place);
+  call ("embedded-open", object (name), object (place), object (main_foc));
+  command close_cmd= tm_new<close_embedded_command_rep> (name, place,
+                                                         main_foc);
   return wrapped_widget (vw->cv, close_cmd);
 }
 
 /******************************************************************************
-* Openings of embedded widgets (#776)
+* Windows and the openings of embedded widgets (#776)
 *
 * In the other ports, a named texmacs-input has one editor per opening of
 * the dialog or the tool which shows it (window_handle, the tool slots of a
 * window), and the refreshables are made again in the opening in which they
-* were made. The core of Tau has no windows and no tool slots: a field made
-* again takes over the view of the former field of its name (see
-* texmacs_input_widget), and its view goes with the place of its dialog
-* (close_embedded). The openings which Scheme asks for are kept only as
-* numbers: none of them ends, and nothing is done at their end.
+* were made. The windows, their openings and the fields made in each are
+* kept in Scheme (kernel/texmacs/tm-registry.scm): a window ends its fields
+* when it is deleted or its build fails. The page shows only the dialogs
+* (kernel/gui/menu-serial.scm); the other windows only keep their fields.
+* The core of Tau has no tool slots: a tool is in the current opening.
 ******************************************************************************/
-
-static int current_opening= 0;
 
 int
 embedded_opening () {
-  return current_opening;
+  return as_int (call ("opening-current"));
 }
 
 bool
 embedded_opening_set (int op) {
-  current_opening= op;
-  return true;
+  return as_bool (call ("opening-set", object (op)));
 }
 
 int
 embedded_tool_opening (string tool) {
   (void) tool;
-  return current_opening;
+  return embedded_opening ();
 }
 
 void
 embedded_opening_abort (int win) {
-  (void) win;
+  call ("window-end", object (win));
 }
-
-/******************************************************************************
-* The windows of the other ports which Scheme may still ask for: the
-* dialogs are described to the page (kernel/gui/menu-serial.scm)
-******************************************************************************/
 
 int
 window_handle () {
-  static int window_next= 1;
-  return window_next++;
+  return as_int (call ("window-handle-new"));
 }
 
 void window_create (int win, widget wid, string name, command quit) {
-  (void) win; (void) wid; (void) name; (void) quit; }
+  (void) wid; (void) name; (void) quit;
+  call ("window-made", object (win)); }
 void window_create_plain (int win, widget wid, string name) {
-  (void) win; (void) wid; (void) name; }
+  (void) wid; (void) name;
+  call ("window-made", object (win)); }
 void window_create_popup (int win, widget wid, string name) {
-  (void) win; (void) wid; (void) name; }
+  (void) wid; (void) name;
+  call ("window-made", object (win)); }
 void window_create_tooltip (int win, widget wid, string name) {
-  (void) win; (void) wid; (void) name; }
-void window_delete (int win) { (void) win; }
+  (void) wid; (void) name;
+  call ("window-made", object (win)); }
+void window_delete (int win) {
+  call ("window-delete", object (win)); }
 void window_show (int win) { (void) win; }
 void window_hide (int win) { (void) win; }
 void window_set_on_top (int win, bool flag) { (void) win; (void) flag; }
