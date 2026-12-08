@@ -1568,8 +1568,7 @@ latex_concat_to_tree (tree t, bool& new_flag) {
       }
 
       string s= u->label;
-      if (operator_flag && i+1<n
-          && !(is_tuple (t[i+1], "\\<sub>") || is_tuple (t[i+1], "\\<sup>")))
+      if (operator_flag && i+1<n && !next_is_script (t, i))
         s << " ";
       bool old_flag= new_flag;
       if (!cc_flag) new_flag= ((N(s)==1) && is_alpha(s));

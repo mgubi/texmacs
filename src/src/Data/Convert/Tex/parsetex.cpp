@@ -565,12 +565,13 @@ latex_parser::parse_backslash (string s, int& i, int change) {
   }
   // a verbatim command of a package, \verbcode+...+ or the like: its
   // argument is verbatim
+  // (a delimiter of \verb, |+!"=/:;.-_~^, closed on the same line)
   if (starts (word, "verb") && word != "verb" && (e+2)<n &&
       latex_type ("\\" * word) == "undefined" &&
-      !is_alpha (s[e]) && !is_digit (s[e]) && !is_space (s[e]) &&
-      s[e] != '{' && s[e] != '[' && s[e] != '*' && s[e] != '\\' &&
-      s[e] != '}' && s[e] != '%' && s[e] != '$' &&
-      search_forwards (s (e, e+1), e+1, s) > 0) {
+      occurs (s (e, e+1), "|+!\"=/:;.-_~^") &&
+      search_forwards (s (e, e+1), e+1, s) > 0 &&
+      (search_forwards ("\n", e+1, s) < 0 ||
+       search_forwards (s (e, e+1), e+1, s) < search_forwards ("\n", e+1, s))) {
     i= e+1;
     return parse_verbatim (s, i, s(i-1,i), "\\verbatim");
   }
