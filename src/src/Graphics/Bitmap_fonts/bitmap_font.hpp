@@ -173,6 +173,7 @@ struct font_glyphs_rep: rep<font_glyphs> {
   font_glyphs_rep (string name);
   virtual ~font_glyphs_rep ();
   virtual glyph& get (int char_code) = 0;
+  virtual bool exists (int char_code);  // (a glyph of its own, no .notdef)
   void add_encoding (string enc);
   virtual string get_encoding ();   // (a transformation: its font's)
   virtual string get_metric ();

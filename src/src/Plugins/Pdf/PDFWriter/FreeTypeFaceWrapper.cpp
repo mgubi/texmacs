@@ -470,18 +470,17 @@ bool FreeTypeFaceWrapper::IsDefiningCharsNotInAdobeStandardLatin()
 bool FreeTypeFaceWrapper::IsCharachterCodeAdobeStandard(FT_ULong inCharacterCode)
 {
 	// Comparing character code to unicode value of codes in Adobe Standard Latin
+	// (ISO 32000-1, Annex D: the characters of StandardEncoding, MacRomanEncoding,
+	// WinAnsiEncoding and PDFDocEncoding). [TeXmacs: every character of WinAnsi
+	// is one of them, so a TrueType font written with WinAnsiEncoding is never
+	// symbolic: 0xA0 (space), 0xAD (hyphen), 0xB3, 0xBE, tilde, dagger, daggerdbl
+	// and bullet were left out, and some ranges were written backwards (#948)]
 	if(inCharacterCode < 0x20) // ignore control characters
 		return true;
 
 	if(betweenIncluding<FT_ULong>(inCharacterCode,0x20,0x7E))
 		return true;
-	if(betweenIncluding<FT_ULong>(inCharacterCode,0xA1,0xAC))
-		return true;
-	if(betweenIncluding<FT_ULong>(inCharacterCode,0xAE,0xB2))
-		return true;
-	if(betweenIncluding<FT_ULong>(inCharacterCode,0xB4,0xBD))
-		return true;
-	if(betweenIncluding<FT_ULong>(inCharacterCode,0xBF,0xFF))
+	if(betweenIncluding<FT_ULong>(inCharacterCode,0xA0,0xFF))
 		return true;
 	if(0x131 == inCharacterCode)
 		return true;
@@ -497,13 +496,9 @@ bool FreeTypeFaceWrapper::IsCharachterCodeAdobeStandard(FT_ULong inCharacterCode
 		return true;
 	if(0x192 == inCharacterCode)
 		return true;
-	if(betweenIncluding<FT_ULong>(inCharacterCode,0x2C6,0x1C7))
+	if(betweenIncluding<FT_ULong>(inCharacterCode,0x2C6,0x2C7))
 		return true;
-	if(betweenIncluding<FT_ULong>(inCharacterCode,0x2DA,0x1DB))
-		return true;
-	if(0x2DD == inCharacterCode)
-		return true;
-	if(betweenIncluding<FT_ULong>(inCharacterCode,0x2D8,0x1D9))
+	if(betweenIncluding<FT_ULong>(inCharacterCode,0x2D8,0x2DD))
 		return true;
 	if(betweenIncluding<FT_ULong>(inCharacterCode,0x2013,0x2014))
 		return true;
@@ -511,7 +506,7 @@ bool FreeTypeFaceWrapper::IsCharachterCodeAdobeStandard(FT_ULong inCharacterCode
 		return true;
 	if(betweenIncluding<FT_ULong>(inCharacterCode,0x201C,0x201E))
 		return true;
-	if(betweenIncluding<FT_ULong>(inCharacterCode,0x2022,0x2021))
+	if(betweenIncluding<FT_ULong>(inCharacterCode,0x2020,0x2022))
 		return true;
 	if(0x2026 == inCharacterCode)
 		return true;
@@ -524,6 +519,8 @@ bool FreeTypeFaceWrapper::IsCharachterCodeAdobeStandard(FT_ULong inCharacterCode
 	if(0x20AC == inCharacterCode)
 		return true;
 	if(0x2122 == inCharacterCode)
+		return true;
+	if(0x2212 == inCharacterCode)
 		return true;
 	if(betweenIncluding<FT_ULong>(inCharacterCode,0xFB01,0xFB02))
 		return true;

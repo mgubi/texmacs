@@ -770,6 +770,15 @@ tt_font_glyphs_rep::get (int i) {
   return fng(i);
 }
 
+bool
+tt_font_glyphs_rep::exists (int i) {
+  // a code which the font maps to no glyph, or to .notdef (glyph 0): the
+  // Type 1 fonts of the Adobe ec-fonts lack some codes of their TFM (the
+  // Cork SS, IJ and ij in Palatino), and FreeType draws them as .notdef
+  if (face->bad_face) return false;
+  return decode_index (face->ft_face, i) != 0;
+}
+
 font_glyphs
 tt_font_glyphs (string family, int size, int hdpi, int vdpi) {
   string name=

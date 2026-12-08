@@ -75,6 +75,7 @@ struct tex_font_rep: font_rep {
 		string family, int size, int dpi, int dsize);
 
   bool  raw_supports (unsigned char c);
+  bool  has_glyph (unsigned char c);
   bool  supports (string c);
   void  get_extents (string s, metric& ex);
   void  get_xpositions (string s, SI* xpos, bool ligf);
@@ -631,6 +632,14 @@ tex_font_rep::raw_supports (unsigned char c) {
 }
 
 bool
+tex_font_rep::has_glyph (unsigned char c) {
+  // (a code of the TFM may have no glyph in the font program: the Type 1
+  // fonts of the Adobe ec-fonts lack the Cork SS, and Palatino IJ and ij,
+  // which would draw .notdef; the smart font then draws them otherwise)
+  return !is_nil (pk) && pk->exists ((int) c);
+}
+
+bool
 tex_font_rep::supports (string s) {
   switch (status) {
     case TEX_ANY:
@@ -641,7 +650,8 @@ tex_font_rep::supports (string s) {
     case TEX_EC:
     case TEX_LA:
     case TEX_GR:
-      return N(s) == 1 || s == "<less>" || s == "<gtr>";
+      if (N(s) == 1) return has_glyph (s[0]);
+      return s == "<less>" || s == "<gtr>";
     case TEX_CM:
     case TEX_ADOBE:
       if (N(s) != 1) return s == "<less>" || s == "<gtr>";

@@ -77,6 +77,9 @@ font_glyphs_rep::font_glyphs_rep (string name):
 font_glyphs_rep::~font_glyphs_rep () {
   FAILED ("not yet implemented"); }
 
+bool font_glyphs_rep::exists (int char_code) {
+  return !is_nil (get (char_code)); }
+
 // (the encodings of a list in a fixed order, whatever order the fonts were
 // loaded in: by name, those of the letters as themselves, alphanum, last,
 // so that a glyph drawn as a letter of a style and as a symbol, the

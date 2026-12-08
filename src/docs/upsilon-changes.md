@@ -14,6 +14,18 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **Text and missing letters of the Adobe fonts in a PDF** (desktop
+  application, Qt and Cocoa builds,
+  [#1052](https://github.com/mgubi/texmacs/issues/1052),
+  [#948](https://github.com/mgubi/texmacs/issues/948)):
+  the text of the exported PDF (copy, search) now has the right letters
+  in the Times, Palatino, Helvetica... fonts of TeXmacs also without
+  tagging, and their ligatures read as `fi`, `ffi`... The letters which
+  these fonts do not have are no longer drawn as blanks: the capital
+  sharp s (`SS`) is drawn as two letters S, in every font, and `Ĳ`, `ĳ`
+  with another font in Palatino, Avant Garde, Bookman and New Century
+  Schoolbook. A TrueType font of the system which writes `¾` or `³` is
+  no longer marked as a symbol font, which PDF/UA forbids.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New

@@ -11,6 +11,8 @@
 
 #include "tm_test.hpp"
 #include "font.hpp"
+#include "Freetype/tt_file.hpp"
+#include "Metafont/tex_files.hpp"
 
 static void
 test_default_chinese_font_name () {
@@ -70,9 +72,45 @@ test_apply_substitutions () {
   font_substitutions->reset ("TestC");
 }
 
+// #1052: the Type 1 fonts of the Adobe ec-fonts lack some codes of their
+// TFM (the Cork SS in all of them, IJ and ij in Palatino), which FreeType
+// draws as .notdef: the font says it does not have them, so that the smart
+// font draws them otherwise. A Unicode font does not take the Cork SS for
+// its first letter S.
+static void
+test_missing_cork_glyphs () {
+  reset_tfm_path (false);
+  reset_pfb_path ();
+  if (!tt_font_exists ("times-rm") || !tt_font_exists ("palatino-rm"))
+    SKIP ("the Adobe ec-fonts are missing");
+  font times= tex_ec_font ("times-rm", 10, 600);
+  CHECK (times->supports ("A"));
+  CHECK (times->supports ("\234"));    // IJ
+  CHECK (times->supports ("\377"));    // sharp s
+  CHECK (!times->supports ("\337"));   // SS
+  font pala= tex_ec_font ("palatino-rm", 10, 600);
+  CHECK (pala->supports ("A"));
+  CHECK (!pala->supports ("\234"));
+  CHECK (!pala->supports ("\274"));
+  CHECK (!pala->supports ("\337"));
+  if (tt_font_exists ("ecrm10")) {
+    // (the EC fonts have them)
+    font ec= tex_ec_font ("ecrm", 10, 600);
+    CHECK (ec->supports ("\337"));
+    CHECK (ec->supports ("\234"));
+  }
+  if (tt_font_exists ("texgyretermes-regular")) {
+    font ter= unicode_font ("texgyretermes-regular", 10, 600);
+    CHECK (ter->supports ("S"));
+    CHECK (ter->supports ("\234"));
+    CHECK (!ter->supports ("\337"));
+  }
+}
+
 int
 main () {
   RUN (test_default_chinese_font_name);
   RUN (test_apply_substitutions);
+  RUN (test_missing_cork_glyphs);
   return test_report ();
 }
