@@ -1930,6 +1930,35 @@ test("a copy, pasted in another page", async p => {
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
+// The ink (handwriting) and the colour input of a dialog: what the page
+// gives their commands, which say it in the footer
+test("ink and a colour in a dialog", async p => {
+	await p.open();
+	await p.newDocument();
+	await p.scheme('(dialogue-window (lambda (cmd) (list (quote vertical) ' +
+		'(list (quote ink) (lambda (s) (tau-post "footer" "left" (list (cons (quote text) (string-append "INK " (object->string s))))))) ' +
+		'(list (quote color-input) (lambda (c) (tau-post "footer" "left" (list (cons (quote text) (string-append "COLOUR " (tree->string c)))))) #f (lambda () (list "red" "#00ff00"))))) ' +
+		'noop "Widgets")');
+	await p.until("the dialog, with the ink and the colours", async () => (await p.count(".tau-dialog .tau-ink")) === 1 && (await p.count(".tau-dialog .tau-color-swatch")) === 2);
+	check("nothing unsupported", (await p.count(".tau-dialog .tau-unsupported")) === 0);
+	// (the commands tell the page directly, as a footer of the core)
+	const footer = async () => (await p.got("footer")).map(m => m.text).join(" | ");
+	// a stroke from left to right: the command gets its points, y going up
+	const ink = await p.box(".tau-dialog .tau-ink");
+	await p.page.mouse.move(ink.x + 20, ink.y + 30);
+	await p.page.mouse.down();
+	for (let i = 1; i <= 5; i++) await p.page.mouse.move(ink.x + 20 + 20 * i, ink.y + 30 + 5 * i);
+	await p.page.mouse.up();
+	const said = await p.until("the ink command gets the stroke", async () => { const t = await footer(); return /INK \(\(/.test(t) && t; });
+	const pts = said.match(/\((-?\d+) (-?\d+)\)/g) || [];
+	check("a stroke of points", pts.length >= 3, said);
+	check("y going up", pts.every(q => Number(q.match(/-?\d+/g)[1]) <= 0), said);
+	// the second colour proposed
+	await (await p.page.$$(".tau-dialog .tau-color-swatch"))[1].click();
+	await p.until("the colour command gets it", async () => /COLOUR #00ff00/.test(await footer()));
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;

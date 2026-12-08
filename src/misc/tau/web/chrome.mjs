@@ -685,11 +685,85 @@ function renderDialogItem(node, context, out) {
 		out.push(labelled(node, c));
 		break;
 	}
+	case "color-input": out.push(renderColorInput(node)); break;
+	case "ink": out.push(renderInk(node)); break;
 	default:
 		if (!node.unsupported) return false;
 		out.push(el("span", "tau-unsupported", "[" + node.kind + "]"));
 	}
 	return true;
+}
+
+// A colour to choose: the picker of the browser, and the colours proposed
+function renderColorInput(node) {
+	const e = el("div", "tau-color-input");
+	const picker = el("input", "tau-color-picker");
+	picker.type = "color";
+	picker.addEventListener("change", () => answer(node, picker.value));
+	e.append(picker);
+	for (const c of node.proposals || []) {
+		const b = el("button", "tau-color-swatch");
+		b.type = "button";
+		b.title = c;
+		b.style.background = c;
+		b.addEventListener("click", () => answer(node, c));
+		e.append(b);
+	}
+	return e;
+}
+
+// Ink: strokes drawn with the pointer. After each stroke the command gets
+// all of them, each a list of points [x, y] in pixels, y going up (from the
+// top of the box, as the other ports give them); a right click erases the
+// strokes near the pointer
+function renderInk(node) {
+	const c = el("canvas", "tau-ink");
+	const w = 320, h = 160, density = window.devicePixelRatio || 1;
+	c.width = w * density; c.height = h * density;
+	c.style.width = w + "px"; c.style.height = h + "px";
+	const strokes = [];
+	let stroke = null;
+	const at = event => { const r = c.getBoundingClientRect(); return [event.clientX - r.left, event.clientY - r.top]; };
+	const draw = () => {
+		const g = c.getContext("2d");
+		g.setTransform(density, 0, 0, density, 0, 0);
+		g.clearRect(0, 0, w, h);
+		g.strokeStyle = getComputedStyle(c).color || "#000";
+		g.lineWidth = 2; g.lineCap = "round"; g.lineJoin = "round";
+		for (const s of strokes) {
+			g.beginPath();
+			g.moveTo(s[0][0], s[0][1]);
+			for (const p of s.length > 1 ? s : [s[0], s[0]]) g.lineTo(p[0], p[1]);
+			g.stroke();
+		}
+	};
+	const commit = () => answer(node, strokes.map(s => s.map(p => [Math.round(p[0]), -Math.round(p[1])])));
+	c.addEventListener("contextmenu", event => event.preventDefault());
+	c.addEventListener("pointerdown", event => {
+		event.preventDefault();
+		const p = at(event);
+		if (event.button === 2) {
+			const near = s => s.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 8);
+			const n = strokes.length;
+			for (let i = n - 1; i >= 0; i--) if (near(strokes[i])) strokes.splice(i, 1);
+			if (strokes.length !== n) { draw(); commit(); }
+			return;
+		}
+		if (event.button !== 0) return;
+		c.setPointerCapture(event.pointerId);
+		stroke = [p];
+		strokes.push(stroke);
+		draw();
+	});
+	c.addEventListener("pointermove", event => {
+		if (!stroke) return;
+		const p = at(event), q = stroke[stroke.length - 1];
+		if (p[0] !== q[0] || p[1] !== q[1]) { stroke.push(p); draw(); }
+	});
+	const end = () => { if (stroke) { stroke = null; commit(); } };
+	c.addEventListener("pointerup", end);
+	c.addEventListener("pointercancel", end);
+	return c;
 }
 
 function proposals(input, values) {

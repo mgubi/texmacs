@@ -602,7 +602,34 @@
                (serial-refreshable
                 kind
                 (lambda () (serial-items (list 'link name) style bar?))))))
-          ;; a tree, a colour, ink: later
+          ((== tag 'color-input)
+           ;; a colour to choose, with the colours proposed: the command
+           ;; gets the colour as a tree, as from the picker of the other
+           ;; ports (the page has a picker of its own, and the swatches)
+           (with (tag cmd bg? props) p
+             (let* ((l (catch #t (lambda () (if (procedure? props) (props) props))
+                         (lambda err '())))
+                    (cols (list-filter
+                           (map (lambda (c)
+                                  (cond ((string? c) c)
+                                        ((and (tree? c) (tree-atomic? c))
+                                         (tree->string c))
+                                        (else #f)))
+                                (if (list? l) l '()))
+                           identity)))
+               (list `((kind . color-input)
+                       (proposals . ,(list->vector (map serial-text cols)))
+                       (answer . ,(serial-keep-answer
+                                   (lambda (c) (cmd (tree c))))))))))
+          ((== tag 'ink)
+           ;; drawn with the pointer: the command gets the strokes, each a
+           ;; list of points (x y) in pixels, y going up, as in the other
+           ;; ports
+           (with (tag cmd) p
+             (list `((kind . ink)
+                     (answer . ,(serial-keep-answer
+                                 (lambda (strokes) (cmd strokes))))))))
+          ;; a tree view: nothing of TeXmacs uses one yet
           (else (serial-other p)))))
 
 (define (serial-other p)

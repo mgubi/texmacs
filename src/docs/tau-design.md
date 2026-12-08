@@ -638,10 +638,9 @@ the bars of the one which has the keyboard; a Python session computing
 login on a test server of the desktop build (`misc/wasm/remote/server.scm`)
 over WebSocket, whose home directory opens as a tab.
 
-Not done: the JavaScript plugin needs the global `TeXmacs` of
-`misc/wasm/javascript.js`, which calls the Vue port; TikZ and Asymptote
-need their programs built (`misc/wasm/get-tikzjax.sh`,
-`get-asymptote.sh`) and still ask for `web-files`; R was not tried.
+Not done then (the JavaScript plugin, TikZ, Asymptote and R: done
+later, see "The other plugins" below; the browser tests run a session of
+JavaScript, Asymptote and TikZ, 2026-12-08):
 `tree-view`, `color-input` and `ink`; tooltips other than titles; the
 pointer of a view which only shows a document; the dialogs of the Remote
 menu were not gone through.
@@ -2300,6 +2299,29 @@ and the shell:
   bars, are inverted with their hues kept. The document keeps its own
   colours, and so does what is drawn over it (the scroll bars, the
   tooltips).
+- **The documentation of the Scheme functions** read `symbol-property`,
+  which S7 has not: `prologue.scm` gives it (and `set-symbol-property!`,
+  `source-property`) where the Scheme lacks it.
+- **The sessions of the plugins** in the tests of the page: JavaScript
+  (with `TeXmacs.scheme` from it), Asymptote and TikZ, whose programs are
+  next to the page (Python and R load theirs from the network: not in
+  the tests).
+- **The clipboard.** What is copied goes to the clipboard of the browser
+  as text and as HTML (the export of TeXmacs), and the HTML carries the
+  snippet of TeXmacs (`data-texmacs-snippet`, `%XX` for what HTML would
+  change): pasted in a page of Tau, this one or another, it is the
+  document as it was; other programs read the HTML or the text
+  (`tau-clipboard-post`, `tau-paste-convert`, `tau-turn.scm`).
+- **Ink and colours in dialogs.** `ink` (the handwriting tool) is a canvas
+  of the page: after each stroke its command gets all of them, as points
+  in pixels with y going up, and a right click erases the strokes near
+  the pointer, as in the Vue port; `color-input` is the picker of the
+  browser and the colours proposed. `tree-view` is still not shown:
+  nothing of TeXmacs uses it.
+- Not done: tooltips other than titles (a balloon which is not a text);
+  the dialogs of the Remote menu were not gone through. In Chrome, while
+  a dialog is open, a message of `set-message` does not reach the footer
+  (the tests tell the page directly).
 
 ## Order of the work
 
