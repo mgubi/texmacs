@@ -4,9 +4,10 @@ pages: 1
 
 Assembled delimiters in the text layer
 
-A delimiter which an OpenType math font builds from pieces is one character in the text of the
-PDF: the first piece stands for it, the others for nothing (#943). The larger sizes of a delimiter, a
-radical or a big operator stand for their character, also those of the hand-tuned TeX Gyre fonts.
+A delimiter which a mathematical font builds from pieces is one character in the text of the
+PDF, whatever its pieces are, also when other delimiters share them (#943). The larger sizes of a
+delimiter, a radical or a big operator stand for their character, also those of the hand-tuned TeX
+Gyre fonts.
 
 1 Latin Modern Math
 
@@ -56,6 +57,37 @@ radical or a big operator stand for their character, also those of the hand-tune
 4
 √
 
+⌈
+
+1
+2
+3
+4
+5
+6 ⌉
+
+,
+
+⌊
+
+1
+2
+3
+4
+5
+6 ⌋
+
+,
+
+[
+
+1
+2
+3
+4
+5
+6 ]
+
 2 TeX Gyre Termes
 
 ⟨
@@ -81,5 +113,27 @@ radical or a big operator stand for their character, also those of the hand-tune
 5
 6
 √
+
+,
+
+(
+
+1
+2
+3
+4
+5
+6 )
+
+,
+
+{
+
+1
+2
+3
+4
+5
+6 }
 
 

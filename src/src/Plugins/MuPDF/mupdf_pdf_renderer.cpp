@@ -247,6 +247,7 @@ class mupdf_pdf_renderer_rep : public renderer_rep {
     cur_width= -1; cur_alpha= -1;
   }
   bool   in_text;
+  int    actual_depth; // the open begin_actual_text
   int    cur_font;           // index in font_list, -1 if none
   double cur_size, text_x, text_y;
 
@@ -430,7 +431,8 @@ mupdf_pdf_renderer_rep::mupdf_pdf_renderer_rep (
     pen (black), bgb (white), fgb (black), clip_level (0),
     cur_fill (0), cur_stroke (0), has_fill (false), has_stroke (false),
     cur_width (-1), cur_alpha (255),
-    in_text (false), cur_font (-1), cur_size (0), text_x (0), text_y (0),
+    in_text (false), actual_depth (0),
+    cur_font (-1), cur_size (0), text_x (0), text_y (0),
     font_index (-1), font_by_file (-1), dest_index (-1), alpha_gs (-1),
     image_pool (-1), xobj_num (-1), pattern_pool (-1), n_pat (0),
     transform_level (0),
@@ -1111,6 +1113,7 @@ mupdf_pdf_renderer_rep::begin_actual_text (string s) {
   if (contents == NULL) return;
   tag_mark (0);
   if (tagger != NULL) tg ()->span++;   // no new block in the span
+  actual_depth++;
   if (!in_text) {
     put ("BT\n"); in_text= true; cur_font= -1; text_x= text_y= 0;
   }
@@ -1122,6 +1125,7 @@ void
 mupdf_pdf_renderer_rep::end_actual_text () {
   if (contents == NULL) return;
   if (tagger != NULL && tg ()->span > 0) tg ()->span--;
+  if (actual_depth > 0) actual_depth--;
   put ("EMC\n");
 }
 
@@ -1175,9 +1179,10 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     lig= ligature_of (font_list[k], key, (int) gl->index);
   }
   // A glyph drawn by its number stands for the character the font recorded
-  // for it (a larger variant of a symbol), or for none: the further pieces
-  // of an assembly, which then add nothing to the text (as in
-  // pdf_hummus_renderer)
+  // for it (a larger variant of a symbol), or for none: the pieces of an
+  // assembly, which add nothing to the text, the assembly as a whole
+  // standing for the delimiter (begin_actual_text in rubber_unicode_font;
+  // as in pdf_hummus_renderer)
   bool blank= false;
   int  actual= 0;
   if (!font_list[k].simple && !font_list[k].t3)
@@ -1187,18 +1192,17 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     if (code > 0) {
       font_list[k].drawn ((int) gl->index)= code;
       // a glyph which is also a character of the font keeps it in the map
-      // (fix_to_unicode), which other occurrences of the glyph share: the
-      // first piece of an assembly (the lower hook of a big parenthesis,
-      // U+239D) says per occurrence that it stands for the delimiter, so
-      // that a big parenthesis is copied as one "(" (as in
-      // pdf_hummus_renderer)
+      // (fix_to_unicode), which other occurrences of the glyph share: it
+      // says per occurrence that it stands for another one
       read_cmap (font_list[k]);
       int own= font_list[k].cmap [(int) gl->index];
-      if (N(lig) == 0 && own > 0 && own != code &&
+      if (N(lig) == 0 && actual_depth == 0 && own > 0 && own != code &&
           !(compatibility_char (own) && !compatibility_char (code)))
         actual= code;
     }
-    else if (code == 0) blank= (N(lig) == 0);
+    // (inside a begin_actual_text, which says it for all its glyphs: a
+    // reader takes the place of that text from its glyphs)
+    else if (code == 0) blank= (N(lig) == 0 && actual_depth == 0);
     else {
       // nothing recorded (the variants of the MATH table, #943): the name
       // of the glyph says it often enough (uni27E8.size1, braceleft.v2)

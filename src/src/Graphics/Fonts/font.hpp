@@ -364,6 +364,9 @@ string hand_tuned_suffix ();
 // -1 when nothing was recorded, 0 when the glyph stands for no character
 void native_glyph_set_unicode (string glyphs_name, int glyph, int code);
 int  native_glyph_get_unicode (string glyphs_name, int glyph);
+// the character a size of a rubber, wide or big character stands for, as
+// in <left-(-12> (0 for none), for the text of a PDF
+int  rubber_name_unicode (string s);
 void font_database_build (url u);
 void font_database_build_local ();
 void font_database_extend_local (url u);

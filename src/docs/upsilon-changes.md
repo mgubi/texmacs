@@ -19,10 +19,12 @@ have the details, and the problems go to the
   operator of the TeX Gyre math fonts (Termes, Pagella, Bonum, Schola),
   drawn by glyph number, had no character in the text of a PDF made by
   PDFHummus without tagging (a copy gave nothing); they now stand for
-  their character in both PDF writers. A delimiter which an OpenType math
-  font assembles from pieces is now copied as one character, `(` rather
-  than `⎛⎜⎜⎝` (PDFHummus) or `⎝` (MuPDF): the first piece stands for it,
-  the other ones for nothing.
+  their character in both PDF writers. A delimiter which a math font
+  builds from pieces is now copied as one character, `(` rather than its
+  hooks and extenders (`⎛⎜⎜⎝`, or `⎝` alone) for an OpenType math font, or
+  a column of `((((((` for the TeX Gyre fonts: the whole of it says which
+  character it is, also when other delimiters share its pieces (`[` and
+  `⌈`).
 
 ## 7 December 2026
 

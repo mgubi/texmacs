@@ -81,21 +81,8 @@ static bool hummus_tagged_type3= false;
 #include "Freetype/pdf_font_subst.hpp"
 #include <map>
 
-static int hummus_glyph_unicode (PDFUsedFont* f, unsigned int gid);
-
-// The UTF-16BE of the character u in hexadecimal (a surrogate pair beyond
-// U+FFFF), after the byte order mark: a text string of the PDF
-static std::string
-hummus_utf16_hex (int u) {
-  char buf[16];
-  if (u <= 0xffff) snprintf (buf, sizeof (buf), "FEFF%04X", u);
-  else {
-    int v= u - 0x10000;
-    snprintf (buf, sizeof (buf), "FEFF%04X%04X",
-              0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff));
-  }
-  return std::string (buf);
-}
+static int hummus_glyph_unicode (PDFUsedFont* f, unsigned int gid,
+                                 bool names= true);
  
 /******************************************************************************
  * pdf_hummus_renderer
@@ -178,6 +165,7 @@ class pdf_hummus_renderer_rep : public renderer_rep {
   // tagger, the annotations of the structure (links, videos), and the
   // objects which the catalog names
   pdf_tags tags;
+  int      actual_depth; // the open begin_actual_text
   array<ObjectIDType> tag_annot_ids;
   ObjectIDType struct_tree_id, xmp_id;
 
@@ -398,7 +386,7 @@ pdf_hummus_renderer_rep::pdf_hummus_renderer_rep (
 {
   width = default_dpi * paper_w / 2.54;
   height= default_dpi * paper_h / 2.54;
-  tags= NULL; struct_tree_id= 0; xmp_id= 0;
+  tags= NULL; struct_tree_id= 0; xmp_id= 0; actual_depth= 0;
 
   // setup library
 
@@ -808,6 +796,7 @@ void
 pdf_hummus_renderer_rep::begin_actual_text (string s) {
   tag_mark (0);
   if (tagger != NULL) tg ()->span++;   // no new block in the span
+  actual_depth++;
   // (marked content is of PDF 1.2, its ActualText of 1.5, which the
   // readers take whatever the version of the file)
   begin_text ();
@@ -819,6 +808,7 @@ pdf_hummus_renderer_rep::begin_actual_text (string s) {
 void
 pdf_hummus_renderer_rep::end_actual_text () {
   if (tagger != NULL && tg ()->span > 0) tg ()->span--;
+  if (actual_depth > 0) actual_depth--;
   contentContext->WriteFreeCode (" EMC\r\n");
 }
 
@@ -1937,31 +1927,39 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     contentContext->WriteFreeCode (" EMC\r\n");
   }
   else {
-    // A glyph drawn by its number which is also a character of the font
-    // (the pieces of an assembly: the hooks and the extender of a big
-    // parenthesis are U+239B to U+239D) says per occurrence what it stands
-    // for, as the map of the font gives one character per glyph: the first
-    // piece the delimiter, the further ones nothing, so that a big
-    // parenthesis is copied as one "(" (as in mupdf_pdf_renderer)
+    // A glyph drawn by its number says per occurrence what it stands for
+    // when the map of the font, which gives one character per glyph, would
+    // say something else: nothing for a piece of an assembly (the hooks
+    // and the extender of a big parenthesis are U+239B to U+239D), the
+    // assembly as a whole standing for the delimiter (begin_actual_text in
+    // rubber_unicode_font), so that a big parenthesis is copied as one "("
     int  own = 0xfffd;
     bool wrap= false;
     if (cfid != NULL && by_number) {
-      own = hummus_glyph_unicode (cfid, gl_index);
-      wrap= (code == 0) || (code > 0 && own != code && own != 0xfffd);
+      // (a piece of an assembly, which stands for no character, is not
+      // given the guess of its name: radical.ex is no radical, and a
+      // reader would take it for one inside the text of the assembly)
+      own = hummus_glyph_unicode (cfid, gl_index, code != 0);
+      // (inside a begin_actual_text, which says it for all its glyphs: a
+      // reader takes the place of that text from its glyphs)
+      wrap= actual_depth == 0 &&
+            ((code == 0) || (code > 0 && own != code && own != 0xfffd));
     }
     if (wrap) {
-      std::string act= "/Span << /ActualText <";
-      if (code > 0) act += hummus_utf16_hex (code);
-      act += "> >> BDC ";
-      contentContext->WriteFreeCode (act);
+      string txt= (code > 0? "<#" * as_hexadecimal (code) * ">": string (""));
+      c_string hex (utf8_to_pdf_hex_string (txt));
+      contentContext->WriteFreeCode ("/Span << /ActualText " +
+                                     std::string ((char*) hex) + " >> BDC ");
     }
     if (cfid != NULL) {
       if (by_number && (code <= 0 || wrap)) {
         // the character of the glyph for the map of the font, which the
         // other occurrences of the glyph share, or (no character known,
         // #943) that of the name of the glyph, as readers read them; a
-        // tagged PDF maps every glyph drawn (PDF/UA), to U+FFFD if need be
-        if (own != 0xfffd || tagger != NULL)
+        // tagged PDF maps every glyph drawn (PDF/UA), to U+FFFD if need be,
+        // and so does a piece of an assembly (a reader would read the name
+        // of a glyph which the map leaves out)
+        if (own != 0xfffd || tagger != NULL || code == 0)
           glyphs.push_back (GlyphUnicodeMapping (gl_index, own));
         else
           glyphs.push_back (GlyphUnicodeMapping (gl_index, ULongVector ()));
@@ -2303,7 +2301,8 @@ hummus_form_ids (PDFParser& p, PDFDictionary* res, array<int>& ids,
 }
 
 // The character of the glyph gid of a font: of its name, or the one which
-// the font maps to it; U+FFFD when none
+// the font maps to it (only the latter when names is false); U+FFFD when
+// none
 static bool
 hummus_usable_unicode (int u) {
   // (not a control, not U+FFFD, not of a private use area)
@@ -2320,7 +2319,7 @@ hummus_compatibility (int u) {
 }
 
 static int
-hummus_glyph_unicode (PDFUsedFont* f, unsigned int glyph) {
+hummus_glyph_unicode (PDFUsedFont* f, unsigned int glyph, bool names) {
   FreeTypeFaceWrapper* w= (f == NULL? NULL: f->GetFreeTypeFont ());
   if (w == NULL) return 0xfffd;
   FT_Face face= *w;
@@ -2387,7 +2386,7 @@ hummus_glyph_unicode (PDFUsedFont* f, unsigned int glyph) {
   // before the dot
   std::map<unsigned int, int>::iterator it= m.find (gid);
   if (it != m.end ()) return it->second;
-  if (FT_HAS_GLYPH_NAMES (face)) {
+  if (names && FT_HAS_GLYPH_NAMES (face)) {
     char buf[128];
     buf[0]= '\0';
     if (!FT_Get_Glyph_Name (face, gid, buf, sizeof (buf)) && buf[0] != '\0') {

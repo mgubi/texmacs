@@ -1051,12 +1051,24 @@ recorded_unicode (font f, string s) {
 // #943: the larger sizes of the hand-tuned TeX Gyre math fonts, which the
 // font draws by glyph number from names of its own and not through the
 // MATH table, stand for the character of their base glyph, at every size
-// and resolution (a PDF is drawn at another resolution than the screen);
-// the pieces of an assembly of the MATH table stand for the delimiter (the
-// first one) or for nothing (the further ones), so that the text layer
-// of a PDF has one parenthesis per assembled parenthesis.
+// and resolution (a PDF is drawn at another resolution than the screen).
+// The pieces of an assembly of the MATH table stand for no character: a
+// piece may be shared by several delimiters (the extender of [ is the
+// first piece of lceil), and the assembly as a whole says which character
+// it is (rubber_name_unicode, for the text layer of a PDF).
 static void
 test_glyph_unicode_of_sizes_and_pieces () {
+  CHECK_EQ (rubber_name_unicode ("<left-(-12>"), 0x28);
+  CHECK_EQ (rubber_name_unicode ("<right-rceil-9>"), 0x2309);
+  CHECK_EQ (rubber_name_unicode ("<mid-|-9>"), 0x2223);
+  CHECK_EQ (rubber_name_unicode ("<left-||-9>"), 0x2225);
+  CHECK_EQ (rubber_name_unicode ("<large-sqrt-9>"), 0x221A);
+  CHECK_EQ (rubber_name_unicode ("<left-langle-h3000>"), 0x27E8);
+  CHECK_EQ (rubber_name_unicode ("<wide-hat-w2400>"), 0x302);
+  CHECK_EQ (rubber_name_unicode ("<wide-overbrace-w2400>"), 0x23DE);
+  CHECK_EQ (rubber_name_unicode ("<big-upointlim-2>"), 0x222E);
+  CHECK_EQ (rubber_name_unicode ("<left-.-9>"), 0);
+  CHECK_EQ (rubber_name_unicode ("<left-(>"), 0);
   if (!tt_font_exists ("texgyretermes-math"))
     SKIP ("TeX Gyre Termes Math missing");
   for (int i= 0; i < 2; i++) {
@@ -1080,21 +1092,28 @@ test_glyph_unicode_of_sizes_and_pieces () {
     CHECK_EQ (recorded_unicode (ter, "<wide-underbrace*-5>"), 0x23DF);
   }
   if (!have_lm) SKIP ("no Latin Modern Math");
-  // the pieces of the assembled left parenthesis, bottom to top
+  // the pieces of assembled delimiters which share pieces
   font rf= rubber_font (lm);
   metric ex;
+  rf->get_extents ("<left-lceil-20>", ex);
+  rf->get_extents ("<left-[-20>", ex);
   rf->get_extents ("<left-(-20>", ex);
   tt_face face= load_tt_face ("latinmodern-math");
   CHECK (!is_nil (face) && !is_nil (face->math_table));
   if (is_nil (face) || is_nil (face->math_table)) return;
-  unsigned int g= ft_get_char_index (face->ft_face, 0x28);
-  CHECK (face->math_table->ver_glyph_assembly->contains (g));
-  GlyphAssembly gass= face->math_table->ver_glyph_assembly (g);
-  CHECK (N (gass.partRecords) >= 2);
-  for (int i= 0; i < N (gass.partRecords); i++) {
-    string part= "<@" * as_hexadecimal (gass.partRecords[i].glyphID, 4) * ">";
-    CHECK_EQ (recorded_unicode (lm, part), i == 0? 0x28: 0);
+  int pieces= 0;
+  uint32_t cs[3]= { 0x2308, 0x5B, 0x28 };
+  for (int k= 0; k < 3; k++) {
+    unsigned int g= ft_get_char_index (face->ft_face, cs[k]);
+    CHECK (face->math_table->ver_glyph_assembly->contains (g));
+    GlyphAssembly gass= face->math_table->ver_glyph_assembly (g);
+    for (int i= 0; i < N (gass.partRecords); i++, pieces++) {
+      string part= "<@" * as_hexadecimal (gass.partRecords[i].glyphID, 4) *
+                   ">";
+      CHECK_MSG (recorded_unicode (lm, part) == 0, as_charp (part));
+    }
   }
+  CHECK (pieces >= 6);
 }
 
 // The same string as the unicode font u draws it under a feature, glyph by
