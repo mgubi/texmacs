@@ -832,11 +832,15 @@ test("files in the browser", async p => {
 	await p.page.click(".tau-files-ask .tau-files-yes");
 	await p.filesPanel("browse", f => !f.asking && f.names.length === 3);
 	// an image is shown as a picture in a tab of the browser: its scripts do not run
-	const shown = new Promise(resolve => browser.once("targetcreated", t => resolve(t.page())));
+	// (Chrome tells other targets first: the tab is the next new page)
+	const before = new Set(await browser.targets());
+	const shown = browser.waitForTarget(t => t.type() === "page" && !before.has(t)).then(t => t.page());
 	await p.filesRow("pic 2.svg", "open");
 	const tab = await shown;
 	await p.until("the picture is in the tab", () => tab.evaluate(() => { const i = document.querySelector("img"); return !!i && i.complete && i.naturalWidth === 9; }));
-	check("the tab is not the file", (await tab.evaluate(() => location.href)) === "about:blank" && !(await p.page.evaluate(() => window.hacked)));
+	// (a page of the picture, made by the page: not the file, whose scripts
+	// would run)
+	check("the tab is not the file", (await tab.evaluate(() => document.contentType)) === "text/html" && !(await p.page.evaluate(() => window.hacked)));
 	await tab.close();
 	await p.page.bringToFront();
 	await p.filesRow("pic 2.svg", "delete");
@@ -1243,6 +1247,7 @@ test("preview, full screen, tooltip", async p => {
 	await p.until("the PDF is given to the page", async () => (await p.got("open-pdf")).length === 1, 30000);
 	check("under the name of the document", /\.pdf$/.test((await p.got("open-pdf"))[0].name), await p.got("open-pdf"));
 	check("no dialog of warnings", (await p.dialogs()).length === 0, await p.dialogs());
+	await p.page.bringToFront();
 	// the full screen mode of TeXmacs: the views alone
 	await p.scheme("(toggle-full-screen-mode)");
 	await p.until("the bars and the tabs go", () => p.page.evaluate(() =>
@@ -1252,8 +1257,17 @@ test("preview, full screen, tooltip", async p => {
 	await p.until("and come back", () => p.page.evaluate(() =>
 		!document.body.classList.contains("tau-fullscreen") && !document.body.classList.contains("tau-no-header")));
 	// a tooltip of the document: a small view over it
-	await p.scheme('(show-tooltip "test-tip" (cursor-tree) (quote (document "A tip.")) "auto" "auto" "keyboard" 0.8)');
-	await p.until("the tooltip is shown", async () => (await p.count(".tau-tooltip canvas")) === 1);
+	// (the end of the printing, after the PDF is given, closes the tooltips:
+	// in Chrome, which shows the PDF in a tab, it may come after this one,
+	// which is then shown again)
+	const tipShown = async () => (await p.count(".tau-tooltip canvas")) === 1;
+	await p.until("the tooltip is shown, and stays", async () => {
+		if (!(await tipShown())) {
+			await p.scheme('(show-tooltip "test-tip" (cursor-tree) (quote (document "A tip.")) "auto" "auto" "keyboard" 0.8)');
+			await sleep(1000);
+		}
+		return await tipShown();
+	}, 30000);
 	const tip = await p.box(".tau-tooltip"), view = await p.box(".tau-canvas");
 	check("over the view", tip.x >= view.x && tip.y >= view.y && tip.w > 20 && tip.h > 10, [tip, view]);
 	await p.until("and drawn", () => p.page.evaluate(() => {
@@ -1782,6 +1796,49 @@ test("the interactive footer in a narrow window", async p => {
 	const folded = await p.page.$eval(".tau-popup", e => e.textContent);
 	check("it has the theorem", folded.includes("theorem"), folded);
 	await p.key("Escape");
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// In Chrome, the events of an input method and of a dead key are made by
+// the browser itself (the protocol of its DevTools), as a keyboard makes
+// them: they are trusted, and come in the order of the browser
+if (!/firefox/i.test(program)) test("an input method and a dead key, in Chrome", async p => {
+	await p.open();
+	await p.newDocument();
+	const line = async () => {
+		await p.scheme('(set-message (string-append "LINE[" (tree->string (tree-ref (buffer-tree) 0)) "]") "")');
+		const said = await p.until("the core says the line", async () => {
+			const t = await p.page.$eval("#tau-footer-left", e => e.textContent);
+			return /LINE\[/.test(t) && t;
+		});
+		await p.scheme('(set-message "" "")');
+		await p.until("and forgets it", async () => !/LINE\[/.test(await p.page.$eval("#tau-footer-left", e => e.textContent)));
+		return said.replace(/^.*LINE\[/, "").replace(/\].*$/, "");
+	};
+	const c = await p.page.createCDPSession();
+	await p.forget();
+	// a word of Japanese, composed in steps, then committed
+	for (const s of ["k", "か", "かn", "かな"])
+		await c.send("Input.imeSetComposition", { text: s, selectionStart: [...s].length, selectionEnd: [...s].length });
+	await p.until("what is composed is shown", async () => (await p.sent("key")).some(m => m.key === "pre-edit:2:かな"));
+	await c.send("Input.insertText", { text: "かな" });
+	await p.until("the word reaches the core", async () => (await p.sent("text")).some(m => m.text === "かな"));
+	check("once", (await p.sent("text")).filter(m => m.text === "かな").length === 1, await p.sent("text"));
+	check("and the preview goes", (await p.sent("key")).slice(-1)[0].key === "pre-edit:", await p.sent("key"));
+	// a dead key (the accent of the US international keyboard), then e: the
+	// dead key is not a key of TeXmacs, the letter is its text
+	await p.forget();
+	const key = (type, key, code, text, vk) =>
+		c.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk,
+			...(text ? { text, unmodifiedText: text } : {}) });
+	await key("rawKeyDown", "Dead", "Quote", "", 222);
+	await key("keyUp", "Dead", "Quote", "", 222);
+	await key("keyDown", "é", "KeyE", "é", 69);
+	await key("keyUp", "é", "KeyE", "", 69);
+	await p.until("the letter reaches the core", async () => (await p.sent("text")).some(m => m.text === "é"));
+	check("no key for the dead key", (await p.sent("key")).length === 0, await p.sent("key"));
+	await sleep(300);
+	check("the line", (await line()) === "かなé", await line());
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 

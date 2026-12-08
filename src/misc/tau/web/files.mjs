@@ -337,15 +337,18 @@ function viewInBrowser(path) {
 			setTimeout(() => URL.revokeObjectURL(url), 60000);
 			return;
 		}
-		const doc = tab.document, img = doc.createElement("img");
-		doc.title = base(path);
-		doc.body.style.cssText = "margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f4f4f6";
-		img.style.cssText = "max-width:100%;max-height:100vh;background:#fff";
-		img.alt = base(path);
-		img.addEventListener("load", () => URL.revokeObjectURL(url));
-		img.addEventListener("error", () => URL.revokeObjectURL(url));
-		img.src = url;
-		doc.body.append(img);
+		// a page of its own with the picture, which the tab goes to (what is
+		// written into the empty tab may be lost: Chrome sometimes makes its
+		// document again after window.open)
+		const esc = t => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+		const html = "<!doctype html><meta charset=utf-8><title>" + esc(base(path)) + "</title>" +
+			"<body style='margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f4f4f6'>" +
+			"<img style='max-width:100%;max-height:100vh;background:#fff' alt=\"" + esc(base(path)) + "\" src=\"" + url + "\">";
+		const page = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+		tab.opener = null;
+		tab.location = page;
+		// (kept while the tab loads them)
+		setTimeout(() => { URL.revokeObjectURL(page); URL.revokeObjectURL(url); }, 60000);
 	}).catch(error => { tab.close(); toast(error.message); });
 }
 
