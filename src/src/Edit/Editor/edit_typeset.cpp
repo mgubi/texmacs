@@ -51,6 +51,7 @@ edit_typeset_rep::edit_typeset_rep ():
   // creation of an editor (get_new_view) and replaces whatever the typesetter
   // holds: the constructor makes bridges for an empty document only.
   ttt (new_typesetter (env, tree (DOCUMENT), reverse (rp))),
+  numbers_record_n (0), numbers_index (-2), numbers_stamp (0),
   html_first (0), html_base (UNINIT) {
     init_update ();
 }
@@ -120,6 +121,69 @@ void edit_typeset_rep::set_att (hashmap<string,tree> H) { buf->data->att= H; }
 tree
 edit_typeset_rep::get_ref (string key) {
   return buf->data->ref[key];
+}
+
+/******************************************************************************
+* The numbers of the nodes (the panel of the navigation, #820)
+*
+* A set-binding of the counter form (next-equation, next-theorem, the
+* eq-number of a row...) records the node of the buffer which it numbers
+* and its value (edit_env_rep::record_number): the record of the root of the
+* typesetter holds them all, those of the bridges used again too, in the
+* order of the document. The number of a node is the value of its entries
+* when they all have the same one (an equation has two: next-equation and
+* equation-lab), none otherwise; a node with no entry has none (a starred
+* tag, an item which was not typeset). Nothing is guessed: the numbers are
+* those of the last typesetting, and there are none before it. The stamp
+* changes with them (the lists of the panel are made again then).
+******************************************************************************/
+
+void
+edit_typeset_rep::update_numbers () {
+  array<tree> rec= ttt->br->out_bindings;
+  if (rec.operator-> () == numbers_record.operator-> () &&
+      N(rec) == numbers_record_n) return;
+  array<tree> entries;
+  for (int i=0; i<N(rec); i++)
+    if (is_func (rec[i], HIDDEN_BINDING, 2)) entries << rec[i];
+  numbers_record= rec;
+  numbers_record_n= N(rec);
+  bool same= (N(entries) == N(numbers_entries));
+  for (int i=0; same && i<N(entries); i++)
+    same= strong_equal (entries[i][0], numbers_entries[i][0]) &&
+          entries[i][1] == numbers_entries[i][1];
+  if (same) return;
+  // (the entries hold their nodes: no other node takes their addresses)
+  numbers_entries= entries;
+  numbers_index= hashmap<pointer,int> (-2);
+  for (int i=0; i<N(entries); i++) {
+    pointer key= (pointer) entries[i][0].operator-> ();
+    int j= numbers_index[key];
+    if (j == -2) numbers_index (key)= i;
+    else if (j >= 0 && entries[j][1] != entries[i][1]) numbers_index (key)= -1;
+  }
+  // (a stamp of the contents, the same in all the views of the buffer,
+  // which have the same nodes and numbers)
+  unsigned int h= 0;
+  for (int i=0; i<N(entries); i++) {
+    h= h * 1000003u + (unsigned int) (((size_t) entries[i][0].operator-> ()) >> 3);
+    h= h * 1000003u + (unsigned int) hash (entries[i][1]);
+  }
+  numbers_stamp= (int) (h & 0x3fffffff);
+}
+
+tree
+edit_typeset_rep::get_typeset_number (tree t) {
+  update_numbers ();
+  int j= numbers_index[(pointer) t.operator-> ()];
+  if (j < 0) return "";
+  return numbers_entries[j][1];
+}
+
+int
+edit_typeset_rep::get_typeset_numbers_stamp () {
+  update_numbers ();
+  return numbers_stamp;
 }
 
 void
