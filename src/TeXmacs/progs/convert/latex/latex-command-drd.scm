@@ -106,7 +106,7 @@
   colorbox scalebox texorpdfstring raisebox foreignlanguage
   Call Function Procedure SetKw SetKwData SetKwFunction SetKwInOut
   ifthispageodd adjustbox
-  @addtoreset numberwithin class cssId style)
+  @addtoreset numberwithin)
 
 (logic-group latex-command-3%
   ifthenelse resizebox fcolorbox @setfontsize eIf multicolumn)

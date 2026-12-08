@@ -1415,7 +1415,13 @@ latex_counter_reset_to_tree (string c, string p, bool display) {
     resets << reset;
     counter_resets (p)= resets;
     tree body (CONCAT);
-    body << compound ("latex-" * p * "-clean") << A(resets);
+    // (not for \section* and the like, which call p-clean with
+    // p-numbered false, and step no counter in LaTeX)
+    tree rs (CONCAT);
+    rs << A(resets);
+    body << compound ("latex-" * p * "-clean")
+         << tree (IF, tree (EQUAL, tree (VALUE, p * "-numbered"), "false"),
+                  "", rs);
     r << tree (ASSIGN, p * "-clean", tree (FUNC, body));
   }
   if (display && !counter_displays->contains (c * "/" * p)) {
@@ -1825,7 +1831,7 @@ abs_length(tree t) {
   tree r;
   if (is_atomic(t)) {
     s = as_string(t);
-    if (s[0] == '-')
+    if (N(s) > 0 && s[0] == '-')
       return tree(s(1,N(s)));
     else
       return s;
@@ -2499,9 +2505,11 @@ latex_command_to_tree (tree t) {
     if (code < 128 && code >= 32) return string ((char) code);
     return "<#" * upcase_all (as_hexadecimal (code)) * ">";
   }
-  // \class, \cssId and \style of MathJax only style their content
-  if (is_tuple (t, "\\class", 2) || is_tuple (t, "\\cssId", 2) ||
-      is_tuple (t, "\\style", 2))
+  // \class, \cssId and \style of MathJax only style their content (in
+  // formulas: in text, they are the commands of a document or a package)
+  if ((is_tuple (t, "\\class", 2) || is_tuple (t, "\\cssId", 2) ||
+       is_tuple (t, "\\style", 2)) && command_type ["!mode"] == "math" &&
+      !user_commands->contains (as_string (t[0])))
     return l2e (t[2]);
   if (is_tuple (t, "\\smash*", 2)) {
     // \smash[t] keeps the depth, \smash[b] the height

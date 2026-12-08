@@ -320,6 +320,8 @@ latex_parser::parse (string s, int& i, string stop, int change) {
           else
             t << tuple ("\\vspace", parse_length (s, i));
         }
+        // (a sign before a length register, as in \hskip-\@tempdima)
+        else if (i<n && s[i] == '-') i++;
         textm_class_flag = tmp_textm_class_flag;
       }
       else if (word == "char" && (e+1)<n)
@@ -592,8 +594,20 @@ latex_parser::parse_backslash (string s, int& i, int change) {
     i+=13;
     return parse_alltt (s, i, "\\end{alltt}", "verbatim-code");
   }
-  // (\url{...} is read as an argument, which unescapes \# and the like:
-  // the raw branch which was here was only taken by a prefix match)
+  // \url{...} whose argument does not begin with a letter (/, ~, \, a
+  // digit) is read raw, as before (#869); the others as an argument
+  if (word == "url" && (e+1)<n && !is_tex_alpha (s[e+1])) {
+    i= e;
+    while (i<n && (s[i] == ' ' || s[i] == '\n' || s[i] == '\t')) i++;
+    string ss;
+    if (i<n && s[i] == '{') {
+      i++;
+      int start= i;
+      while ((i<n) && s[i] != '}') i++;
+      ss= s (start, i++);
+    }
+    return tree (TUPLE, "\\url", ss);
+  }
   if (word == "href") {
     i= e;
     while (i<n && (s[i] == ' ' || s[i] == '\n' || s[i] == '\t')) i++;
