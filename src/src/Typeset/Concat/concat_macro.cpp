@@ -129,7 +129,7 @@ concater_rep::typeset_compound (tree t, path ip) {
       hashmap<string,tree> (UNINIT), env->macro_arg);
     env->macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), env->macro_src);
-    env->macro_arg->item (MACRO_FRAME)= key; // (see macro_in_frames)
+    macro_frame_set (env->macro_arg->item, key);
     if (L(f) == XMACRO) {
       if (is_atomic (f[0])) {
         string var= f[0]->label;

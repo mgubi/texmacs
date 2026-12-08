@@ -213,13 +213,27 @@ texmacs_exec (edit_env env, tree cmd) {
 * Evaluation of trees
 ******************************************************************************/
 
+static const string&
+macro_frame_key () {
+  // (made once, at the first use)
+  static const string key (MACRO_FRAME);
+  return key;
+}
+
+void
+macro_frame_set (hashmap<string,tree> h, tree f) {
+  h (macro_frame_key ())= f;
+}
+
 bool
 macro_in_frames (list<hashmap<string,tree> > l, tree& f) {
-  for (; !is_nil (l); l= l->next)
-    if (l->item->contains (MACRO_FRAME)) {
-      tree g= l->item [MACRO_FRAME];
-      if (strong_equal (g, f) || g == f) { f= g; return true; }
-    }
+  // (one lookup for each frame, with a name made once: this is done at each
+  // application of a macro; == compares the pointers first)
+  const string& key= macro_frame_key ();
+  for (; !is_nil (l); l= l->next) {
+    tree g= l->item [key];
+    if (L(g) != UNINIT && g == f) { f= g; return true; }
+  }
   return false;
 }
 
@@ -772,7 +786,7 @@ edit_env_rep::exec_compound (tree t) {
       hashmap<string,tree> (UNINIT), macro_arg);
     macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), macro_src);
-    macro_arg->item (MACRO_FRAME)= key; // (see macro_in_frames)
+    macro_frame_set (macro_arg->item, key);
     if (L(f) == XMACRO) {
       if (is_atomic (f[0]))
 	macro_arg->item (f[0]->label)= t;

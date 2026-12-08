@@ -1073,5 +1073,7 @@ void players_set_speed (tree t, double sp);
 // frame where it was found, the key of the count of stack_guard.hpp, which
 // the frame of this application holds in turn)
 bool macro_in_frames (list<hashmap<string,tree> > l, tree& f);
+// mark the frame @h (just pushed) as that of the macro @f
+void macro_frame_set (hashmap<string,tree> h, tree f);
 
 #endif // defined ENV_H
