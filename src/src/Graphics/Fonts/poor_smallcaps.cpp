@@ -62,7 +62,11 @@ poor_smallcaps_font_rep::poor_smallcaps_font_rep (
 
 bool
 poor_smallcaps_font_rep::supports (string c) {
-  return base->supports (uni_upcase_all (c));
+  string u= uni_upcase_all (c);
+  // (the capital of the sharp s is the Cork SS, which a font may lack: two
+  // small letters S, see advance, #1052)
+  if (u == "\337" && !base->supports (u)) u= "S";
+  return base->supports (u);
 }
 
 void
@@ -75,12 +79,16 @@ poor_smallcaps_font_rep::advance (string s, int& pos, string& r, int& nr) {
     string c1= s (pos, end);
     string c2= uni_upcase_char (c1);
     int next= ((c1 != c2)? 1: 0);
-    if (next == nr) pos= end;
+    // (a sharp s or a Cork SS, which the font lacks: two letters S, small
+    // or not, alone in their run, since they are longer than the code)
+    if (c2 == "\337" && !base->supports (c2)) next += 2;
+    if (next == nr && next < 2) pos= end;
     else if (nr == -1) { pos= end; nr= next; }
     else break;
   }
   r= s (start, pos);
   if (nr == 1) r= uni_upcase_all (r);
+  if (nr >= 2) { r= "SS"; nr -= 2; }
 }
 
 /******************************************************************************
@@ -120,7 +128,15 @@ poor_smallcaps_font_rep::get_xpositions (string s, SI* xpos) {
     string r= s;
     int start= i;
     advance (s, i, r, nr);
-    if (nr >= 0) {
+    if (nr >= 0 && N(r) != i - start) {
+      // (the SS of a sharp s: one character drawn as two)
+      metric ey;
+      subfn[nr]->get_extents (r, ey);
+      for (int j=start; j<i; j++) xpos[j]= x;
+      x += ey->x2;
+      xpos[i]= x;
+    }
+    else if (nr >= 0) {
       subfn[nr]->get_xpositions (r, xpos+start);
       for (int j=0; j<=N(r); j++) xpos[start+j] += x;
       x= xpos[i];
@@ -139,7 +155,15 @@ poor_smallcaps_font_rep::get_xpositions (string s, SI* xpos, SI xk) {
     string r= s;
     int start= i;
     advance (s, i, r, nr);
-    if (nr >= 0) {
+    if (nr >= 0 && N(r) != i - start) {
+      // (the SS of a sharp s: one character drawn as two)
+      metric ey;
+      subfn[nr]->get_extents (r, ey, xk);
+      for (int j=start; j<i; j++) xpos[j]= x;
+      x += ey->x2;
+      xpos[i]= x;
+    }
+    else if (nr >= 0) {
       subfn[nr]->get_xpositions (r, xpos+start, xk);
       for (int j=0; j<=N(r); j++) xpos[start+j] += x;
       x= xpos[i];

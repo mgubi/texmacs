@@ -12,6 +12,7 @@
 #include <QtTest/QtTest>
 #include "font.hpp"
 #include "Freetype/tt_file.hpp"
+#include "Metafont/tex_files.hpp"
 
 class TestFont: public QObject {
   Q_OBJECT
@@ -20,6 +21,7 @@ private slots:
   void test_default_chinese_font_name();
   void test_apply_substitutions();
   void test_tex_gyre_sizes_unicode();
+  void test_missing_cork_glyphs();
 };
 
 void TestFont::test_default_chinese_font_name() {
@@ -112,6 +114,48 @@ void TestFont::test_tex_gyre_sizes_unicode () {
     QCOMPARE (recorded_unicode (ter, "<wide-hat-0>"), 0x2C6);
     QCOMPARE (recorded_unicode (ter, "<wide-hat-6>"), 0x302);
     QCOMPARE (recorded_unicode (ter, "<wide-underbrace*-5>"), 0x23DF);
+  }
+}
+
+// #1052: the Adobe ec-fonts lack some Cork codes (the SS in all of them,
+// IJ and ij in Palatino...), in their TFM and their Type 1 program, which
+// drew .notdef: the font says it does not have them, so that the smart
+// font draws them otherwise. A Unicode font does not take the Cork SS for
+// its first letter S.
+void TestFont::test_missing_cork_glyphs () {
+  reset_tfm_path (false);
+  reset_pfb_path ();
+  if (!tt_font_exists ("times-rm") || !tt_font_exists ("palatino-rm"))
+    QSKIP ("the Adobe ec-fonts are missing");
+  font times= tex_ec_font ("times-rm", 10, 600);
+  QVERIFY (times->supports ("A"));
+  QVERIFY (times->supports ("\234"));    // IJ
+  QVERIFY (times->supports ("\377"));    // sharp s
+  QVERIFY (!times->supports ("\337"));   // SS
+  font pala= tex_ec_font ("palatino-rm", 10, 600);
+  QVERIFY (pala->supports ("A"));
+  QVERIFY (!pala->supports ("\234"));
+  QVERIFY (!pala->supports ("\274"));
+  QVERIFY (!pala->supports ("\337"));
+  // (the word joiner, which draws nothing, stays with the font)
+  QVERIFY (times->supports ("\027"));
+  if (tt_font_exists ("bookman-rm")) {
+    // (the dotless j, which Bookman lacks)
+    font book= tex_ec_font ("bookman-rm", 10, 600);
+    QVERIFY (!book->supports ("\032"));
+  }
+  if (tt_font_exists ("ecrm10")) {
+    // (the EC fonts have them)
+    font ec= tex_ec_font ("ecrm", 10, 600);
+    QVERIFY (ec->supports ("\337"));
+    QVERIFY (ec->supports ("\234"));
+    QVERIFY (ec->supports ("\027"));   // (the word joiner, of no glyph)
+  }
+  if (tt_font_exists ("texgyretermes-regular")) {
+    font ter= unicode_font ("texgyretermes-regular", 10, 600);
+    QVERIFY (ter->supports ("S"));
+    QVERIFY (ter->supports ("\234"));
+    QVERIFY (!ter->supports ("\337"));
   }
 }
 

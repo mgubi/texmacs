@@ -44,6 +44,7 @@ struct tex_font_metric_rep: rep<tex_font_metric> {
   tex_font_metric_rep (string name);
   ~tex_font_metric_rep ();
 
+  bool    exists (N8 c);
   Z32     w (N8 c);
   Z32     h (N8 c);
   Z32     d (N8 c);

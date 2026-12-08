@@ -66,6 +66,10 @@ tex_font_metric_rep::~tex_font_metric_rep () {
 #define byte2x(i) (((i)>>10)&63)
 #define word1x(i) ((i)&32767)
 
+bool tex_font_metric_rep::exists (N8 c) {
+  // (a code of no character has the width index 0, TFM format)
+  if ((c<bc) || (c>ec)) return false;
+  return byte0 (char_info[c-bc]) != 0; }
 Z32 tex_font_metric_rep::w (N8 c) {
   if ((c<bc) || (c>ec)) return 0;
   return width [byte0 (char_info[c-bc])]; }
