@@ -28,7 +28,8 @@ have the details, and the problems go to the
   text, cut into lines, so a dropped text of several lines had lost its
   line breaks. On Linux and Windows, SDL gives only the plain text, still
   cut into lines; they are now put together again (the empty lines are
-  lost there).
+  lost there). A dropped text whose lines are each the full name of a
+  document opens them (one line did before), in every interface.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New

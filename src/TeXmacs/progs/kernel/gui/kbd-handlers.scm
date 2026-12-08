@@ -137,7 +137,9 @@
   ;; (only a text short enough to be names of files: absolute or relative,
   ;; one or several lines; the handlers act only when all are files which
   ;; exist, so that an ordinary text stays a text. A longer text is
-  ;; converted once, by dropped-object)
+  ;; converted once, by dropped-object: in Vue, a list of names dragged as
+  ;; a text longer than this is inserted, where Qt opens them; files from
+  ;; a file manager come as files, not as a text)
   (if (and (func? x 'dropped-html 2) (string? (cadr x)) (string? (caddr x))
            (dropped-blank? (cadr x))
            (<= (string-length (caddr x)) dropped-names-max))
