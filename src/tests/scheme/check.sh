@@ -15,7 +15,7 @@
 #
 # TeXmacs is run with TEXMACS_PATH set to the source tree and a scratch
 # TEXMACS_HOME_PATH (tests/build/scheme/home, or TM_TEST_HOME), with
-# -headless for the Vue build (or when TM_TEST_HEADLESS is set, not to 0). An error in
+# -headless for the Vue build (TM_TEST_HEADLESS overrides, see below). An error in
 # a -x expression keeps TeXmacs from quitting, so the expression catches
 # every error and exits itself, and a run which takes longer than
 # TM_TEST_TIMEOUT seconds (default 600) is stopped and fails. A TeXmacs
