@@ -243,7 +243,8 @@ rubber_name_unicode (string s) {
   if (head == "wide" || head == "rubber") return (int) wide_code_point (root);
   if (head == "big") {
     if (ends (root, "lim")) root= root (0, N(root) - 3);
-    if (starts (root, "up")) root= root (2, N(root));
+    // (the upright integrals: uplus is no "lus")
+    if (starts (root, "up") && ends (root, "int")) root= root (2, N(root));
   }
   // (as variant_glyph: | is U+007C, || is U+2016, as at the base size)
   if (root == "sqrt") return 0x221A;

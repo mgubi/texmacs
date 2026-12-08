@@ -20,7 +20,8 @@ have the details, and the problems go to the
   drawn by glyph number, had no character in the text of a PDF made by
   PDFHummus without tagging (a copy gave nothing); they now stand for
   their character in both PDF writers. A delimiter which a math font
-  builds from pieces is now copied as one character, `(` rather than its
+  builds from pieces is now copied as one character, in the readers which
+  take the actual text of the PDF (Acrobat, MuPDF), `(` rather than its
   hooks and extenders (`⎛⎜⎜⎝`, or `⎝` alone) for an OpenType math font, or
   a column of `((((((` for the TeX Gyre fonts: the whole of it says which
   character it is, also when other delimiters share its pieces (`[` and

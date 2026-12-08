@@ -306,7 +306,7 @@
   <\itemize>
     <item>A big parenthesis, bracket or brace which a mathematical font
     builds from pieces is copied from a PDF as one character, not as its
-    pieces.
+    pieces, in the readers which take the actual text of a PDF.
   </itemize>
 
   <paragraph|7 December 2026>

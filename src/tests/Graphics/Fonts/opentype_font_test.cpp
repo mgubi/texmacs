@@ -1067,6 +1067,7 @@ test_glyph_unicode_of_sizes_and_pieces () {
   CHECK_EQ (rubber_name_unicode ("<wide-hat-w2400>"), 0x302);
   CHECK_EQ (rubber_name_unicode ("<wide-overbrace-w2400>"), 0x23DE);
   CHECK_EQ (rubber_name_unicode ("<big-upointlim-2>"), 0x222E);
+  CHECK_EQ (rubber_name_unicode ("<big-uplus-2>"), 0x228E);
   CHECK_EQ (rubber_name_unicode ("<left-.-9>"), 0);
   CHECK_EQ (rubber_name_unicode ("<left-(>"), 0);
   if (!tt_font_exists ("texgyretermes-math"))

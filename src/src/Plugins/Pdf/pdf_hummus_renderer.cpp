@@ -1938,10 +1938,10 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     int  own = 0xfffd;
     bool wrap= false;
     if (cfid != NULL && by_number) {
-      // (a piece of an assembly, which stands for no character, is not
-      // given the guess of its name: radical.ex is no radical, and a
-      // reader would take it for one inside the text of the assembly)
-      own = hummus_glyph_unicode (cfid, gl_index, code != 0);
+      // (the guess of its name only for a glyph of which nothing was
+      // recorded: radical.ex, a piece, is no radical, and divides.v1 is a
+      // size of |, as in mupdf_pdf_renderer)
+      own = hummus_glyph_unicode (cfid, gl_index, code < 0);
       // (inside a begin_actual_text, which says it for all its glyphs: a
       // reader takes the place of that text from its glyphs)
       wrap= actual_depth == 0 &&
