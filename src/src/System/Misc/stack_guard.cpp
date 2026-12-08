@@ -12,8 +12,59 @@
 #include "config.h"
 #include <stdint.h>
 #include <stddef.h>
+#include <unordered_map>
+#include <vector>
 
 char* (*scheme_stack_low) () = NULL;
+
+namespace {
+struct macro_work_count {
+  long done;   // the recursive applications counted here
+  bool spent;  // has it spent the budget?
+};
+}
+// for each macro being applied, the counts of its applications which are
+// not recursive, the innermost last (a recursive application belongs to the
+// innermost one: the applications nest in time)
+static thread_local
+  std::unordered_map<const void*, std::vector<macro_work_count> >*
+  macro_active= NULL;
+
+bool
+macro_work_enter (const void* key, int weight, bool& recursive, int& count) {
+  if (macro_active == NULL)
+    macro_active=
+      new std::unordered_map<const void*, std::vector<macro_work_count> > ();
+  std::vector<macro_work_count>& v= (*macro_active)[key];
+  if (!recursive || v.empty ()) {
+    recursive= false; // (it has a count of its own)
+    v.push_back (macro_work_count {0, false});
+    count= (int) v.size () - 1;
+    return false;
+  }
+  count= (int) v.size () - 1;
+  macro_work_count& c= v.back ();
+  c.done += weight;
+  if (c.done <= MACRO_WORK_BUDGET) return false;
+  c.spent= true;
+  return true;
+}
+
+bool
+macro_work_is_spent (const void* key, int count) {
+  auto it= macro_active->find (key);
+  return it != macro_active->end () && count < (int) it->second.size () &&
+         it->second[count].spent;
+}
+
+void
+macro_work_leave (const void* key, bool recursive) {
+  auto it= macro_active->find (key);
+  if (it == macro_active->end ()) return;
+  // (the count of an application which is not recursive goes with it)
+  if (!recursive && !it->second.empty ()) it->second.pop_back ();
+  if (it->second.empty ()) macro_active->erase (it);
+}
 
 static inline long
 scheme_remaining (char* here, long n) {

@@ -213,6 +213,30 @@ texmacs_exec (edit_env env, tree cmd) {
 * Evaluation of trees
 ******************************************************************************/
 
+static const string&
+macro_frame_key () {
+  // (made once, at the first use)
+  static const string key (MACRO_FRAME);
+  return key;
+}
+
+void
+macro_frame_set (hashmap<string,tree> h, tree f) {
+  h (macro_frame_key ())= f;
+}
+
+bool
+macro_in_frames (list<hashmap<string,tree> > l, tree& f) {
+  // (one lookup for each frame, with a name made once: this is done at each
+  // application of a macro; == compares the pointers first)
+  const string& key= macro_frame_key ();
+  for (; !is_nil (l); l= l->next) {
+    tree g= l->item [key];
+    if (L(g) != UNINIT && g == f) { f= g; return true; }
+  }
+  return false;
+}
+
 tree
 edit_env_rep::exec (tree t) {
   // cout << "Execute: " << t << "\n";
@@ -751,11 +775,18 @@ edit_env_rep::exec_compound (tree t) {
     // (a macro that calls itself: an error tree, not a stack overflow)
     if (stack_nearly_full ())
       return tree (_ERROR, "macro nesting too deep");
+    // (a macro that calls itself several times: an error once the budget of
+    // recursive applications is spent, not all the memory, #813)
+    tree key= f; // (see macro_in_frames)
+    bool rec= macro_in_frames (macro_arg, key);
+    macro_work_scope work (inside (key), 1, rec);
+    if (work.over) return tree (_ERROR, "macro expansion too large");
     int i, n=N(f)-1, m=N(t)-d;
     macro_arg= list<hashmap<string,tree> > (
       hashmap<string,tree> (UNINIT), macro_arg);
     macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), macro_src);
+    macro_frame_set (macro_arg->item, key);
     if (L(f) == XMACRO) {
       if (is_atomic (f[0]))
 	macro_arg->item (f[0]->label)= t;
@@ -769,6 +800,10 @@ edit_env_rep::exec_compound (tree t) {
     tree r= exec (f[n]);
     macro_arg= macro_arg->next;
     macro_src= macro_src->next;
+    // (spent by this macro, within: what was made is dropped, and each of its
+    // applications under way gives the error, the outermost one too; else
+    // the result, as large as the budget, would be copied at each of them)
+    if (work.spent ()) return tree (_ERROR, "macro expansion too large");
     return r;
   }
   else return exec (f);

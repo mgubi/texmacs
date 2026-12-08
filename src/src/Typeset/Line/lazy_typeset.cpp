@@ -10,6 +10,7 @@
 ******************************************************************************/
 
 #include "Line/lazy_typeset.hpp"
+#include "stack_guard.hpp"
 #include "Line/lazy_vstream.hpp"
 #include "Format/format.hpp"
 #include "Stack/stacker.hpp"
@@ -326,12 +327,24 @@ make_lazy_compound (edit_env env, tree t, path ip) {
   }
   lazy par;
 
+  // (a macro which calls itself, once or several times: an error, as in
+  // bridge_compound_rep::my_typeset, #813)
+  if (is_applicable (f) && stack_nearly_full ())
+    f= tree (_ERROR, "macro nesting too deep");
+  tree key= f; // (see macro_in_frames; it keeps the key of the count alive)
+  bool rec= is_applicable (f) && macro_in_frames (env->macro_arg, key);
+  macro_work_scope work (is_applicable (f)? (const void*) inside (key): nullptr,
+                         MACRO_WORK_BLOCK, rec);
+  if (work.over)
+    f= tree (_ERROR, "macro expansion too large");
+
   if (is_applicable (f)) {
     int i, n=N(f)-1, m=N(t)-d;
     env->macro_arg= list<hashmap<string,tree> > (
       hashmap<string,tree> (UNINIT), env->macro_arg);
     env->macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), env->macro_src);
+    macro_frame_set (env->macro_arg->item, key);
     if (L(f) == XMACRO) {
       if (is_atomic (f[0])) {
 	string var= f[0]->label;
@@ -684,6 +697,12 @@ make_lazy (edit_env env, tree t, path ip) {
     if (ip2 != path (DETACHED))
       ip= ip2;
   }
+
+  // (a tree nested very deep in a footnote, a float or a cell broken into
+  // lines: the lazy boxes nest by recursion, as the bridges do, #803; when
+  // the stack is nearly full, the error text as a paragraph)
+  if (stack_nearly_full ())
+    return make_lazy_paragraph (env, tree ("[nesting too deep]"), decorate (ip));
 
   if (env->hl_lan != 0)
     env->lan->highlight (t);

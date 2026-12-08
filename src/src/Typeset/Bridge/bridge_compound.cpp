@@ -199,6 +199,17 @@ bridge_compound_rep::my_typeset (int desired_status) {
   // process overflows: past a depth, an error box is shown instead.
   if (is_applicable (f) && stack_nearly_full ())
     f= tree (_ERROR, "macro nesting too deep");
+  // A macro that calls itself several times would take all the memory (each
+  // branch is stopped by the guard above, but there are 2^800 of them): an
+  // error box once the budget of recursive applications is spent (#813).
+  // A bridge costs more than a box, and what it made is not dropped (its
+  // items are already in the stack of the typesetter): it counts more.
+  tree key= f; // (see macro_in_frames; it keeps the key of the count alive)
+  bool rec= is_applicable (f) && macro_in_frames (env->macro_arg, key);
+  macro_work_scope work (is_applicable (f)? (const void*) inside (key): nullptr,
+                         MACRO_WORK_BLOCK, rec);
+  if (work.over)
+    f= tree (_ERROR, "macro expansion too large");
 
   if (is_applicable (f)) {
     int i, n=N(f)-1, m=N(st)-d;
@@ -206,6 +217,7 @@ bridge_compound_rep::my_typeset (int desired_status) {
       hashmap<string,tree> (UNINIT), env->macro_arg);
     env->macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), env->macro_src);
+    macro_frame_set (env->macro_arg->item, key);
     if (L(f) == XMACRO) {
       if (is_atomic (f[0])) {
         string var= f[0]->label;
