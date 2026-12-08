@@ -978,6 +978,9 @@
           '(slink "http://x.org/p#q%20r"))
   ;; (an argument which does not begin with a letter is raw)
   (check= (lt "C \\url{~/a%20b} D.") '(concat "C " (slink "~/a%20b") " D."))
+  ;; (the verbatim commands of packages, as \verbcode+...+)
+  (check= (lt "\\verbcode+\\usepackage{x}+ and \\verbatimfoo b")
+          '(concat (verbatim "\\usepackage{x}") " and " (verbatimfoo) "b"))
   ;; (@ may delimit the argument of \verb, \url and \path)
   (check= (lt "A \\verb@\\foo@ \\url@http://x@ \\path@a/b@")
           '(concat "A " (verbatim "\\foo") " " (slink "http://x") " "
@@ -1207,6 +1210,16 @@
              (cwith "1" "-1" "2" "2" "cell-rborder" "0ln")
              (table (row (cell "Option") (cell "Usage"))
                     (row (cell "a") (cell "b"))))))
+  ;; an empty $$ in a cell is not a display which takes what follows
+  (check= (lt "\\begin{tabular}{ll}a & $$\\\\\\end{tabular}\n\n\\section{After}Text.")
+          '(document (tabular* (tformat
+                       (cwith "1" "-1" "1" "1" "cell-halign" "l")
+                       (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+                       (cwith "1" "-1" "2" "2" "cell-halign" "l")
+                       (cwith "1" "-1" "2" "2" "cell-rborder" "0ln")
+                       (cwith "1" "-1" "1" "-1" "cell-valign" "c")
+                       (table (row (cell "a") (cell "")))))
+                     (section "After") "Text."))
   ;; a display in a p{} cell stays in the cell
   (check= (lt "\\begin{tabular}{p{3cm}}x\\begin{gather*}a\\\\b\\end{gather*}\\\\\\end{tabular}")
           '(document (tabular* (tformat
@@ -1227,9 +1240,8 @@
                    (math (concat (math-up "Re") " " (tr) " u+" (Max)
                                  (rsub "x")))))
   (check= (lt "\\DeclareMathOperator*{\\argmax}{arg\\,max}$\\argmax x$")
-          '(concat (assign "argmax" (macro (with "math-font-family" "rm"
-                                             (concat "arg" (space "0.17em")
-                                                     "max"))))
+          '(concat (assign "argmax" (macro (concat "arg" (space "0.17em")
+                                                   "max")))
                    (math (concat (argmax) " x"))))
   ;; (no space of application before an explicit space)
   (check= (lt "$\\operatorname{tr}\\,A$")
@@ -1287,6 +1299,11 @@
           '(document (align (document (tformat (table
              (row (cell "a") (cell (concat "=b" (eq-lab "TA")
                                            (label "la"))))))))))
+  ;; the argument of \tag is text; a label in another cell than the tag
+  (check= (lt "\\begin{align}a\\tag{*}\\\\\\label{x}b&=c\\tag{T}\\end{align}")
+          '(document (align (document (tformat (table
+             (row (cell (concat "a" (eq-lab "*"))) (cell ""))
+             (row (cell "b") (cell (concat "=c" (eq-lab "T") (label "x"))))))))))
   ;; the export writes \tag
   (check= (tl '(equation-lab (document "a") "x"))
           "\\begin{equation}\n  a\\tag{x}\n\\end{equation}")

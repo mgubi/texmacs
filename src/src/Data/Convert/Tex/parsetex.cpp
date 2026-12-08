@@ -563,6 +563,17 @@ latex_parser::parse_backslash (string s, int& i, int change) {
     word= word (0, search_forwards ("@", 0, word));
     e   = i + 1 + N(word);
   }
+  // a verbatim command of a package, \verbcode+...+ or the like: its
+  // argument is verbatim
+  if (starts (word, "verb") && word != "verb" && (e+2)<n &&
+      latex_type ("\\" * word) == "undefined" &&
+      !is_alpha (s[e]) && !is_digit (s[e]) && !is_space (s[e]) &&
+      s[e] != '{' && s[e] != '[' && s[e] != '*' && s[e] != '\\' &&
+      s[e] != '}' && s[e] != '%' && s[e] != '$' &&
+      search_forwards (s (e, e+1), e+1, s) > 0) {
+    i= e+1;
+    return parse_verbatim (s, i, s(i-1,i), "\\verbatim");
+  }
   if (word == "verb" && (e+2)<n) {
     i= e;
     if (s[i] == '*' && (i+2)<n) i++;
@@ -788,7 +799,9 @@ static bool
 is_text_argument (string cmd, int remaining_arity) {
   // FIXME: this test should be improved using DRD properties
   (void) remaining_arity;
-  return cmd == "\\label" || cmd == "\\ref";
+  // (the argument of \tag is text, as in amsmath: \tag{*} is a star)
+  return cmd == "\\label" || cmd == "\\ref" ||
+         cmd == "\\tag" || cmd == "\\tag*";
 }
 
 // the commands whose argument is a piece of a line of text: a space at the
@@ -1196,6 +1209,14 @@ latex_parser::parse_command (string s, int& i, string cmd, int change) {
     }
     if (arity>0) latex_error (s, i, "too little arguments for " * cmd);
     if (math_op != "" && is_tuple (t, "\\def", 2) && N(u) == 3) {
+      // a word is upright (\operatorname); another body (arg\,min) is
+      // kept as it is, as \mathop{...}, which the conversion only uses to
+      // know that the macro is an operator
+      bool word= is_atomic (u[2]) && N(u[2]->label) > 0;
+      if (word)
+        for (int k=0; k<N(u[2]->label); k++)
+          word= word && is_alpha (u[2]->label[k]);
+      if (!word) math_op= "\\mathop";
       t[2]= tree (TUPLE, math_op, t[2]);
       if (is_atomic (u[2])) u[2]= math_op * "{" * as_string (u[2]) * "}";
     }

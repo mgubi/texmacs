@@ -2016,7 +2016,8 @@ latex_command_to_tree (tree t) {
   if (is_tuple (t, "\\def", 2)) {
     string var= string_arg (t[1]);
     if (is_tuple (t[2], "\\operatorname", 1) ||
-        is_tuple (t[2], "\\operatorname*", 1))
+        is_tuple (t[2], "\\operatorname*", 1) ||
+        is_tuple (t[2], "\\mathop", 1))
       math_operator_macros->insert ((N(var)>0 && var[0]=='\\')? var: "\\" * var);
     else math_operator_macros->remove ((N(var)>0 && var[0]=='\\')? var: "\\" * var);
     if ((N(var)>0) && (var[0]=='\\')) var= var (1, N(var));
