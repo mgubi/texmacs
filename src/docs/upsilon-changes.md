@@ -19,7 +19,8 @@ have the details, and the problems go to the
   the numbered rows of `eqnarray`, `align`... and the theorems and other
   environments now show their numbers in the panel, in their lines and in
   the headers of the typeset previews ("Equation (3), eq-a", "Lemma 2").
-  They are the numbers which the document shows: the typesetter records
+  They are the numbers which the references to them show, which is what
+  the standard styles display at the item: the typesetter records
   the number which each counter gives (`set-binding`) with the tag of the
   document which it numbers, and a new primitive, `get-typeset-number`,
   reads the number of a tag. A footnote, an item or a macro which numbers
