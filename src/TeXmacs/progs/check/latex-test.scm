@@ -1098,6 +1098,8 @@
                     (assign "display-exercise"
                             (macro "nr" (concat (the-section) "."
                                                 (arg "nr")))))))
+  ;; (\@addtoreset in a text about it keeps what follows)
+  (check= (lt "the ~\\@addtoreset~ below") '(concat "the " (nbsp) "~below"))
   ;; \ifnum<number><relation><number> ... \else ... \fi
   (check= (doc-preamble
            (string-append "\\renewcommand{\\thetheorem}{\\ifnum\\value"
@@ -1245,6 +1247,10 @@
           '(concat (assign "argmax" (macro (concat "arg" (space "0.17em")
                                                    "max")))
                    (math (concat (argmax) " x"))))
+  ;; (nor before a bracket)
+  (check= (lt "$\\operatorname{tr}(A)\\operatorname{Re}\\left(z\\right)$")
+          '(math (concat (math-up "tr") (around "(" "A" ")") (math-up "Re")
+                         (around* "(" "z" ")"))))
   ;; (no space of application before an explicit space)
   (check= (lt "$\\operatorname{tr}\\,A$")
           '(math (concat (math-up "tr") (space "0.17em") "A")))

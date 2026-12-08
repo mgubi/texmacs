@@ -1458,6 +1458,22 @@ next_is_script (tree t, int i) {
 }
 
 static bool
+next_is_bracket (tree t, int i) {
+  // the item after t[i] opens a bracket: \tr(A), \E[X], \Hom\left(...
+  int j= i+1;
+  while (j<N(t) && t[j] == " ") j++;
+  if (j >= N(t)) return false;
+  if (is_atomic (t[j]))
+    return N(t[j]->label) > 0 &&
+           (t[j]->label[0] == '(' || t[j]->label[0] == '[');
+  if (!is_tuple (t[j]) || N(t[j]) == 0 || !is_atomic (t[j][0])) return false;
+  string s= t[j][0]->label;
+  return s == "\\{" || s == "\\left" || s == "\\langle" ||
+         s == "\\lbrace" || s == "\\lbrack" || starts (s, "\\bigl") ||
+         starts (s, "\\Bigl") || s == "\\lvert" || s == "\\lVert";
+}
+
+static bool
 next_is_space (tree t, int i) {
   // the item after t[i] is a space, such as \, or \quad
   if (i+1 >= N(t) || !is_tuple (t[i+1]) || N(t[i+1]) == 0 ||
@@ -1588,7 +1604,8 @@ latex_concat_to_tree (tree t, bool& new_flag) {
       r << u;
       if (!cc_flag) new_flag= false;
       if (operator_flag && command_type ["!mode"] == "math" && i+1<n &&
-          !next_is_script (t, i) && !next_is_space (t, i))
+          !next_is_script (t, i) && !next_is_space (t, i) &&
+          !next_is_bracket (t, i))
         r << " ";
     }
   }
@@ -1967,14 +1984,16 @@ latex_command_to_tree (tree t) {
       return "";
     return latex_symbol_to_tree (s (0, N(s)-1));
   }
-  if (is_tuple (t, "\\@addtoreset", 2))
-    return latex_counter_reset_to_tree (trim_spaces (string_arg (t[1])),
-                                        trim_spaces (string_arg (t[2])),
-                                        false);
-  if (is_tuple (t, "\\numberwithin", 2))
-    return latex_counter_reset_to_tree (trim_spaces (string_arg (t[1])),
-                                        trim_spaces (string_arg (t[2])),
-                                        true);
+  if (is_tuple (t, "\\@addtoreset", 2) || is_tuple (t, "\\numberwithin", 2)) {
+    tree r= latex_counter_reset_to_tree (trim_spaces (string_arg (t[1])),
+                                         trim_spaces (string_arg (t[2])),
+                                         is_tuple (t, "\\numberwithin", 2));
+    // (not a counter and a sectional unit, as in a text about the
+    // command: its arguments are kept)
+    if (r == "" && sectional_child (trim_spaces (string_arg (t[2]))) == "")
+      return concat (l2e (t[1]), l2e (t[2]));
+    return r;
+  }
   // \caption*{x} (of the package caption, and in a longtable): the caption
   // (\caption[short]{long} has two arguments)
   // (TeXmacs has no caption without number: its text)
