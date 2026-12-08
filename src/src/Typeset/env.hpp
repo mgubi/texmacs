@@ -355,14 +355,13 @@ public:
   // The formulas of the HTML export, typeset apart: exec_with records the
   // environment of each, as the variables changed since formula_base; the
   // number of formula_envs[i] is formula_first + i. These changes are
-  // those of a segment (made when many variables have changed since the
-  // one before: those of a preamble), patched with formula_envs[i], where
-  // env_formula_base () is a variable which has the value of formula_base,
-  // so that each formula does not carry all of them (#779). Segment s is
-  // segment s-1 patched with formula_segs[s], and formula_segs_back[s]
-  // makes it segment s-1 again; formula_segs_full[s] is all of it (the
-  // changes since formula_base), formula_seg the last one, and the
-  // segment of formula i is formula_seg_of[i]
+  // those of a segment (another one is taken when many variables have
+  // changed since: those of a preamble), patched with formula_envs[i],
+  // where env_formula_base () is a variable which has the value of
+  // formula_base, so that each formula does not carry all of them (#779).
+  // The segment of formula i is formula_seg_of[i]; segment s is all the
+  // changes formula_segs_full[s], and segment s-1 patched with
+  // formula_segs[s]; formula_seg is the segment now (formula_cur_seg)
   bool                         record_formulas;
   int                          formula_depth;
   int                          formula_first;
@@ -370,8 +369,8 @@ public:
   array<hashmap<string,tree> > formula_envs;
   hashmap<string,tree>         formula_seg;
   array<hashmap<string,tree> > formula_segs;
-  array<hashmap<string,tree> > formula_segs_back;
   array<hashmap<string,tree> > formula_segs_full;
+  int                          formula_cur_seg;
   array<int>                   formula_seg_of;
   array<array<int> >           size_cache;  // math font size cache
   array<rectangle>             white_zones; // text exclusion zones for curves

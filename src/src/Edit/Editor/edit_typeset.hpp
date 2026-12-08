@@ -49,7 +49,6 @@ public:
   hashmap<string,tree> html_base;         // environment at the start
   array<hashmap<string,tree> > html_envs; // changes for each formula
   array<hashmap<string,tree> > html_segs; // and those before them
-  array<hashmap<string,tree> > html_segs_back;
   array<hashmap<string,tree> > html_segs_full;
   array<int> html_seg_of;                 // (see edit_env_rep::formula_envs)
   void forget_html_envs ();

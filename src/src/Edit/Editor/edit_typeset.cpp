@@ -1019,14 +1019,12 @@ edit_typeset_rep::exec_html (tree t, path p) {
   recording_html= false;
   html_envs= env->formula_envs;
   html_segs= env->formula_segs;
-  html_segs_back= env->formula_segs_back;
   html_segs_full= env->formula_segs_full;
   html_seg_of= env->formula_seg_of;
   // (html_made is made again: it is changed in place)
   html_made_version= -1;
   env->formula_envs= array<hashmap<string,tree> > ();
   env->formula_segs= array<hashmap<string,tree> > ();
-  env->formula_segs_back= array<hashmap<string,tree> > ();
   env->formula_segs_full= array<hashmap<string,tree> > ();
   env->formula_seg= hashmap<string,tree> (UNINIT);
   env->formula_seg_of= array<int> ();
@@ -1045,7 +1043,6 @@ edit_typeset_rep::forget_html_envs () {
   html_base= hashmap<string,tree> (UNINIT);
   html_envs= array<hashmap<string,tree> > ();
   html_segs= array<hashmap<string,tree> > ();
-  html_segs_back= array<hashmap<string,tree> > ();
   html_segs_full= array<hashmap<string,tree> > ();
   html_seg_of= array<int> ();
   html_made_version= -1;
@@ -1160,10 +1157,21 @@ edit_typeset_rep::html_goto_segment (int seg) {
   hashmap<string,tree> from= html_segs_full[cur], to= html_segs_full[seg];
   if (steps <= N(from) + N(to)) {
     for (int s= cur + 1; s <= seg; s++) html_move (html_resolve (html_segs[s]));
-    for (int s= cur; s > seg; s--)
-      html_move (html_resolve (html_segs_back[s]));
+    for (int s= cur; s > seg; s--) {
+      // (back: the values of the segment before)
+      hashmap<string,tree> back (UNINIT), before= html_segs_full[s-1];
+      iterator<string> it= iterate (html_segs[s]);
+      while (it->busy ()) {
+        string var= it->next ();
+        tree* v= before->find (var);
+        back (var)= (v == NULL? env_formula_base (): *v);
+      }
+      html_move (html_resolve (back));
+    }
   }
   else {
+    // (only what differs is written: segments which share a preamble
+    // share its values)
     hashmap<string,tree> h (UNINIT);
     iterator<string> it= iterate (from);
     while (it->busy ()) {
@@ -1173,7 +1181,8 @@ edit_typeset_rep::html_goto_segment (int seg) {
     it= iterate (to);
     while (it->busy ()) {
       string var= it->next ();
-      h (var)= to[var];
+      tree* v= from->find (var);
+      if (v == NULL || !strong_equal (*v, to[var])) h (var)= to[var];
     }
     html_move (html_resolve (h));
   }
