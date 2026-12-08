@@ -104,6 +104,7 @@ struct latex_parser {
   tree parse_alltt       (string s, int& i, string end, string env,
                           tree opt= tree (CONCAT));
   tree parse_char_code   (string s, int& i);
+  tree parse_mu_length   (string s, int& i, int e);
   tree parse_string_token (string s, int& i);
   tree parse_too_deep    (string s, int& i, string stop);
   void skip_environment  (string s, int& i, string name);
@@ -162,11 +163,14 @@ is_tex_alpha (char c) {
   return is_alpha (c) || c == '@';
 }
 
-static bool
-is_tex_alpha (string s) {
-  for (int i=0; i<N(s); i++)
-    if (!is_alpha (s[i]) && s[i] != '@') return false;
-  return true;
+// the letters of the control word at i (s[i] is the backslash); a macro
+// name is always matched whole: \pathaction is not \path followed by an
+// argument, nor \overline \over (#869)
+static string
+control_word (string s, int i) {
+  int e= i+1;
+  while (e<N(s) && is_tex_alpha (s[e])) e++;
+  return s (i+1, e);
 }
 
 bool
@@ -291,11 +295,23 @@ latex_parser::parse (string s, int& i, string stop, int change) {
       }
       else t << s (i-1, i);
       break;
-    case '\\':
+    case '\\': {
       // TODO: move this in parse_command
-      if ((i+6)<n && (s (i+1, i+6) == "hskip" || s (i+1, i+6) == "vskip")) {
-        string skip = s (i+1, i+6);
-        i+=7;
+      // the control word is matched whole (#869): \hskipx, \charfoo,
+      // \overx, \spy or \pmatrixx are other macros
+      string word= control_word (s, i);
+      int    e   = i + 1 + N(word);
+      // the commands which only MathJax knows, unless the document
+      // defines them
+      bool mathjax= (word == "brace" || word == "brack" || word == "mkern" ||
+                     word == "mskip" || word == "bmatrix" ||
+                     word == "Bmatrix" || word == "vmatrix" ||
+                     word == "Vmatrix") &&
+                    latex_type ("\\" * word) != "user";
+      if ((word == "hskip" || word == "vskip") && (e+1)<n) {
+        string skip = word;
+        i= e;
+        while (i<n && s[i] == ' ') i++;
         bool tmp_textm_class_flag = textm_class_flag;
         textm_class_flag = true;
         if (can_parse_length (s, i)) {
@@ -306,17 +322,17 @@ latex_parser::parse (string s, int& i, string stop, int change) {
         }
         textm_class_flag = tmp_textm_class_flag;
       }
-      else if ((i+6)<n && s (i+1, i+5) == "char")
+      else if (word == "char" && (e+1)<n)
         t << parse_char_code (s, i);
+      else if (mathjax && (word == "mkern" || word == "mskip") && e<n)
+        t << parse_mu_length (s, i, e);
       // end of move
-      else if (((i+7)<n && !is_tex_alpha (s (i+5, i+7)) &&
-          (s (i, i+5) == "\\over" || s (i, i+5) == "\\atop")) ||
-          ((i+9)<n && !is_tex_alpha (s (i+7, i+9)) && s (i, i+7) == "\\choose"))
+      else if ((word == "over" || word == "atop" || word == "choose" ||
+                (mathjax && (word == "brace" || word == "brack"))) &&
+               (e+1)<n)
         {
-          int start = i;
-          i++;
-          while (i<n && is_alpha (s[i])) i++;
-          string fr_cmd= s(start, i);
+          i= e;
+          string fr_cmd= "\\" * word;
           if (fr_cmd == "\\over") fr_cmd= "\\frac";
           if (fr_cmd == "\\atop") fr_cmd= "\\ontop";
           int j;
@@ -328,22 +344,26 @@ latex_parser::parse (string s, int& i, string stop, int change) {
           tree den= parse (s, i, "denom");
           t << tree (TUPLE, fr_cmd, num, den);
         }
-      else if ((i+5) < n && s(i,i+3) == "\\sp" && !is_tex_alpha (s[i+3])) {
-        i+=3;
+      else if (word == "sp" && e < n) {
+        i= e;
         t << parse_command (s, i, "\\<sup>");
       }
-      else if ((i+5) < n && s(i,i+3) == "\\sb" && !is_tex_alpha (s[i+3])) {
-        i+=3;
+      else if (word == "sb" && e < n) {
+        i= e;
         t << parse_command (s, i, "\\<sub>");
       }
-      else if ((i+10) < n && s(i,i+8) == "\\pmatrix") {
-        i+=8;
-        tree arg= parse_command (s, i, "\\pmatrix");
-        if (is_tuple (arg, "\\pmatrix", 1)) arg= arg[1];
-        t << tree (TUPLE, "\\begin-pmatrix");
+      else if ((word == "pmatrix" || (mathjax && ends (word, "matrix"))) &&
+               (e+2) < n) {
+        // the plain TeX form \pmatrix{a&b\cr c&d} (and the variants of
+        // MathJax) as the environment
+        i= e;
+        string cmd= "\\" * word;
+        tree arg= parse_command (s, i, cmd);
+        if (is_tuple (arg, cmd, 1)) arg= arg[1];
+        t << tree (TUPLE, "\\begin-" * word);
         if (is_concat (arg)) t << A (arg);
         else t << arg;
-        t << tree (TUPLE, "\\end-pmatrix");
+        t << tree (TUPLE, "\\end-" * word);
       }
       else if (can_parse_length (s, i))
         t << parse_length (s, i);
@@ -351,8 +371,23 @@ latex_parser::parse (string s, int& i, string stop, int change) {
         tree u= parse_backslash (s, i, change);
         if (u != "") t << u;
         if (u == tuple ("\\\n")) t << "\n";
+        // \newtheorem{name}{Title}[within]: numbered within the sectional
+        // unit, as \numberwithin{name}{within} (#869)
+        if (is_tuple (u, "\\newtheorem", 2)) {
+          int j= i;
+          while (j<n && (s[j] == ' ' || s[j] == '\t')) j++;
+          if (j<n && s[j] == '[') {
+            int k= j+1;
+            while (k<n && s[k] != ']' && s[k] != '\n') k++;
+            if (k<n && s[k] == ']') {
+              t << tuple ("\\numberwithin", u[1], trim_spaces (s (j+1, k)));
+              i= k+1;
+            }
+          }
+        }
       }
       break;
+    }
     case '\'':
       i++;
       if (command_type ["!mode"] == "math") {
@@ -516,16 +551,22 @@ latex_parser::parse (string s, int& i, string stop, int change) {
 tree
 latex_parser::parse_backslash (string s, int& i, int change) {
   int n= N(s);
-  if (((i+7)<n) && (s(i,i+5)=="\\verb")) {
-    i+=6;
+  // the control word at i, matched whole: \pathaction is not \path
+  // followed by a verbatim argument delimited by 'a' (#869)
+  string word= control_word (s, i);
+  int    e   = i + 1 + N(word);
+  if (word == "verb" && (e+2)<n) {
+    i= e;
+    if (s[i] == '*' && (i+2)<n) i++;
+    i++;
     return parse_verbatim (s, i, s(i-1,i), "\\verbatim");
   }
-  if (((i+6)<n) && (s(i,i+4)=="\\url") && s[i+4] != '{' && s[i+4] != ' ') {
-    i+=5;
+  if (word == "url" && (e+2)<n && s[e] != '{' && !is_space (s[e])) {
+    i= e+1;
     return parse_verbatim (s, i, s(i-1,i), "\\url");
   }
-  if (((i+7)<n) && (s(i,i+5)=="\\path") && s[i+5] != '{' && s[i+5] != ' ') {
-    i+=6;
+  if (word == "path" && (e+2)<n && s[e] != '{' && !is_space (s[e])) {
+    i= e+1;
     return parse_verbatim (s, i, s(i-1,i), "\\verbatim");
   }
   if (((i+29)<n) && (s(i,i+16)=="\\begin{verbatim}")) {
@@ -545,8 +586,8 @@ latex_parser::parse_backslash (string s, int& i, int change) {
     i+=13;
     return parse_alltt (s, i, "\\end{alltt}", "verbatim-code");
   }
-  if (((i+5)<n) && (s(i,i+4)=="\\url") && !is_tex_alpha (s[i+5])) {
-    i+=4;
+  if (word == "url") {
+    i= e;
     while (i<n && (s[i] == ' ' || s[i] == '\n' || s[i] == '\t')) i++;
     string ss;
     if (i<n && s[i] == '{') {
@@ -557,8 +598,8 @@ latex_parser::parse_backslash (string s, int& i, int change) {
     }
     return tree (TUPLE, "\\url", ss);
   }
-  if (((i+6)<n) && (s(i,i+5)=="\\href")) {
-    i+=5;
+  if (word == "href") {
+    i= e;
     while (i<n && (s[i] == ' ' || s[i] == '\n' || s[i] == '\t')) i++;
     string ss;
     if (i<n && s[i] == '{') {
@@ -572,8 +613,8 @@ latex_parser::parse_backslash (string s, int& i, int change) {
     if (i<n && s[i] == '{') { i++; u= parse (s, i, "}"); i++; }
     return tree (TUPLE, "\\href", ss, u);
   }
-  if (((i+8)<n) && (s(i,i+7)=="\\bgroup")) {
-    i+=7;
+  if (word == "bgroup") {
+    i= e;
     tree t (CONCAT);
     t << tree (TUPLE, "\\begingroup");
     t << parse (s, i, "\\egroup", change);
@@ -615,7 +656,9 @@ latex_parser::parse_backslash (string s, int& i, int change) {
   /************************* normal commands *********************************/
   int start= i-1;
   while ((i<n) && is_tex_alpha (s[i])) i++;
-  if ((i<n) && (s[i]=='*') && latex_type (s (start, i+1)) != "undefined") i++;
+  if ((i<n) && (s[i]=='*') &&
+      (latex_type (s (start, i+1)) != "undefined" ||
+       s (start, i) == "\\DeclareMathOperator")) i++;
   string r= s (start, i);
   while ((i<n) && s[i] == ' ') i++;
   if ((i<n) && (s[i] == '\n')) {lf= 'N'; i++;}
@@ -630,6 +673,13 @@ latex_parser::parse_backslash (string s, int& i, int change) {
     string name= s (start, i);
     r = r * "-" * name;
     if (i<n) i++;
+    // samepage only keeps its content on one page (#869): it is left out,
+    // with the spaces after it
+    if (name == "samepage") {
+      while (i<n && (s[i] == ' ' || s[i] == '\t')) i++;
+      if (i<n && s[i] == '\n') i++;
+      return "";
+    }
     // environments nested deeper than groups may be are skipped too: the
     // conversion after the parser nests them by recursion (#803)
     if (r == "\\begin-" * name) {
@@ -891,8 +941,14 @@ latex_parser::parse_command (string s, int& i, string cmd, int change) {
   if (cmd == "\\newcommand") cmd= "\\def";
   if (cmd == "\\providecommand") cmd= "\\def";
   if (cmd == "\\renewcommand") cmd= "\\def";
-  if (cmd == "\\DeclareMathOperator") cmd= "\\def";
-  if (cmd == "\\DeclareMathOperator*") cmd= "\\def";
+  // \DeclareMathOperator{\op}{text} is \def{\op}{\operatorname{text}}
+  // (\operatorname* for the star): the text is upright, and the
+  // conversion spaces the operator like \sin (#869)
+  string math_op= "";
+  if (cmd == "\\DeclareMathOperator") math_op= "\\operatorname";
+  if (cmd == "\\DeclareMathOperator*") math_op= "\\operatorname*";
+  if (math_op != "") cmd= "\\def";
+  if (cmd == "\\notag") cmd= "\\nonumber";
   if (cmd == "\\RequirePackage") cmd= "\\usepackage";
   if (cmd == "\\renewenvironment") cmd= "\\newenvironment";
   if (cmd == "\\begin-split") cmd= "\\begin-eqsplit";
@@ -1129,6 +1185,11 @@ latex_parser::parse_command (string s, int& i, string cmd, int change) {
       }
     }
     if (arity>0) latex_error (s, i, "too little arguments for " * cmd);
+    if (math_op != "" && is_tuple (t, "\\def", 2) && N(u) == 3 &&
+        is_atomic (u[2])) {
+      t[2]= tree (TUPLE, math_op, t[2]);
+      u[2]= math_op * "{" * as_string (u[2]) * "}";
+    }
   }
 
   /******************** store and process loaded packages ********************/
@@ -1189,9 +1250,10 @@ latex_parser::parse_command (string s, int& i, string cmd, int change) {
     }
     if (is_tuple (t, "\\declaretheorem*", 2) ||
         is_tuple (t, "\\declaretheorem",  1)) {
+      // the optional argument of a theorem is its title (#869)
       string var= "\\begin-" * string_arg (t[N(t)-1]);
       command_type  (var)= "enunciation";
-      command_arity (var)= 0;
+      command_arity (var)= -1;
       var= "\\end-" * string_arg (t[N(t)-1]);
       command_type  (var)= "enunciation";
       command_arity (var)= 0;
@@ -1199,7 +1261,7 @@ latex_parser::parse_command (string s, int& i, string cmd, int change) {
     if (is_tuple (t, "\\newtheorem", 2) || is_tuple (t, "\\newtheorem*", 2)) {
       string var= "\\begin-" * string_arg (t[1]);
       command_type  (var)= "enunciation";
-      command_arity (var)= 0;
+      command_arity (var)= -1;
       var= "\\end-" * string_arg (t[1]);
       command_type  (var)= "enunciation";
       command_arity (var)= 0;
@@ -1798,6 +1860,26 @@ from_char_code (int i) {
   string s ("?");
   s[0]= (unsigned char) i;
   return s;
+}
+
+tree
+latex_parser::parse_mu_length (string s, int& i, int e) {
+  // \mkern<n>mu and \mskip<n>mu: 18mu are 1em; i is at the backslash and
+  // e after the name
+  int n= N(s), j= e;
+  while (j<n && s[j] == ' ') j++;
+  int start= j;
+  if (j<n && (s[j] == '-' || s[j] == '+')) j++;
+  while (j<n && (is_digit (s[j]) || s[j] == '.')) j++;
+  string nr= s (start, j);
+  while (j<n && s[j] == ' ') j++;
+  if (nr == "" || nr == "-" || nr == "+" || !test (s, j, "mu")) {
+    i= e;
+    return "";
+  }
+  i= j+2;
+  double x= as_double (nr) / 18.0;
+  return tuple ("\\hspace", as_string (x) * "em");
 }
 
 tree

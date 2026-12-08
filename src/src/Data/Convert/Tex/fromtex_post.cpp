@@ -30,6 +30,8 @@ tree set_special_fonts (tree t, string lan);
 tree filter_preamble (tree t);
 tree latex_fallback_on_pictures (string s, tree t);
 tree parsed_latex_to_tree (tree t);
+void reset_math_operator_macros ();
+tree latex_symbol_to_tree (string s);
 tree latex_command_to_tree (tree t);
 bool is_var_compound (tree t, string s);
 bool is_var_compound (tree t, string s, int n);
@@ -69,6 +71,38 @@ finalize_returns (tree t) {
   else return u;
 }
 
+static string
+parse_column_width (string s, int& i) {
+  // the width of a p, m or b column, after the conversion of its argument:
+  // a number and a unit, where \textwidth became tex-text-width, as in
+  // p0.24tex-text-widthp0.6tex-text-width; the widths of the text are the
+  // width of the paragraph in a cell (#869)
+  static const char* units[]= {
+    "tex-text-width", "tex-line-width", "tex-column-width", "par",
+    "cm", "mm", "in", "pt", "bp", "pc", "dd", "cc", "sp", "em", "ex", "fn",
+    "spc", ""
+  };
+  int n= N(s);
+  while (i<n && s[i] == ' ') i++;
+  int start= i;
+  while (i<n && (is_digit (s[i]) || s[i] == '.')) i++;
+  string nr= s (start, i);
+  if (starts (nr, ".")) nr= "0" * nr;
+  for (int k=0; units[k][0] != '\0'; k++) {
+    string u= units[k];
+    if (test (s, i, u)) {
+      i += N(u);
+      if (starts (u, "tex-")) return (nr == ""? string ("1"): nr) * "par";
+      if (nr == "") return "";
+      return nr * u;
+    }
+  }
+  // an unknown width: up to the next column
+  while (i<n && (s[i] != ' ') && (s[i] != '|') && (s[i] != '<') &&
+         (s[i] != '*') && (s[i] != '@')) i++;
+  return "";
+}
+
 static tree
 parse_matrix_params (tree t, string tr, string br, string hoff) {
   // cout << "parse_matrix_params: " << hoff << LF;
@@ -104,12 +138,13 @@ parse_matrix_params (tree t, string tr, string br, string hoff) {
           ((how_c == 'b')? 'b' : 't');
         tformat << tree (CWITH, tr, br, col_s, col_s, halign, how);
         if (how_c != 'X') {
-          int start= ++i;
-          while (i<n && (s[i] != ' ') && (s[i] != '|')
-                 && (s[i] != '<') && (s[i] != '*')) i++;
-          string width= s(start, i);
-          tformat << tree (CWITH, tr, br, col_s, col_s, CELL_HMODE, "exact");
-          tformat << tree (CWITH, tr, br, col_s, col_s, CELL_WIDTH, width);
+          ++i;
+          string width= parse_column_width (s, i);
+          i--;
+          if (width != "") {
+            tformat << tree (CWITH, tr, br, col_s, col_s, CELL_HMODE, "exact");
+            tformat << tree (CWITH, tr, br, col_s, col_s, CELL_WIDTH, width);
+          }
         }
         else {
           tformat << tree (CWITH, tr, br, col_s, col_s, CELL_HALIGN, "l");
@@ -202,6 +237,21 @@ trim_cell_spaces (tree t) {
   return t;
 }
 
+static bool
+is_displayed_math (string s) {
+  if (ends (s, "*")) s= s (0, N(s)-1);
+  return s == "equation" || s == "eqnarray" || s == "align" ||
+         s == "alignat" || s == "flalign" || s == "gather" ||
+         s == "multline" || s == "displaymath";
+}
+
+static void
+small_matrix (tree& r) {
+  // smallmatrix has the size of scripts (#780)
+  if (N(r) > 0 && is_compound (r[N(r)-1], "matrix*"))
+    r[N(r)-1]= tree (WITH, MATH_LEVEL, "1", r[N(r)-1]);
+}
+
 static void
 parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
   tree tformat (TFORMAT);
@@ -216,6 +266,8 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     tformat= parse_matrix_params (t[i][2]);
     tformat << parse_matrix_valign (t[i][1]);
   }
+  else if (N(t[i]) == 3 && t[i][0] == "longtable*")
+    tformat= parse_matrix_params (t[i][2]);
   else if (N(t[i]) == 3 && t[i][0] == "tabularx") {
     tformat= parse_matrix_params (t[i][2]);
     tformat << parse_matrix_valign ("c");
@@ -226,10 +278,20 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     tformat << parse_matrix_valign (t[i][1]);
     tformat << tree (TWITH, TABLE_WIDTH, t[i][2]);
   }
+  // longtable (#869): the heads and feet of the pages are marked by
+  // \endfirsthead, \endhead, \endfoot and \endlastfoot after their rows,
+  // and the caption is a row of its own
+  bool longtable= (t[i][0] == "longtable" || t[i][0] == "longtable*");
+  array<int>    marks;      // the rows before each mark
+  array<string> mark_kinds;
+  array<int>    empty_rows; // rows of a caption only
+  tree caption= "";
+  bool caption_row= false;
   if (lb != "") r << tree (LEFT, lb);
 
   int rows=0, cols=0;
   tree V (CONCAT);
+  (void) rows;
   tree L (CONCAT);
   tree E (CONCAT);
   tree F (CONCAT);
@@ -245,8 +307,42 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     else if (v == tree (FORMAT, "new line")) {
       continue;
     }
+    else if (longtable &&
+             (is_apply (v, "endfirsthead", 0) || is_apply (v, "endhead", 0) ||
+              is_apply (v, "endfoot", 0) || is_apply (v, "endlastfoot", 0) ||
+              is_compound (v, "endfirsthead", 0) ||
+              is_compound (v, "endhead", 0) ||
+              is_compound (v, "endfoot", 0) ||
+              is_compound (v, "endlastfoot", 0))) {
+      marks << N(V);
+      string kind= "endlastfoot";
+      if (is_apply (v, "endfirsthead") || is_compound (v, "endfirsthead"))
+        kind= "endfirsthead";
+      else if (is_apply (v, "endhead") || is_compound (v, "endhead"))
+        kind= "endhead";
+      else if (is_apply (v, "endfoot") || is_compound (v, "endfoot"))
+        kind= "endfoot";
+      mark_kinds << kind;
+      while (i+1<N(t) && t[i+1] == " ") i++;
+      continue;
+    }
+    else if (longtable && (is_apply (v, "caption", 1) ||
+                           is_compound (v, "caption", 1))) {
+      caption= v[N(v)-1];
+      caption_row= true;
+      continue;
+    }
     else if (v == tree (FORMAT, "next line") ||
         is_apply (v, "tabularnewline", 0)) {
+      if (caption_row) {
+        // the row of the caption: empty when the caption is taken out
+        bool empty= (N(L) == 0);
+        for (int j=0; j<N(E); j++) empty= empty && E[j] == " ";
+        if (empty) {
+          empty_rows << N(V);
+          caption_row= false;
+        }
+      }
       L << simplify_concat (E);
       for (int j=0; j<N(F); j++) L << F[j];
       V << L;
@@ -257,10 +353,25 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
       while (i+1<N(t) && t[i+1] == " ") i++;
       continue;
     }
+    else if (is_func (v, BEGIN) && N(v) > 0 && is_atomic (v[0]) &&
+             is_displayed_math (v[0]->label)) {
+      // a display in a cell (in a p{} column): its rows are not rows of
+      // the table (#869)
+      string env= v[0]->label;
+      int depth= 0;
+      for (; i<N(t); i++) {
+        E << t[i];
+        if (is_func (t[i], BEGIN) && N(t[i]) > 0 && t[i][0] == env) depth++;
+        if (is_func (t[i], END, 1) && t[i][0] == env && --depth == 0) break;
+      }
+      if (i<N(t)) continue;
+      break;
+    }
     else if (is_func (v, BEGIN) &&
              (v[0] == "array" || v[0] == "array*" ||
               v[0] == "tabular" || v[0] == "tabular*" ||
-              v[0] == "tabularx" || v[0] == "tabularx*")) {
+              v[0] == "tabularx" || v[0] == "tabularx*" ||
+              v[0] == "longtable" || v[0] == "longtable*")) {
       parse_pmatrix (E, t, i, "", "", "tabular*");
       if (i<N(t)) continue;
       break;
@@ -297,6 +408,17 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     }
     else if (v == tree (BEGIN, "smallmatrix")) {
       parse_pmatrix (E, t, i, "", "", "matrix*");
+      small_matrix (E);
+      if (i<N(t)) continue;
+      break;
+    }
+    else if (v == tree (BEGIN, "Bmatrix")) {
+      parse_pmatrix (E, t, i, "{", "}", "tabular*");
+      if (i<N(t)) continue;
+      break;
+    }
+    else if (v == tree (BEGIN, "Vmatrix")) {
+      parse_pmatrix (E, t, i, "||", "||", "tabular*");
       if (i<N(t)) continue;
       break;
     }
@@ -306,6 +428,8 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     else if (v == tree (END, "tabular*")) break;
     else if (v == tree (END, "tabularx")) break;
     else if (v == tree (END, "tabularx*")) break;
+    else if (v == tree (END, "longtable")) break;
+    else if (v == tree (END, "longtable*")) break;
     else if (v == tree (END, "cases")) break;
     else if (v == tree (END, "stack")) break;
     else if (v == tree (END, "matrix")) break;
@@ -313,6 +437,8 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     else if (v == tree (END, "bmatrix")) break;
     else if (v == tree (END, "vmatrix")) break;
     else if (v == tree (END, "smallmatrix")) break;
+    else if (v == tree (END, "Bmatrix")) break;
+    else if (v == tree (END, "Vmatrix")) break;
     else if (v == tree (APPLY, "hline")) {
       int howmany= 1;
       while (i+1<N(t) && (t[i+1] == tree (APPLY, "hline") || t[i+1] == " " )) {
@@ -375,6 +501,57 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     F= concat ();
     V << L;
   }
+  if (longtable && (N(marks) > 0 || N(empty_rows) > 0)) {
+    // a table which is not cut into pages: the first head on top and the
+    // last foot at the bottom; the heads and feet of the other pages,
+    // which repeat them, and the row of the caption are left out
+    int nr= N(V), prev= 0;
+    array<int> kind (nr);
+    for (int y=0; y<nr; y++) kind[y]= 0; // the body
+    bool first_head= false, last_foot= false;
+    for (int k=0; k<N(marks); k++) {
+      int code= 0;
+      if (mark_kinds[k] == "endfirsthead") { code= 1; first_head= true; }
+      if (mark_kinds[k] == "endhead") code= 2;
+      if (mark_kinds[k] == "endfoot") code= 3;
+      if (mark_kinds[k] == "endlastfoot") { code= 4; last_foot= true; }
+      for (int y= prev; y < marks[k] && y < nr; y++) kind[y]= code;
+      prev= max (prev, marks[k]);
+    }
+    for (int k=0; k<N(empty_rows); k++)
+      if (empty_rows[k] < nr) kind[empty_rows[k]]= -1;
+    array<int> order;
+    int head= first_head? 1: 2, foot= last_foot? 4: 3;
+    for (int y=0; y<nr; y++) if (kind[y] == head) order << y;
+    for (int y=0; y<nr; y++) if (kind[y] == 0) order << y;
+    for (int y=0; y<nr; y++) if (kind[y] == foot) order << y;
+    array<int> new_row (nr);
+    for (int y=0; y<nr; y++) new_row[y]= 0;
+    tree W (CONCAT);
+    for (int k=0; k<N(order); k++) {
+      W << V[order[k]];
+      new_row[order[k]]= k+1;
+    }
+    V= W;
+    // the rows of the formats which were given by position
+    tree tf (TFORMAT);
+    for (int k=0; k<N(tformat); k++) {
+      tree w= tformat[k];
+      if (is_func (w, CWITH) && N(w) >= 4 && is_int (w[0]) && is_int (w[1])) {
+        int r1= as_int (w[0]), r2= as_int (w[1]);
+        // the formats of all the rows (1 to -1) stay; a border below the
+        // last row of the original table is given as that row
+        if (r1 > 0 && r1 <= nr && r2 > 0 && r2 <= nr) {
+          if (new_row[r1-1] == 0) continue;
+          w= copy (w);
+          w[0]= as_string (new_row[r1-1]);
+          w[1]= as_string (new_row[r1-1] + r2 - r1);
+        }
+      }
+      tf << w;
+    }
+    tformat= tf;
+  }
   if ((max (cols, N(L)) * N(V)) == 0) {
     L= tree (CONCAT, "");
     V= tree (CONCAT, tree (CONCAT, ""));
@@ -392,7 +569,9 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     M << R;
   }
   tformat << trim_cell_spaces (M);
-  r << compound (fm, tformat);
+  if (longtable && caption != "")
+    r << compound ("big-table", compound (fm, tformat), caption);
+  else r << compound (fm, tformat);
   if (rb != "") r << tree (RIGHT, rb);
 }
 
@@ -409,7 +588,8 @@ finalize_pmatrix (tree t) {
         if (u[i][0] == "array" || u[i][0] == "array*")
           parse_pmatrix (r, u, i, "", "", "tabular*");
         else if (u[i][0] == "tabular"  || u[i][0] == "tabular*" ||
-                 u[i][0] == "tabularx" || u[i][0] == "tabularx*")
+                 u[i][0] == "tabularx" || u[i][0] == "tabularx*" ||
+                 u[i][0] == "longtable" || u[i][0] == "longtable*")
           parse_pmatrix (r, u, i, "", "", "tabular*");
         else if (u[i][0] == "cases")
           parse_pmatrix (r, u, i, "", "", "choice");
@@ -423,8 +603,14 @@ finalize_pmatrix (tree t) {
           parse_pmatrix (r, u, i, "[", "]", "tabular*");
         else if (u[i][0] == "vmatrix")
           parse_pmatrix (r, u, i, "", "", "det");
-        else if (u[i][0] == "smallmatrix")
+        else if (u[i][0] == "smallmatrix") {
           parse_pmatrix (r, u, i, "", "", "matrix*");
+          small_matrix (r);
+        }
+        else if (u[i][0] == "Bmatrix")
+          parse_pmatrix (r, u, i, "{", "}", "tabular*");
+        else if (u[i][0] == "Vmatrix")
+          parse_pmatrix (r, u, i, "||", "||", "tabular*");
         else r << u[i];
       }
       else r << u[i];
@@ -510,6 +696,22 @@ translate_list (string s) {
   return s;
 }
 
+static int
+proof_end (tree u, int i) {
+  // the END of the proof which begins at u[i], or -1
+  int depth= 0;
+  for (int j= i+1; j<N(u); j++) {
+    if (is_func (u[j], BEGIN) && N(u[j]) > 0 &&
+        (u[j][0] == "proof" || u[j][0] == "proof*")) depth++;
+    if (is_func (u[j], END, 1) &&
+        (u[j][0] == "proof" || u[j][0] == "proof*")) {
+      if (depth == 0) return j;
+      depth--;
+    }
+  }
+  return -1;
+}
+
 static tree
 finalize_layout (tree t) {
   if (is_atomic (t)) return t;
@@ -521,8 +723,24 @@ finalize_layout (tree t) {
     bool spc_flag =false;
     bool item_flag=false;
     tree r (CONCAT);
+    hashset<int> render_proof_ends;
     for (i=0; i<n; i++) {
       tree v= u[i];
+
+      // \begin{proof}[Title] ... \end{proof} is a proof with its title
+      // (#869); \begin{proof*}{Title}, of the export, ends with proof*
+      if (is_func (v, BEGIN, 2) && v[0] == "proof*") {
+        int j= proof_end (u, i);
+        if (j >= 0 && u[j][0] == "proof") {
+          render_proof_ends->insert (j);
+          r << tree (BEGIN, "render-proof", v[1]);
+          continue;
+        }
+      }
+      if (render_proof_ends->contains (i)) {
+        r << tree (END, "render-proof");
+        continue;
+      }
 
       if (space_eater (v)) {
         remove_space (r);
@@ -535,6 +753,9 @@ finalize_layout (tree t) {
       if (is_func (v, BEGIN, 2) && is_enunciation (v) && v[0] != "proof*") {
         string s= as_string (v[0]);
         s= s(0, N(s)-1);
+        // the abbreviations, such as lem for lemma, as for their end (#869)
+        tree b= latex_symbol_to_tree ("\\begin-" * s);
+        if (is_func (b, BEGIN, 1) && is_atomic (b[0])) s= b[0]->label;
         r << tree (BEGIN, s) << compound ("dueto", v[1]);
         continue;
       }
@@ -2001,6 +2222,263 @@ concat_document_correct (tree t) {
   return r;
 }
 
+/********************** Brackets in the bodies of macros **********************/
+
+static bool
+has_math_markup (tree t) {
+  // markup which LaTeX only allows in formulas, outside a formula
+  if (is_atomic (t) || is_compound (t, "math") || is_func (t, WITH)) return false;
+  if (is_func (t, RSUB) || is_func (t, RSUP) || is_func (t, LSUB) ||
+      is_func (t, LSUP) || is_func (t, FRAC) || is_func (t, SQRT))
+    return true;
+  for (int i=0; i<N(t); i++)
+    if (has_math_markup (t[i])) return true;
+  return false;
+}
+
+static bool
+contains_delimiter (tree t) {
+  if (is_atomic (t)) return occurs ("<nobracket>", t->label);
+  if (is_func (t, LEFT) || is_func (t, MID) || is_func (t, RIGHT) ||
+      is_func (t, VAR_AROUND) || is_func (t, BIG_AROUND))
+    return true;
+  for (int i=0; i<N(t); i++)
+    if (contains_delimiter (t[i])) return true;
+  return false;
+}
+
+static tree
+macro_math_brackets (tree t) {
+  // the body of a macro which can only be used in formulas is a formula
+  // for its brackets too: \newcommand{\m}[1]{m_{1}(#1)} gives around (#869)
+  if (is_atomic (t)) return t;
+  if (is_func (t, ASSIGN, 2) && is_func (t[1], MACRO) && N(t[1]) > 0) {
+    tree body= t[1][N(t[1])-1];
+    // a body with a delimiter of its own (\left#1) or a bracket without its
+    // match, used with others around the macro, is left as it is
+    if (has_math_markup (body) && !contains_delimiter (body)) {
+      tree up= upgrade_brackets (body, "math");
+      if (contains_delimiter (up)) return t;
+      tree r= copy (t);
+      r[1][N(r[1])-1]= up;
+      return r;
+    }
+    return t;
+  }
+  int i, n= N(t);
+  tree r (t, n);
+  for (i=0; i<n; i++) r[i]= macro_math_brackets (t[i]);
+  return r;
+}
+
+/************************** Paragraphs in cells *****************************/
+
+static bool
+is_table_part (tree t) {
+  return is_func (t, TFORMAT) || is_func (t, TABLE) || is_func (t, ROW) ||
+         is_func (t, CELL);
+}
+
+static tree
+unwrap_table_documents (tree t) {
+  // a cell with several paragraphs (a display or a list in a p{} column)
+  // made documents of one paragraph around the table, its rows and cells:
+  // only the cell is a document (#869)
+  if (is_atomic (t)) return t;
+  int i, n= N(t);
+  tree r (t, n);
+  for (i=0; i<n; i++) {
+    tree c= unwrap_table_documents (t[i]);
+    if (is_document (c) && N(c) == 1 && is_table_part (c[0]) &&
+        (is_table_part (t) || is_compound (t, "tabular*") ||
+         is_compound (t, "tabular") || is_compound (t, "block") ||
+         is_compound (t, "block*")))
+      c= c[0];
+    r[i]= c;
+  }
+  return r;
+}
+
+/************************** Tags of equations ********************************/
+
+static bool
+contains_compound (tree t, string name) {
+  if (is_atomic (t)) return false;
+  if (is_compound (t, name)) return true;
+  for (int i=0; i<N(t); i++)
+    if (contains_compound (t[i], name)) return true;
+  return false;
+}
+
+static tree
+remove_compound (tree t, string name, tree& found) {
+  // t without its subtrees name, the last of which is put in found
+  if (is_atomic (t)) return t;
+  tree r (t, 0);
+  for (int i=0; i<N(t); i++)
+    if (is_compound (t[i], name)) found= t[i];
+    else r << remove_compound (t[i], name, found);
+  if (is_concat (r) && N(r) == 0) return "";
+  if (is_concat (r) && N(r) == 1) return r[0];
+  return r;
+}
+
+static tree
+tag_star_to_tree (tree t) {
+  // \tag*{x}: x on the right, without the parentheses
+  return concat (tree (HTAB, "5mm"), compound ("text", t[0]));
+}
+
+static tree
+finalize_tags (tree t) {
+  // \tag{x} (eq-lab) in a single equation: equation-lab, which sets the
+  // label to x; \tag*{x} as the text x on the right (#780). In a single
+  // equation, \nonumber removes the number (#869).
+  if (is_atomic (t)) return t;
+  int i, n= N(t);
+  tree r (t, n);
+  for (i=0; i<n; i++) r[i]= finalize_tags (t[i]);
+  if ((is_compound (r, "equation", 1) || is_compound (r, "equation*", 1))) {
+    if (contains_compound (r[0], "eq-lab")) {
+      tree lab= "";
+      tree body= remove_compound (r[0], "eq-lab", lab);
+      return compound ("equation-lab", body, lab[0]);
+    }
+    if (contains_compound (r[0], "eq-lab*")) {
+      tree lab= "";
+      tree body= remove_compound (r[0], "eq-lab*", lab);
+      if (is_document (body) && N(body) == 1) body= body[0];
+      return compound ("equation*",
+                       document (concat (body, tag_star_to_tree (lab))));
+    }
+    if (is_compound (r, "equation", 1) &&
+        (contains_compound (r[0], "nonumber") ||
+         contains_compound (r[0], "no-number"))) {
+      tree dummy= "";
+      tree body= remove_compound (r[0], "nonumber", dummy);
+      body= remove_compound (body, "no-number", dummy);
+      return compound ("equation*", body);
+    }
+  }
+  if (is_compound (r, "eq-lab*", 1)) return tag_star_to_tree (r);
+  if (is_concat (r)) {
+    // \mathop{X}\limits: one with-limits
+    bool twice= false;
+    for (i=0; i+1<n; i++) {
+      tree prev= r[i];
+      while (is_concat (prev) && N(prev) > 0) prev= prev[N(prev)-1];
+      twice= twice || (is_func (prev, WITH_LIMITS, 0) &&
+                       is_func (r[i+1], WITH_LIMITS, 0));
+    }
+    if (!twice) return r;
+    tree c (CONCAT);
+    for (i=0; i<n; i++) {
+      tree prev= (N(c) == 0? tree (""): c[N(c)-1]);
+      while (is_concat (prev) && N(prev) > 0) prev= prev[N(prev)-1];
+      if (!is_func (r[i], WITH_LIMITS, 0) || !is_func (prev, WITH_LIMITS, 0))
+        c << r[i];
+    }
+    if (N(c) == 1) return c[0];
+    return c;
+  }
+  return r;
+}
+
+/************************** \ifnum ... \else ... \fi **************************/
+
+static bool
+is_tex_conditional (tree t, string name) {
+  return is_compound (t, name, 0) || (is_func (t, APPLY, 1) && t[0] == name);
+}
+
+static tree
+concat_of (array<tree> a) {
+  tree r (CONCAT);
+  for (int i=0; i<N(a); i++)
+    if (a[i] != "") r << a[i];
+  if (N(r) == 0) return "";
+  if (N(r) == 1) return r[0];
+  return r;
+}
+
+static tree finalize_ifnum (tree t);
+
+static tree
+ifnum_to_if (tree u, int a, int e, int f) {
+  // u[a] is \ifnum, u[e] its \else (or -1) and u[f] its \fi: the
+  // condition is <number><relation><number> where a number is a counter
+  // value or digits, as in \ifnum\value{subsection}=0 (#869)
+  array<tree> lhs, rhs, yes, no;
+  string rel= "";
+  int stop= (e >= 0? e: f), j;
+  for (j= a+1; j<stop && rel == ""; j++) {
+    if (!is_atomic (u[j])) { lhs << u[j]; continue; }
+    string s= u[j]->label;
+    int k= -1, l= 0;
+    for (int q=0; q<N(s) && k<0; q++) {
+      if (s[q] == '=') { k= q; l= 1; rel= "equal"; }
+      else if (test (s, q, "<less>")) { k= q; l= 6; rel= "less"; }
+      else if (test (s, q, "<gtr>")) { k= q; l= 5; rel= "greater"; }
+    }
+    if (k < 0) { lhs << tree (s); continue; }
+    if (k > 0) lhs << tree (trim_spaces (s (0, k)));
+    string rest= s (k+l, N(s));
+    int q= 0;
+    while (q<N(rest) && rest[q] == ' ') q++;
+    int start= q;
+    if (q<N(rest) && rest[q] == '-') q++;
+    while (q<N(rest) && is_digit (rest[q])) q++;
+    if (q > start) {
+      rhs << tree (rest (start, q));
+      if (q<N(rest) && rest[q] == ' ') q++;
+      if (q<N(rest)) yes << tree (rest (q, N(rest)));
+    }
+    else if (j+1 < stop && !is_atomic (u[j+1])) {
+      rhs << u[j+1];
+      j++;
+    }
+  }
+  if (rel == "" || N(lhs) == 0 || N(rhs) == 0) return "";
+  for (; j<stop; j++) yes << u[j];
+  if (e >= 0)
+    for (j= e+1; j<f; j++) no << u[j];
+  tree cond= compound (rel, concat_of (lhs), concat_of (rhs));
+  tree r (IF, cond, finalize_ifnum (concat_of (yes)));
+  if (e >= 0) r << finalize_ifnum (concat_of (no));
+  return r;
+}
+
+static tree
+finalize_ifnum (tree t) {
+  if (is_atomic (t)) return t;
+  int i, n= N(t);
+  tree u (t, n);
+  for (i=0; i<n; i++) u[i]= finalize_ifnum (t[i]);
+  if (!is_concat (u)) return u;
+  for (int a=0; a<N(u); a++) {
+    if (!is_tex_conditional (u[a], "ifnum")) continue;
+    int depth= 0, e= -1, f= -1;
+    for (int j= a+1; j<N(u) && f<0; j++) {
+      if (is_tex_conditional (u[j], "ifnum")) depth++;
+      else if (is_tex_conditional (u[j], "fi")) {
+        if (depth == 0) f= j;
+        else depth--;
+      }
+      else if (is_tex_conditional (u[j], "else") && depth == 0 && e < 0)
+        e= j;
+    }
+    if (f < 0) return u;
+    tree c= ifnum_to_if (u, a, e, f);
+    if (c == "") return u;
+    tree r (CONCAT);
+    for (int j=0; j<a; j++) r << u[j];
+    r << c;
+    for (int j= f+1; j<N(u); j++) r << u[j];
+    return finalize_ifnum (N(r) == 1? r[0]: r);
+  }
+  return u;
+}
+
 /****************************** Finalize textm *******************************/
 
 bool
@@ -2291,6 +2769,8 @@ finalize_textm (tree t) {
   t= remove_empty_withs (t);
   //cout << "Nonumber to eqnumber\n";
   t= nonumber_to_eqnumber (t);
+  t= finalize_tags (t);
+  t= finalize_ifnum (t);
   //cout << "Eat space around control\n";
   t= eat_space_around_control (t);
   //cout << "Remove superfluous newlines\n";
@@ -2303,6 +2783,7 @@ finalize_textm (tree t) {
   t= concat_sections_and_labels (t);
   //cout << "Clean vspace\n";
   t= clean_vspace (t);
+  t= unwrap_table_documents (t);
   //cout << "Simplify correct\n";
   return simplify_correct (t);
 }
@@ -2417,6 +2898,7 @@ latex_to_tree (tree t0) {
   textm_unicode   = false;
   textm_natbib    = false;
   command_type ("!em") = "false";
+  reset_math_operator_macros ();
   // cout << "\n\nt1= " << t1 << "\n\n";
   tree t2= is_document? filter_preamble (t1): t1;
   // cout << "\n\nt2= " << t2 << "\n\n";
@@ -2432,7 +2914,7 @@ latex_to_tree (tree t0) {
   tree t6= handle_matches (t5);
   // cout << "\n\nt6= " << t6 << "\n\n";
   if ((!is_document) && is_func (t6, DOCUMENT, 1)) t6= t6[0];
-  tree t7= upgrade_tex (t6);
+  tree t7= macro_math_brackets (upgrade_tex (t6));
   // cout << "\n\nt7= " << t7 << "\n\n";
   tree t8= finalize_floats (t7);
   // cout << "\n\nt8= " << t8 << "\n\n";
