@@ -371,6 +371,9 @@ public:
   array<hashmap<string,tree> > formula_segs;
   array<hashmap<string,tree> > formula_segs_full;
   int                          formula_cur_seg;
+  unsigned long long           formula_seg_hash;   // the hash of formula_seg
+  array<unsigned long long>    formula_seg_hashes; // and of each segment
+  hashmap<int,int>             formula_seg_index;  // a segment by its hash
   array<int>                   formula_seg_of;
   array<array<int> >           size_cache;  // math font size cache
   array<rectangle>             white_zones; // text exclusion zones for curves
