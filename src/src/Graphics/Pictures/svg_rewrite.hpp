@@ -26,10 +26,17 @@
 //   <tspan> (the superscripts of gnuplot's enhanced text are on the line).
 // SVG_TEXT_UNITS: x, y, dx and dy of <text> and <tspan> lose their unit px
 //   (dy="-6.00px"), which some renderers ignore.
+// SVG_DASHES: the strokes with a stroke-dasharray drawn as their dashes
+//   (shapes of lines and curves, not arcs), for MuPDF, which ignores it.
+// SVG_PATTERNS: a shape filled with a <pattern> of lines in user space
+//   (the hatching of gnuplot) filled with those lines, clipped to it, for
+//   MuPDF, which paints such a fill black.
 
 #define SVG_CURRENT_COLOR 1
 #define SVG_TEXT_RUNS     2
 #define SVG_TEXT_UNITS    4
+#define SVG_DASHES        8
+#define SVG_PATTERNS      16
 
 // the advance width, in the units of size, of the text (UTF-8) in a font
 typedef double (*svg_text_measure) (string family, double size,

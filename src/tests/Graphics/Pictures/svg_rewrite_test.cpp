@@ -242,6 +242,111 @@ test_text_units () {
   CHECK_HAS (r, "<text dx=\"1em\">b</text>");
 }
 
+static string
+mupdf (string s) {
+  return svg_rewrite (s, SVG_CURRENT_COLOR | SVG_DASHES | SVG_PATTERNS);
+}
+
+// stroke-dasharray as the dashes themselves (for MuPDF)
+static void
+test_dashes () {
+  string s= svg ("<g fill=\"none\"><path stroke='red' "
+                 "stroke-dasharray='2,3' d='M0,0 L10,0'/>"
+                 "<path stroke='red' stroke-dasharray='3' d='M0,0 h10'/>"
+                 "<line x1='0' y1='0' x2='0' y2='10' style='stroke:blue; "
+                 "stroke-dasharray: 2px 3px' stroke-dashoffset='1'/></g>");
+  string r= mupdf (s);
+  CHECK_HAS (r, "<path stroke=\"red\" stroke-dasharray=\"none\" "
+                "d=\"M0,0 L2,0 M5,0 L7,0\" fill=\"none\"/>");
+  CHECK_HAS (r, "d=\"M0,0 L3,0 M6,0 L9,0\"");
+  // the offset moves the dashes back; the style loses its dashes
+  CHECK_HAS (r, "<path style=\"stroke:blue\" d=\"M0,0 L0,1 M0,4 L0,6 "
+                "M0,9 L0,10\" fill=\"none\" stroke-dasharray=\"none\"/>");
+  // corners inside a dash, a closed polygon with its last side
+  string c= svg ("<polygon fill='none' stroke='red' stroke-dasharray='5,5' "
+                 "points='0,0 4,0 4,4'/>");
+  CHECK_HAS (mupdf (c), "d=\"M0,0 L4,0 L4,1 M2.5858,2.5858 L0,0\"");
+  // filled (black, the initial fill): the fill stays, without its stroke
+  string f= svg ("<rect x='0' y='0' width='4' height='2' stroke='red' "
+                 "stroke-dasharray='1,1'/>");
+  string rf= mupdf (f);
+  CHECK_HAS (rf, "<g><rect x=\"0\" y=\"0\" width=\"4\" height=\"2\" "
+                 "stroke=\"none\" stroke-dasharray=\"1,1\"/><path stroke=\"red\"");
+  // curves are flattened, arcs are left alone, and so are no dashes
+  string q= svg ("<path fill='none' stroke='red' stroke-dasharray='1' "
+                 "d='M0,0 Q5,5 10,0'/>");
+  CHECK (mupdf (q) != q);
+  string arc= svg ("<path fill='none' stroke='red' stroke-dasharray='1' "
+                   "d='M0,0 A5,5 0 0 1 10,0'/>");
+  CHECK_EQ (mupdf (arc), arc);
+  string none= svg ("<path fill='none' stroke='red' stroke-dasharray='none' "
+                    "d='M0,0 L10,0'/><path stroke-dasharray='0,0' "
+                    "d='M0,0 L10,0'/><path stroke-dasharray='1,-1' "
+                    "d='M0,0 L10,0'/>");
+  CHECK_EQ (mupdf (none), none);
+  // not where it is not drawn as such
+  string clip= svg ("<clipPath id='c'><path stroke-dasharray='1' "
+                    "d='M0,0 L10,0'/></clipPath>");
+  CHECK_EQ (mupdf (clip), clip);
+  CHECK_EQ (svg_rewrite (s, SVG_CURRENT_COLOR), s);
+}
+
+// a dash pattern which would give too many dashes is left alone
+static void
+test_dashes_budget () {
+  string s= svg ("<path fill='none' stroke='red' stroke-dasharray='0.001' "
+                 "d='M0,0 L100000,0'/>");
+  CHECK_EQ (mupdf (s), s);
+}
+
+static string gnuplot_pattern=
+  "<defs><pattern id='gpPat1' patternUnits='userSpaceOnUse' x='0' y='0' "
+  "width='8' height='8'>\n<path style='fill:none; stroke:rgb(230,159,0); "
+  "stroke-width:1.5' d='M0,0 L8,8'/>\n</pattern></defs>\n";
+
+// the hatching of gnuplot (for MuPDF)
+static void
+test_patterns () {
+  string s= svg (gnuplot_pattern *
+                 "<g stroke='none'><polygon fill = 'url(#gpPat1)' "
+                 "transform='translate(1,2)' points = '0,0 16,0 16,16 0,16 '/>"
+                 "</g>");
+  string r= mupdf (s);
+  CHECK_HAS (r, "<g transform=\"translate(1,2)\"><path d=\"M0,0 L8,8 "
+                "M0,8 L8,16 M8,0 L16,8 M8,8 L16,16\" fill=\"none\" stroke=\"rgb(230,159,0)\" "
+                "stroke-width=\"1.5\" stroke-dasharray=\"none\"/>"
+                "<polygon fill=\"none\" points=\"0,0 16,0 16,16 0,16 \"/></g>");
+  // clipped to a concave shape: an L, the diagonals cut by the notch
+  string l= svg (gnuplot_pattern *
+                 "<path fill='url(#gpPat1)' fill-opacity='0.5' "
+                 "d='M0,0 H16 V8 H8 V16 H0 Z'/>");
+  string rl= mupdf (l);
+  CHECK_HAS (rl, "d=\"M0,0 L8,8 M0,8 L8,16 M8,0 L16,8\" fill=\"none\"");
+  CHECK_HAS (rl, "stroke-opacity=\"0.5\"");
+  // a background in the tile
+  string bg= svg ("<pattern id='p' patternUnits='userSpaceOnUse' width='4' "
+                  "height='4'><rect width='4' height='4' fill='white'/>"
+                  "<path stroke='black' fill='none' d='M0,2 H4'/></pattern>"
+                  "<rect width='4' height='8' style='fill:url(#p)'/>");
+  string rb= mupdf (bg);
+  CHECK_HAS (rb, "<path d=\"M0,0 L4,0 L4,8 L0,8 Z\" fill=\"white\" "
+                 "stroke=\"none\"/><path d=\"M0,2 L4,2 M0,6 L4,6\"");
+  CHECK_HAS (rb, "<rect width=\"4\" height=\"8\" style=\"\" fill=\"none\"/>");
+  // left alone: the units of the bounding box, a transform, other content
+  string obb= replace (s, "patternUnits='userSpaceOnUse' ", "");
+  CHECK_EQ (mupdf (obb), obb);
+  string tr= replace (s, "<pattern id='gpPat1'",
+                      "<pattern patternTransform='rotate(45)' id='gpPat1'");
+  CHECK_EQ (mupdf (tr), tr);
+  string circ= replace (s, "<path style", "<circle r='1'/><path style");
+  CHECK_EQ (mupdf (circ), circ);
+  string huge= replace (s, "16,16 0,16", "16000,16000 0,16000");
+  CHECK_EQ (mupdf (huge), huge);
+  string grad= svg ("<linearGradient id='g'/><rect width='1' height='1' "
+                    "fill='url(#g)'/><pattern id='q'/>");
+  CHECK_EQ (mupdf (grad), grad);
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -254,5 +359,8 @@ main () {
   RUN (test_text_chunks);
   RUN (test_text_untouched);
   RUN (test_text_units);
+  RUN (test_dashes);
+  RUN (test_dashes_budget);
+  RUN (test_patterns);
   return test_report ();
 }

@@ -13,6 +13,7 @@
 #include "analyze.hpp"
 #include "hashmap.hpp"
 #include "tree.hpp"
+#include "math_util.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -794,6 +795,620 @@ text_runs (tree& t, svg_font_state f, svg_text_measure m, bool& changed) {
 }
 
 /******************************************************************************
+* Geometry of the shapes made of straight lines (curves flattened)
+******************************************************************************/
+
+struct svg_subpath {
+  array<double> pts; // x0, y0, x1, y1...
+  bool closed;
+};
+
+static void
+flush_subpath (array<svg_subpath>& r, svg_subpath& cur) {
+  if (N(cur.pts) >= 2) r << cur;
+  cur.pts= array<double> ();
+  cur.closed= false;
+}
+
+// the subpaths of the path data d; false when it has arcs or is not read
+static bool
+path_subpaths (string d, array<svg_subpath>& r) {
+  svg_subpath cur;
+  cur.closed= false;
+  int i= 0, n= N(d);
+  double x= 0, y= 0, sx= 0, sy= 0;   // current and start points
+  double cx= 0, cy= 0;               // last control point
+  char cmd= 0, last= 0;
+  while (true) {
+    while (i < n && (svg_space (d[i]) || d[i] == ',')) i++;
+    if (i >= n) break;
+    if (is_alpha (d[i])) cmd= d[i++];
+    else if (cmd == 0) return false;
+    else if (cmd == 'M') cmd= 'L';
+    else if (cmd == 'm') cmd= 'l';
+    else if (cmd == 'Z' || cmd == 'z') return false;
+    bool rel= (cmd >= 'a' && cmd <= 'z');
+    char C= (char) (rel? cmd - 'a' + 'A': cmd);
+    double ox= rel? x: 0, oy= rel? y: 0;
+    double a[6];
+    int na= 0;
+    switch (C) {
+    case 'Z': na= 0; break;
+    case 'M': case 'L': case 'T': na= 2; break;
+    case 'H': case 'V': na= 1; break;
+    case 'S': case 'Q': na= 4; break;
+    case 'C': na= 6; break;
+    default: return false; // arcs and unknown commands
+    }
+    for (int k= 0; k < na; k++)
+      if (!read_number (d, i, a[k])) return false;
+    if (C == 'Z') {
+      cur.closed= true;
+      x= sx; y= sy;
+      flush_subpath (r, cur);
+      cur.pts << x << y;
+    }
+    else if (C == 'M') {
+      flush_subpath (r, cur);
+      x= ox + a[0]; y= oy + a[1];
+      sx= x; sy= y;
+      cur.pts << x << y;
+    }
+    else {
+      if (N(cur.pts) == 0) cur.pts << x << y;
+      if (C == 'L') { x= ox + a[0]; y= oy + a[1]; cur.pts << x << y; }
+      else if (C == 'H') { x= ox + a[0]; cur.pts << x << y; }
+      else if (C == 'V') { y= oy + a[0]; cur.pts << x << y; }
+      else {
+        // the curve as 16 segments
+        double p0x= x, p0y= y, p1x, p1y, p2x, p2y, p3x, p3y;
+        bool cubic= (C == 'C' || C == 'S');
+        bool smooth= (C == 'S' && (last == 'C' || last == 'S')) ||
+                     (C == 'T' && (last == 'Q' || last == 'T'));
+        double rx= smooth? 2 * x - cx: x, ry= smooth? 2 * y - cy: y;
+        if (C == 'C') {
+          p1x= ox + a[0]; p1y= oy + a[1]; p2x= ox + a[2]; p2y= oy + a[3];
+          p3x= ox + a[4]; p3y= oy + a[5];
+        }
+        else if (C == 'S') {
+          p1x= rx; p1y= ry; p2x= ox + a[0]; p2y= oy + a[1];
+          p3x= ox + a[2]; p3y= oy + a[3];
+        }
+        else if (C == 'Q') {
+          p1x= ox + a[0]; p1y= oy + a[1]; p2x= p1x; p2y= p1y;
+          p3x= ox + a[2]; p3y= oy + a[3];
+        }
+        else {
+          p1x= rx; p1y= ry; p2x= p1x; p2y= p1y;
+          p3x= ox + a[0]; p3y= oy + a[1];
+        }
+        for (int k= 1; k <= 16; k++) {
+          double t= k / 16.0, u= 1 - t, qx, qy;
+          if (cubic) {
+            qx= u*u*u*p0x + 3*u*u*t*p1x + 3*u*t*t*p2x + t*t*t*p3x;
+            qy= u*u*u*p0y + 3*u*u*t*p1y + 3*u*t*t*p2y + t*t*t*p3y;
+          }
+          else {
+            qx= u*u*p0x + 2*u*t*p1x + t*t*p3x;
+            qy= u*u*p0y + 2*u*t*p1y + t*t*p3y;
+          }
+          cur.pts << qx << qy;
+        }
+        cx= cubic? p2x: p1x; cy= cubic? p2y: p1y;
+        x= p3x; y= p3y;
+      }
+    }
+    last= C;
+  }
+  flush_subpath (r, cur);
+  return true;
+}
+
+static bool
+points_subpath (string s, bool closed, array<svg_subpath>& r) {
+  svg_subpath cur;
+  cur.closed= closed;
+  int i= 0;
+  double v;
+  while (read_number (s, i, v)) cur.pts << v;
+  while (i < N(s) && (svg_space (s[i]) || s[i] == ',')) i++;
+  if (i < N(s) || N(cur.pts) < 4 || (N(cur.pts) & 1)) return false;
+  r << cur;
+  return true;
+}
+
+// the subpaths of a shape; false for shapes which are not handled
+static bool
+shape_subpaths (tree t, array<svg_subpath>& r) {
+  string n= el_name (t);
+  if (n == "path") return path_subpaths (get_attr (t, "d"), r);
+  if (n == "polygon") return points_subpath (get_attr (t, "points"), true, r);
+  if (n == "polyline") return points_subpath (get_attr (t, "points"), false, r);
+  if (n == "line") {
+    double a[4];
+    const char* keys[]= { "x1", "y1", "x2", "y2" };
+    for (int k= 0; k < 4; k++) {
+      a[k]= 0;
+      if (has_attr (t, keys[k]) && !read_length (get_attr (t, keys[k]), a[k]))
+        return false;
+    }
+    svg_subpath cur;
+    cur.closed= false;
+    cur.pts << a[0] << a[1] << a[2] << a[3];
+    r << cur;
+    return true;
+  }
+  if (n == "rect") {
+    if (has_attr (t, "rx") || has_attr (t, "ry")) return false;
+    double x= 0, y= 0, w, h;
+    if (has_attr (t, "x") && !read_length (get_attr (t, "x"), x)) return false;
+    if (has_attr (t, "y") && !read_length (get_attr (t, "y"), y)) return false;
+    if (!read_length (get_attr (t, "width"), w) ||
+        !read_length (get_attr (t, "height"), h)) return false;
+    if (w <= 0 || h <= 0) return false;
+    svg_subpath cur;
+    cur.closed= true;
+    cur.pts << x << y << x + w << y << x + w << y + h << x << y + h;
+    r << cur;
+    return true;
+  }
+  return false;
+}
+
+// the points of a subpath, the first one again at the end when it is closed
+// (a new array: arrays share their contents when they are assigned)
+static array<double>
+closed_points (svg_subpath sp) {
+  array<double> r;
+  for (int k= 0; k < N(sp.pts); k++) r << sp.pts[k];
+  if (sp.closed && N(sp.pts) >= 2) {
+    double x= sp.pts[0], y= sp.pts[1];
+    r << x << y;
+  }
+  return r;
+}
+
+static string
+subpaths_data (array<svg_subpath> a) {
+  string r;
+  for (int i= 0; i < N(a); i++) {
+    array<double> p= a[i].pts;
+    for (int k= 0; k+1 < N(p); k += 2) {
+      if (N(r) > 0) r << " ";
+      r << (k == 0? "M": "L") << as_svg_number (p[k]) << ","
+        << as_svg_number (p[k+1]);
+    }
+    if (a[i].closed) r << " Z";
+  }
+  return r;
+}
+
+// removes the property k from the style of t and sets its attribute to v
+static void
+set_property (tree t, string k, string v) {
+  string st= get_attr (t, "style");
+  if (st != "" && style_property (st, k) != "") {
+    array<string> l= tokenize (st, ";");
+    string ns;
+    for (int i= 0; i < N(l); i++) {
+      int c= search_forwards (":", 0, l[i]);
+      if (c >= 0 && trim_spaces (l[i] (0, c)) == k) continue;
+      if (N(ns) > 0) ns << ";";
+      ns << l[i];
+    }
+    set_attr (t, "style", ns);
+  }
+  set_attr (t, k, v);
+}
+
+// the inherited properties the dashes and the patterns need
+struct svg_paint_state {
+  string fill, fill_rule, fill_opacity, dasharray, dashoffset;
+};
+
+static svg_paint_state
+paint_state (tree t, svg_paint_state s) {
+  string v;
+  if ((v= get_property (t, "fill")) != "" && v != "inherit") s.fill= v;
+  if ((v= get_property (t, "fill-rule")) != "" && v != "inherit")
+    s.fill_rule= v;
+  if ((v= get_property (t, "fill-opacity")) != "" && v != "inherit")
+    s.fill_opacity= v;
+  if ((v= get_property (t, "stroke-dasharray")) != "" && v != "inherit")
+    s.dasharray= v;
+  if ((v= get_property (t, "stroke-dashoffset")) != "" && v != "inherit")
+    s.dashoffset= v;
+  return s;
+}
+
+static bool
+is_shape (string n) {
+  return n == "path" || n == "polygon" || n == "polyline" || n == "line" ||
+         n == "rect";
+}
+
+static bool
+not_drawn_here (string n) {
+  return n == "clipPath" || n == "mask" || n == "text" || n == "symbol" ||
+         n == "marker" || n == "pattern";
+}
+
+static tree
+shape_copy_as_path (tree t, string d) {
+  tree r (TUPLE, tree ("path"), tree (TUPLE));
+  tree a= t[1];
+  for (int i= 0; i+1 < N(a); i += 2) {
+    string k= a[i]->label;
+    if (k == "d" || k == "points" || k == "x1" || k == "y1" || k == "x2" ||
+        k == "y2" || k == "x" || k == "y" || k == "width" || k == "height" ||
+        k == "rx" || k == "ry" || k == "id" || k == "pathLength" ||
+        starts (k, "marker")) continue;
+    r[1] << a[i] << a[i+1];
+  }
+  set_attr (r, "d", d);
+  return r;
+}
+
+/******************************************************************************
+* Dashes
+******************************************************************************/
+
+// the dashes of the subpaths as path data; false when there are too many
+static bool
+dashed_data (array<svg_subpath> a, array<double> dash, double offset,
+             string& r, int& budget) {
+  int nd= N(dash);
+  double total= 0;
+  for (int k= 0; k < nd; k++) total += dash[k];
+  for (int i= 0; i < N(a); i++) {
+    array<double> p= closed_points (a[i]);
+    // the place in the pattern of the start, which each subpath restarts
+    double o= offset - total * floor (offset / total);
+    int idx= 0;
+    while (o >= dash[idx]) { o -= dash[idx]; idx= (idx + 1) % nd; }
+    double rem= dash[idx] - o;
+    bool on= (idx % 2 == 0);
+    if (on) r << (N(r) > 0? " M": "M") << as_svg_number (p[0]) << ","
+              << as_svg_number (p[1]);
+    for (int k= 0; k+3 < N(p); k += 2) {
+      double x0= p[k], y0= p[k+1], x1= p[k+2], y1= p[k+3];
+      double L= sqrt ((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+      double t= 0;
+      while (L - t > rem) {
+        t += rem;
+        double qx= x0 + (x1 - x0) * t / L, qy= y0 + (y1 - y0) * t / L;
+        r << (on? " L": (N(r) > 0? " M": "M")) << as_svg_number (qx) << ","
+          << as_svg_number (qy);
+        if (--budget < 0) return false;
+        on= !on;
+        idx= (idx + 1) % nd;
+        rem= dash[idx];
+      }
+      rem -= L - t;
+      if (on) r << " L" << as_svg_number (x1) << "," << as_svg_number (y1);
+    }
+  }
+  return true;
+}
+
+// the dash array, with an even number of positive lengths; false for none
+static bool
+dash_array (string s, array<double>& dash) {
+  s= trim_spaces (s);
+  if (s == "" || s == "none") return false;
+  int i= 0;
+  double v, total= 0;
+  while (true) {
+    while (i < N(s) && (svg_space (s[i]) || s[i] == ',')) i++;
+    if (i >= N(s)) break;
+    if (!read_number (s, i, v)) return false;
+    if (svg_starts (s, i, "px")) i += 2;
+    if (v < 0) return false;
+    dash << v;
+    total += v;
+  }
+  if (N(dash) == 0 || total <= 0) return false;
+  if (N(dash) & 1) {
+    // an odd list is repeated (not dash << dash: it reads what it resizes)
+    int n= N(dash);
+    for (int k= 0; k < n; k++) {
+      double v= dash[k];
+      dash << v;
+    }
+  }
+  return true;
+}
+
+static void
+dashes (tree& t, svg_paint_state s, int& budget, bool& changed) {
+  if (!is_element (t)) return;
+  string n= el_name (t);
+  if (not_drawn_here (n)) return;
+  s= paint_state (t, s);
+  if (is_shape (n)) {
+    array<double> dash;
+    array<svg_subpath> a;
+    double off= 0;
+    if (!dash_array (s.dasharray, dash)) return;
+    if (s.dashoffset != "" && !read_length (s.dashoffset, off)) return;
+    if (!shape_subpaths (t, a) || N(a) == 0) return;
+    string d;
+    if (!dashed_data (a, dash, off, d, budget)) return;
+    tree p= shape_copy_as_path (t, d);
+    set_property (p, "fill", "none");
+    set_property (p, "stroke-dasharray", "none");
+    if (has_attr (p, "stroke-dashoffset")) remove_attr (p, "stroke-dashoffset");
+    if (s.fill == "none") t= p;
+    else {
+      // the fill as it was, the dashes over it
+      tree f= copy (t);
+      set_property (f, "stroke", "none");
+      tree g (TUPLE, tree ("g"), tree (TUPLE));
+      g << f << p;
+      t= g;
+    }
+    changed= true;
+    return;
+  }
+  for (int k= 2; k < N(t); k++) dashes (t[k], s, budget, changed);
+}
+
+/******************************************************************************
+* Patterns of lines (the hatching of gnuplot)
+******************************************************************************/
+
+struct svg_hatch {
+  array<double> segs; // x1, y1, x2, y2... in the tile
+  string stroke, width, opacity, linecap;
+};
+
+struct svg_pattern {
+  double x, y, w, h;
+  string bg;          // the colour of a rectangle covering the tile
+  array<svg_hatch> hatches;
+};
+
+static bool
+read_pattern (tree p, svg_pattern& P) {
+  if (trim_spaces (get_attr (p, "patternUnits")) != "userSpaceOnUse")
+    return false;
+  if (has_attr (p, "patternTransform") || has_attr (p, "viewBox") ||
+      has_attr (p, "xlink:href") || has_attr (p, "href")) return false;
+  string pcu= trim_spaces (get_attr (p, "patternContentUnits"));
+  if (pcu != "" && pcu != "userSpaceOnUse") return false;
+  P.x= P.y= 0;
+  if (has_attr (p, "x") && !read_length (get_attr (p, "x"), P.x)) return false;
+  if (has_attr (p, "y") && !read_length (get_attr (p, "y"), P.y)) return false;
+  if (!read_length (get_attr (p, "width"), P.w) ||
+      !read_length (get_attr (p, "height"), P.h)) return false;
+  if (P.w <= 0 || P.h <= 0) return false;
+  P.bg= "";
+  for (int k= 2; k < N(p); k++) {
+    tree c= p[k];
+    if (!is_element (c)) {
+      string txt= c->label;
+      if (N(txt) > 0 && txt[0] == '<' && !svg_starts (txt, 0, "<!--"))
+        return false;
+      continue;
+    }
+    if (has_attr (c, "transform")) return false;
+    string n= el_name (c);
+    string fill= get_property (c, "fill");
+    if (fill == "") fill= get_property (p, "fill");
+    if (n == "rect") {
+      array<svg_subpath> a;
+      if (!shape_subpaths (c, a)) return false;
+      array<double> q= a[0].pts;
+      if (fill == "none") continue;
+      if (q[0] > 0 || q[1] > 0 || q[4] < P.w || q[5] < P.h) return false;
+      if (fill == "" || search_forwards ("url(", 0, fill) >= 0) return false;
+      P.bg= fill;
+      continue;
+    }
+    if (n != "path" && n != "line" && n != "polyline") return false;
+    if (fill != "none") return false;
+    svg_hatch H;
+    H.stroke= get_property (c, "stroke");
+    if (H.stroke == "") H.stroke= get_property (p, "stroke");
+    if (H.stroke == "" || H.stroke == "none" ||
+        search_forwards ("url(", 0, H.stroke) >= 0) return false;
+    H.width= get_property (c, "stroke-width");
+    if (H.width == "") H.width= get_property (p, "stroke-width");
+    H.opacity= get_property (c, "stroke-opacity");
+    H.linecap= get_property (c, "stroke-linecap");
+    array<svg_subpath> a;
+    if (!shape_subpaths (c, a)) return false;
+    for (int i= 0; i < N(a); i++) {
+      array<double> q= closed_points (a[i]);
+      for (int j= 0; j+3 < N(q); j += 2)
+        H.segs << q[j] << q[j+1] << q[j+2] << q[j+3];
+    }
+    P.hatches << H;
+  }
+  return N(P.hatches) > 0 || P.bg != "";
+}
+
+// the part of the segment in the rectangle (Liang-Barsky); false if none
+static bool
+clip_to_rect (double& x0, double& y0, double& x1, double& y1,
+              double l, double b, double r, double t) {
+  double dx= x1 - x0, dy= y1 - y0, u0= 0, u1= 1;
+  double pp[4]= { -dx, dx, -dy, dy };
+  double qq[4]= { x0 - l, r - x0, y0 - b, t - y0 };
+  for (int k= 0; k < 4; k++) {
+    if (pp[k] == 0) { if (qq[k] < 0) return false; continue; }
+    double u= qq[k] / pp[k];
+    if (pp[k] < 0) { if (u > u1) return false; if (u > u0) u0= u; }
+    else { if (u < u0) return false; if (u < u1) u1= u; }
+  }
+  double nx0= x0 + u0 * dx, ny0= y0 + u0 * dy;
+  x1= x0 + u1 * dx; y1= y0 + u1 * dy;
+  x0= nx0; y0= ny0;
+  return u1 > u0;
+}
+
+// is (x, y) inside the shape (the subpaths, closed)?
+static bool
+inside (array<svg_subpath>& a, double x, double y, bool evenodd) {
+  int wind= 0, cross= 0;
+  for (int i= 0; i < N(a); i++) {
+    array<double>& p= a[i].pts;
+    int m= N(p) / 2;
+    for (int k= 0; k < m; k++) {
+      double ax= p[2*k], ay= p[2*k+1];
+      double bx= p[(2*k+2) % (2*m)], by= p[(2*k+3) % (2*m)];
+      if ((ay <= y) != (by <= y)) {
+        double xc= ax + (y - ay) * (bx - ax) / (by - ay);
+        if (xc > x) { cross++; wind += (by > ay? 1: -1); }
+      }
+    }
+  }
+  return evenodd? (cross & 1) != 0: wind != 0;
+}
+
+// the parts of the segment inside the shape, as path data
+static void
+clip_to_shape (array<svg_subpath>& a, bool evenodd, double x0, double y0,
+               double x1, double y1, string& r) {
+  array<double> ts;
+  ts << 0.0 << 1.0;
+  double dx= x1 - x0, dy= y1 - y0;
+  for (int i= 0; i < N(a); i++) {
+    array<double>& p= a[i].pts;
+    int m= N(p) / 2;
+    for (int k= 0; k < m; k++) {
+      double ax= p[2*k], ay= p[2*k+1];
+      double ex= p[(2*k+2) % (2*m)] - ax, ey= p[(2*k+3) % (2*m)] - ay;
+      double den= dx * ey - dy * ex;
+      if (den == 0) continue;
+      double t= ((ax - x0) * ey - (ay - y0) * ex) / den;
+      double u= ((ax - x0) * dy - (ay - y0) * dx) / den;
+      if (t > 0 && t < 1 && u >= 0 && u <= 1) ts << t;
+    }
+  }
+  // sort (few values)
+  for (int i= 1; i < N(ts); i++)
+    for (int j= i; j > 0 && ts[j-1] > ts[j]; j--) {
+      double z= ts[j]; ts[j]= ts[j-1]; ts[j-1]= z;
+    }
+  int i= 0;
+  while (i+1 < N(ts)) {
+    double tm= (ts[i] + ts[i+1]) / 2;
+    if (ts[i+1] > ts[i] && inside (a, x0 + tm * dx, y0 + tm * dy, evenodd)) {
+      int j= i + 1;
+      while (j+1 < N(ts)) {
+        double tn= (ts[j] + ts[j+1]) / 2;
+        if (ts[j+1] > ts[j] && !inside (a, x0 + tn * dx, y0 + tn * dy, evenodd))
+          break;
+        j++;
+      }
+      r << (N(r) > 0? " M": "M") << as_svg_number (x0 + ts[i] * dx) << ","
+        << as_svg_number (y0 + ts[i] * dy) << " L"
+        << as_svg_number (x0 + ts[j] * dx) << ","
+        << as_svg_number (y0 + ts[j] * dy);
+      i= j;
+    }
+    else i++;
+  }
+}
+
+// the shape t filled with the pattern P, as a group; false when it is not
+// handled or too large
+static bool
+hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
+  array<svg_subpath> a;
+  if (!shape_subpaths (t, a) || N(a) == 0) return false;
+  bool evenodd= (s.fill_rule == "evenodd");
+  double l= a[0].pts[0], b= a[0].pts[1], r= l, u= b;
+  for (int i= 0; i < N(a); i++)
+    for (int k= 0; k+1 < N(a[i].pts); k += 2) {
+      l= min (l, a[i].pts[k]); r= max (r, a[i].pts[k]);
+      b= min (b, a[i].pts[k+1]); u= max (u, a[i].pts[k+1]);
+    }
+  int i0= (int) floor ((l - P.x) / P.w), i1= (int) floor ((r - P.x) / P.w);
+  int j0= (int) floor ((b - P.y) / P.h), j1= (int) floor ((u - P.y) / P.h);
+  double tiles= ((double) (i1 - i0 + 1)) * ((double) (j1 - j0 + 1));
+  if (tiles > 40000) return false;
+  g= tree (TUPLE, tree ("g"), tree (TUPLE));
+  if (has_attr (t, "transform"))
+    set_attr (g, "transform", get_attr (t, "transform"));
+  string op= get_property (t, "opacity");
+  if (op != "") set_attr (g, "opacity", op);
+  if (P.bg != "") {
+    tree bg (TUPLE, tree ("path"), tree (TUPLE));
+    set_attr (bg, "d", subpaths_data (a));
+    set_attr (bg, "fill", P.bg);
+    if (s.fill_opacity != "") set_attr (bg, "fill-opacity", s.fill_opacity);
+    if (evenodd) set_attr (bg, "fill-rule", "evenodd");
+    set_attr (bg, "stroke", "none");
+    g << bg;
+  }
+  for (int h= 0; h < N(P.hatches); h++) {
+    svg_hatch& H= P.hatches[h];
+    string d;
+    for (int i= i0; i <= i1; i++)
+      for (int j= j0; j <= j1; j++) {
+        double ox= P.x + i * P.w, oy= P.y + j * P.h;
+        for (int k= 0; k+3 < N(H.segs); k += 4) {
+          double x0= ox + H.segs[k], y0= oy + H.segs[k+1];
+          double x1= ox + H.segs[k+2], y1= oy + H.segs[k+3];
+          if (!clip_to_rect (x0, y0, x1, y1, ox, oy, ox + P.w, oy + P.h))
+            continue;
+          clip_to_shape (a, evenodd, x0, y0, x1, y1, d);
+        }
+      }
+    if (d == "") continue;
+    tree p (TUPLE, tree ("path"), tree (TUPLE));
+    set_attr (p, "d", d);
+    set_attr (p, "fill", "none");
+    set_attr (p, "stroke", H.stroke);
+    if (H.width != "") set_attr (p, "stroke-width", H.width);
+    if (H.linecap != "") set_attr (p, "stroke-linecap", H.linecap);
+    double o= 1.0, v;
+    if (H.opacity != "" && read_length (H.opacity, v)) o *= v;
+    if (s.fill_opacity != "" && read_length (s.fill_opacity, v)) o *= v;
+    if (o < 1.0) set_attr (p, "stroke-opacity", as_svg_number (max (o, 0.0)));
+    set_attr (p, "stroke-dasharray", "none");
+    g << p;
+  }
+  return true;
+}
+
+static void
+patterns (tree& t, svg_paint_state s, hashmap<string,tree>& ids,
+          bool& changed) {
+  if (!is_element (t)) return;
+  string n= el_name (t);
+  if (not_drawn_here (n)) return;
+  s= paint_state (t, s);
+  if (is_shape (n) && n != "line") {
+    string f= s.fill;
+    int b= search_forwards ("url(", 0, f);
+    if (b < 0) return;
+    int e= search_forwards (")", b, f);
+    if (e < 0) return;
+    string id= trim_spaces (f (b + 4, e));
+    if (N(id) > 1 && (id[0] == '"' || id[0] == '\'')) id= id (1, N(id) - 1);
+    if (N(id) < 2 || id[0] != '#' || !ids->contains (id (1, N(id)))) return;
+    tree p= ids[id (1, N(id))];
+    if (el_name (p) != "pattern") return;
+    svg_pattern P;
+    tree g;
+    if (!read_pattern (p, P) || !hatched (t, s, P, g)) return;
+    // the outline, which may be dashed, after the hatching
+    tree o= copy (t);
+    set_property (o, "fill", "none");
+    g << o;
+    if (has_attr (o, "transform")) remove_attr (o, "transform");
+    if (has_attr (o, "opacity")) remove_attr (o, "opacity");
+    t= g;
+    changed= true;
+    return;
+  }
+  for (int k= 2; k < N(t); k++) patterns (t[k], s, ids, changed);
+}
+
+/******************************************************************************
 * The interface
 ******************************************************************************/
 
@@ -806,7 +1421,9 @@ svg_rewrite (string s, int what, svg_text_measure measure) {
            search_forwards ("<tspan", 0, s) >= 0;
   bool tu= (what & SVG_TEXT_UNITS) && search_forwards ("px", 0, s) >= 0 &&
            search_forwards ("<t", 0, s) >= 0;
-  if (!cc && !tr && !tu) return s;
+  bool pa= (what & SVG_PATTERNS) && search_forwards ("<pattern", 0, s) >= 0;
+  bool da= (what & SVG_DASHES) && search_forwards ("dasharray", 0, s) >= 0;
+  if (!cc && !tr && !tu && !pa && !da) return s;
   tree doc;
   if (!svg_parse (s, doc)) return s;
   bool changed= false;
@@ -826,6 +1443,17 @@ svg_rewrite (string s, int what, svg_text_measure measure) {
     f.anchor= "start";
     f.size= 16.0;
     text_runs (doc, f, measure, changed);
+  }
+  svg_paint_state ps;
+  ps.fill= "black";
+  if (pa) {
+    hashmap<string,tree> ids;
+    collect_ids (doc, ids);
+    patterns (doc, ps, ids, changed);
+  }
+  if (da) {
+    int budget= 200000;
+    dashes (doc, ps, budget, changed);
   }
   if (!changed) return s;
   string r;

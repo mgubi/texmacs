@@ -585,6 +585,16 @@ The same renderer serves document images: `mupdf_load_image` draws any
 `.svg` file at the size it declares and at `retina_factor`, so an SVG
 inserted in or dropped on a document is rendered without `--with-resvg`
 too; `mupdf_load_svg` is the entry point which returns a `picture`.
+What MuPDF's SVG (`source/svg`) does not draw is rewritten before it reads
+the file (`svg_rewrite`, `Graphics/Pictures/svg_rewrite.cpp`, #878):
+`currentColor` is resolved (a `<use>` of an element painted in it becomes a
+copy of it, so the point markers of gnuplot have the colour of their
+`<use>`; MuPDF read `currentColor` as black), `stroke-dasharray` becomes the
+dashes themselves, and a fill by a `<pattern>` of lines in user space (the
+hatching of gnuplot) becomes those lines clipped to the shape. Gradients
+are flattened to a colour (`svg_flatten_gradients`), and the text of TeX
+fonts drawn as outlines (`svg_outline_tex_text`). The Qt build rewrites
+for QSvgRenderer with the same code (`qt_load_svg`).
 
 Two traps, both found by rendering the whole set:
 

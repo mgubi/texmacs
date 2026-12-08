@@ -14,6 +14,23 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **SVG pictures of gnuplot drawn as gnuplot made them**
+  ([#878](https://github.com/mgubi/texmacs/issues/878)): in the Qt and
+  Vue builds and in the browser, the point markers of a plot (a `<use>` of
+  a marker painted in `currentColor`) have the colour of their curve, not
+  black; in the Qt builds, the superscripts and subscripts of gnuplot's
+  enhanced text (`e^{n}`, `<tspan dy=...>`) are raised and lowered, the
+  pieces of such a text being placed one by one with the widths of their
+  fonts; in the Vue builds and in the browser, which draw SVG with MuPDF,
+  dashed lines (`stroke-dasharray`) are dashed and the hatching of a
+  pattern fill (`fs pattern`, a `<pattern>` of lines) is drawn instead of
+  a black area. The SVG file is rewritten for the renderer before it is
+  drawn (`svg_rewrite.cpp`); what it cannot rewrite is drawn as before.
+  The icons with dotted lines (copy, cut, paste, the borders of tables
+  and cells, the decorations...) are therefore dotted in the Vue builds
+  and in the browser too, as in the Qt builds: 133 icons, each now closer
+  to what `rsvg-convert` draws.
+
 - **Navigation panel: the numbers of equations and theorems**
   ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
   the numbered rows of `eqnarray`, `align`... and the theorems and other
