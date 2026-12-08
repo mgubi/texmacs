@@ -111,6 +111,7 @@ private:
 	PDFHummus::EStatusCode WriteCharStrings(const StringVector& inSubsetGlyphIDs);
 	PDFHummus::EStatusCode WritePrivateDictionary();
 	PDFHummus::EStatusCode UpdateIndexesAtTopDict();
+	void PutNotDefFirst(StringVector& ioGlyphNames);
 	void TranslateFromFreeTypeToType1(FreeTypeFaceWrapper& inFontInfo,
 									  const UIntVector& inSubsetGlyphIDs,
 									  StringVector& outGlyphNames);
