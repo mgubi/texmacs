@@ -42,10 +42,15 @@ bridge_formatting_rep::bridge_formatting_rep (
 void
 bridge_formatting_rep::initialize () {
   last= N(st)-1;
-  // (a patch from another process can leave the tree with no child)
-  tree u= last >= 0? st[last]: tree ("");
-  if (is_nil(body)) body= make_bridge (ttt, u, descend (ip, last >= 0? last: 0));
-  else replace_bridge (body, u, descend (ip, last >= 0? last: 0));
+  if (last < 0) {
+    // (a format which an edit, or a patch from another process, made empty
+    // by removing its last child: it has no body, and is typeset as a
+    // paragraph, where the concater shows it as an error, #817)
+    body= bridge ();
+    return;
+  }
+  if (is_nil(body)) body= make_bridge (ttt, st[last], descend (ip, last));
+  else replace_bridge (body, st[last], descend (ip, last));
 }
 
 bridge
@@ -60,6 +65,9 @@ bridge_formatting (typesetter ttt, tree st, path ip, string v) {
 void
 bridge_formatting_rep::notify_assign (path p, tree u) {
   // cout << "Assign " << p << ", " << u << " in " << st << "\n";
+  // (a nil path comes from this bridge itself, for a child inserted or
+  // removed at its level, see bridge_rep::notify_insert: a format with the
+  // same label, of any length, #817)
   ASSERT (!is_nil (p) || is_func (u, TFORMAT) || L(u) == L(st), "nil path");
   if (is_nil (p)) {
     st=u;
@@ -110,6 +118,7 @@ bool
 bridge_formatting_rep::notify_macro (
   int type, string var, int l, path p, tree u)
 {
+  if (is_nil (body)) return false;
   bool flag= body->notify_macro (type, var, l, p, u);
   if (flag) status= CORRUPTED;
   return flag;
@@ -118,7 +127,7 @@ bridge_formatting_rep::notify_macro (
 void
 bridge_formatting_rep::notify_change () {
   status= CORRUPTED;
-  body->notify_change ();
+  if (!is_nil (body)) body->notify_change ();
 }
 
 /******************************************************************************
@@ -127,6 +136,7 @@ bridge_formatting_rep::notify_change () {
 
 void
 bridge_formatting_rep::my_exec_until (path p) {
+  if (is_nil (body)) { bridge_rep::my_exec_until (p); return; }
   if (p->item != last) return;
   tree oldv= env->read (v);
   tree newv= oldv * st (0, last);
@@ -137,11 +147,13 @@ bridge_formatting_rep::my_exec_until (path p) {
 bool
 bridge_formatting_rep::my_typeset_will_be_complete () {
   if (status != CORRUPTED) return false;
+  if (is_nil (body)) return true;
   return body->my_typeset_will_be_complete ();
 }
 
 void
 bridge_formatting_rep::my_typeset (int desired_status) {
+  if (is_nil (body)) { bridge_rep::my_typeset (desired_status); return; }
   tree new_format= env->read (v) * st (0, last);
   tree old_format= env->local_begin (v, new_format);
   if (v != CELL_FORMAT) ttt->insert_marker (st, ip);
