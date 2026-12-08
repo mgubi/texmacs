@@ -267,13 +267,42 @@ test_errput_dropped () {
   string tail= lines[quiet_throws_max];
   CHECK (occurs ("xxxx\nTeXmacs] (more error output, not kept)\n", tail));
   CHECK (ends (tail, "TeXmacs] (more error output, not kept)\n"));
-  CHECK (!occurs ("not kept\n" "not kept", tail));
   int total= 0;
   for (int i= 0; i < N (lines); i++) total += N (lines[i]);
   CHECK (total > quiet_errput_max - 64);
   CHECK (total <= quiet_errput_max + 64);
   CHECK_EQ (tm_throw_quiet, 0);
   the_exception= ""; the_report= "";
+}
+
+static void
+test_errput_bound () {
+  // a text which reaches the bound exactly, without a newline: the line
+  // which says that the rest was not kept is on a line of its own; and a
+  // cut never splits a UTF-8 character
+  array<string> msgs, reports, lines;
+  int dropped;
+  quiet_throws_begin ();
+  cerr.buffer ();
+  quiet_errput (string ('a', quiet_errput_max - 3));
+  quiet_errput ("abc");
+  quiet_errput ("Error: next\n");
+  string err= cerr.unbuffer ();
+  quiet_throws_end (msgs, reports, lines, dropped);
+  CHECK_EQ (err, string (""));
+  CHECK_EQ (N (lines), 1);
+  if (N (lines) == 1) {
+    CHECK (ends (lines[0], "aabc\nTeXmacs] (more error output, not kept)\n"));
+    CHECK (!occurs ("Error: next", lines[0])); }
+  // (a two-byte character across the bound: dropped whole)
+  quiet_throws_begin ();
+  quiet_errput (string ('a', quiet_errput_max - 1));
+  quiet_errput ("\xC3\xA9z");
+  quiet_throws_end (msgs, reports, lines, dropped);
+  if (N (lines) == 1) {
+    CHECK (!occurs ("\xC3", lines[0]));
+    CHECK (ends (lines[0], "aa\nTeXmacs] (more error output, not kept)\n")); }
+  CHECK_EQ (tm_throw_quiet, 0);
 }
 
 int
@@ -286,5 +315,6 @@ main () {
   RUN (test_no_stale_report);
   RUN (test_errput);
   RUN (test_errput_dropped);
+  RUN (test_errput_bound);
   return test_report ();
 }

@@ -155,8 +155,8 @@ void tm_throw (const char* msg);
 // What Scheme writes to the error port (quiet_errput, from tm-errput and
 // the error lines of the s7 calls) is kept in the same way: lines[i] is
 // the text written before the throw i, and the last line the text written
-// after the last throw (N(lines) == N(msgs) + 1), at most quiet_errput_max
-// characters in all.
+// after the last throw (N(lines) == N(msgs) + 1): at most quiet_errput_max
+// characters in all, then a line which says that the rest was not kept.
 template<class T> class array;
 extern int tm_throw_quiet; // the depth of the quiet scopes
 extern const int quiet_throws_max;

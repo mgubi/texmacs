@@ -358,8 +358,14 @@ quiet_errput (string s) {
     if (quiet_chars[k] + N (s) > quiet_errput_max) {
       // (the beginning of the text which crosses the bound is kept, then
       // a line says that the rest was not)
-      string head= s (0, quiet_errput_max - quiet_chars[k]);
-      s= head * (N (head) > 0 && head[N(head) - 1] != '\n'? "\n": "") *
+      // (not in the middle of a UTF-8 character; the line on a line of
+      // its own, also after a text which reached the bound exactly)
+      int n= quiet_errput_max - quiet_chars[k];
+      while (n > 0 && n < N(s) && (((unsigned char) s[n]) & 0xC0) == 0x80) n--;
+      // (an empty tail follows a report, which ends with a newline)
+      string kept= quiet_tails[k] * s (0, n);
+      bool lf= N (kept) == 0 || kept[N(kept) - 1] == '\n';
+      s= s (0, n) * (lf? "": "\n") *
          "TeXmacs] (more error output, not kept)\n";
       quiet_chars[k]= quiet_errput_max + 1;
     }
