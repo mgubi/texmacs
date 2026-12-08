@@ -32,7 +32,13 @@
 ;;    the typing undone and redone, or an unrelated edit undone, the Keep
 ;;    New of the other difference gives "resolved"; a corrected difference
 ;;    typed over by hand after the undo of its Keep, then an unrelated word
-;;    undone: "resolved".
+;;    undone: "resolved";
+;; 16. 17. 18. a pending difference replaced by a plain copy of itself (a
+;;    cut and paste, an italic wrap) is taken as the proposal's own: the
+;;    undo of Retain all New, or of Accept, makes it pending again; Retain
+;;    all Old: rejected;
+;; 19. the same cut and paste, then another proposal's Keep that makes the
+;;    body again, undone: still pending, Tools > Agents accepts it.
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (has-version? st)
@@ -148,6 +154,43 @@
    (timed-wait 600)
    (act (sync-n n "c1") (check (string-append id ": pending, both back")
                                (and (holds-markup? id) (== (length (versions (para (index-of id)))) 2))))))
+(define (cut-paste-first! id)
+  ;; the person cuts the first difference of @id and pastes it back
+  (with-buffer (the-name)
+    (archive-state)
+    (start-editing)
+    (tree-select (first-version (para (index-of id))))
+    (clipboard-cut "primary")
+    (clipboard-paste "primary")
+    (end-editing))
+  #t)
+(define (wrap-first! id)
+  ;; the person makes the first difference of @id italic
+  (with-buffer (the-name)
+    (archive-state)
+    (start-editing)
+    (tree-select (first-version (para (index-of id))))
+    (make-with "font-shape" "italic")
+    (selection-cancel)
+    (end-editing))
+  #t)
+(define (copy-round n id prep! prep-name resolve!)
+  (list
+   (wait-sync (sync-n n "b"))
+   (step (sync-n n "pending") (== (status-of id) "pending"))
+   (act (sync-n n "prep") (check (string-append id ": " prep-name) (prep! id)))
+   (timed-wait 600)
+   (act (sync-n n "after") (check (string-append id ": pending, two differences, after " prep-name)
+                                  (and (holds-markup? id) (== (length (versions (para (index-of id)))) 2))))
+   (act (sync-n n "resolve") (resolve! id))
+   (step (sync-n n "settled") (== (status-of id) "accepted"))
+   (act (sync-n n "undo") (step-undo!))
+   (timed-wait 800)
+   (act (sync-n n "undone") (check (string-append id ": pending after the undo (" prep-name ")") (holds-markup? id)))
+   (act (sync-n n "old") (keep-all! 0))
+   (step (sync-n n "settled2") (and (not (version-in-doc?)) (!= (status-of id) "pending")))
+   (act (sync-n n "end") (check (string-append id ": rejected (" prep-name ")") (== (status-of id) "rejected"))
+        (sync-set! (sync-n n "a")))))
 (define (keep-all! which)
   (person-step! (lambda () (version-retain-all which))))
 
@@ -489,6 +532,35 @@
     (timed-wait 600)
     (act "check 15c" (check "p17: still resolved after an unrelated undo" (== (status-of "p17") "resolved"))
          (sync-set! (sync-n 15 "a"))))
+   (person! 16 (lambda () (insert-block! (para-count) "six seven eight.")))
+   (copy-round 16 "p18" cut-paste-first! "a difference cut and pasted" (lambda (id) (keep-all! 1)))
+   (person! 17 (lambda () (insert-block! (para-count) "delta epsilon zeta.")))
+   (copy-round 17 "p19" cut-paste-first! "a difference cut and pasted, Accept"
+               (lambda (id) (with-buffer (the-name) (archive-state))
+                       (shared-proposal-resolve! (the-name) (prop-id id) 'new)))
+   (person! 18 (lambda () (insert-block! (para-count) "cyan magenta yellow.")))
+   (copy-round 18 "p20" wrap-first! "a difference made italic" (lambda (id) (keep-all! 1)))
+   (person! 19 (lambda () (insert-block! (para-count) "nine ten eleven.")))
+   (list
+    (wait-sync (sync-n 19 "b"))
+    (step "p21 p22" (and (== (status-of "p21") "pending") (== (status-of "p22") "pending")))
+    (act "cut 19" (check "p21: a difference cut and pasted" (cut-paste-first! "p21")))
+    (timed-wait 600)
+    (act "keep 19" (check "p22: Keep New (the body made again)" (keep-step! "p22" 1)))
+    (step "settled 19" (== (status-of "p22") "accepted"))
+    (timed-wait 600)
+    (act "check 19" (check "p21: pending after the other Keep" (holds-markup? "p21")))
+    (act "undo 19" (step-undo!))
+    (timed-wait 800)
+    (act "check 19b" (check "p21: pending after the undo of the other Keep" (holds-markup? "p21"))
+         (check "p22: pending after the undo of its Keep" (holds-markup? "p22"))
+         (with-buffer (the-name) (archive-state))
+         (check "p21: Tools > Agents accepts it" (shared-proposal-resolve! (the-name) (prop-id "p21") 'new)))
+    (step "settled 19b" (== (status-of "p21") "accepted"))
+    (act "clean 19" (keep-all! 1))
+    (step "settled 19c" (and (not (version-in-doc?)) (== (status-of "p22") "accepted")))
+    (act "sig 19" (check "p21: accepted" (== (status-of "p21") "accepted"))
+         (sync-set! (sync-n 19 "a"))))
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -563,6 +635,16 @@
    (round 14 (lambda () (tree-assign (para (find-para "red green blue.")) "RED green BLUE.")) "p16" "resolved")
    (list (wait-sync (sync-n 15 "p")) (step "15 there" (find-para "Fifteenth para.")))
    (round 15 (lambda () (tree-assign (para (find-para "Fifteenth para.")) "Fifteenth new para.")) "p17" "resolved")
+   (list (wait-sync (sync-n 16 "p")) (step "16 there" (find-para "six seven eight.")))
+   (round 16 (lambda () (tree-assign (para (find-para "six seven eight.")) "SIX seven EIGHT.")) "p18" "rejected")
+   (list (wait-sync (sync-n 17 "p")) (step "17 there" (find-para "delta epsilon zeta.")))
+   (round 17 (lambda () (tree-assign (para (find-para "delta epsilon zeta.")) "DELTA epsilon ZETA.")) "p19" "rejected")
+   (list (wait-sync (sync-n 18 "p")) (step "18 there" (find-para "cyan magenta yellow.")))
+   (round 18 (lambda () (tree-assign (para (find-para "cyan magenta yellow.")) "CYAN magenta YELLOW.")) "p20" "rejected")
+   (list (wait-sync (sync-n 19 "p")) (step "19 there" (find-para "nine ten eleven.")))
+   (propose-and-wait* 19 (lambda () (tree-assign (para (find-para "nine ten eleven.")) "NINE ten ELEVEN."))
+                      (lambda () (insert-block! (para-count) "Inserted at last.")))
+   (agent-hears 19 "p21" "accepted")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))

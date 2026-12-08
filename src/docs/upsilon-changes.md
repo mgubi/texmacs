@@ -21,9 +21,10 @@ have the details, and the problems go to the
   content. A block of a resolved proposal edited in place (a word typed in
   it) still stands for it: undoing that edit and then the resolution makes
   the proposal pending again (its markup stayed plain version markup). A
-  copy of a proposal's difference pasted into its block is not taken for
-  the proposal's markup, a difference corrected by hand is followed however
-  often it is edited, and a Keep of a version made of a tag (which makes
+  copy of a proposal's difference pasted into its resolved block is not
+  taken for the proposal's markup, while a pending difference cut and
+  pasted or made italic stays the proposal's; a difference corrected by
+  hand is followed however often it is edited, and a Keep of a version made of a tag (which makes
   the paragraph again) no longer loses the proposal. After a redo, the
   outcome is still found from the proposal's block (a redo of the Keep of
   a corrected difference reads `resolved`): telling a redone choice from a
