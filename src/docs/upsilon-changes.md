@@ -56,6 +56,19 @@ have the details, and the problems go to the
   typeset again, with a short message and nothing asked. These files are
   watched by the system (kqueue, inotify, ReadDirectoryChangesW) like the
   files of the documents, or polled where it cannot watch them.
+- **Malformed tables and graphics, the rest** ([#817](https://github.com/mgubi/texmacs/issues/817)):
+  in a table whose rows have different lengths, as a file can hold,
+  Delete at the end of a shorter row aborted TeXmacs, and the commands of
+  the Table menu crashed it; the editor now counts the columns of the
+  narrowest row, as they are shown. A `tformat`, `datoms`, `dlines` or
+  `dpages` whose last child is removed, or a `with`, `locus`, `mark` or
+  `surround` without its body, is shown as its markup instead of
+  aborting. Cells copied from a malformed table and pasted outside a
+  table are shown as an error and can be removed with Backspace and
+  Delete (they were invisible and stuck). A `gr-effect` whose effect
+  names an argument that the tag does not have is shown as an error, and
+  a light of a 3D object with points of fewer than three coordinates is
+  ignored.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New

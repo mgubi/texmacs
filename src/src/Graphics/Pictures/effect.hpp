@@ -43,6 +43,7 @@ ABSTRACT_NULL_CODE(effect);
 
 effect build_effect (tree description);
 effect argument_effect (int arg);
+bool effect_arguments_fit (tree description, int nr_args);
 
 effect move (effect eff, double dx, double dy);
 effect magnify (effect eff, double sx, double sy);
