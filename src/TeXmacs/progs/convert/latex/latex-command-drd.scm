@@ -180,13 +180,13 @@
 (logic-group latex-environment-0%
   begin-document begin-abstract begin-verbatim begin-proof
   begin-matrix begin-pmatrix begin-bmatrix begin-vmatrix begin-smallmatrix
-  begin-Bmatrix begin-Vmatrix begin-gathered
+  begin-Bmatrix begin-Vmatrix
   begin-cases
   begin-center begin-flushleft begin-flushright
   begin-picture)
 
 (logic-group latex-environment-0*%
-  begin-figure begin-table begin-figure* begin-table*
+  begin-figure begin-table begin-figure* begin-table* begin-gathered
   begin-algorithmic begin-algorithm begin-algorithm2e
   begin-teaserfigure)
 
@@ -404,7 +404,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (logic-group latex-ignore-0%
-  allowbreak xspace break sloppy makeatother makeatletter relax
+  allowbreak xspace break samepage sloppy makeatother makeatletter relax
   qedhere
   ignorespacesafterend ignorespaces balancecolumns
   tightlist)

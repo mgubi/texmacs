@@ -1346,6 +1346,13 @@ latex_counter_value (string c) {
 }
 
 static bool
+has_sized_delimiter (string s) {
+  return N(s) == 1 || s == "||" || s == "langle" || s == "rangle" ||
+         s == "lfloor" || s == "rfloor" || s == "lceil" || s == "rceil" ||
+         s == "lvert" || s == "rvert" || s == "lVert" || s == "rVert";
+}
+
+static bool
 is_optional_command (string s) {
   // the commands of MathJax and of packages which the import converts
   // since #780, unless the document defines them
@@ -1388,7 +1395,11 @@ latex_counter_reset_to_tree (string c, string p, bool display) {
   // the group theorem-env (#869). The p-clean of the style is kept, as
   // latex-p-clean, and called first.
   if (c == "" || sectional_child (p) == "") return "";
-  if (latex_type ("\\begin-" * c) == "enunciation") c= "theorem-env";
+  // (exercise, problem and solution have their own counters, in the group
+  // exercise-env)
+  if (latex_type ("\\begin-" * c) == "enunciation" &&
+      c != "exercise" && c != "problem" && c != "solution")
+    c= "theorem-env";
   string ch= sectional_child (p);
   tree resets= counter_resets->contains (p)? copy (counter_resets [p]):
                                              tree (CONCAT);
@@ -1963,7 +1974,8 @@ latex_command_to_tree (tree t) {
   // (\caption[short]{long} has two arguments)
   // (TeXmacs has no caption without number: its text)
   if (is_tuple (t, "\\caption*", 1)) return l2e (t[1]);
-  // \begin{subarray}{c}: a stack (#780)
+  // \begin{subarray}{c}: a stack (#780), also \begin{gathered}[t]
+  if (is_tuple (t, "\\begin-gathered*", 1)) return tree (BEGIN, "stack");
   if (is_tuple (t, "\\begin-subarray", 1)) return tree (BEGIN, "stack");
   if (is_tuple (t) && N(t)>1) {
     string s= as_string (t[0]);
@@ -2882,7 +2894,9 @@ latex_command_to_tree (tree t) {
     if (s == "rbrace") s= "}";
     if (s == "backslash") s= "\\";
     tree_label l= (dtype == -1? LEFT: (dtype == 1? RIGHT: MID));
-    if (dsize > 0) return tree (l, s, as_string (dsize));
+    // (the sizes of TeXmacs exist for the brackets, not for the arrows)
+    if (dsize > 0 && has_sized_delimiter (s))
+      return tree (l, s, as_string (dsize));
     return tree (l, s);
   }
   if (is_tuple (t, "\\cite", 1) || is_tuple (t, "\\nocite", 1)) {

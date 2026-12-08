@@ -1191,10 +1191,9 @@ latex_parser::parse_command (string s, int& i, string cmd, int change) {
       }
     }
     if (arity>0) latex_error (s, i, "too little arguments for " * cmd);
-    if (math_op != "" && is_tuple (t, "\\def", 2) && N(u) == 3 &&
-        is_atomic (u[2])) {
+    if (math_op != "" && is_tuple (t, "\\def", 2) && N(u) == 3) {
       t[2]= tree (TUPLE, math_op, t[2]);
-      u[2]= math_op * "{" * as_string (u[2]) * "}";
+      if (is_atomic (u[2])) u[2]= math_op * "{" * as_string (u[2]) * "}";
     }
   }
 
@@ -1891,6 +1890,18 @@ latex_parser::parse_mu_length (string s, int& i, int e) {
     return r;
   }
   i= j+2;
+  // the glue (plus 1mu minus 1mu) is left out
+  while (true) {
+    int k= i;
+    while (k<n && s[k] == ' ') k++;
+    if (test (s, k, "plus")) k += 4;
+    else if (test (s, k, "minus")) k += 5;
+    else break;
+    while (k<n && s[k] == ' ') k++;
+    while (k<n && (is_digit (s[k]) || s[k] == '.' || s[k] == '-')) k++;
+    while (k<n && is_alpha (s[k])) k++;
+    i= k;
+  }
   double x= as_double (nr) / 18.0;
   return tuple ("\\hspace", as_string (x) * "em");
 }

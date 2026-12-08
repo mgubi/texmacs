@@ -282,13 +282,6 @@ caption_only_row (tree L, tree E, tree& caption) {
 }
 
 static void
-small_matrix (tree& r) {
-  // smallmatrix has the size of scripts (#780)
-  if (N(r) > 0 && is_compound (r[N(r)-1], "matrix*"))
-    r[N(r)-1]= tree (WITH, MATH_LEVEL, "1", r[N(r)-1]);
-}
-
-static void
 parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
   tree tformat (TFORMAT);
   if (N(t[i]) == 2 && t[i][0] != "tabular") {
@@ -448,7 +441,6 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     }
     else if (v == tree (BEGIN, "smallmatrix")) {
       parse_pmatrix (E, t, i, "", "", "matrix*");
-      small_matrix (E);
       if (i<N(t)) continue;
       break;
     }
@@ -676,7 +668,6 @@ finalize_pmatrix (tree t) {
           parse_pmatrix (r, u, i, "", "", "det");
         else if (u[i][0] == "smallmatrix") {
           parse_pmatrix (r, u, i, "", "", "matrix*");
-          small_matrix (r);
         }
         else if (u[i][0] == "Bmatrix")
           parse_pmatrix (r, u, i, "{", "}", "tabular*");
