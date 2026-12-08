@@ -790,8 +790,9 @@ pdf_hummus_renderer_rep::end_text () {
   }
 }
 
-// The span is in the text object, as the glyphs it covers (a drawing of
-// glyphs does not end the text object)
+// The span holds whole text objects: what it covers may end the text
+// object (a delimiter which is built from clipped slices of a glyph), and
+// a block of marked content may not cross a text object
 void
 pdf_hummus_renderer_rep::begin_actual_text (string s) {
   tag_mark (0);
@@ -799,7 +800,7 @@ pdf_hummus_renderer_rep::begin_actual_text (string s) {
   actual_depth++;
   // (marked content is of PDF 1.2, its ActualText of 1.5, which the
   // readers take whatever the version of the file)
-  begin_text ();
+  end_text ();
   c_string hex (utf8_to_pdf_hex_string (s));
   contentContext->WriteFreeCode ("/Span << /ActualText " +
                                  std::string ((char*) hex) + " >> BDC ");
@@ -809,6 +810,7 @@ void
 pdf_hummus_renderer_rep::end_actual_text () {
   if (tagger != NULL && tg ()->span > 0) tg ()->span--;
   if (actual_depth > 0) actual_depth--;
+  end_text ();
   contentContext->WriteFreeCode (" EMC\r\n");
 }
 
@@ -1956,10 +1958,8 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
         // the character of the glyph for the map of the font, which the
         // other occurrences of the glyph share, or (no character known,
         // #943) that of the name of the glyph, as readers read them; a
-        // tagged PDF maps every glyph drawn (PDF/UA), to U+FFFD if need be,
-        // and so does a piece of an assembly (a reader would read the name
-        // of a glyph which the map leaves out)
-        if (own != 0xfffd || tagger != NULL || code == 0)
+        // tagged PDF maps every glyph drawn (PDF/UA), to U+FFFD if need be
+        if (own != 0xfffd || tagger != NULL)
           glyphs.push_back (GlyphUnicodeMapping (gl_index, own));
         else
           glyphs.push_back (GlyphUnicodeMapping (gl_index, ULongVector ()));

@@ -245,10 +245,8 @@ rubber_name_unicode (string s) {
     if (ends (root, "lim")) root= root (0, N(root) - 3);
     if (starts (root, "up")) root= root (2, N(root));
   }
-  // the delimiters as TeXmacs draws them at their base size
+  // (as variant_glyph: | is U+007C, || is U+2016, as at the base size)
   if (root == "sqrt") return 0x221A;
-  if (root == "|") return 0x2223;
-  if (root == "||") return 0x2225;
   if (N(root) == 1) return (int) (unsigned char) root[0];
   string uu= strict_cork_to_utf8 ("<" * root * ">");
   if (uu == "<" * root * ">") return 0;
@@ -965,20 +963,20 @@ void
 rubber_unicode_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
   string rew;
   int nr= search_font_cached (s, rew);
-  int code= (nr == 6? rubber_name_unicode (s): 0);
-  if (code > 0) ren->begin_actual_text ("<#" * as_hexadecimal (code) * ">");
+  bool txt= nr == 6 && ren->is_printer () &&
+            begin_rubber_text (ren, base, rubber_name_unicode (s), x, y);
   get_font (nr)->draw_fixed (ren, rew, x, y);
-  if (code > 0) ren->end_actual_text ();
+  if (txt) ren->end_actual_text ();
 }
 
 void
 rubber_unicode_font_rep::draw_fixed (renderer ren, string s, SI x, SI y, SI xk) {
   string rew;
   int nr= search_font_cached (s, rew);
-  int code= (nr == 6? rubber_name_unicode (s): 0);
-  if (code > 0) ren->begin_actual_text ("<#" * as_hexadecimal (code) * ">");
+  bool txt= nr == 6 && ren->is_printer () &&
+            begin_rubber_text (ren, base, rubber_name_unicode (s), x, y);
   get_font (nr)->draw_fixed (ren, rew, x, y, xk);
-  if (code > 0) ren->end_actual_text ();
+  if (txt) ren->end_actual_text ();
 }
 
 font

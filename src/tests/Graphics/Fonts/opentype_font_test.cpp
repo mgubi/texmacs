@@ -1060,8 +1060,8 @@ static void
 test_glyph_unicode_of_sizes_and_pieces () {
   CHECK_EQ (rubber_name_unicode ("<left-(-12>"), 0x28);
   CHECK_EQ (rubber_name_unicode ("<right-rceil-9>"), 0x2309);
-  CHECK_EQ (rubber_name_unicode ("<mid-|-9>"), 0x2223);
-  CHECK_EQ (rubber_name_unicode ("<left-||-9>"), 0x2225);
+  CHECK_EQ (rubber_name_unicode ("<mid-|-9>"), 0x7C);
+  CHECK_EQ (rubber_name_unicode ("<left-||-9>"), 0x2016);
   CHECK_EQ (rubber_name_unicode ("<large-sqrt-9>"), 0x221A);
   CHECK_EQ (rubber_name_unicode ("<left-langle-h3000>"), 0x27E8);
   CHECK_EQ (rubber_name_unicode ("<wide-hat-w2400>"), 0x302);
@@ -1078,8 +1078,8 @@ test_glyph_unicode_of_sizes_and_pieces () {
     CHECK_EQ (recorded_unicode (ter, "<right-rangle-5>"), 0x27E9);
     CHECK_EQ (recorded_unicode (ter, "<left-(-2>"), 0x28);
     CHECK_EQ (recorded_unicode (ter, "<right-}-4>"), 0x7D);
-    CHECK_EQ (recorded_unicode (ter, "<mid-|-5>"), 0x2223);
-    CHECK_EQ (recorded_unicode (ter, "<left-||-6>"), 0x2225);
+    CHECK_EQ (recorded_unicode (ter, "<mid-|-5>"), 0x7C);
+    CHECK_EQ (recorded_unicode (ter, "<left-||-6>"), 0x2016);
     CHECK_EQ (recorded_unicode (ter, "<left-rfloor-3>"), 0x230B);
     CHECK_EQ (recorded_unicode (ter, "<large-sqrt-1>"), 0x221A);
     CHECK_EQ (recorded_unicode (ter, "<large-sqrt-6>"), 0x221A);

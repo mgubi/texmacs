@@ -613,7 +613,8 @@ unicode_font_rep::init_ot_math (tt_face face) {
 // rubber font never records which character they stand for (#943): the
 // table gives it for every glyph, that of the base glyph of which the glyph
 // is a size (for the text layer of a PDF), as the font names it (the
-// n-ary forms of the big operators, U+2223 and U+2225 for | and ||, the
+// n-ary forms of the big operators, but | and || as the delimiters of
+// the base size, U+007C and U+2016, rather than divides and parallel, the
 // combining accents for the wide ones but the four spacing accents of size
 // 0, which the font also draws for these characters)
 static hashmap<int,int> tex_gyre_unicode (0);
@@ -707,8 +708,8 @@ tex_gyre_native () {
   bracket (native, "rrangle", 1, 6, 3658, 4, 0x27EB);
   bracket (native, "/", 1, 6, 3742, 7, 0x2F);
   bracket (native, "\\", 1, 6, 3743, 7, 0x5C);
-  bracket (native, "|", 1, 6, 3745, 7, 0x2223);
-  bracket (native, "||", 1, 6, 3746, 7, 0x2225);
+  bracket (native, "|", 1, 6, 3745, 7, 0x7C);
+  bracket (native, "||", 1, 6, 3746, 7, 0x2016);
 
   native_glyph (native, "<wide-hat-0>", 125, 0x2C6);
   native_glyph (native, "<wide-tilde-0>", 126, 0x2DC);

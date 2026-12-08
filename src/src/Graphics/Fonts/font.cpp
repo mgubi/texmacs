@@ -645,6 +645,27 @@ native_glyph_get_unicode (string glyphs_name, int glyph) {
   return native_unicode [glyphs_name * "#" * as_string (glyph)];
 }
 
+// The start of the text of a PDF which a rubber glyph built from pieces
+// stands for: the character code, which the pieces then say instead of
+// theirs (they may be shared by several delimiters, and a reader would
+// read the hooks and extenders of a parenthesis), and the character as an
+// invisible glyph of the base font, for the readers which take the text
+// from the glyphs only. False when there is nothing to say; the caller
+// ends the text with end_actual_text otherwise.
+bool
+begin_rubber_text (renderer ren, font base, int code, SI x, SI y) {
+  if (code <= 0) return false;
+  string c= "<#" * as_hexadecimal (code) * ">";
+  ren->begin_actual_text (c);
+  if (base->supports (c)) {
+    font_metric fnm;
+    font_glyphs fng;
+    int g= base->index_glyph (c, fnm, fng);
+    if (g >= 0 && !is_nil (fng)) ren->draw_invisible (g, fng, x, y, 1.0);
+  }
+  return true;
+}
+
 bool
 use_poor_rubber (font fn) {
   return has_poor_rubber && fn->type == FONT_TYPE_UNICODE &&

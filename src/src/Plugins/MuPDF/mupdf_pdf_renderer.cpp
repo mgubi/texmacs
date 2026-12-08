@@ -1106,17 +1106,16 @@ tm_font_size (string name) {
   return size * d / 72.0;
 }
 
-// The span is in the text object, as the glyphs it covers (draw does not
-// end the text object)
+// The span holds whole text objects: what it covers may end the text
+// object (a delimiter which is built from clipped slices of a glyph), and
+// a block of marked content may not cross a text object
 void
 mupdf_pdf_renderer_rep::begin_actual_text (string s) {
   if (contents == NULL) return;
   tag_mark (0);
   if (tagger != NULL) tg ()->span++;   // no new block in the span
   actual_depth++;
-  if (!in_text) {
-    put ("BT\n"); in_text= true; cur_font= -1; text_x= text_y= 0;
-  }
+  end_text ();
   c_string hex (utf8_to_pdf_hex_string (s));
   app ("/Span << /ActualText %s >> BDC\n", (const char*) hex);
 }
@@ -1126,6 +1125,7 @@ mupdf_pdf_renderer_rep::end_actual_text () {
   if (contents == NULL) return;
   if (tagger != NULL && tg ()->span > 0) tg ()->span--;
   if (actual_depth > 0) actual_depth--;
+  end_text ();
   put ("EMC\n");
 }
 

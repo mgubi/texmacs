@@ -356,7 +356,7 @@ poor_rubber_font_rep::get_extents (string s, metric& ex) {
 // A delimiter which is built from pieces (the virtual font emu-large,
 // slices of the glyph of the character or of its hooks and extenders) is
 // drawn as the character it stands for in the text of a PDF: one
-// parenthesis, not as many as it has slices
+// parenthesis, not as many as it has slices (begin_rubber_text)
 static int
 constructed_unicode (string s, int num) {
   if (num < 2*MAGNIFIED_NUMBER + 2 || num >= SLASH_BASE) return 0;
@@ -369,20 +369,20 @@ void
 poor_rubber_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
   string name;
   int num= search_font (s, name);
-  int code= constructed_unicode (s, num);
-  if (code > 0) ren->begin_actual_text ("<#" * as_hexadecimal (code) * ">");
+  bool txt= ren->is_printer () &&
+             begin_rubber_text (ren, base, constructed_unicode (s, num), x, y);
   get_font (num) -> draw (ren, name, x, y);
-  if (code > 0) ren->end_actual_text ();
+  if (txt) ren->end_actual_text ();
 }
 
 void
 poor_rubber_font_rep::draw_fixed (renderer ren, string s, SI x, SI y, SI xk) {
   string name;
   int num= search_font (s, name);
-  int code= constructed_unicode (s, num);
-  if (code > 0) ren->begin_actual_text ("<#" * as_hexadecimal (code) * ">");
+  bool txt= ren->is_printer () &&
+             begin_rubber_text (ren, base, constructed_unicode (s, num), x, y);
   get_font (num) -> draw (ren, name, x, y, xk);
-  if (code > 0) ren->end_actual_text ();
+  if (txt) ren->end_actual_text ();
 }
 
 font
