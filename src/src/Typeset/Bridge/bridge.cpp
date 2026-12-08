@@ -69,6 +69,24 @@ make_inactive_bridge (typesetter ttt, tree st, path ip) {
   else return bridge_auto (ttt, st, ip, inactive_auto, false);
 }
 
+bool
+bridge_body_missing (tree t) {
+  // does t lack the child which its bridge typesets as its body? The
+  // bridges of these primitives read it without a check (#817)
+  if (is_atomic (t)) return false;
+  switch (L(t)) {
+  case DATOMS: case DLINES: case DPAGES: case TFORMAT:
+  case WITH: case LOCUS:
+    return N(t) < 1;
+  case MARK: case VAR_MARK: case EXPAND_AS:
+    return N(t) < 2;
+  case SURROUND:
+    return N(t) < 3;
+  default:
+    return false;
+  }
+}
+
 bridge
 make_bridge (typesetter ttt, tree st, path ip) {
   // cout << "Make bridge " << st << ", " << ip << LF;
@@ -82,9 +100,9 @@ make_bridge (typesetter ttt, tree st, path ip) {
     return bridge_default (ttt, st, ip);
   if (ttt->env->preamble)
     return make_inactive_bridge (ttt, st, ip);
-  if ((L(st) == DATOMS || L(st) == DLINES || L(st) == DPAGES ||
-       L(st) == TFORMAT) && N(st) == 0)
-    // (a format with no body: the concater shows it as an error, #817)
+  if (bridge_body_missing (st))
+    // (a format with no body, a with, a mark... without the child which
+    // their bridges typeset: the concater shows it as an error, #817)
     return bridge_default (ttt, st, ip);
   switch (L(st)) {
   case _ERROR:

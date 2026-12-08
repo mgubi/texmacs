@@ -858,6 +858,9 @@ edit_select_rep::raw_cut (path p1, path p2) {
     if (row1>row2) { int tmp= row1; row1= row2; row2= tmp; }
     if (col1>col2) { int tmp= col1; col1= col2; col2= tmp; }
     table_get_extents (fp, nr_rows, nr_cols);
+    // (the cells of a longer row which are not shown: up to the last column,
+    // which every row has, see table_get_extents, #817)
+    col1= min (col1, nr_cols-1); col2= min (col2, nr_cols-1);
 
     int i, j;
     for (i=row1; i<=row2; i++)

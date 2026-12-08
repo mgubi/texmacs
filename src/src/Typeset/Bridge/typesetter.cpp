@@ -399,15 +399,40 @@ notify_assign (typesetter ttt, path p, tree u) {
   else ttt->br->notify_assign (p, u);
 }
 
+static bool
+body_changes (typesetter ttt, path q, tree t, tree r) {
+  // children inserted into or removed from the tree t at q (now r): when
+  // it loses the child which its bridge typesets, or gets it back, the
+  // bridge is made again, by an assignment of q (as for notify_assign_node):
+  // its bridge read the child which was not there (a format, a with, a
+  // mark... whose last child an edit removed, #817)
+  if (is_nil (q) || is_atomic (t) ||
+      bridge_body_missing (t) == bridge_body_missing (r)) return false;
+  ttt->br->notify_assign (q, r);
+  return true;
+}
+
 void
 notify_insert (typesetter ttt, path p, tree u) {
   // cout << "Insert " << p << ", " << u << "\n";
+  path q= path_up (p);
+  tree t= subtree (ttt->br->st, q);
+  if (is_compound (t) && is_compound (u)) {
+    int l= last_item (p);
+    if (body_changes (ttt, q, t, (t (0, l) * u) * t (l, N(t)))) return;
+  }
   ttt->br->notify_insert (p, u);
 }
 
 void
 notify_remove (typesetter ttt, path p, int nr) {
   // cout << "Remove " << p << ", " << nr << "\n";
+  path q= path_up (p);
+  tree t= subtree (ttt->br->st, q);
+  if (is_compound (t)) {
+    int l= last_item (p);
+    if (body_changes (ttt, q, t, t (0, l) * t (l+nr, N(t)))) return;
+  }
   ttt->br->notify_remove (p, nr);
 }
 
