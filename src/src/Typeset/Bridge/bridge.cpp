@@ -86,6 +86,15 @@ bridge_needs_arity (tree_label l) {
   }
 }
 
+bool
+bridge_body_missing (tree t) {
+  // does t lack children which its bridge indexes (see make_bridge)? An
+  // edit which makes it so, or undoes it, makes its bridge again (see
+  // notify_insert and notify_remove in typesetter.cpp, #817)
+  return is_compound (t) && bridge_needs_arity (L(t)) &&
+         !std_drd->correct_arity (L(t), N(t));
+}
+
 bridge
 make_bridge (typesetter ttt, tree st, path ip) {
   // cout << "Make bridge " << st << ", " << ip << LF;

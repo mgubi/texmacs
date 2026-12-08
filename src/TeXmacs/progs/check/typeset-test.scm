@@ -1345,6 +1345,22 @@
             (check= (tree->stree (buffer-tree))
                     `(document "pz" ,par "q"))))))))
 
+;; A row, a cell or a subtable outside a table (the copy of cells of a
+;; malformed table, pasted) is shown as an error: it was not shown at all
+;; (#817; its editing is checked in table-test.scm)
+(define (test-rows-outside-tables)
+  (check-group "rows and cells outside a table")
+  (for (ex '((row (cell "a") (cell "b")) (cell "a") (subtable "a")))
+    (with-typeset-body `(document "p" (concat "q" ,ex "r"))
+      (lambda ()
+        (check-false (typeset-failed-buffer? (current-buffer)))
+        ;; (a box of its own, after q: without one, the rectangle of the
+        ;; tree was that of q)
+        (let ((r (tree-bounding-rectangle (tree-ref (buffer-tree) 1 1)))
+              (q (tree-bounding-rectangle (tree-ref (buffer-tree) 1 0))))
+          (check-true (and (pair? r) (pair? q) (>= (car r) (caddr q))
+                           (> (- (caddr r) (car r)) 1000))))))))
+
 ;; An effect of gr-effect on an argument which the tag does not have is
 ;; shown as an error: it took the last argument, silently (#817). The width
 ;; of the error, which shows the source, tells it from the effect
@@ -1411,7 +1427,21 @@
             ((dlines (twith "a" "b") "x") () 1)
             ((dlines (twith "a" "b") "x") () 0)
             ((tformat (twith "table-width" "1par") (table (row (cell "x"))))
-             () 1)))
+             () 1)
+            ;; inside another format, a with, a locus, a mark
+            ((dlines (dlines "x")) (0) 0)
+            ((with "color" "red" (dlines "x")) (2) 0)
+            ((locus (id "x") (dpages "x")) (1) 0)
+            ((mark "a" (dlines "x")) (1) 0)
+            ;; the other primitives whose bridge typesets their last child
+            ((with "color" "red" "x") () 0 3)
+            ((surround "a" "b" "x") () 0 3)
+            ((locus (id "x") "x") () 0 2)
+            ((mark "a" "x") () 0 2)
+            ((expand-as "a" "x") () 0 2)
+            ((mark "a" "x") () 1)
+            ((surround "a" "b" "x") () 2)
+            ((concat "a" (with "color" "red" "x") "b") (1) 0 3)))
     (let* ((ex (car c)) (doc `(document "p" ,ex "q")))
       (with-typeset-body doc
         (lambda ()
@@ -1421,7 +1451,7 @@
             (clear-undo-history)
             (archive-state)
             (start-editing)
-            (tree-remove! t (caddr c) 1)
+            (tree-remove! t (caddr c) (if (pair? (cdddr c)) (cadddr c) 1))
             (end-editing)
             (update-forced)
             (check-false (typeset-failed-buffer? (current-buffer)))
@@ -4565,6 +4595,7 @@
   (test-malformed-graphics)
   (test-malformed-tables)
   (test-malformed-effects)
+  (test-rows-outside-tables)
   (test-malformed-lights)
   (test-formats-made-empty)
   (test-hidden-documents)

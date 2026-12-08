@@ -291,11 +291,14 @@ is_table_format (tree t) {
 
 bool
 is_multi_paragraph (tree t) {
+  // (a tree without the child read below, as an edit can leave a format
+  // or a with whose last child it removed, #817)
+  if (is_compound (t) && N(t) == 0) return L(t) == DOCUMENT;
   switch (L(t)) {
   case DOCUMENT:
     return true;
   case SURROUND:
-    return is_multi_paragraph (t[2]);
+    return N(t) > 2 && is_multi_paragraph (t[2]);
   case DATOMS:
   case DLINES:
   case DPAGES:
