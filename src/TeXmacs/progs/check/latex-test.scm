@@ -973,6 +973,10 @@
                    (verbatim "a/b")))
   (check= (lt "\\url|http://a| \\href{http://c}{C}")
           '(concat (slink "http://a") " " (hlink "C" "http://c")))
+  ;; (@ may delimit the argument of \verb, \url and \path)
+  (check= (lt "A \\verb@\\foo@ \\url@http://x@ \\path@a/b@")
+          '(concat "A " (verbatim "\\foo") " " (slink "http://x") " "
+                   (verbatim "a/b")))
   (check= (lt "a\\hskip3em b\\vskip-2pt c")
           '(concat "a" (space "3em") "b" (vspace "-2pt") "c"))
   (check= (lt "$x\\sp2\\sb1$") '(math (concat "x" (rsup "2") (rsub "1"))))
@@ -1022,6 +1026,10 @@
              (row (cell "a") (cell "=b")) (row (cell "c") (cell "=d"))))))))
   (check= (lt "\\begin{gather*}a\\nonumber\\end{gather*}")
           '(document (gather* (document (tformat (table (row (cell "a"))))))))
+  ;; the tag of multline goes to its last row
+  (check= (lt "\\begin{multline}a\\tag{T}\\\\b\\end{multline}")
+          '(document (multline (document (tformat (table
+             (row (cell "a")) (row (cell (concat "b" (eq-lab "T"))))))))))
   ;; the export of multline numbers it once
   (check= (tl '(multline (document (tformat (table (row (cell "a"))
                                                    (row (cell "b")))))))
@@ -1098,6 +1106,30 @@
              (cwith "1" "-1" "3" "3" "cell-rborder" "0ln")
              (cwith "1" "-1" "1" "-1" "cell-valign" "c")
              (table (row (cell "a") (cell "b") (cell "c"))))))
+  ;; @{}, >{...} and an expression as a width
+  (check= (lt "\\begin{tabular}{p{2cm}@{}l>{\\bfseries}p{1cm}}a&b&c\\\\\\end{tabular}")
+          '(tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-hyphen" "t")
+             (cwith "1" "-1" "1" "1" "cell-hmode" "exact")
+             (cwith "1" "-1" "1" "1" "cell-width" "2cm")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "2" "2" "cell-halign" "l")
+             (cwith "1" "-1" "3" "3" "cell-hyphen" "t")
+             (cwith "1" "-1" "3" "3" "cell-hmode" "exact")
+             (cwith "1" "-1" "3" "3" "cell-width" "1cm")
+             (cwith "1" "-1" "3" "3" "cell-rborder" "0ln")
+             (cwith "1" "-1" "1" "-1" "cell-valign" "c")
+             (table (row (cell "a") (cell "b") (cell "c"))))))
+  (check= (lt "\\begin{tabular}{p{\\dimexpr0.5\\textwidth-2cm}l}a&b\\\\\\end{tabular}")
+          '(tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-hyphen" "t")
+             (cwith "1" "-1" "1" "1" "cell-hmode" "exact")
+             (cwith "1" "-1" "1" "1" "cell-width" "0.5par")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "2" "2" "cell-halign" "l")
+             (cwith "1" "-1" "2" "2" "cell-rborder" "0ln")
+             (cwith "1" "-1" "1" "-1" "cell-valign" "c")
+             (table (row (cell "a") (cell "b"))))))
   ;; longtable: one head and one foot, the caption outside
   (check= (lt (string-append "\\begin{longtable}{ll}\\caption{C}\\\\ h1&h2\\\\"
                              "\\endfirsthead h1&h2\\\\\\endhead a&b\\\\"
@@ -1178,8 +1210,12 @@
   (check= (lt "\\newcommand{\\lw}{\\left\\langle_1}")
           '(assign "lw" (macro (concat (left "langle") (rsub "1")))))
   ;; samepage and the priorities of \pagebreak
+  (check= (lt "a\\linebreak[0] b\\pagebreak c\\pagebreak[4] d")
+          '(concat "a b" (page-break) "c" (page-break) "d"))
+  ;; \caption* (no number): its text
+  (check= (lt "\\caption*{Cap}") "Cap")
   (check= (lt "\\begin{samepage}\nText.\n\\end{samepage}\na\\pagebreak[3] b\\nopagebreak[1] c")
-          '(concat "Text. a" (page-break) "b" (no-page-break) "c")))
+          '(concat "Text. a b" (no-page-break) "c")))
 
 ;; more commands of the examples of MathJax (#780)
 (define (test-import-mathjax-more)
@@ -1189,8 +1225,12 @@
           '(document (equation-lab (document (concat "a" (label "e"))) "x")))
   (check= (lt "$$a\\tag{y}$$") '(document (equation-lab (document "a") "y")))
   (check= (lt "\\begin{equation}a=b\\tag*{x}\\end{equation}")
-          '(document (equation* (document (concat "a=b" (set-binding "x")
+          '(document (equation* (document (concat (set-binding "x") "a=b"
                                                   (htab "5mm") (text "x"))))))
+  (check= (lt "\\begin{equation}c\\label{e}\\tag*{y}\\end{equation}")
+          '(document (equation* (document (concat (set-binding "y") "c"
+                                                  (label "e") (htab "5mm")
+                                                  (text "y"))))))
   (check= (lt "\\begin{gather}a\\label{g}\\tag*{T}\\end{gather}")
           '(document (gather (document (tformat (table (row (cell
              (concat "a" (set-binding "T") (htab "5mm") (text "T")
@@ -1249,6 +1289,7 @@
           '(math (concat (with "math-font-family" "it" "<Gamma>")
                          "<#263A>*A")))
   (check= (lt "$a\\unicode{xD800}b$") '(math "ab"))
+  (check= (lt "$\\unicode{x3C}x\\unicode{x3E}$") '(math "<less>x<gtr>"))
   (check= (lt "$\\unicode{8364}\\unicode[sans-serif]{x263A}$")
           '(math "<#20AC>*<#263A>"))
   (check= (lt "${n\\brace k}{n\\brack k}$")

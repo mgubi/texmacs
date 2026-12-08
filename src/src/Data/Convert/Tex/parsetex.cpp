@@ -555,6 +555,12 @@ latex_parser::parse_backslash (string s, int& i, int change) {
   // followed by a verbatim argument delimited by 'a' (#869)
   string word= control_word (s, i);
   int    e   = i + 1 + N(word);
+  // the delimiter of \verb@...@, \url@...@, \path@...@ may be @, which is
+  // otherwise a letter of macro names
+  if (starts (word, "verb@") || starts (word, "url@") || starts (word, "path@")) {
+    word= word (0, search_forwards ("@", 0, word));
+    e   = i + 1 + N(word);
+  }
   if (word == "verb" && (e+2)<n) {
     i= e;
     if (s[i] == '*' && (i+2)<n) i++;
