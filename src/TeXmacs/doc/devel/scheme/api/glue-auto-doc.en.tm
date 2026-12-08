@@ -8859,6 +8859,22 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(get-typeset-number <scm-arg|tree>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|get_typeset_number> which returns
+    <scm|tree>.
+  </explain>
+
+  <\explain>
+    <scm|(get-typeset-numbers-stamp)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|get_typeset_numbers_stamp> which returns
+    <scm|int>.
+  </explain>
+
+  <\explain>
     <scm|(set-auxiliary <scm-arg|string> <scm-arg|content>)>
 <explain-synopsis|no synopsis>
   <|explain>
