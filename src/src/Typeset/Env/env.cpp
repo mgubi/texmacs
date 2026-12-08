@@ -48,6 +48,7 @@ edit_env_rep::edit_env_rep (drd_info& drd2,
   touched (false),
   read_refs (false), refs_settled (false),
   record_formulas (false), formula_depth (0), formula_first (0),
+  formula_cur_seg (0), formula_seg_hash (0), formula_seg_index (-1),
   read_unknown (false), rec_keys (NULL), rec_values (NULL),
   rec_key_set (NULL), rec_bindings (NULL), rec_merged (NULL), rec_held (NULL),
   auto_buffer (""), typesetting (0), files_base (""), files_cur (""),
@@ -401,8 +402,17 @@ edit_env_rep::write_prepared_env (hashmap<string,tree> pre,
   // ('made': edit_typeset_rep::typeset_prepare). When the table is the
   // one made from it before, the variables written since are written back
   // (a few, when one paragraph was typeset again, where the table has
-  // thousands of variables)
-  if (env.follow && prep_made.operator-> () == made.operator-> ()) {
+  // thousands of variables). The table made from it can also be the one
+  // set aside (kept): the current one then takes its place there.
+  bool current= env.follow && prep_made.operator-> () == made.operator-> ();
+  if (!current && kept.follow && kept.made.operator-> () == made.operator-> ()
+      && env.rec == NULL) {
+    swap_kept_table ();
+    current= true;
+  }
+  else if (!current && env.follow && env.rec == NULL)
+    swap_kept_table ();  // (and the table is made below)
+  if (current) {
     for (int i=0; i<N(env.touched); i++) {
       string var= env.touched[i];
       tree* val= made->find (var);
@@ -421,6 +431,46 @@ edit_env_rep::write_prepared_env (hashmap<string,tree> pre,
   }
   env.follow= true;
   prepared_fingerprint (pre);
+}
+
+template<typename T> static inline void
+exchange (T& a, T& b) {
+  T c= a; a= b; b= c;
+}
+
+void
+edit_env_rep::swap_kept_table () {
+  // the current table and the one set aside change places (not what is
+  // recorded: the table is not swapped while a bridge is recorded)
+  exchange (env.h, kept.h);
+  exchange (env.stale, kept.stale);
+  exchange (env.follow, kept.follow);
+  exchange (env.fp, kept.fp);
+  exchange (env.sfp, kept.sfp);
+  exchange (env.sfp_version, kept.sfp_version);
+  exchange (env.dirty, kept.dirty);
+  exchange (env.dirty_set, kept.dirty_set);
+  exchange (env.touched, kept.touched);
+  exchange (env.touched_set, kept.touched_set);
+  exchange (prep_pre, kept.pre);
+  exchange (prep_made, kept.made);
+  exchange (prep_fp, kept.pre_fp);
+  exchange (prep_sfp, kept.pre_sfp);
+  exchange (prep_sfp_version, kept.pre_sfp_version);
+}
+
+void
+edit_env_rep::prepared_moved (hashmap<string,tree> pre) {
+  if (N(env.touched) != 0) {
+    env.touched= array<string> ();
+    env.touched_set= hashmap<string,bool> (false);
+  }
+  if (typeset_inputs_mode () == 0) return;
+  env.state_fingerprint ();
+  prep_pre= pre;
+  prep_fp= env.fp;
+  prep_sfp= env.sfp;
+  prep_sfp_version= env.sfp_version;
 }
 
 void
@@ -666,6 +716,12 @@ typeset_inputs_mode () {
 tree
 env_absent () {
   static tree marker (TUPLE, "absent-variable");
+  return marker;
+}
+
+tree
+env_formula_base () {
+  static tree marker (TUPLE, "formula-base-variable");
   return marker;
 }
 
