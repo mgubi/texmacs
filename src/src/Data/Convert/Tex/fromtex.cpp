@@ -1459,6 +1459,16 @@ next_is_script (tree t, int i) {
 }
 
 static bool
+is_counter_name (tree t) {
+  // the argument of \@addtoreset: a name of letters (and @ or *)
+  string s= trim_spaces (string_arg (t));
+  if (N(s) == 0) return false;
+  for (int i=0; i<N(s); i++)
+    if (!is_alpha (s[i]) && s[i] != '@' && s[i] != '*') return false;
+  return true;
+}
+
+static bool
 next_is_bracket (tree t, int i) {
   // the item after t[i] opens a bracket: \tr(A), \E[X], \Hom\left(...
   int j= i+1;
@@ -2012,9 +2022,10 @@ latex_command_to_tree (tree t) {
     tree r= latex_counter_reset_to_tree (trim_spaces (string_arg (t[1])),
                                          trim_spaces (string_arg (t[2])),
                                          is_tuple (t, "\\numberwithin", 2));
-    // (not a counter and a sectional unit, as in a text about the
-    // command: its arguments are kept)
-    if (r == "" && sectional_child (trim_spaces (string_arg (t[2]))) == "")
+    // (arguments which are not names of counters, as in a text about the
+    // command, \@addtoreset~ below: they are kept as text; a real command
+    // with a parent which is not a sectional unit gives nothing)
+    if (r == "" && (!is_counter_name (t[1]) || !is_counter_name (t[2])))
       return concat (l2e (t[1]), l2e (t[2]));
     return r;
   }
