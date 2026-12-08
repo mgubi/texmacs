@@ -982,6 +982,19 @@ latex_parser::parse_command (string s, int& i, string cmd, int change) {
   if (cmd == "\\begin-tabular*") cmd= "\\begin-tabularx";
   if (cmd == "\\end-tabular*") cmd= "\\end-tabularx";
 
+  // \numberwithin[\alph]{c}{p}: the format is not used; without braces
+  // (a text about the command) there are no arguments (#869)
+  if (cmd == "\\numberwithin" || cmd == "\\@addtoreset") {
+    int j= i;
+    while (j<N(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n')) j++;
+    if (cmd == "\\numberwithin" && j<N(s) && s[j] == '[') {
+      while (j<N(s) && s[j] != ']') j++;
+      if (j<N(s)) j++;
+      while (j<N(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n')) j++;
+      i= j;
+    }
+    if (j>=N(s) || s[j] != '{') return tree (TUPLE, cmd);
+  }
   if (latex_type (cmd) == "undefined")
     return parse_unknown (s, i, cmd, change);
 
