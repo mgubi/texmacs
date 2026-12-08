@@ -1101,6 +1101,8 @@
   ;; (\@addtoreset in a text about it keeps what follows)
   (check= (lt "the ~\\@addtoreset~ below") '(concat "the " (nbsp) (nbsp) " below"))
   (check= (lt "The \\numberwithin command") "The command")
+  (check= (lt "A \\numberwithin[x B") "A [x B")
+  (check= (lt "\\numberwithin%\n{equation}{part}X") "X")
   (check= (lt "B \\newcommand{\\m}{equation}\\numberwithin{\\m}{section} C")
           '(concat "B " (assign "m" (macro "equation")) " C"))
   ;; (the format of \numberwithin[\alph] is not used)

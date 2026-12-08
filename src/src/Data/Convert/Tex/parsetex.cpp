@@ -986,14 +986,26 @@ latex_parser::parse_command (string s, int& i, string cmd, int change) {
   // (a text about the command) there are no arguments (#869)
   if (cmd == "\\numberwithin" || cmd == "\\@addtoreset") {
     int j= i;
-    while (j<N(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n')) j++;
+    // (spaces and comments)
+    while (j<N(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' ||
+                      s[j] == '%')) {
+      if (s[j] == '%') while (j<N(s) && s[j] != '\n') j++;
+      else j++;
+    }
     if (cmd == "\\numberwithin" && j<N(s) && s[j] == '[') {
-      while (j<N(s) && s[j] != ']') j++;
-      if (j<N(s)) j++;
-      while (j<N(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n')) j++;
-      i= j;
+      int k= j;
+      while (k<N(s) && s[k] != ']' && s[k] != '\n') k++;
+      if (k<N(s) && s[k] == ']') {
+        j= k+1;
+        while (j<N(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' ||
+                          s[j] == '%')) {
+          if (s[j] == '%') while (j<N(s) && s[j] != '\n') j++;
+          else j++;
+        }
+      }
     }
     if (j>=N(s) || s[j] != '{') return tree (TUPLE, cmd);
+    i= j;
   }
   if (latex_type (cmd) == "undefined")
     return parse_unknown (s, i, cmd, change);
