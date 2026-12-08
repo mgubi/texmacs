@@ -6722,12 +6722,10 @@ drop_deliver (vue_window win, float x, float y) {
     Clay_SetPointerState ((Clay_Vector2) { (float) in.mouse_x, (float) in.mouse_y },
                          false);
   }
-  // a text of several lines alone: its document, not a concat of it; an
-  // HTML alone as such, for dropped-object; with other items, its HTML
-  // (no port gives a text with files in one drop: SDL takes either; this
-  // is in case one does)
-  if (N(drop_doc) == 1 && (is_func (drop_doc[0], DOCUMENT) ||
-                           is_compound (drop_doc[0], "dropped-html", 2)))
+  // a text alone as such, for dropped-object; with other items, read as
+  // HTML (no port gives a text with files in one drop: SDL takes either;
+  // this is in case one does)
+  if (N(drop_doc) == 1 && is_compound (drop_doc[0], "dropped-html", 2))
     payloads (in.mouse_ticket)= drop_doc[0];
   else {
     for (int i=0; i<N(drop_doc); i++)
@@ -7519,9 +7517,12 @@ process_event (SDL_Event *event) {
 #ifdef OS_MACOS
         // the whole text and its HTML, from the pasteboard of the drag
         // (SDL gives one line at a time, and no HTML)
+        // (asked once a drop: at its first line)
         if (drop_text_taken) break;
         char *text= NULL, *html= NULL;
-        if (!drop_scripted && vue_mac_drag_text (event->drop.data, &text, &html)) {
+        bool first= (N(drop_lines) == 0);
+        if (first && !drop_scripted &&
+            vue_mac_drag_text (event->drop.data, &text, &html)) {
           drop_add_text (html == NULL ? string ("") : string (html),
                          string (text));
           free (text);

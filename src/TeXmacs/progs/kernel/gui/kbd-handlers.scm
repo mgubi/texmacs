@@ -134,8 +134,17 @@
   ;; the editor takes the drop: the handlers of mouse-drop-event which look
   ;; at the names of files, dropped-documents and ai-dropped-files, read it
   ;; as the other ports give it, the tree of dropped-text)
+  ;; (only a text which may be names of files: one which starts with a
+  ;; slash or a drive letter, without a line break; the others are text,
+  ;; converted once, by dropped-object)
   (if (and (func? x 'dropped-html 2) (string? (cadr x)) (string? (caddr x))
-           (dropped-blank? (cadr x)))
+           (dropped-blank? (cadr x))
+           (with s (caddr x)
+             (and (or (string-starts? s "/")
+                      (and (> (string-length s) 2)
+                           (char-alphabetic? (string-ref s 0))
+                           (== (string-ref s 1) #\:)))
+                  (not (string-index s #\newline)))))
       (tm->stree (dropped-text (caddr x)))
       x))
 

@@ -917,7 +917,10 @@ var tmFiles = (function () {
       var textOnCanvas = e.target === document.getElementById ('canvas') && hasText (e);
       if (!hasFiles (e) && !textOnCanvas) return;
       e.preventDefault ();
-      e.dataTransfer.dropEffect = 'copy';
+      // (a source which only allows a move keeps the effect of the browser)
+      var allowed = e.dataTransfer.effectAllowed;
+      if (hasFiles (e) || ['copy', 'copyMove', 'copyLink', 'all', 'uninitialized'].indexOf (allowed) >= 0)
+        e.dataTransfer.dropEffect = 'copy';
     }, true);
     window.addEventListener ('drop', function (e) {
       if (!hasFiles (e) || current) return;
