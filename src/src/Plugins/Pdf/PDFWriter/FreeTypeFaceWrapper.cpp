@@ -470,8 +470,8 @@ bool FreeTypeFaceWrapper::IsDefiningCharsNotInAdobeStandardLatin()
 bool FreeTypeFaceWrapper::IsCharachterCodeAdobeStandard(FT_ULong inCharacterCode)
 {
 	// Comparing character code to unicode value of codes in Adobe Standard Latin
-	// (ISO 32000-1, Annex D: the characters of StandardEncoding, MacRomanEncoding,
-	// WinAnsiEncoding and PDFDocEncoding). [TeXmacs: every character of WinAnsi
+	// (ISO 32000-1, Annex D.2: the Latin characters of StandardEncoding,
+	// MacRomanEncoding, WinAnsiEncoding and PDFDocEncoding). [TeXmacs: every character of WinAnsi
 	// is one of them, so a TrueType font written with WinAnsiEncoding is never
 	// symbolic: 0xA0 (space), 0xAD (hyphen), 0xB3, 0xBE, tilde, dagger, daggerdbl
 	// and bullet were left out, and some ranges were written backwards (#948)]
