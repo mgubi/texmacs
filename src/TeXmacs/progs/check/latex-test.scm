@@ -1100,6 +1100,11 @@
                                                 (arg "nr")))))))
   ;; (\@addtoreset in a text about it keeps what follows)
   (check= (lt "the ~\\@addtoreset~ below") '(concat "the " (nbsp) "~below"))
+  ;; (a real command with another parent than a sectional unit: nothing)
+  (check= (doc-preamble "\\numberwithin{equation}{part}") '(document ""))
+  (check= (doc-preamble "\\numberwithin{equation}{theorem}") '(document ""))
+  (check= (doc-preamble "\\makeatletter\\@addtoreset{figure}{lecture}") '(document ""))
+  (check= (lt "\\numberwithin{equation}{part}x") "x")
   ;; \ifnum<number><relation><number> ... \else ... \fi
   (check= (doc-preamble
            (string-append "\\renewcommand{\\thetheorem}{\\ifnum\\value"
