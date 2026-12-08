@@ -1958,8 +1958,13 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
         // the character of the glyph for the map of the font, which the
         // other occurrences of the glyph share, or (no character known,
         // #943) that of the name of the glyph, as readers read them; a
-        // tagged PDF maps every glyph drawn (PDF/UA), to U+FFFD if need be
-        if (own != 0xfffd || tagger != NULL)
+        // tagged PDF maps every glyph drawn (PDF/UA), to U+FFFD if need be.
+        // Without tagging a piece of an assembly maps to nothing: the
+        // readers which take the text from the map only would read its
+        // hooks and extenders (and the delimiter is drawn invisibly).
+        if (tagger == NULL && code == 0)
+          glyphs.push_back (GlyphUnicodeMapping (gl_index, ULongVector ()));
+        else if (own != 0xfffd || tagger != NULL)
           glyphs.push_back (GlyphUnicodeMapping (gl_index, own));
         else
           glyphs.push_back (GlyphUnicodeMapping (gl_index, ULongVector ()));
