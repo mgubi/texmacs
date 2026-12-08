@@ -105,7 +105,7 @@
       ("graphics/graphics-single.scm" object_commit)
       ("kernel/texmacs/tm-modes.scm" versioning-directory-delay)
       ("link/ref-edit.scm" in-inactive-reference? keyboard-preview-update)
-      ("part/part-shared.scm" mirror-announced mirror-black-list mirror-invalidate mirror-pending mirror-treat-pending)
+      ("part/part-shared.scm" mirror-announced mirror-black-list mirror-invalidate mirror-pending mirror-separate mirror-synchronize mirror-treat-pending treatment-lost-after treatment-queued)
       ("server/server-base.scm" credentials->authentications generate-preferences-form is-on? load-preferences-in-stree server-mailer-instantiate server-serial)
       ("server/server-live.scm" live-cursor-refused live-cursor-table live-load live-name live-save)
       ("server/server-tmfs.scm" version->file-name version-get-info version-get-versions)
