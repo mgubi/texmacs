@@ -31,8 +31,8 @@
   - / [ ] ! * ,(string->symbol "|") i j ss SS oe OE ae AE
   AA DH L NG O S TH aa dh dj l ng o P th pounds colon and lq rq
   quad qquad enspace thinspace par smallskip medskip bigskip
-  noindent newline linebreak nobreak nolinebreak strut
-  pagebreak nopagebreak newpage newdoublepage clearpage cleardoublepage
+  noindent newline nobreak strut
+  newpage newdoublepage clearpage cleardoublepage
   newblock bgroup egroup protect cr hfil hfill hfilll appendix limits nolimits
   dots maketitle tableofcontents TeX LaTeX onecolumn twocolumn
   begingroup endgroup printindex today bmod toprule midrule bottomrule
@@ -41,6 +41,9 @@
   dotsc dotsb dotsm dotsi dotso qed
   ;; mathtools
   coloneqq
+  ;; italic capital Greek letters of amsmath
+  varGamma varDelta varTheta varLambda varXi varPi varSigma varUpsilon
+  varPhi varPsi varOmega
   ;; temporarily
   hline hrulefill
   ;; rewritten
@@ -89,7 +92,8 @@
   newlength newdimen newskip
   Comment COMMENT For ForAll If Input KwData KwResult KwRet lnl nllabel
   lElse uElse Output Until UNTIL While
-  etalchar MR listpart custombinding cref Cref)
+  etalchar MR listpart custombinding cref Cref
+  tag tag* rlap llap mathrlap mathllap caption*)
 
 (logic-group latex-command-1% ;; . needs a special treatment
   ,(string->symbol "."))
@@ -101,7 +105,8 @@
   setcounter addtocounter setlength addtolength
   colorbox scalebox texorpdfstring raisebox foreignlanguage
   Call Function Procedure SetKw SetKwData SetKwFunction SetKwInOut
-  ifthispageodd adjustbox)
+  ifthispageodd adjustbox
+  @addtoreset numberwithin)
 
 (logic-group latex-command-3%
   ifthenelse resizebox fcolorbox @setfontsize eIf multicolumn)
@@ -132,6 +137,7 @@
 
 (logic-group latex-command-0*%
   item ,(string->symbol "\\")
+  linebreak nolinebreak pagebreak nopagebreak
   BODY ELSE INPUTS LOOP OUTPUTS REPEAT
   hdashline)
 
@@ -145,7 +151,7 @@
   xleftarrow xrightarrow xleftrightarrow xminus
   xLeftarrow xRightarrow xLeftrightarrow xequal
   xmapsto xmapsfrom citealp citet citep citet* citep*
-  smash
+  smash unicode
   Begin ELSIF FORALL FOR IF WHILE tcp tcp* tcc tcc*
   hyperref)
 
@@ -174,18 +180,19 @@
 (logic-group latex-environment-0%
   begin-document begin-abstract begin-verbatim begin-proof
   begin-matrix begin-pmatrix begin-bmatrix begin-vmatrix begin-smallmatrix
+  begin-Bmatrix begin-Vmatrix
   begin-cases
   begin-center begin-flushleft begin-flushright
   begin-picture)
 
 (logic-group latex-environment-0*%
-  begin-figure begin-table begin-figure* begin-table*
+  begin-figure begin-table begin-figure* begin-table* begin-gathered
   begin-algorithmic begin-algorithm begin-algorithm2e
   begin-teaserfigure)
 
 (logic-group latex-environment-1%
   begin-otherlanguage begin-otherlanguage*
-  begin-tabbing begin-thebibliography begin-multicols)
+  begin-tabbing begin-thebibliography begin-multicols begin-subarray)
 
 (logic-group latex-environment-1*%
   begin-array begin-tabular begin-longtable begin-minipage)
@@ -397,7 +404,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (logic-group latex-ignore-0%
-  allowbreak notag xspace break sloppy makeatother makeatletter relax
+  allowbreak xspace break samepage sloppy makeatother makeatletter relax
   qedhere
   ignorespacesafterend ignorespaces balancecolumns
   tightlist)
@@ -406,7 +413,7 @@
   displaybreak allowdisplaybreaks)
 
 (logic-group latex-ignore-1%
-  tag hyphenation)
+  hyphenation)
 
 (logic-group latex-ignore-2%
   newdir)

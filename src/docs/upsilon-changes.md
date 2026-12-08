@@ -54,6 +54,20 @@ have the details, and the problems go to the
   a column of `((((((` for the TeX Gyre fonts: the whole of it says which
   character it is, also when other delimiters share its pieces (`[` and
   `⌈`).
+- **LaTeX import of articles and of the formulas of MathJax**: a macro
+  whose name begins with `\path`, `\url`, `\verb` or `\href`
+  (`\pathaction`) no longer swallows the rest of the document; theorems
+  keep their title (`[Ba\l{}aban]`) and `\begin{proof}[Title]` its title;
+  `\notag` removes a number, `multline` has one number, `\tag{x}` and
+  `\tag*{x}` number an equation, and the labels refer to them;
+  `\newtheorem{x}{X}[section]`, `\numberwithin` and `\@addtoreset`
+  number within sections, `\ifnum...\else...\fi` becomes a condition;
+  each `p{}` column gets its width; `longtable` is a table with one head
+  and its caption; `\DeclareMathOperator` defines an upright operator,
+  spaced as `\sin`; `\big`...`\Bigg` keep their size; and `\sideset`,
+  `\varGamma`, `\unicode`, `\brace`, `\brack`, `\mkern`, `\rlap`,
+  `\llap`, `\bmatrix{...\cr...}`, `Vmatrix`, `subarray`, `gathered`
+  and others are no longer undefined (#869, #780).
 
 ## 7 December 2026
 
