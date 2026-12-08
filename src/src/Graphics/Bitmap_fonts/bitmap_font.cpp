@@ -76,9 +76,6 @@ font_glyphs_rep::font_glyphs_rep (string name):
 font_glyphs_rep::~font_glyphs_rep () {
   FAILED ("not yet implemented"); }
 
-bool font_glyphs_rep::exists (int char_code) {
-  return !is_nil (get (char_code)); }
-
 /******************************************************************************
 * Standard bitmap fonts
 ******************************************************************************/

@@ -612,10 +612,11 @@ tex_font_rep::raw_supports (unsigned char c) {
 
 bool
 tex_font_rep::has_glyph (unsigned char c) {
-  // (a code of the TFM may have no glyph in the font program: the Type 1
-  // fonts of the Adobe ec-fonts lack the Cork SS, and Palatino IJ and ij,
-  // which would draw .notdef; the smart font then draws them otherwise)
-  return !is_nil (pk) && pk->exists ((int) c);
+  // (a code which the TFM does not define: the Adobe ec-fonts have no
+  // Cork SS, and Palatino, Avant Garde, Bookman and New Century
+  // Schoolbook no IJ and ij, in their TFM nor their Type 1 program, which
+  // drew .notdef for them; the smart font then draws them otherwise)
+  return tfm->exists (c);
 }
 
 bool

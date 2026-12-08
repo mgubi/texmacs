@@ -117,9 +117,9 @@ void TestFont::test_tex_gyre_sizes_unicode () {
   }
 }
 
-// #1052: the Type 1 fonts of the Adobe ec-fonts lack some codes of their
-// TFM (the Cork SS in all of them, IJ and ij in Palatino), which FreeType
-// draws as .notdef: the font says it does not have them, so that the smart
+// #1052: the Adobe ec-fonts lack some Cork codes (the SS in all of them,
+// IJ and ij in Palatino...), in their TFM and their Type 1 program, which
+// drew .notdef: the font says it does not have them, so that the smart
 // font draws them otherwise. A Unicode font does not take the Cork SS for
 // its first letter S.
 void TestFont::test_missing_cork_glyphs () {
@@ -142,6 +142,7 @@ void TestFont::test_missing_cork_glyphs () {
     font ec= tex_ec_font ("ecrm", 10, 600);
     QVERIFY (ec->supports ("\337"));
     QVERIFY (ec->supports ("\234"));
+    QVERIFY (ec->supports ("\027"));   // (the word joiner, of no glyph)
   }
   if (tt_font_exists ("texgyretermes-regular")) {
     font ter= unicode_font ("texgyretermes-regular", 10, 600);

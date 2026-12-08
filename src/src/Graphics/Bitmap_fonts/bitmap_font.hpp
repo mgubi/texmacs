@@ -169,7 +169,6 @@ struct font_glyphs_rep: rep<font_glyphs> {
   font_glyphs_rep (string name);
   virtual ~font_glyphs_rep ();
   virtual glyph& get (int char_code) = 0;
-  virtual bool exists (int char_code);  // (a glyph of its own, no .notdef)
 };
 
 font_metric std_font_metric (string s, metric* fnm, int bc, int ec);
