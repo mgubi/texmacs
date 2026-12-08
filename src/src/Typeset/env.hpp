@@ -709,6 +709,12 @@ public:
     if (rec_merged == NULL || N(a) == 0) return;
     (*rec_merged) (a.operator-> ())= true; (*rec_held) << a; }
   void write_binding (string key, tree value, string extra);
+  // The number which a set-binding without a key gives to the node of the
+  // buffer which it numbers (typeset_set_binding): in the record of the
+  // bindings, as <hidden-binding|node|value>, which a bridge used again
+  // writes again with the others, so that the record of the root holds
+  // those of the whole buffer (edit_typeset_rep::get_typeset_number)
+  void record_number (path ip, tree value);
   tree store_binding (string key, tree value, string extra);
   bool was_rewritten (string key, tree value);
   // An entry of an auxiliary table (<write|toc|...>: the table of contents,
@@ -741,6 +747,7 @@ public:
     for (int i=0; i<N(l); i++) {
       tree t= l[i];
       if (is_func (t, WRITE, 2)) { store_aux (t[0]->label, t[1]); continue; }
+      if (is_func (t, HIDDEN_BINDING, 2)) continue; // (record_number)
       tree stored= store_binding (t[0]->label, t[1], t[2]->label);
       if (stored.operator-> () != t[1].operator-> ()) t[1]= stored; } }
   // a record of the bindings written for the time of one typesetting,
@@ -1055,6 +1062,8 @@ int  given_inclusions_count ();
 void given_inclusions_clear (int n);   // those after the first n
 bool is_given_inclusion (tree t);
 bool refresh_inclusions ();
+array<url> inclusion_files (); // the files of the cache of the inclusions
+array<string> tree_includes (tree t); // the names which t includes
 // (whether the typesetting looked up a picture, see edit_env_rep::picture_value)
 bool typeset_pictures_used ();
 // the included document of a file, as the cache of the inclusions has it

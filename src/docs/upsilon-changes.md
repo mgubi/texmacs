@@ -14,6 +14,48 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **Navigation panel: the numbers of equations and theorems**
+  ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
+  the numbered rows of `eqnarray`, `align`... and the theorems and other
+  environments now show their numbers in the panel, in their lines and in
+  the headers of the typeset previews ("Equation (3), eq-a", "Lemma 2").
+  They are the numbers which the references to them show, which is what
+  the standard styles display at the item: the typesetter records
+  the number which each counter gives (`set-binding`) with the tag of the
+  document which it numbers, and a new primitive, `get-typeset-number`,
+  reads the number of a tag. A footnote, an item or a macro which numbers
+  something inside an equation is a tag of its own and does not give it
+  its number (a label after it may have that number, not the equation);
+  starred items have none, a theorem* or a macro which the document makes
+  numbered has its number, and the numbers follow the style and its
+  packages (`number-long-article`: "1.2"). They are those of the last
+  typesetting, and are read again when the lists are made, after a pause
+  in the typing.
+- **Text and missing letters of the Adobe fonts in a PDF** (the PDF text:
+  desktop application, Qt and Cocoa builds; the letters drawn: all builds,
+  [#1052](https://github.com/mgubi/texmacs/issues/1052),
+  [#948](https://github.com/mgubi/texmacs/issues/948)):
+  the text of the exported PDF (copy, search) now has the right letters
+  in the Times, Palatino, Helvetica... fonts of TeXmacs also without
+  tagging, and their ligatures read as `fi`, `ffi`... The letters which
+  these fonts do not have are no longer drawn as blanks: the capital
+  sharp s (`SS`) is drawn as two letters S, in every font, and `Ĳ`, `ĳ`
+  with another font in Palatino, Avant Garde, Bookman and New Century
+  Schoolbook; a dotless j is no longer drawn as a j. A TrueType font of
+  the system which writes `¾` or `³` is no longer marked as a symbol font,
+  whose encoding and `cmap` PDF/UA rejected.
+- **Files changed on disk: part views and included files**
+  ([#818](https://github.com/mgubi/texmacs/issues/818), phase 5): a part
+  view of a document (a chapter of a master) is told as changed on disk
+  when its own file, a file which it includes or the style of its master
+  changes. The footer and File > Changed on disk then offer Reload, which
+  makes the view again from the files, keeping the changes of the view in
+  the recovered folder, and Keep mine. Compare is not offered for a part
+  view. The included documents (`include`) are watched too: when one
+  changes, it is read again and the document which includes it is
+  typeset again, with a short message and nothing asked. These files are
+  watched by the system (kqueue, inotify, ReadDirectoryChangesW) like the
+  files of the documents, or polled where it cannot watch them.
 - **Malformed tables and graphics, the rest** ([#817](https://github.com/mgubi/texmacs/issues/817)):
   in a table whose rows have different lengths, as a file can hold,
   Delete at the end of a shorter row aborted TeXmacs, and the commands of
@@ -50,6 +92,20 @@ have the details, and the problems go to the
   a column of `((((((` for the TeX Gyre fonts: the whole of it says which
   character it is, also when other delimiters share its pieces (`[` and
   `⌈`).
+- **LaTeX import of articles and of the formulas of MathJax**: a macro
+  whose name begins with `\path`, `\url`, `\verb` or `\href`
+  (`\pathaction`) no longer swallows the rest of the document; theorems
+  keep their title (`[Ba\l{}aban]`) and `\begin{proof}[Title]` its title;
+  `\notag` removes a number, `multline` has one number, `\tag{x}` and
+  `\tag*{x}` number an equation, and the labels refer to them;
+  `\newtheorem{x}{X}[section]`, `\numberwithin` and `\@addtoreset`
+  number within sections, `\ifnum...\else...\fi` becomes a condition;
+  each `p{}` column gets its width; `longtable` is a table with one head
+  and its caption; `\DeclareMathOperator` defines an upright operator,
+  spaced as `\sin`; `\big`...`\Bigg` keep their size; and `\sideset`,
+  `\varGamma`, `\unicode`, `\brace`, `\brack`, `\mkern`, `\rlap`,
+  `\llap`, `\bmatrix{...\cr...}`, `Vmatrix`, `subarray`, `gathered`
+  and others are no longer undefined (#869, #780).
 
 ## 7 December 2026
 

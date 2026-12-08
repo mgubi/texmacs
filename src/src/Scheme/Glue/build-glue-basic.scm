@@ -351,6 +351,8 @@
   (tree-descendant-env* get_env_descendant (tree content path content))
   (tree-descendant-env get_env_descendant (tree content path string content))
   (tree-load-inclusion load_inclusion (tree url))
+  (inclusion-files inclusion_files (array_url))
+  (tree-includes tree_includes (array_string tree))
   (tree-as-string tree_as_string (string content))
   (tree-extents tree_extents (tree content))
   (tree-empty? is_empty (bool content))

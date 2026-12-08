@@ -892,6 +892,28 @@ tmg_get_auxiliary (tmscm arg1) {
 }
 
 tmscm
+tmg_get_typeset_number (tmscm arg1) {
+  TMSCM_ASSERT_TREE (arg1, TMSCM_ARG1, "get-typeset-number");
+
+  tree in1= tmscm_to_tree (arg1);
+
+  // TMSCM_DEFER_INTS;
+  tree out= get_current_editor()->get_typeset_number (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return tree_to_tmscm (out);
+}
+
+tmscm
+tmg_get_typeset_numbers_stamp () {
+  // TMSCM_DEFER_INTS;
+  int out= get_current_editor()->get_typeset_numbers_stamp ();
+  // TMSCM_ALLOW_INTS;
+
+  return int_to_tmscm (out);
+}
+
+tmscm
 tmg_set_auxiliary (tmscm arg1, tmscm arg2) {
   TMSCM_ASSERT_STRING (arg1, TMSCM_ARG1, "set-auxiliary");
   TMSCM_ASSERT_CONTENT (arg2, TMSCM_ARG2, "set-auxiliary");
@@ -3936,6 +3958,8 @@ initialize_glue_editor () {
   tmscm_install_procedure ("list-references",  tmg_list_references, 0, 0, 0);
   tmscm_install_procedure ("list-references*",  tmg_list_references_dot, 1, 0, 0);
   tmscm_install_procedure ("get-auxiliary",  tmg_get_auxiliary, 1, 0, 0);
+  tmscm_install_procedure ("get-typeset-number",  tmg_get_typeset_number, 1, 0, 0);
+  tmscm_install_procedure ("get-typeset-numbers-stamp",  tmg_get_typeset_numbers_stamp, 0, 0, 0);
   tmscm_install_procedure ("set-auxiliary",  tmg_set_auxiliary, 2, 0, 0);
   tmscm_install_procedure ("reset-auxiliary",  tmg_reset_auxiliary, 1, 0, 0);
   tmscm_install_procedure ("list-auxiliaries",  tmg_list_auxiliaries, 0, 0, 0);
