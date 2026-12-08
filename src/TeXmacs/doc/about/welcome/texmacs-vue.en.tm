@@ -304,6 +304,10 @@
   <paragraph|8 December 2026>
 
   <\itemize>
+    <item>In a program file of more than 6000 lines, a comment or a string
+    opened in one place and closed thousands of lines further is coloured
+    as such right away, not as code until the file is opened again.
+
     <item>The navigation panel (<menu|View|Navigation panel>) shows the
     numbers of the equations and the theorems, those which the document
     shows.

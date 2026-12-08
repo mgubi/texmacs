@@ -14,6 +14,18 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **Colours of a comment across the parts of a long program file**
+  ([#814](https://github.com/mgubi/texmacs/issues/814)): tree-sitter parses
+  a file of more than 6000 lines by parts of about 2000 lines; a comment
+  (or a string) opened in one part and closed in a later one left the lines
+  in between coloured as code, until the file was opened again. A part is
+  now joined to the next ones while the lexer read one of its tokens up to
+  its end (tree-sitter keeps how far it looked after each token), also when
+  the comment ends in a part without errors, and the parts are cut again
+  only where no token before the cut was read beyond it. Files without such
+  comments are cut as before, at the same cost per key; while a comment
+  does not end, the lines after it are one part, slower to edit (as a file
+  without parts).
 - **Navigation panel: the numbers of equations and theorems**
   ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
   the numbered rows of `eqnarray`, `align`... and the theorems and other
