@@ -874,8 +874,7 @@ latex_symbol_to_tree (string s) {
       if (s == "hrulefill")  return tree (APPLY, "hrule");
       if (s == "hdashline")  return "";
       if (s == "appendix") { textm_appendices= true; return ""; }
-      // the scripts after \limits are limits in displayed formulas (#780)
-      if (s == "limits")   return tree (WITH_LIMITS);
+      if (s == "limits")   return ""; // tree (FORMAT, "with limits");
       if (s == "nolimits") return ""; // temporarily
       if (s == "*")        return "*";
       if (s == "vert")     return "|";
@@ -1344,6 +1343,7 @@ is_optional_command (string s) {
          s == "\\style" || s == "\\rlap" || s == "\\llap" ||
          s == "\\mathrlap" || s == "\\mathllap" || s == "\\tag" ||
          s == "\\tag*" || s == "\\brace" || s == "\\brack" ||
+         s == "\\unicode*" ||
          s == "\\sideset";
 }
 
@@ -1374,10 +1374,11 @@ sectional_child (string p) {
 static tree
 latex_counter_reset_to_tree (string c, string p, bool display) {
   // \@addtoreset{c}{p}: c is reset with p, by p-clean; \numberwithin{c}{p}
-  // also numbers c within p. The theorems of TeXmacs share the counter
-  // std-env (#869).
+  // also numbers c within p. The theorems of TeXmacs share the counter of
+  // the group theorem-env (#869). The p-clean of the style is kept, as
+  // latex-p-clean, and called first.
   if (c == "" || sectional_child (p) == "") return "";
-  if (latex_type ("\\begin-" * c) == "enunciation") c= "std-env";
+  if (latex_type ("\\begin-" * c) == "enunciation") c= "theorem-env";
   string ch= sectional_child (p);
   tree resets= counter_resets->contains (p)? copy (counter_resets [p]):
                                              tree (CONCAT);
@@ -1386,10 +1387,13 @@ latex_counter_reset_to_tree (string c, string p, bool display) {
   for (int i=0; i<N(resets); i++) found= found || resets[i] == reset;
   tree r (CONCAT);
   if (!found) {
+    if (N(resets) == 0)
+      r << tree (ASSIGN, "latex-" * p * "-clean",
+                 tree (VALUE, p * "-clean"));
     resets << reset;
     counter_resets (p)= resets;
     tree body (CONCAT);
-    body << compound ("reset-" * ch) << compound (ch * "-clean") << A(resets);
+    body << compound ("latex-" * p * "-clean") << A(resets);
     r << tree (ASSIGN, p * "-clean", tree (FUNC, body));
   }
   if (display && !counter_displays->contains (c * "/" * p)) {
@@ -1424,6 +1428,17 @@ next_is_script (tree t, int i) {
   while (j<N(t) && (t[j] == " " || is_tuple (t[j], "\\limits", 0) ||
                     is_tuple (t[j], "\\nolimits", 0))) j++;
   return j<N(t) && (is_tuple (t[j], "\\<sub>") || is_tuple (t[j], "\\<sup>"));
+}
+
+static bool
+next_is_space (tree t, int i) {
+  // the item after t[i] is a space, such as \, or \quad
+  if (i+1 >= N(t) || !is_tuple (t[i+1]) || N(t[i+1]) == 0 ||
+      !is_atomic (t[i+1][0])) return false;
+  string s= t[i+1][0]->label;
+  return s == "\\," || s == "\\;" || s == "\\:" || s == "\\!" ||
+         s == "\\ " || s == "\\quad" || s == "\\qquad" ||
+         s == "\\hspace" || s == "\\thinspace" || s == "\\enspace";
 }
 
 static tree
@@ -1481,7 +1496,13 @@ latex_concat_to_tree (tree t, bool& new_flag) {
       r << left_scripts (l2e (side[1]));
       int j= i+1;
       while (j<n && t[j] == " ") j++;
-      if (j<n) { r << l2e (t[j]); i= j; }
+      // (the operator: a big symbol, as \sum, or \mathop{...})
+      if (j<n && is_tuple (t[j]) && N(t[j]) > 0 && is_atomic (t[j][0]) &&
+          (latex_type (t[j][0]->label) == "big-symbol" ||
+           is_tuple (t[j], "\\mathop", 1))) {
+        r << l2e (t[j]);
+        i= j;
+      }
       r << l2e (side[2]);
       new_flag= false;
       continue;
@@ -1541,7 +1562,7 @@ latex_concat_to_tree (tree t, bool& new_flag) {
       r << u;
       if (!cc_flag) new_flag= false;
       if (operator_flag && command_type ["!mode"] == "math" && i+1<n &&
-          !next_is_script (t, i))
+          !next_is_script (t, i) && !next_is_space (t, i))
         r << " ";
     }
   }
@@ -1903,7 +1924,9 @@ latex_command_to_tree (tree t) {
   // packages know, such as \unicode, keeps its definition
   if (is_tuple (t) && N(t) > 1 && is_atomic (t[0]) &&
       is_optional_command (t[0]->label) &&
-      user_commands->contains (t[0]->label)) {
+      (user_commands->contains (t[0]->label) ||
+       (ends (t[0]->label, "*") &&
+        user_commands->contains (t[0]->label (0, N(t[0]->label) - 1))))) {
     tree r (APPLY, t[0]->label (1, N(t[0]->label)));
     for (int i=1; i<N(t); i++) r << l2e (t[i]);
     return r;
@@ -2375,12 +2398,9 @@ latex_command_to_tree (tree t) {
   if (is_tuple (t, "\\tmtextsl", 1)) return m2e (t, FONT_SHAPE, "slanted");
   if (is_tuple (t, "\\tmtextsc", 1)) return m2e (t, FONT_SHAPE, "small-caps");
   if (is_tuple (t, "\\emph", 1))   return compound ("em", l2e (t[1]));
-  if (is_tuple (t, "\\operatorname", 1))
+  if (is_tuple (t, "\\operatorname", 1) ||
+      is_tuple (t, "\\operatorname*", 1))
     return var_m2e (t, MATH_FONT_FAMILY, "rm");
-  // \operatorname*: like \max, the scripts are limits when displayed
-  if (is_tuple (t, "\\operatorname*", 1))
-    return tree (CONCAT, var_m2e (t, MATH_FONT_FAMILY, "rm"),
-                 tree (WITH_LIMITS));
   // \tag{x} numbers the equation x, \tag*{x} without the parentheses
   // (#780); eq-lab* is replaced in finalize_textm
   if (is_tuple (t, "\\tag", 1))
@@ -2393,9 +2413,10 @@ latex_command_to_tree (tree t) {
     return tree (RESIZE, l2e (t[1]), "", "", "1l", "");
   if (is_tuple (t, "\\llap", 1) || is_tuple (t, "\\mathllap", 1))
     return tree (RESIZE, l2e (t[1]), "1r", "", "", "");
-  // \unicode{x263A} or \unicode{9786} of MathJax: the character (#780)
-  if (is_tuple (t, "\\unicode", 1)) {
-    string c= trim_spaces (string_arg (t[1]));
+  // \unicode{x263A} or \unicode{9786} of MathJax: the character (#780);
+  // the font of \unicode[font]{...} is not used
+  if (is_tuple (t, "\\unicode", 1) || is_tuple (t, "\\unicode*", 2)) {
+    string c= trim_spaces (string_arg (t[N(t)-1]));
     int code= 0;
     if (N(c) > 1 && (c[0] == 'x' || c[0] == 'X')) {
       c= c (1, N(c));
@@ -2781,12 +2802,7 @@ latex_command_to_tree (tree t) {
   }
   if (is_tuple (t, "\\addtolength")) return "";
   if (is_tuple (t, "\\enlargethispage")) return "";
-  // \mathop{X}: the scripts of X are limits in displayed formulas (#780)
-  if (is_tuple (t, "\\mathop", 1)) {
-    tree x= l2e (t[1]);
-    if (x == "") return "";
-    return tree (CONCAT, x, tree (WITH_LIMITS));
-  }
+  if (is_tuple (t, "\\mathop", 1)) return l2e (t[1]);
   if (is_tuple (t, "\\mathrel", 1)) return l2e (t[1]);
   if (is_tuple (t, "\\mathinner", 1)) return l2e (t[1]);
   if (is_tuple (t, "\\overbrace", 1))

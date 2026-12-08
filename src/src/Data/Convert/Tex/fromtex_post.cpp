@@ -245,6 +245,20 @@ is_displayed_math (string s) {
          s == "multline" || s == "displaymath";
 }
 
+static bool
+caption_only_row (tree L, tree E, tree& caption) {
+  // the row of a caption of a longtable: nothing else than spaces and the
+  // labels, which go with the caption
+  if (N(L) != 0) return false;
+  tree labels (CONCAT);
+  for (int j=0; j<N(E); j++)
+    if (is_apply (E[j], "label", 1) || is_compound (E[j], "label", 1))
+      labels << E[j];
+    else if (E[j] != " " && E[j] != "") return false;
+  if (N(labels) > 0) caption= concat (caption, labels);
+  return true;
+}
+
 static void
 small_matrix (tree& r) {
   // smallmatrix has the size of scripts (#780)
@@ -327,21 +341,20 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
       continue;
     }
     else if (longtable && (is_apply (v, "caption", 1) ||
-                           is_compound (v, "caption", 1))) {
+                           is_compound (v, "caption", 1) ||
+                           is_apply (v, "caption*", 2) ||
+                           is_compound (v, "caption*", 2))) {
+      // (\caption[short]{long}: the long one)
       caption= v[N(v)-1];
       caption_row= true;
       continue;
     }
     else if (v == tree (FORMAT, "next line") ||
         is_apply (v, "tabularnewline", 0)) {
-      if (caption_row) {
-        // the row of the caption: empty when the caption is taken out
-        bool empty= (N(L) == 0);
-        for (int j=0; j<N(E); j++) empty= empty && E[j] == " ";
-        if (empty) {
-          empty_rows << N(V);
-          caption_row= false;
-        }
+      if (caption_row && caption_only_row (L, E, caption)) {
+        // the row of the caption, empty when the caption is taken out
+        empty_rows << N(V);
+        caption_row= false;
       }
       L << simplify_concat (E);
       for (int j=0; j<N(F); j++) L << F[j];
@@ -494,6 +507,11 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
           tree (PLUS, "1fn", v[0]));
     }
     else E << v;
+  }
+  if (caption_row && caption_only_row (L, E, caption)) {
+    // a caption after the last row, without \\ after it
+    E= tree (CONCAT);
+    F= tree (CONCAT);
   }
   if ((N(L)>0) || (N(E)>0) || (N(F)>0)) {
     L << simplify_concat (E);
@@ -2237,6 +2255,15 @@ has_math_markup (tree t) {
 }
 
 static bool
+contains_spaced_text (tree t) {
+  // words separated by spaces: text, as with \textsuperscript{th} (see [1])
+  if (is_atomic (t)) return occurs (" ", t->label);
+  for (int i=0; i<N(t); i++)
+    if (contains_spaced_text (t[i])) return true;
+  return false;
+}
+
+static bool
 contains_delimiter (tree t) {
   if (is_atomic (t)) return occurs ("<nobracket>", t->label);
   if (is_func (t, LEFT) || is_func (t, MID) || is_func (t, RIGHT) ||
@@ -2256,7 +2283,8 @@ macro_math_brackets (tree t) {
     tree body= t[1][N(t[1])-1];
     // a body with a delimiter of its own (\left#1) or a bracket without its
     // match, used with others around the macro, is left as it is
-    if (has_math_markup (body) && !contains_delimiter (body)) {
+    if (has_math_markup (body) && !contains_delimiter (body) &&
+        !contains_spaced_text (body)) {
       tree up= upgrade_brackets (body, "math");
       if (contains_delimiter (up)) return t;
       tree r= copy (t);
@@ -2330,6 +2358,16 @@ tag_star_to_tree (tree t) {
 }
 
 static tree
+finalize_tag_stars (tree t) {
+  if (is_atomic (t)) return t;
+  if (is_compound (t, "eq-lab*", 1)) return tag_star_to_tree (t);
+  int i, n= N(t);
+  tree r (t, n);
+  for (i=0; i<n; i++) r[i]= finalize_tag_stars (t[i]);
+  return r;
+}
+
+static tree
 finalize_tags (tree t) {
   // \tag{x} (eq-lab) in a single equation: equation-lab, which sets the
   // label to x; \tag*{x} as the text x on the right (#780). In a single
@@ -2360,26 +2398,23 @@ finalize_tags (tree t) {
       return compound ("equation*", body);
     }
   }
-  if (is_compound (r, "eq-lab*", 1)) return tag_star_to_tree (r);
   if (is_concat (r)) {
-    // \mathop{X}\limits: one with-limits
-    bool twice= false;
-    for (i=0; i+1<n; i++) {
-      tree prev= r[i];
-      while (is_concat (prev) && N(prev) > 0) prev= prev[N(prev)-1];
-      twice= twice || (is_func (prev, WITH_LIMITS, 0) &&
-                       is_func (r[i+1], WITH_LIMITS, 0));
+    // \label{x}\tag{y} in a row: the label after the tag, which sets it
+    int k= -1;
+    for (i=0; i<n; i++)
+      if (is_compound (r[i], "eq-lab", 1)) k= i;
+    bool before= false;
+    for (i=0; i<k; i++) before= before || is_compound (r[i], "label", 1);
+    if (before) {
+      tree c (CONCAT), labels (CONCAT);
+      for (i=0; i<n; i++)
+        if (i < k && is_compound (r[i], "label", 1)) labels << r[i];
+        else {
+          c << r[i];
+          if (i == k) c << A(labels);
+        }
+      return c;
     }
-    if (!twice) return r;
-    tree c (CONCAT);
-    for (i=0; i<n; i++) {
-      tree prev= (N(c) == 0? tree (""): c[N(c)-1]);
-      while (is_concat (prev) && N(prev) > 0) prev= prev[N(prev)-1];
-      if (!is_func (r[i], WITH_LIMITS, 0) || !is_func (prev, WITH_LIMITS, 0))
-        c << r[i];
-    }
-    if (N(c) == 1) return c[0];
-    return c;
   }
   return r;
 }
@@ -2389,6 +2424,17 @@ finalize_tags (tree t) {
 static bool
 is_tex_conditional (tree t, string name) {
   return is_compound (t, name, 0) || (is_func (t, APPLY, 1) && t[0] == name);
+}
+
+static bool
+is_tex_if (tree t) {
+  // a conditional of TeX (\ifnum, \ifx, \ifodd, \if@foo of \newif...),
+  // which its \fi closes
+  string s;
+  if (is_func (t, APPLY, 1) && is_atomic (t[0])) s= t[0]->label;
+  else if (is_compound (t) && N(t) == 0) s= as_string (L(t));
+  else return false;
+  return starts (s, "if") && s != "iff" && s != "ifthenelse";
 }
 
 static tree
@@ -2442,6 +2488,8 @@ ifnum_to_if (tree u, int a, int e, int f) {
   for (; j<stop; j++) yes << u[j];
   if (e >= 0)
     for (j= e+1; j<f; j++) no << u[j];
+  if (N(yes) > 0 && is_atomic (yes[0])) yes[0]= trim_spaces_left (yes[0]->label);
+  if (N(no) > 0 && is_atomic (no[0])) no[0]= trim_spaces_left (no[0]->label);
   tree cond= compound (rel, concat_of (lhs), concat_of (rhs));
   tree r (IF, cond, finalize_ifnum (concat_of (yes)));
   if (e >= 0) r << finalize_ifnum (concat_of (no));
@@ -2459,7 +2507,7 @@ finalize_ifnum (tree t) {
     if (!is_tex_conditional (u[a], "ifnum")) continue;
     int depth= 0, e= -1, f= -1;
     for (int j= a+1; j<N(u) && f<0; j++) {
-      if (is_tex_conditional (u[j], "ifnum")) depth++;
+      if (is_tex_if (u[j])) depth++;
       else if (is_tex_conditional (u[j], "fi")) {
         if (depth == 0) f= j;
         else depth--;
@@ -2770,6 +2818,7 @@ finalize_textm (tree t) {
   //cout << "Nonumber to eqnumber\n";
   t= nonumber_to_eqnumber (t);
   t= finalize_tags (t);
+  t= finalize_tag_stars (t);
   t= finalize_ifnum (t);
   //cout << "Eat space around control\n";
   t= eat_space_around_control (t);
