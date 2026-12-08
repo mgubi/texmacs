@@ -52,7 +52,7 @@ struct rubber_unicode_font_rep: font_rep {
   font   get_font (int nr);
   array<GlyphPartRecord> part_records (GlyphAssembly gass, bool ver,
                                        double du, int min_overlap,
-                                       array<SI>& ink, int code);
+                                       array<SI>& ink);
   void   get_variants (unsigned int glyphID, bool ver,
                        array<unsigned int>& gv, array<unsigned int>& adv);
   int    search_font_sub (string s, string& rew);
@@ -227,6 +227,32 @@ parse_variant (string s, string& head, string& root) {
     root= recompose (range (v, 1, N(v) - 1), "-");
   }
   return var;
+}
+
+// The character which a size of a rubber, wide or big character stands
+// for, as in <left-(-12>, <large-sqrt-9>, <wide-hat-w2400> or
+// <big-sum-2>, for the text of a PDF; 0 for none (<left-.-3>)
+int
+rubber_name_unicode (string s) {
+  if (!starts (s, "<") || !ends (s, ">") || N(s) < 3) return 0;
+  array<string> v= tokenize (s (1, N(s) - 1), "-");
+  if (N(v) < 3) return 0;
+  string head= v[0];
+  string root= recompose (range (v, 1, N(v) - 1), "-");
+  if (root == "" || root == "." || root == "nosymbol") return 0;
+  if (head == "wide" || head == "rubber") return (int) wide_code_point (root);
+  if (head == "big") {
+    if (ends (root, "lim")) root= root (0, N(root) - 3);
+    // (the upright integrals: uplus is no "lus")
+    if (starts (root, "up") && ends (root, "int")) root= root (2, N(root));
+  }
+  // (as variant_glyph: | is U+007C, || is U+2016, as at the base size)
+  if (root == "sqrt") return 0x221A;
+  if (N(root) == 1) return (int) (unsigned char) root[0];
+  string uu= strict_cork_to_utf8 ("<" * root * ">");
+  if (uu == "<" * root * ">") return 0;
+  int j= 0;
+  return (int) decode_from_utf8 (uu, j);
 }
 
 // The size of a made to measure glyph, in thousandths of an em, which is
@@ -434,7 +460,7 @@ rubber_unicode_font_rep::search_font_sub_opentype (string s, string& rew) {
       double em= (double) base->size * pt;
       array<SI> ink;
       array<GlyphPartRecord> prs=
-        part_records (gass, using_vertical, du, min_overlap, ink, code);
+        part_records (gass, using_vertical, du, min_overlap, ink);
       int k0= 1;
       if (nvar > 0) {
         int largest= (N (adv) == nvar)? (int) adv[nvar - 1]: 0;
@@ -616,8 +642,7 @@ rubber_unicode_font_rep::is_extended_shape (string s) {
 // detached foot.
 array<GlyphPartRecord>
 rubber_unicode_font_rep::part_records (GlyphAssembly gass, bool ver, double du,
-                                       int min_overlap, array<SI>& ink,
-                                       int code) {
+                                       int min_overlap, array<SI>& ink) {
   // the connector to lend to a part which declares none: the shortest one
   // of the parts which are properly declared
   int conn= 0;
@@ -635,8 +660,10 @@ rubber_unicode_font_rep::part_records (GlyphAssembly gass, bool ver, double du,
     metric ex;
     string part= "<@" * as_hexadecimal (pr.glyphID, 4) * ">";
     base->get_extents (part, ex);
-    // the first part stands for the character, the other ones for nothing
-    base->set_glyph_unicode (part, i == 0? code: 0);
+    // a part stands for no character: a part may be shared by several
+    // delimiters (the extender of [ is the first part of lceil), and the
+    // assembly as a whole says which one it is (see draw_fixed)
+    base->set_glyph_unicode (part, 0);
     ink << (ver? ex->y1: ex->x1);
     if (pr.fullAdvance == 0 && du > 0.0) {
       SI len= ver? (ex->y2 - ex->y1): (ex->x2 - ex->x1);
@@ -737,8 +764,7 @@ rubber_unicode_font_rep::make_measured (string s) {
   string head= v[0];
   string root= recompose (range (v, 1, N(v) - 1), "-");
   unsigned int glyphID;
-  int          code;
-  if (!variant_glyph (head, root, glyphID, code)) return false;
+  if (!variant_glyph (head, root, glyphID)) return false;
   ot_mathtable mt= math_face->math_table;
   if (ver? !mt->ver_glyph_assembly->contains (glyphID)
          : !mt->hor_glyph_assembly->contains (glyphID)) return false;
@@ -754,7 +780,7 @@ rubber_unicode_font_rep::make_measured (string s) {
   int min_overlap= (int) mt->minConnectorOverlap;
   array<SI> ink;
   array<GlyphPartRecord> prs=
-    part_records (gass, ver, du, min_overlap, ink, code);
+    part_records (gass, ver, du, min_overlap, ink);
   int k= 1;
   while (k < MAX_ASSEMBLY_REPS &&
          assembled_length (prs, k, min_overlap) < target) k++;
@@ -931,16 +957,27 @@ rubber_unicode_font_rep::get_xpositions (string s, SI* xpos, SI xk) {
   }
 }
 
+// An assembled glyph (the virtual font, subfont 6) is drawn as the
+// character it stands for in the text of a PDF, whatever its parts are
+// (one parenthesis, not its hooks and extenders)
 void
 rubber_unicode_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
-  font fn= search_font (s);
-  fn->draw_fixed (ren, s, x, y);
+  string rew;
+  int nr= search_font_cached (s, rew);
+  bool txt= nr == 6 && ren->is_printer () &&
+            begin_rubber_text (ren, base, rubber_name_unicode (s), x, y);
+  get_font (nr)->draw_fixed (ren, rew, x, y);
+  if (txt) ren->end_actual_text ();
 }
 
 void
 rubber_unicode_font_rep::draw_fixed (renderer ren, string s, SI x, SI y, SI xk) {
-  font fn= search_font (s);
-  fn->draw_fixed (ren, s, x, y, xk);
+  string rew;
+  int nr= search_font_cached (s, rew);
+  bool txt= nr == 6 && ren->is_printer () &&
+            begin_rubber_text (ren, base, rubber_name_unicode (s), x, y);
+  get_font (nr)->draw_fixed (ren, rew, x, y, xk);
+  if (txt) ren->end_actual_text ();
 }
 
 font
@@ -1062,6 +1099,12 @@ rubber_unicode_font (font base, tt_face face) {
 }
 
 #else
+
+int
+rubber_name_unicode (string s) {
+  (void) s;
+  return 0;
+}
 
 font
 rubber_unicode_font (font base) {

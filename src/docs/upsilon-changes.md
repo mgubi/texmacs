@@ -25,6 +25,18 @@ have the details, and the problems go to the
   are now embedded with every glyph which the text draws, at its
   width, and with the accents in place; `tests/documents/check.sh`
   checks the fonts of every sample.
+- **Big delimiters in the text of a PDF** ([#943](https://github.com/mgubi/texmacs/issues/943)):
+  the larger sizes of a delimiter, a radical, a wide accent or a big
+  operator of the TeX Gyre math fonts (Termes, Pagella, Bonum, Schola),
+  drawn by glyph number, had no character in the text of a PDF made by
+  PDFHummus without tagging (a copy gave nothing); they now stand for
+  their character in both PDF writers. A delimiter which a math font
+  builds from pieces is now copied as one character, in the readers which
+  take the actual text of the PDF (Acrobat, MuPDF), `(` rather than its
+  hooks and extenders (`⎛⎜⎜⎝`, or `⎝` alone) for an OpenType math font, or
+  a column of `((((((` for the TeX Gyre fonts: the whole of it says which
+  character it is, also when other delimiters share its pieces (`[` and
+  `⌈`).
 
 ## 7 December 2026
 
