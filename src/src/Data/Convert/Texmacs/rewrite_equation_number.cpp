@@ -134,7 +134,9 @@ rewrite_multline (tree t, tree from, tree to) {
   if (tagged && to == cmp ("eq-number") && N(r) > 1) {
     // the tag of multline is on its last row (#780)
     tree tags (CONCAT);
+    // (with the labels of the other rows, after the tag)
     for (int i=0; i<N(r)-1; i++) r[i]= remove_tags (r[i], tags);
+    for (int i=0; i<N(r)-1; i++) r[i]= remove_labels (r[i], tags);
     tree last= r[N(r)-1];
     if (N(tags) > 0 && N(last) > 0 && is_cmp (last[N(last)-1], "cell", 1)) {
       tree c= last[N(last)-1][0];

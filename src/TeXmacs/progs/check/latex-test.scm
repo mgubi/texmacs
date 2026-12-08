@@ -973,6 +973,9 @@
                    (verbatim "a/b")))
   (check= (lt "\\url|http://a| \\href{http://c}{C}")
           '(concat (slink "http://a") " " (hlink "C" "http://c")))
+  ;; (\url{...} is an argument: \# is #)
+  (check= (lt "\\url{http://x.org/p\\#q\\%20r}")
+          '(slink "http://x.org/p#q%20r"))
   ;; (@ may delimit the argument of \verb, \url and \path)
   (check= (lt "A \\verb@\\foo@ \\url@http://x@ \\path@a/b@")
           '(concat "A " (verbatim "\\foo") " " (slink "http://x") " "
@@ -1030,6 +1033,10 @@
   (check= (lt "\\begin{multline}a\\tag{T}\\\\b\\end{multline}")
           '(document (multline (document (tformat (table
              (row (cell "a")) (row (cell (concat "b" (eq-lab "T"))))))))))
+  (check= (lt "\\begin{multline}a\\label{m}\\\\b\\tag{M}\\end{multline}")
+          '(document (multline (document (tformat (table
+             (row (cell "a"))
+             (row (cell (concat "b" (eq-lab "M") (label "m"))))))))))
   ;; the export of multline numbers it once
   (check= (tl '(multline (document (tformat (table (row (cell "a"))
                                                    (row (cell "b")))))))
@@ -1184,6 +1191,15 @@
              (cwith "1" "-1" "1" "1" "cell-rborder" "0ln")
              (table (row (cell "A")) (row (cell "a")))))
             (concat "Main" (label "t"))))
+  ;; a mark also ends a row without \\
+  (check= (lt "\\begin{longtable}{ll} Option & Usage \\endhead a & b\\\\ \\end{longtable}")
+          '(tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-halign" "l")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "2" "2" "cell-halign" "l")
+             (cwith "1" "-1" "2" "2" "cell-rborder" "0ln")
+             (table (row (cell "Option") (cell "Usage"))
+                    (row (cell "a") (cell "b"))))))
   ;; a display in a p{} cell stays in the cell
   (check= (lt "\\begin{tabular}{p{3cm}}x\\begin{gather*}a\\\\b\\end{gather*}\\\\\\end{tabular}")
           '(document (tabular* (tformat
