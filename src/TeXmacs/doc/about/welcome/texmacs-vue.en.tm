@@ -304,6 +304,10 @@
   <paragraph|8 December 2026>
 
   <\itemize>
+    <item>The navigation panel (<menu|View|Navigation panel>) shows the
+    numbers of the equations and the theorems, those which the document
+    shows.
+
     <item>A text dragged from another page or program and dropped on a
     document is inserted, with its links, emphasis and lists, as by a
     paste; dropped texts were not inserted before.

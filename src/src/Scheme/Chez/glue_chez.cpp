@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1420 routines.
+* 1422 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -1233,6 +1233,8 @@ extern tmscm tmg_find_references (tmscm);
 extern tmscm tmg_list_references ();
 extern tmscm tmg_list_references_dot (tmscm);
 extern tmscm tmg_get_auxiliary (tmscm);
+extern tmscm tmg_get_typeset_number (tmscm);
+extern tmscm tmg_get_typeset_numbers_stamp ();
 extern tmscm tmg_set_auxiliary (tmscm, tmscm);
 extern tmscm tmg_reset_auxiliary (tmscm);
 extern tmscm tmg_list_auxiliaries ();
@@ -2759,6 +2761,8 @@ TMG_GUARDED_1 ("find-references", tmg_find_references)
 TMG_GUARDED_0 ("list-references", tmg_list_references)
 TMG_GUARDED_1 ("list-references*", tmg_list_references_dot)
 TMG_GUARDED_1 ("get-auxiliary", tmg_get_auxiliary)
+TMG_GUARDED_1 ("get-typeset-number", tmg_get_typeset_number)
+TMG_GUARDED_0 ("get-typeset-numbers-stamp", tmg_get_typeset_numbers_stamp)
 TMG_GUARDED_2 ("set-auxiliary", tmg_set_auxiliary)
 TMG_GUARDED_1 ("reset-auxiliary", tmg_reset_auxiliary)
 TMG_GUARDED_0 ("list-auxiliaries", tmg_list_auxiliaries)
@@ -4298,6 +4302,8 @@ static const tmg_entry tmg_entries[]= {
   { "list-references", 0, (void*) tmgc_tmg_list_references },
   { "list-references*", 1, (void*) tmgc_tmg_list_references_dot },
   { "get-auxiliary", 1, (void*) tmgc_tmg_get_auxiliary },
+  { "get-typeset-number", 1, (void*) tmgc_tmg_get_typeset_number },
+  { "get-typeset-numbers-stamp", 0, (void*) tmgc_tmg_get_typeset_numbers_stamp },
   { "set-auxiliary", 2, (void*) tmgc_tmg_set_auxiliary },
   { "reset-auxiliary", 1, (void*) tmgc_tmg_reset_auxiliary },
   { "list-auxiliaries", 0, (void*) tmgc_tmg_list_auxiliaries },
