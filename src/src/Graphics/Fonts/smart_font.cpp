@@ -1232,6 +1232,24 @@ smart_font_rep::resolve (string c) {
   //     << "; " << fn[SUBFONT_MAIN]->res_name << "; " << math_kind << "\n";
   array<string> a= trimmed_tokenize (family, ",");
 
+  if (N(c) == 1 && ((unsigned char) c[0]) >= 128) {
+    // a Cork code of several letters, the SS (0xDF), which the font lacks
+    // (the Adobe ec-fonts, the Unicode fonts): drawn as these letters, in
+    // the font, as TeXmacs converts it (#1052)
+    string cc= rewrite (c, REWRITE_CORK);
+    if (N(cc) > 1 && !fn[SUBFONT_MAIN]->supports (c)) {
+      bool ok= true;
+      for (int i=0; i<N(cc) && ok; i++)
+        ok= fn[SUBFONT_MAIN]->supports (cc (i, i+1));
+      if (ok) {
+        tree key= tuple ("cork", as_string (SUBFONT_MAIN));
+        int nr= sm->add_font (key, REWRITE_CORK);
+        initialize_font (nr);
+        return sm->add_char (key, c);
+      }
+    }
+  }
+
   if (starts (c, "<#") && ends (c, ">")) {
     // a code point with a Cork equivalent in the upper half of the Cork
     // encoding (e.g. <#E9>, the byte for e acute) is drawn with the font

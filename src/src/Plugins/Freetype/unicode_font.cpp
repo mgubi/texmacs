@@ -646,6 +646,13 @@ unicode_font_rep::ligature_replace (unsigned int uc, string s, int& i) {
 bool
 unicode_font_rep::supports (string c) {
   if (N(c) == 0) return false;
+  if (N(c) == 1 && ((unsigned char) c[0]) >= 128) {
+    // (a Cork code of several characters, the SS: not its first letter)
+    string uu= strict_cork_to_utf8 (c);
+    int j= 0;
+    (void) decode_from_utf8 (uu, j);
+    if (j < N(uu)) return false;
+  }
   int i= 0;
   unsigned int uc= read_unicode_char (c, i);
   if (uc == 0 || !fnm->exists (uc)) return false;

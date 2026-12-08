@@ -105,7 +105,7 @@ class pdf_hummus_renderer_rep : public renderer_rep {
   
   hashmap<string,PDFUsedFont*> native_fonts;
   hashset<string> not_native_fonts;
-  hashset<string> EuropeanComputerModern_fonts;
+  hashset<string> cork_fonts;
   hashset<string> T2A_fonts;
   hashmap<string,pdf_raw_image> pdf_glyphs;
   hashmap<tree,pdf_image> image_pool;
@@ -184,7 +184,7 @@ class pdf_hummus_renderer_rep : public renderer_rep {
   void flush_outlines();
   void flush_fonts();
   PDFImageXObject *create_pdf_image_raw (string raw_data, SI width, SI height, ObjectIDType imageXObjectID);
-  void make_pdf_font (string fontname);
+  void make_pdf_font (string fontname, string encoding);
   void draw_bitmap_glyph (int ch, font_glyphs fn, SI x, SI y);
   void  image (url u, double w, double h, SI x, SI y, int alpha);
   
@@ -1533,7 +1533,7 @@ is_t2a_font_file (url u) {
 }
 
 void
-pdf_hummus_renderer_rep::make_pdf_font (string fontname)
+pdf_hummus_renderer_rep::make_pdf_font (string fontname, string encoding)
 {
   int pos= search_forwards (":", fontname);
   string fname= (pos==-1? fontname: fontname (0, pos));
@@ -1560,9 +1560,12 @@ pdf_hummus_renderer_rep::make_pdf_font (string fontname)
       native_fonts (fontname)= font;
       std::string _ps_name= font->GetFreeTypeFont()->GetPostscriptName();
       string ps_name (_ps_name.c_str ());
-      if (starts (ps_name, "EuropeanComputerModern"))
-	EuropeanComputerModern_fonts->insert (fontname);
-      if (is_t2a_font_file (u))
+      // (the encoding of the TeX font which draws the glyphs, else the EC
+      // fonts by their name: the Adobe ec-fonts, ec-Times-medium-right...,
+      // are in the Cork encoding too, #1052)
+      if (encoding == "cork" || starts (ps_name, "EuropeanComputerModern"))
+	cork_fonts->insert (fontname);
+      else if (encoding == "t2a" || is_t2a_font_file (u))
 	T2A_fonts->insert (fontname);
       return;
     }
@@ -1678,7 +1681,7 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   if (cfn != fontname && cfn != fontchunkname) {
     if (!native_fonts->contains (fontname) &&
 	!not_native_fonts->contains (fontname))
-      make_pdf_font (fontname);
+      make_pdf_font (fontname, fn->encoding);
     if (not_native_fonts->contains (fontname)) {
       fontname= fontchunkname;
       if (!t3font_list->contains (fontname)) {
@@ -1719,7 +1722,7 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     t3font_list(cfn)->add_glyph (ch);
   GlyphUnicodeMappingList glyphs;
   if (cfid != NULL &&
-      EuropeanComputerModern_fonts->contains (cfn) &&
+      cork_fonts->contains (cfn) &&
       gl->index >= 27 && gl->index <= 31) {
     ch += 0xfb00 - 27;
   }
@@ -1762,9 +1765,16 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     contentContext->Tj (glyphs);
   }
   else {
-    if (cfid != NULL) {
+    if (cfid != NULL && ch == 0xdf && cork_fonts->contains (cfn)) {
+      // the Cork SS: two letters, as TeXmacs converts it
+      ULongVector ss;
+      ss.push_back (0x53); ss.push_back (0x53);
+      glyphs.push_back (GlyphUnicodeMapping (gl_index, ss));
+      contentContext->Tj (glyphs);
+    }
+    else if (cfid != NULL) {
       int uc= ch;
-      if (EuropeanComputerModern_fonts->contains (cfn))
+      if (cork_fonts->contains (cfn))
         uc= tex_glyph_unicode (ch, false);
       else if (T2A_fonts->contains (cfn))
         uc= tex_glyph_unicode (ch, true);

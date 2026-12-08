@@ -17,6 +17,10 @@
 #include "Pdf/PDFWriter/Type1Input.h"
 #include "Pdf/PDFWriter/InputStringStream.h"
 #include "Pdf/PDFWriter/InputByteArrayStream.h"
+#include "Pdf/PDFWriter/FreeTypeFaceWrapper.h"
+#include "Pdf/PDFWriter/WinAnsiEncoding.h"
+#include "Pdf/PDFWriter/PDFDocEncoding.h"
+#include <cstdlib>
 
 class TestHummusFonts: public QObject {
   Q_OBJECT
@@ -25,6 +29,7 @@ private slots:
   void test_cff_encodings_info ();
   void test_cff_encoding_ranges ();
   void test_type1_ps_string ();
+  void test_adobe_standard_latin ();
 };
 
 // A custom CFF encoding of no codes (format 1, no ranges: STIX Two,
@@ -129,6 +134,44 @@ TestHummusFonts::test_type1_ps_string () {
             QString (""));
   QCOMPARE (QString::fromStdString (t1.mFontDictionary.FontName),
             QString ("TestFont"));
+}
+
+// A TrueType font is written with WinAnsiEncoding when every character it
+// draws has a code there, and it was flagged symbolic when one of them was
+// not in the Adobe standard Latin character set: then the PDF had an
+// Encoding and a cmap of several subtables for a symbolic font, and the
+// widths of its codes taken through the wrong cmap (PDF/UA-1 7.21.6-3,
+// 7.21.6-4, 7.21.5-1; #948 item 3). Every character of WinAnsiEncoding and
+// PDFDocEncoding is in the set (ISO 32000-1, Annex D).
+void
+TestHummusFonts::test_adobe_standard_latin () {
+  const char* tm= getenv ("TEXMACS_PATH");
+  if (tm == NULL) QSKIP ("TEXMACS_PATH not set");
+  std::string path= std::string (tm) + "/fonts/type1/adobe/times-rm.pfb";
+  FT_Library lib;
+  QCOMPARE ((int) FT_Init_FreeType (&lib), 0);
+  FT_Face face;
+  if (FT_New_Face (lib, path.c_str (), 0, &face) != 0) {
+    FT_Done_FreeType (lib);
+    QSKIP ("times-rm.pfb missing");
+  }
+  {
+    FreeTypeFaceWrapper w (face, path, 0, false);
+    WinAnsiEncoding win;
+    PDFDocEncoding doc;
+    for (unsigned long u= 0x20; u < 0x10000; u++) {
+      bool in= win.Encode (u).first || doc.Encode (u).first;
+      if (in && !w.IsCharachterCodeAdobeStandard (u))
+        QFAIL (QString ("U+%1 is a Latin character")
+               .arg (u, 4, 16, QChar ('0')).toLatin1 ().constData ());
+    }
+    // (characters of no such encoding: Polish, the Cork SS read as one)
+    QVERIFY (!w.IsCharachterCodeAdobeStandard (0x17C));
+    QVERIFY (!w.IsCharachterCodeAdobeStandard (0x1E9E));
+    QVERIFY (!w.IsCharachterCodeAdobeStandard (0x2665));
+  }
+  FT_Done_Face (face);
+  FT_Done_FreeType (lib);
 }
 
 QTEST_MAIN(TestHummusFonts)

@@ -163,9 +163,13 @@ struct font_metric_rep: rep<font_metric> {
 
 struct font_glyphs_rep: rep<font_glyphs> {
   bool bad_font_glyphs; // when font glyphs could not be loaded
+  // what the codes of the glyphs stand for, said by the TeX fonts which
+  // draw them (for the text of a PDF): "cork", "t2a", or "" when unknown
+  string encoding;
   font_glyphs_rep (string name);
   virtual ~font_glyphs_rep ();
   virtual glyph& get (int char_code) = 0;
+  virtual bool exists (int char_code);  // (a glyph of its own, no .notdef)
 };
 
 font_metric std_font_metric (string s, metric* fnm, int bc, int ec);
