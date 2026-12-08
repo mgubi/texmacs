@@ -1069,6 +1069,16 @@
                      (assign "display-figure"
                              (macro "nr" (concat (the-section) "."
                                                  (arg "nr")))))))
+  ;; exercises, problems and solutions have their own counters
+  (check= (doc-preamble "\\newtheorem{exercise}{Exercise}[section]")
+          '(document
+            (concat (assign "latex-section-clean" (value "section-clean"))
+                    (assign "section-clean"
+                            (macro (concat (latex-section-clean)
+                                           (reset-exercise))))
+                    (assign "display-exercise"
+                            (macro "nr" (concat (the-section) "."
+                                                (arg "nr")))))))
   ;; \ifnum<number><relation><number> ... \else ... \fi
   (check= (doc-preamble
            (string-append "\\renewcommand{\\thetheorem}{\\ifnum\\value"
@@ -1193,6 +1203,11 @@
                    (assign "Max" (macro (math-up "Max")))
                    (math (concat (math-up "Re") " " (tr) " u+" (Max)
                                  (rsub "x")))))
+  (check= (lt "\\DeclareMathOperator*{\\argmax}{arg\\,max}$\\argmax x$")
+          '(concat (assign "argmax" (macro (with "math-font-family" "rm"
+                                             (concat "arg" (space "0.17em")
+                                                     "max"))))
+                   (math (concat (argmax) " x"))))
   ;; (no space of application before an explicit space)
   (check= (lt "$\\operatorname{tr}\\,A$")
           '(math (concat (math-up "tr") (space "0.17em") "A")))
@@ -1214,6 +1229,7 @@
           '(concat "a b" (page-break) "c" (page-break) "d"))
   ;; \caption* (no number): its text
   (check= (lt "\\caption*{Cap}") "Cap")
+  (check= (lt "{\\samepage text}") "text")
   (check= (lt "\\begin{samepage}\nText.\n\\end{samepage}\na\\pagebreak[3] b\\nopagebreak[1] c")
           '(concat "Text. a b" (no-page-break) "c")))
 
@@ -1267,6 +1283,8 @@
                       (right ")" "1"))
              (mid "|" "1") (mid "\\" "2"))))
   (check= (lt "$\\left( x \\right)$") '(math (around* "(" "x" ")")))
+  ;; (the arrows have no sizes)
+  (check= (lt "$\\Big\\uparrow$") '(math (mid "uparrow")))
   ;; plain TeX matrices of MathJax, smallmatrix, Vmatrix and Bmatrix
   (check= (lt "$\\bmatrix{1\\cr2}\\Vmatrix{a}$")
           '(math (concat (around* "[" (tabular* (tformat (table (row (cell "1"))
@@ -1275,8 +1293,7 @@
                          (around* "<||>" (tabular* (tformat (table (row (cell "a")))))
                                   "<||>"))))
   (check= (lt "$\\begin{smallmatrix}a\\end{smallmatrix}\\begin{Bmatrix}a\\end{Bmatrix}$")
-          '(math (concat (with "math-level" "1"
-                           (matrix* (tformat (table (row (cell "a"))))))
+          '(math (concat (matrix* (tformat (table (row (cell "a")))))
                          (around* "{" (tabular* (tformat (table (row (cell "a")))))
                                   "}"))))
   ;; \sideset, \varGamma, \unicode, \brace, \brack, \mkern
@@ -1308,6 +1325,10 @@
                                                       (row (cell "j"))))))
                          (stack (tformat (table (row (cell "a"))
                                                 (row (cell "b"))))))))
+  (check= (lt "$\\begin{gathered}[t]x\\\\y\\end{gathered}\\mskip 3mu plus 1mu minus 2mu x$")
+          '(math (concat (stack (tformat (table (row (cell "x"))
+                                                (row (cell "y")))))
+                         (space "0.166667em") "x")))
   ;; a document which defines \unicode itself keeps it
   (check= (lt "\\newcommand{\\unicode}[1]{u+#1}\\unicode{2190}")
           '(concat (assign "unicode" (macro "1" (concat "u+" (arg "1"))))
