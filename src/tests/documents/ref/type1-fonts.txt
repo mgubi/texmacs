@@ -1,0 +1,85 @@
+pages: 2
+--- page 1
+The Type 1 fonts of the Adobe ec-fonts (fonts/type1/adobe), which the PDF holds as CFF subsets:
+the accented letters made of a letter and an accent (seac), and other letters, in Danish, French,
+German, Polish, Czech and Turkish (#948).
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské ódy,
+Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské ódy,
+Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské
+ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské
+ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské ódy,
+Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské
+ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l
+¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské
+ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l
+¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l
+¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l
+¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬
+úp¥l ¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l
+¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬
+úp¥l ¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬
+úp¥l ¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬
+úp¥l ¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký
+k·¬ úp¥l ¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký
+k·¬ úp¥l ¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ.
+Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y.
+P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské ódy, Čtvrtek, Řeka.
+I³ık, İstanbul,
+Şehir, a§aç.
+
+
+--- page 2
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ.
+Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y.
+P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské ódy, Čtvrtek, Řeka.
+I³ık, İstanbul,
+Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký k·¬ úp¥l
+¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Łód¹, Świe»y. P°íli² ºlu´ou£ký
+k·¬ úp¥l ¤ábelské ódy, Čtvrtek, Řeka. I³ık, İstanbul, Şehir, a§aç.
+
+Some codes of the ec encoding have no glyph in some of these fonts (the capital SS in all of them,
+IJ and ij in Palatino): they draw the .notdef glyph, whose name and width the PDF must give,
+not those of another glyph: STRAßE, �¼ß, ß, �¼ß, �¼ß, �¼ß.
+
+

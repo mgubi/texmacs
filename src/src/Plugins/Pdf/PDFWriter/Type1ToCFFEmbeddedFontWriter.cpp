@@ -256,6 +256,7 @@ EStatusCode Type1ToCFFEmbeddedFontWriter::CreateCFFSubset(
 			TRACE_LOG("Type1ToCFFEmbeddedFontWriter::CreateCFFSubset, failed to add dependent glyphs");
 			break;
 		}
+		PutNotDefFirst(subsetGlyphNames);
 
 		mFontFileStream.Assign(&outFontProgram);
 		mPrimitivesWriter.SetStream(&mFontFileStream);
@@ -357,6 +358,8 @@ EStatusCode Type1ToCFFEmbeddedFontWriter::AddDependentGlyphs(StringVector& ioSub
 	for(;it != ioSubsetGlyphIDs.end() && PDFHummus::eSuccess == status; ++it)
 	{
 		bool localHasCompositeGlyphs;
+		if(!mType1Input.GetGlyphCharString(*it))
+			continue; // (TeXmacs: a .notdef which the font does not have)
 		status = AddComponentGlyphs(*it,glyphsSet,localHasCompositeGlyphs);
 		hasCompositeGlyphs |= localHasCompositeGlyphs;
 	}
@@ -774,6 +777,13 @@ EStatusCode Type1ToCFFEmbeddedFontWriter::WriteCharStrings(const StringVector& i
 		for(; itGlyphs != inSubsetGlyphIDs.end() && PDFHummus::eSuccess == status; ++itGlyphs,++i)
 		{
 			offsets[i] = (unsigned long)charStringsDataWriteStream.GetCurrentPosition();
+			// TeXmacs: a font without .notdef gets an empty one (0 endchar)
+			if(!mType1Input.GetGlyphCharString(*itGlyphs))
+			{
+				const Byte emptyGlyph[] = {139, 14};
+				charStringsDataWriteStream.Write(emptyGlyph, 2);
+				continue;
+			}
 			status = charStringConverter.WriteConvertedFontProgram(*itGlyphs,
 																   &(mType1Input),
 																   &charStringsDataWriteStream);
@@ -887,11 +897,37 @@ void Type1ToCFFEmbeddedFontWriter::TranslateFromFreeTypeToType1(FreeTypeFaceWrap
 																const UIntVector& inSubsetGlyphIDs,
 																StringVector& outGlyphNames)
 {
+	// TeXmacs: the first glyph of a CFF font is .notdef, and its charset
+	// names the others only. The glyph 0 of the subset was the one named by
+	// the index 0, which is a glyph of the font, not .notdef, when the Type 1
+	// font has an encoding of its own (FreeTypeType1Wrapper: the indices are
+	// then the codes, and the code 0 of the ec fonts is grave); and when
+	// AddDependentGlyphs sorted the names (a seac in the subset), the first
+	// name in alphabetical order took the place of .notdef, lost (A, AE).
+	// So .notdef comes first, and every other glyph once after it, if the
+	// font has it (a code which the encoding leaves out names .notdef).
+	StringSet seen;
+	outGlyphNames.push_back(".notdef");
+	seen.insert(".notdef");
+
 	UIntVector::const_iterator it = inSubsetGlyphIDs.begin();
-	
-    for(; it != inSubsetGlyphIDs.end(); ++it)
-        outGlyphNames.push_back(inFontInfo.GetGlyphName(*it));
-    
+	for(; it != inSubsetGlyphIDs.end(); ++it)
+	{
+		std::string name = inFontInfo.GetGlyphName(*it, true);
+		if(seen.find(name) != seen.end() || !mType1Input.GetGlyphCharString(name))
+			continue;
+		seen.insert(name);
+		outGlyphNames.push_back(name);
+	}
+}
+
+void Type1ToCFFEmbeddedFontWriter::PutNotDefFirst(StringVector& ioGlyphNames)
+{
+	// TeXmacs: AddDependentGlyphs sorts the names; .notdef stays the first
+	StringVector::iterator it = std::find(ioGlyphNames.begin(), ioGlyphNames.end(), std::string(".notdef"));
+	if(it != ioGlyphNames.end())
+		ioGlyphNames.erase(it);
+	ioGlyphNames.insert(ioGlyphNames.begin(), ".notdef");
 }
 
 
