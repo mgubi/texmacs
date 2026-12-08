@@ -75,7 +75,7 @@ struct tex_font_rep: font_rep {
 		string family, int size, int dpi, int dsize);
 
   bool  raw_supports (unsigned char c);
-  bool  has_glyph (unsigned char c);
+  bool  defines (unsigned char c);
   bool  supports (string c);
   void  get_extents (string s, metric& ex);
   void  get_xpositions (string s, SI* xpos, bool ligf);
@@ -611,12 +611,14 @@ tex_font_rep::raw_supports (unsigned char c) {
 }
 
 bool
-tex_font_rep::has_glyph (unsigned char c) {
-  // (a code which the TFM does not define: the Adobe ec-fonts have no
-  // Cork SS, and Palatino, Avant Garde, Bookman and New Century
-  // Schoolbook no IJ and ij, in their TFM nor their Type 1 program, which
-  // drew .notdef for them; the smart font then draws them otherwise)
-  return tfm->exists (c);
+tex_font_rep::defines (unsigned char c) {
+  // whether the TFM defines the code: the Adobe ec-fonts have no Cork SS,
+  // Palatino, Avant Garde, Bookman and New Century Schoolbook no IJ and ij
+  // (and some no dotless j, ff, ffi, ffl, Eng and eng), in their TFM nor
+  // their Type 1 program, which drew .notdef for them; the smart font then
+  // draws them otherwise. The word joiner (0x17), which draws nothing, is
+  // left to the font whatever its TFM says, as before.
+  return c == 0x17 || tfm->exists (c);
 }
 
 bool
@@ -630,7 +632,7 @@ tex_font_rep::supports (string s) {
     case TEX_EC:
     case TEX_LA:
     case TEX_GR:
-      if (N(s) == 1) return has_glyph (s[0]);
+      if (N(s) == 1) return defines (s[0]);
       return s == "<less>" || s == "<gtr>";
     case TEX_CM:
     case TEX_ADOBE:

@@ -1382,6 +1382,8 @@ tex_glyph_unicode (int ch, bool t2a) {
         unsigned int code= (N(u) == 0? c: decode_from_utf8 (u, i));
         // a position without a single character keeps its number
         if (N(u) == 0 || i != N(u)) code= c;
+        // (the Cork dotless j, which the conversion of TeXmacs makes j)
+        if (k == 0 && c == 0x1a) code= 0x237;
         (k == 0? cork_table: t2a_table)[c]= (int) code;
       }
     }

@@ -137,6 +137,13 @@ void TestFont::test_missing_cork_glyphs () {
   QVERIFY (!pala->supports ("\234"));
   QVERIFY (!pala->supports ("\274"));
   QVERIFY (!pala->supports ("\337"));
+  // (the word joiner, which draws nothing, stays with the font)
+  QVERIFY (times->supports ("\027"));
+  if (tt_font_exists ("bookman-rm")) {
+    // (the dotless j, which Bookman lacks)
+    font book= tex_ec_font ("bookman-rm", 10, 600);
+    QVERIFY (!book->supports ("\032"));
+  }
   if (tt_font_exists ("ecrm10")) {
     // (the EC fonts have them)
     font ec= tex_ec_font ("ecrm", 10, 600);
