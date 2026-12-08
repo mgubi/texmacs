@@ -262,13 +262,15 @@ test_errput_dropped () {
     CHECK (occurs ("line " * as_string (i) * "\n", before_last));
   CHECK (search_forwards ("line " * as_string (m) * "\n", before_last) <
          search_forwards ("line " * as_string (n - 1) * "\n", before_last));
-  // (the big text is replaced by a line saying that it was not kept)
+  // (the beginning of the big text is kept, up to the bound, then a line
+  // says that the rest was not kept)
   string tail= lines[quiet_throws_max];
-  CHECK (occurs ("more error output, not kept", tail));
-  CHECK (!occurs ("not kept\n", tail));
-  CHECK (!occurs ("xxxx", tail));
+  CHECK (occurs ("xxxx\nTeXmacs] (more error output, not kept)\n", tail));
+  CHECK (ends (tail, "TeXmacs] (more error output, not kept)\n"));
+  CHECK (!occurs ("not kept\n" "not kept", tail));
   int total= 0;
   for (int i= 0; i < N (lines); i++) total += N (lines[i]);
+  CHECK (total > quiet_errput_max - 64);
   CHECK (total <= quiet_errput_max + 64);
   CHECK_EQ (tm_throw_quiet, 0);
   the_exception= ""; the_report= "";

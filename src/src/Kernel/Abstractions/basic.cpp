@@ -356,7 +356,11 @@ quiet_errput (string s) {
     int k= N (quiet_starts) - 1;
     if (quiet_chars[k] > quiet_errput_max) return;
     if (quiet_chars[k] + N (s) > quiet_errput_max) {
-      s= "TeXmacs] (more error output, not kept)\n";
+      // (the beginning of the text which crosses the bound is kept, then
+      // a line says that the rest was not)
+      string head= s (0, quiet_errput_max - quiet_chars[k]);
+      s= head * (N (head) > 0 && head[N(head) - 1] != '\n'? "\n": "") *
+         "TeXmacs] (more error output, not kept)\n";
       quiet_chars[k]= quiet_errput_max + 1;
     }
     else quiet_chars[k] += N (s);
