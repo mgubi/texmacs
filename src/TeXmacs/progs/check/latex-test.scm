@@ -976,6 +976,8 @@
   ;; (\url{...} is an argument: \# is #)
   (check= (lt "\\url{http://x.org/p\\#q\\%20r}")
           '(slink "http://x.org/p#q%20r"))
+  ;; (an argument which does not begin with a letter is raw)
+  (check= (lt "C \\url{~/a%20b} D.") '(concat "C " (slink "~/a%20b") " D."))
   ;; (@ may delimit the argument of \verb, \url and \path)
   (check= (lt "A \\verb@\\foo@ \\url@http://x@ \\path@a/b@")
           '(concat "A " (verbatim "\\foo") " " (slink "http://x") " "
@@ -1049,7 +1051,8 @@
             (concat (assign "latex-section-clean" (value "section-clean"))
                     (assign "section-clean"
                             (macro (concat (latex-section-clean)
-                                           (reset-theorem-env))))
+                                           (if (equal (value "section-numbered") "false") ""
+                                               (reset-theorem-env)))))
                     (assign "display-theorem-env"
                             (macro "nr" (concat (the-section) "."
                                                 (arg "nr")))))))
@@ -1058,7 +1061,8 @@
             (concat (assign "latex-subsection-clean" (value "subsection-clean"))
                     (assign "subsection-clean"
                             (macro (concat (latex-subsection-clean)
-                                           (reset-equation)))))))
+                                           (if (equal (value "subsection-numbered") "false") ""
+                                               (reset-equation))))))))
   (check= (doc-preamble (string-append "\\numberwithin{equation}{section}"
                                        "\\numberwithin{equation}{section}"
                                        "\\numberwithin{figure}{section}"))
@@ -1066,13 +1070,15 @@
             (concat (assign "latex-section-clean" (value "section-clean"))
                      (assign "section-clean"
                              (macro (concat (latex-section-clean)
-                                            (reset-equation))))
+                                           (if (equal (value "section-numbered") "false") ""
+                                               (reset-equation)))))
                      (assign "display-equation"
                              (macro "nr" (concat (the-section) "."
                                                  (arg "nr")))))
             (concat (assign "section-clean"
                              (macro (concat (latex-section-clean)
-                                            (reset-equation) (reset-figure))))
+                                           (if (equal (value "section-numbered") "false") ""
+                                               (concat (reset-equation) (reset-figure))))))
                      (assign "display-figure"
                              (macro "nr" (concat (the-section) "."
                                                  (arg "nr")))))))
@@ -1082,7 +1088,8 @@
             (concat (assign "latex-section-clean" (value "section-clean"))
                     (assign "section-clean"
                             (macro (concat (latex-section-clean)
-                                           (reset-exercise))))
+                                           (if (equal (value "section-numbered") "false") ""
+                                               (reset-exercise)))))
                     (assign "display-exercise"
                             (macro "nr" (concat (the-section) "."
                                                 (arg "nr")))))))
@@ -1246,6 +1253,13 @@
   ;; \caption* (no number): its text
   (check= (lt "\\caption*{Cap}") "Cap")
   (check= (lt "{\\samepage text}") "text")
+  ;; (an optional \pagebreak in a length)
+  (check-true (pair? (ld (string-append
+                          "\\documentclass{article}\\makeatletter"
+                          "\\def\\section{\\@startsection{section}{1}\\z@"
+                          "{\\baselineskip\\pagebreak[3]}{1ex}{\\bfseries}}"
+                          "\\makeatother\\begin{document}\\section{A} x"
+                          "\\end{document}"))))
   (check= (lt "\\begin{samepage}\nText.\n\\end{samepage}\na\\pagebreak[3] b\\nopagebreak[1] c")
           '(concat "Text. a b" (no-page-break) "c")))
 
@@ -1345,6 +1359,9 @@
           '(math (concat (stack (tformat (table (row (cell "x"))
                                                 (row (cell "y")))))
                          (space "0.166667em") "x")))
+  ;; (in text, \class and \style are those of a document or a package)
+  (check= (lt "the \\class{memoir} and $\\class{c}{x}$")
+          '(concat "the " (class "memoir") " and " (math "x")))
   ;; a document which defines \unicode itself keeps it
   (check= (lt "\\newcommand{\\unicode}[1]{u+#1}\\unicode{2190}")
           '(concat (assign "unicode" (macro "1" (concat "u+" (arg "1"))))
