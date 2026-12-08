@@ -1866,6 +1866,28 @@ if (!/firefox/i.test(program)) test("an input method and a dead key, in Chrome",
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
+// The plugins which are workers of the core (or run in it: JavaScript), in
+// a session: what is typed is evaluated, the answer comes in the document.
+// (Python and R load their programs from the network: not here)
+for (const [lang, input, want, what] of [
+	["javascript", 'TeXmacs.scheme("(+ 1 2)") + " and " + 6*7', "3 and 42", "the JavaScript of the worker, and Scheme from it"],
+	["asymptote", "write(6*7);", "42", "Asymptote"],
+	["tikz", "\\draw (0,0) circle (1);", "(image ", "a picture of TikZ"]])
+	test("a session of " + lang, async p => {
+		await p.open();
+		await p.newDocument();
+		await p.scheme(`(make-session "${lang}" "default")`);
+		await sleep(1500);
+		await p.scheme(`(begin (insert ${JSON.stringify(input)}) (kbd-return))`);
+		// the document, asked of the core until the answer is in it
+		const said = await p.until(what + " answers", async () => {
+			await p.scheme(`(set-message (if (>= (string-search-forwards ${JSON.stringify(want)} 0 (object->string (tree->stree (buffer-tree)))) 0) "SESSION-OK" (string-append "SESSION-WAITS " (object->string (tree->stree (buffer-tree))))) "")`);
+			await sleep(700);
+			return /SESSION-OK/.test(await p.page.$eval("#tau-footer-left", e => e.textContent));
+		}, 60000).catch(async e => { console.log("SESSION", (await p.page.$eval("#tau-footer-left", e => e.textContent)).slice(0, 600)); throw e; });
+		check("no error of the core", (await p.errors()).length === 0, await p.errors());
+	});
+
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;
