@@ -11,6 +11,7 @@
 
 #include <QtTest/QtTest>
 #include "font.hpp"
+#include "Freetype/tt_file.hpp"
 
 class TestFont: public QObject {
   Q_OBJECT
@@ -18,6 +19,7 @@ class TestFont: public QObject {
 private slots:
   void test_default_chinese_font_name();
   void test_apply_substitutions();
+  void test_tex_gyre_sizes_unicode();
 };
 
 void TestFont::test_default_chinese_font_name() {
@@ -72,6 +74,45 @@ void TestFont::test_apply_substitutions() {
   font_substitutions->reset ("TestA");
   font_substitutions->reset ("TestB");
   font_substitutions->reset ("TestC");
+}
+
+// The character recorded for what the font f draws for s by its glyph
+// number; -2 when it is not drawn by its number
+static int
+recorded_unicode (font f, string s) {
+  font_metric fnm;
+  font_glyphs fng;
+  int c= f->index_glyph (s, fnm, fng);
+  if (c < 0xc000000 || is_nil (fng)) return -2;
+  return native_glyph_get_unicode (fng->res_name, c - 0xc000000);
+}
+
+// #943: the larger sizes of the hand-tuned TeX Gyre math fonts, which the
+// font draws by glyph number, stand for the character of their base glyph
+// in the text of a PDF, at every size and resolution
+void TestFont::test_tex_gyre_sizes_unicode () {
+  if (!tt_font_exists ("texgyretermes-math"))
+    QSKIP ("TeX Gyre Termes Math missing");
+  for (int i= 0; i < 2; i++) {
+    font ter= unicode_font ("texgyretermes-math", i == 0? 10: 12,
+                            i == 0? 600: 1200);
+    QCOMPARE (recorded_unicode (ter, "<left-langle-5>"), 0x27E8);
+    QCOMPARE (recorded_unicode (ter, "<right-rangle-5>"), 0x27E9);
+    QCOMPARE (recorded_unicode (ter, "<left-(-2>"), 0x28);
+    QCOMPARE (recorded_unicode (ter, "<right-}-4>"), 0x7D);
+    QCOMPARE (recorded_unicode (ter, "<mid-|-5>"), 0x7C);
+    QCOMPARE (recorded_unicode (ter, "<left-||-6>"), 0x2016);
+    QCOMPARE (recorded_unicode (ter, "<left-rfloor-3>"), 0x230B);
+    QCOMPARE (recorded_unicode (ter, "<large-sqrt-1>"), 0x221A);
+    QCOMPARE (recorded_unicode (ter, "<large-sqrt-6>"), 0x221A);
+    QCOMPARE (recorded_unicode (ter, "<big-sum-2>"), 0x2211);
+    QCOMPARE (recorded_unicode (ter, "<big-amalg-2>"), 0x2210);
+    QCOMPARE (recorded_unicode (ter, "<big-upoiintlim-2>"), 0x222F);
+    QCOMPARE (recorded_unicode (ter, "<big-cap-2>"), 0x22C2);
+    QCOMPARE (recorded_unicode (ter, "<wide-hat-0>"), 0x2C6);
+    QCOMPARE (recorded_unicode (ter, "<wide-hat-6>"), 0x302);
+    QCOMPARE (recorded_unicode (ter, "<wide-underbrace*-5>"), 0x23DF);
+  }
 }
 
 QTEST_MAIN(TestFont)
