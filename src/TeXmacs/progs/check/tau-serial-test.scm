@@ -129,6 +129,51 @@
   (check= (tau-part-name 11) "side-1")
   (check= (tau-part-name 23) "bottom-3"))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The windows of Scheme, shown by the page as dialogs
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (has? what s)
+  (>= (string-search-forwards what 0 s) 0))
+
+(define (test-windows)
+  ;; a window made of a menu (alt-window-create-quit, as the font inspector
+  ;; and the documentation window) is a dialog of the page, whose field is
+  ;; made once; the user closing it runs the command of the window, which
+  ;; deletes it, and its field ends
+  (check-group "windows of Scheme")
+  (let* ((old (current-buffer))
+         (u (string->url "tmfs://aux/tau-serial-window"))
+         (quit? #f)
+         (win (alt-window-handle)))
+    (tau-outbox)
+    (window-build win
+      (lambda ()
+        (let* ((menu `(vertical (text "w")
+                                (texmacs-input
+                                 ,(lambda () '(document "x"))
+                                 ,(lambda () '(style "generic"))
+                                 ,(lambda () u))))
+               (wid (make-menu-widget menu 0))
+               (quit (object->command
+                      (lambda () (set! quit? #t) (alt-window-delete win)))))
+          (alt-window-create-quit win wid "tau-serial window" quit))))
+    (alt-window-show win)
+    (with s (tau-outbox)
+      (check-true (has? "\"t\":\"dialog\"" s))
+      (check-true (has? "\"title\":\"tau-serial window\"" s))
+      (check-true (has? "\"kind\":\"view\"" s)))
+    (check-true (buffer-exists? u))
+    (check= (length (buffer->views u)) 1)
+    (check= (alt-window-search u) (list win))
+    (with-global exec-delayed (lambda (c) (c))
+      (tau-dialog-closed win))
+    (check-true quit?)
+    (check-false (buffer-exists? u))
+    (check= (alt-window-search u) '())
+    (check-true (has? "\"t\":\"close\"" (tau-outbox)))
+    (check-restore-buffer old)))
+
 (define (run-group thunk)
   (catch #t thunk
     (lambda err
@@ -140,5 +185,6 @@
     (run-group test-json)
     (run-group test-menus)
     (run-group test-state)
-    (run-group test-visible))
+    (run-group test-visible)
+    (run-group test-windows))
   (check-end))

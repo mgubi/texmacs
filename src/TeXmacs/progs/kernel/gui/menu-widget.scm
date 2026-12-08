@@ -1297,7 +1297,11 @@
   (:synopsis "Transform a menu into a widget")
   (:argument p "a scheme object which represents the menu")
   (:argument style "menu style")
-  ((wrap-catch make-menu-main) p style))
+  ;; Tau: the menu of a window which is built is shown by the page, which
+  ;; makes it (window-menu-only?, tm-registry.scm); the widget is empty
+  (if (window-menu-only? p)
+      ((wrap-catch make-menu-main) '(vertical) style)
+      ((wrap-catch make-menu-main) p style)))
 
 (tm-define (make-menu-widget* p style . opt-size)
   (set! global-resize #f)

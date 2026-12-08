@@ -169,8 +169,9 @@ texmacs_input_widget (tree doc, tree style, url wname) {
 * window), and the refreshables are made again in the opening in which they
 * were made. The windows, their openings and the fields made in each are
 * kept in Scheme (kernel/texmacs/tm-registry.scm): a window ends its fields
-* when it is deleted or its build fails. The page shows only the dialogs
-* (kernel/gui/menu-serial.scm); the other windows only keep their fields.
+* when it is deleted or its build fails. The page shows the dialogs
+* (kernel/gui/menu-serial.scm), and the windows made of a menu as dialogs;
+* the others (a popup, a tooltip, the printer) only keep their fields.
 * The core of Tau has no tool slots: a tool is in the current opening.
 ******************************************************************************/
 
@@ -200,12 +201,14 @@ window_handle () {
   return as_int (call ("window-handle-new"));
 }
 
+// A window made of a menu is shown by the page as a dialog (window-made,
+// kernel/texmacs/tm-registry.scm), and @quit is run when the user closes it
 void window_create (int win, widget wid, string name, command quit) {
-  (void) wid; (void) name; (void) quit;
-  call ("window-made", object (win)); }
+  (void) wid;
+  call ("window-made", object (win), object (name), command_object (quit)); }
 void window_create_plain (int win, widget wid, string name) {
-  (void) wid; (void) name;
-  call ("window-made", object (win)); }
+  (void) wid;
+  call ("window-made", object (win), object (name)); }
 void window_create_popup (int win, widget wid, string name) {
   (void) wid; (void) name;
   call ("window-made", object (win)); }
@@ -215,7 +218,8 @@ void window_create_tooltip (int win, widget wid, string name) {
 void window_delete (int win) {
   call ("window-delete", object (win)); }
 void window_show (int win) { (void) win; }
-void window_hide (int win) { (void) win; }
+// (the page keeps nothing of a dialog it does not show: window-hide)
+void window_hide (int win) { call ("window-hide", object (win)); }
 void window_set_on_top (int win, bool flag) { (void) win; (void) flag; }
 void window_set_size (int win, int w, int h) { (void) win; (void) w; (void) h; }
 void window_set_position (int win, int x, int y) {

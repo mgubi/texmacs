@@ -829,6 +829,12 @@ tmscm_to_command (tmscm o) {
   return open_box<command> (tmscm_to_blackbox (o));
 }
 
+// a command as a value of Scheme, which command-eval runs (scheme.hpp)
+object
+command_object (command c) {
+  return tmscm_to_object (command_to_tmscm (c));
+}
+
 /******************************************************************************
 *  Widget Factory
 ******************************************************************************/

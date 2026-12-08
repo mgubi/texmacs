@@ -421,14 +421,17 @@
 ;; built, it is the current opening, and the fields (texmacs-input) made then
 ;; are its own (#776): they edit their buffers in it once it is made
 ;; (alt-window-create-..., a dialog shown), and they go with it (the window
-;; deleted, its build failed). The page shows only the dialogs; the other
-;; windows only keep their fields (Texmacs/Window/tm_window.cpp).
+;; deleted, its build failed). The page shows the dialogs, and a window made
+;; of a menu (make-menu-widget) as a dialog; the other windows only keep
+;; their fields (Texmacs/Window/tm_window.cpp).
 
 (define window-next 1)
 (define current-opening 0)
 (define opening-parents (make-ahash-table)) ;; window -> opening before it
 (define windows-made (make-ahash-table))    ;; window -> #t once it is made
 (define windows-ended (make-ahash-table))   ;; window -> #t once it is gone
+(define window-menus (make-ahash-table))    ;; window -> its menu, if it has one
+(define window-handles (make-ahash-table))  ;; window -> #t if alt-window-handle
 
 (tm-define (window-new)
   (:synopsis "A number for a new window")
@@ -450,13 +453,41 @@
 (tm-define (window-handle-new)
   (:synopsis "A new window, whose opening is current until it is made")
   (with win (window-new)
+    (ahash-set! window-handles win #t)
     (opening-begin win)
     win))
 
-(tm-define (window-made win)
+(tm-define (window-menu-only? menu)
+  (:synopsis "Whether a widget of @menu is only the menu of a window")
+  ;; while a window of alt-window-handle is built, a widget made of a menu
+  ;; is that of the window: the page shows the menu (window-made), and the
+  ;; widget is not made, nor the fields in it (they are made once, by the
+  ;; description of the dialog)
+  (and (ahash-ref window-handles current-opening)
+       (begin (ahash-set! window-menus current-opening menu) #t)))
+
+(tm-define (window-made win . opt)
   (:synopsis "The window @win is made: its fields are in it")
+  ;; @opt: the title of a window made by Scheme (alt-window-create-...),
+  ;; and the command which the closing of the window runs
   (ahash-set! windows-made win #t)
-  (opening-end win))
+  (opening-end win)
+  ;; a window made of a menu is shown by the page as a dialog
+  (and-with menu (ahash-ref window-menus win)
+    (when (pair? opt)
+      (ahash-remove! window-menus win)
+      (let* ((name (car opt))
+             (quit (and (pair? (cdr opt)) (cadr opt)))
+             (qui (lambda ()
+                    (if quit (command-eval quit) (window-delete win)))))
+        (tau-dialog-show win menu name qui)))))
+
+(tm-define (window-hide win)
+  (:synopsis "The window @win is hidden")
+  ;; the page keeps nothing of a dialog it does not show: the window ends,
+  ;; and who would show it again makes it again (the documentation window
+  ;; does, apidoc-widgets.scm)
+  (window-delete win))
 
 (tm-define (window-end win)
   (:synopsis "The window @win is gone (deleted, or its build failed)")
@@ -465,6 +496,8 @@
     (when (== (caddr (cdr place)) win)
       (field-close (car place))))
   (ahash-remove! windows-made win)
+  (ahash-remove! window-menus win)
+  (ahash-remove! window-handles win)
   (ahash-set! windows-ended win #t)
   (opening-end win))
 
