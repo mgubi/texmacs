@@ -1505,7 +1505,8 @@
 
 (tm-define (dropped-documents x)
   (:synopsis "The files of the drop @x when all are documents, or #f")
-  (let* ((l (cond ((string? x) (list x))
+  (let* ((x (dropped-plain x))
+         (l (cond ((string? x) (list x))
                   ((tm-func? x 'concat) (cdr x))
                   (else (list x))))
          ;; (several files are separated by spaces; the names are in the

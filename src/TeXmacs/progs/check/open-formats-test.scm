@@ -282,6 +282,10 @@
     (check-false (dropped-documents (name (tmp-dir))))
     (check-false (dropped-documents (name (tmp-file "missing.md"))))
     (check-false (dropped-documents "some text"))
+    ;; a plain text of the Vue port, read when the editor takes the drop
+    (check= (dropped-documents `(dropped-html "" ,(cork->utf8 (name md))))
+            (list md))
+    (check-false (dropped-documents `(dropped-html "<b>x</b>" ,(cork->utf8 (name md)))))
     ;; a file with a colon or a star in its name is the file of that name,
     ;; not a list of paths or a pattern (#905; Windows forbids these names)
     (unless (or (os-mingw?) (os-win32?))

@@ -6607,17 +6607,29 @@ under_tooltip (vue_window win, float& x, float& y) {
 // which the mode where the drop lands takes, as the Qt and Cocoa ports do
 // (#927), when the editor takes the drop, not in the handler of the event
 // (a long text takes long); a plain text alone (empty HTML) is read as a
-// pasted one there (#918). SDL gives a text cut at its line breaks, one
-// event a line (Cocoa, X11, Wayland): the lines of one drop are put
-// together again
+// pasted one there (#918), and as names of files by the handlers which
+// look for them (dropped-plain)
 static void
 drop_add_text (string html, string text) {
   if (N(html) == 0 && N(text) == 0) return;
-  int n= N(drop_doc);
-  if (N(html) == 0 && n > 0 && is_compound (drop_doc[n-1], "dropped-html", 2) &&
-      drop_doc[n-1][0] == "")
-    drop_doc[n-1][1]= drop_doc[n-1][1]->label * "\n" * text;
-  else drop_doc << compound ("dropped-html", html, text);
+  drop_doc << compound ("dropped-html", html, text);
+}
+
+// SDL gives a dropped text cut at its line breaks, one event a line (Cocoa,
+// X11, Wayland, Windows: strtok on "\r\n", which also drops the empty
+// lines): the lines of one drop, put together again when it is complete
+static array<string> drop_lines;
+
+static void
+drop_add_lines () {
+  if (N(drop_lines) == 0) return;
+  string r;
+  for (int i=0; i<N(drop_lines); i++) {
+    if (i > 0) r << '\n';
+    r << drop_lines[i];
+  }
+  drop_lines= array<string> ();
+  drop_add_text ("", r);
 }
 
 // a file of a drop: images are inserted as such, everything else by name
@@ -7487,7 +7499,10 @@ process_event (SDL_Event *event) {
     // to open (see system_files above).
     case SDL_EVENT_DROP_BEGIN:
       if (event->drop.windowID == 0) system_files= array<string> ();
-      else { drop_doc= tree (CONCAT); drop_text_taken= false; }
+      else {
+        drop_doc= tree (CONCAT); drop_lines= array<string> ();
+        drop_text_taken= false;
+      }
       break;
     case SDL_EVENT_DROP_FILE:
     case SDL_EVENT_DROP_TEXT:
@@ -7515,15 +7530,18 @@ process_event (SDL_Event *event) {
           break;
         }
 #endif
-        drop_add_text ("", raw);
+        drop_lines << raw;
       }
       else drop_add_file (utf8_to_cork (raw));
       break;
     }
     case SDL_EVENT_DROP_COMPLETE:
       if (event->drop.windowID == 0) system_files_deliver ();
-      else drop_deliver (get_window_from_ID (event->drop.windowID),
-                         event->drop.x, event->drop.y);
+      else {
+        drop_add_lines ();
+        drop_deliver (get_window_from_ID (event->drop.windowID),
+                      event->drop.x, event->drop.y);
+      }
       drop_scripted= false;
       drop_text_taken= false;
       break;

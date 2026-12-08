@@ -389,6 +389,8 @@
     ;; the files of a drop of Qt, separated by a space
     (check= (ai-dropped-files `(concat ,png " " ,pdf)) (list png pdf))
     (check= (ai-dropped-files `(concat ,png " " "not a file")) #f)
+    ;; a plain text of the Vue port, read when the editor takes the drop
+    (check= (ai-dropped-files `(dropped-html "" ,png)) (list png))
     ;; a file whose name has a colon or a star is one file, not the list
     ;; of a and b.png or a pattern (#922); Windows forbids these names (and
     ;; c:d.png names a stream of the file c there)

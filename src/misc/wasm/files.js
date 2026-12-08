@@ -901,12 +901,21 @@ var tmFiles = (function () {
 
   function installDrop () {
     // ahead of SDL (which keeps the files of a drop in /tmp, and no folder):
-    // the drops of files are handled here, those of texts left to SDL
+    // the drops of files are handled here, and those of texts on the canvas
+    // (below): SDL gives a text without its HTML
     function hasFiles (e) {
       return e.dataTransfer && Array.prototype.indexOf.call (e.dataTransfer.types, 'Files') >= 0;
     }
+    function hasText (e) {
+      var t = e.dataTransfer && e.dataTransfer.types;
+      return t && (Array.prototype.indexOf.call (t, 'text/plain') >= 0 ||
+                   Array.prototype.indexOf.call (t, 'text/html') >= 0);
+    }
     window.addEventListener ('dragover', function (e) {
-      if (!hasFiles (e)) return;
+      // (a text dragged over the canvas is copied, never moved: the page it
+      // comes from keeps it, also when TeXmacs does not take the drop)
+      var textOnCanvas = e.target === document.getElementById ('canvas') && hasText (e);
+      if (!hasFiles (e) && !textOnCanvas) return;
       e.preventDefault ();
       e.dataTransfer.dropEffect = 'copy';
     }, true);
@@ -964,9 +973,9 @@ var tmFiles = (function () {
       var html = hasHtml ? e.dataTransfer.getData ('text/html') : '';
       var text = hasText ? e.dataTransfer.getData ('text/plain') : '';
       var r = canvas.getBoundingClientRect ();
-      // (in the heap of the module, not on its stack: a drop may be large;
-      // the browser drop never reaches SDL, which takes none either, the
-      // files above being handled here too)
+      // (the strings in the heap of the module, not on its stack: a drop may
+      // be large. The event does not reach SDL, as for the files above: its
+      // state of a drop in progress stays, which Vue does not use)
       var utf8 = function (s) {
         var n = lengthBytesUTF8 (s) + 1, p = _malloc (n);
         if (p) stringToUTF8 (s, p, n);
