@@ -9,22 +9,30 @@
 ;;    is not its markup: an unrelated undo leaves it accepted;
 ;; 3. a difference edited and typed over in steps that no poll saw comes
 ;;    back by an undo as the proposal's own markup;
-;; 4. 5. the redo of the Keep (or of the Accept in Tools > Agents) of a
-;;    difference edited by hand gives the outcome of the choice, not
-;;    "resolved";
-;; 6. the redo of Retain all over an inline and a block proposal (the body
-;;    made again) gives the inline one its outcome, not "resolved";
+;; 4. 5. the undo of the Keep (or of the Accept in Tools > Agents) of a
+;;    difference edited by hand makes it pending again; the redo gives the
+;;    outcome found from its block: "resolved" (a known limit: the outcome
+;;    after a change of the history never comes from choices made again);
+;; 6. the undo of Retain all over an inline and a block proposal (the body
+;;    made again) makes both pending; after the redo the block one is
+;;    "accepted" from its block, the inline one "resolved" (known limit);
 ;; 7. the differences of a pending proposal keep their notes when another
 ;;    proposal's Keep makes the body again;
-;; 8. 9. the redo of a Keep Old or a Reject that removed the block of an
-;;    insertion gives "rejected", not "resolved";
-;; 10. 11. Edit > Redo > Branch gives the outcome of the step it replays,
-;;    and so do an undo and a plain redo after it: a hand deletion replayed
-;;    is "resolved", a Keep Old "rejected", a Keep New "accepted" (the
-;;    choices are tied to the states of the document);
+;; 8. 9. the undo of a Keep Old or a Reject that removed the block of an
+;;    insertion makes it pending; the redo gives "resolved" (no block with
+;;    its note: known limit);
+;; 10. 11. Edit > Redo > Branch, and an undo and a plain redo after it, give
+;;    the outcome found from the block: a hand deletion replayed is
+;;    "resolved", a Keep Old "rejected", a Keep New "accepted";
 ;; 12. a Keep whose version is a tag makes the paragraph again: the copy
 ;;    gets the notes, and the undo of a later Retain all makes the proposal
-;;    pending again.
+;;    pending again;
+;; 13. 14. 15. a hand edit that gives the document of a Keep undone (the
+;;    difference typed over with its new version) is not that Keep: with
+;;    the typing undone and redone, or an unrelated edit undone, the Keep
+;;    New of the other difference gives "resolved"; a corrected difference
+;;    typed over by hand after the undo of its Keep, then an unrelated word
+;;    undone: "resolved".
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (has-version? st)
@@ -107,6 +115,39 @@
     (tree-go-to (para (index-of id)) :end)
     (start-editing) (clipboard-paste "primary") (end-editing))
   #t)
+(define (keep-nth! id n which)
+  ;; Keep on the @n-th difference of the block of @id
+  (with-buffer (the-name)
+    (archive-state)
+    (let* ((i (index-of id))
+           (vs (and i (>= i 0) (versions (para i))))
+           (vt (and vs (> (length vs) n) (list-ref vs n))))
+      (and vt
+           (begin
+             (tree-go-to vt (if (tree-is? vt 'version-old) 0 1) :end)
+             (and (inside-version?)
+                  (begin (start-editing) (version-retain which) (end-editing) #t)))))))
+(define (type-new-over! id n)
+  ;; the person types, over the @n-th difference of @id, exactly its new
+  ;; version (no choice)
+  (let* ((i (index-of id))
+         (vs (and i (>= i 0) (versions (para i))))
+         (vt (and vs (> (length vs) n) (list-ref vs n))))
+    (and vt (with nw (tm->stree (if (tree-is? vt 'version-both) (tree-ref vt 1) (tree-ref vt 0)))
+              (tree-assign vt (stree->tree nw)) #t))))
+(define (type-z!) (tree-insert (first-leaf (para 0)) 0 "Z"))
+(define (two-diff-start n id)
+  ;; Keep New on the first of two differences, undo
+  (list
+   (wait-sync (sync-n n "b"))
+   (step (string-append id " there") (== (status-of id) "pending"))
+   (act (sync-n n "two") (check (string-append id ": two differences") (== (length (versions (para (index-of id)))) 2)))
+   (act (sync-n n "keep") (check (string-append id ": Keep New on the first") (keep-nth! id 0 1)))
+   (timed-wait 600)
+   (act (sync-n n "undo") (step-undo!))
+   (timed-wait 600)
+   (act (sync-n n "c1") (check (string-append id ": pending, both back")
+                               (and (holds-markup? id) (== (length (versions (para (index-of id)))) 2))))))
 (define (keep-all! which)
   (person-step! (lambda () (version-retain-all which))))
 
@@ -213,7 +254,7 @@
     (act "check 4" (check "p4: pending after the undo" (holds-markup? "p4")))
     (act "redo 4" (step-redo!))
     (timed-wait 600)
-    (act "check 4b" (check "p4: accepted after the redo" (== (status-of "p4") "accepted"))
+    (act "check 4b" (check "p4: resolved after the redo (found from its block)" (== (status-of "p4") "resolved"))
          (check "p4: no markup" (not (version-in-doc?)))
          (sync-set! (sync-n 4 "a"))))
    ;; 5. the same with Accept in Tools > Agents
@@ -231,7 +272,7 @@
     (act "check 5" (check "p5: pending after the undo" (holds-markup? "p5")))
     (act "redo 5" (step-redo!))
     (timed-wait 600)
-    (act "check 5b" (check "p5: accepted after the redo" (== (status-of "p5") "accepted"))
+    (act "check 5b" (check "p5: resolved after the redo (found from its block)" (== (status-of "p5") "resolved"))
          (check "p5: no markup" (not (version-in-doc?)))
          (sync-set! (sync-n 5 "a"))))
    ;; 6. a word change and an inserted block pending; Retain all New (the
@@ -250,7 +291,7 @@
          (check "p7: pending after the undo" (holds-markup? "p7")))
     (act "redo 6" (step-redo!))
     (timed-wait 600)
-    (act "check 6b" (check "p6: accepted after the redo" (== (status-of "p6") "accepted"))
+    (act "check 6b" (check "p6: resolved after the redo (no block with its note)" (== (status-of "p6") "resolved"))
          (check "p7: accepted after the redo" (== (status-of "p7") "accepted"))
          (check "the text" (and (find-para "Sixth new para.") (find-para "Inserted.")))
          (sync-set! (sync-n 6 "a"))))
@@ -290,7 +331,7 @@
     (act "check 8" (check "p10: pending after the undo" (holds-markup? "p10")))
     (act "redo 8" (step-redo!))
     (timed-wait 600)
-    (act "check 8b" (check "p10: rejected after the redo" (== (status-of "p10") "rejected"))
+    (act "check 8b" (check "p10: resolved after the redo (its block removed)" (== (status-of "p10") "resolved"))
          (check "no insertion" (not (find-para "Inserted twice."))))
     (act "sig 8" (sync-set! (sync-n 8 "a"))))
    (list
@@ -304,7 +345,7 @@
     (act "check 9" (check "p11: pending after the undo" (holds-markup? "p11")))
     (act "redo 9" (step-redo!))
     (timed-wait 600)
-    (act "check 9b" (check "p11: rejected after the redo" (== (status-of "p11") "rejected"))
+    (act "check 9b" (check "p11: resolved after the redo (its block removed)" (== (status-of "p11") "resolved"))
          (check "no insertion" (not (find-para "Inserted thrice."))))
     (act "sig 9" (sync-set! (sync-n 9 "a"))))
    ;; 10. Redo > Branch replaying a hand deletion: a word change; its block
@@ -364,7 +405,9 @@
     (act "redo 11" (step-redo!))
     (timed-wait 600)
     (act "check 11d" (check "p13: rejected after the redo of the Keep Old" (== (status-of "p13") "rejected")))
-    (act "redo 11b" (person-step! (lambda () (undo 0) (redo 1))))
+    (act "undo 11d" (step-undo!))
+    (timed-wait 600)
+    (act "redo 11b" (person-step! (lambda () (redo 1))))
     (timed-wait 600)
     (act "check 11e" (check "p13: accepted after the replay of the Keep New" (== (status-of "p13") "accepted")))
     (act "sig 11" (sync-set! (sync-n 11 "a"))))
@@ -395,6 +438,57 @@
     (step "settled 12c" (and (not (version-in-doc?)) (!= (status-of "p14") "pending")))
     (act "check 12d" (check "p14: resolved (New then Old)" (== (status-of "p14") "resolved"))
          (sync-set! (sync-n 12 "a"))))
+   ;; 13. two differences; Keep New on the first, undo; the first typed
+   ;; over by hand with its new version; that typing undone and redone;
+   ;; Keep New on the second: resolved (the first was typed over)
+   (person! 13 (lambda () (insert-block! (para-count) "alpha beta gamma.")))
+   (two-diff-start 13 "p15")
+   (list
+    (act "type 13" (check "p15: the first typed over" (person-step! (lambda () (type-new-over! "p15" 0)))))
+    (timed-wait 600)
+    (act "undo 13" (step-undo!))
+    (timed-wait 600)
+    (act "redo 13" (step-redo!))
+    (timed-wait 600)
+    (act "keep 13" (check "p15: Keep New on the other" (keep-step! "p15" 1)))
+    (step "settled 13" (!= (status-of "p15") "pending"))
+    (act "check 13" (check "p15: resolved (typed over, undone, redone)" (== (status-of "p15") "resolved"))
+         (sync-set! (sync-n 13 "a"))))
+   ;; 14. the same with an unrelated word typed and undone after the typing
+   (person! 14 (lambda () (insert-block! (para-count) "red green blue.")))
+   (two-diff-start 14 "p16")
+   (list
+    (act "type 14" (check "p16: the first typed over" (person-step! (lambda () (type-new-over! "p16" 0)))))
+    (timed-wait 600)
+    (act "z 14" (person-step! type-z!))
+    (timed-wait 600)
+    (act "undo 14" (step-undo!))
+    (timed-wait 600)
+    (act "keep 14" (check "p16: Keep New on the other" (keep-step! "p16" 1)))
+    (step "settled 14" (!= (status-of "p16") "pending"))
+    (act "check 14" (check "p16: resolved (typed over, an unrelated undo)" (== (status-of "p16") "resolved"))
+         (sync-set! (sync-n 14 "a"))))
+   ;; 15. one difference corrected by hand, Keep New: accepted; undo:
+   ;; pending; the corrected new version typed over it and a word typed
+   ;; elsewhere in one step: resolved; the word undone: still resolved
+   (person! 15 (lambda () (insert-block! (para-count) "Fifteenth para.")))
+   (list
+    (wait-sync (sync-n 15 "b"))
+    (step "p17" (== (status-of "p17") "pending"))
+    (act "edit 15" (check "p17: a typo fixed inside" (edit-in-difference! "p17")))
+    (timed-wait 600)
+    (act "keep 15" (check "p17: Keep New" (keep-step! "p17" 1)))
+    (step "settled 15" (== (status-of "p17") "accepted"))
+    (act "undo 15" (step-undo!))
+    (timed-wait 600)
+    (act "check 15" (check "p17: pending after the undo" (holds-markup? "p17")))
+    (act "type 15" (person-step! (lambda () (type-new-over! "p17" 0))) (person-step! type-z!))
+    (timed-wait 600)
+    (act "check 15b" (check "p17: resolved (typed over)" (== (status-of "p17") "resolved")))
+    (act "undo 15b" (step-undo!))
+    (timed-wait 600)
+    (act "check 15c" (check "p17: still resolved after an unrelated undo" (== (status-of "p17") "resolved"))
+         (sync-set! (sync-n 15 "a"))))
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -441,21 +535,21 @@
    (list (wait-sync (sync-n 3 "p")) (step "3 there" (find-para "one two three.")))
    (round 3 (lambda () (tree-assign (para (find-para "one two three.")) "ONE two THREE.")) "p3" "accepted")
    (list (wait-sync (sync-n 4 "p")) (step "4 there" (find-para "Fourth para.")))
-   (round 4 (lambda () (tree-assign (para (find-para "Fourth para.")) "Fourth new para.")) "p4" "accepted")
+   (round 4 (lambda () (tree-assign (para (find-para "Fourth para.")) "Fourth new para.")) "p4" "resolved")
    (list (wait-sync (sync-n 5 "p")) (step "5 there" (find-para "Fifth para.")))
-   (round 5 (lambda () (tree-assign (para (find-para "Fifth para.")) "Fifth new para.")) "p5" "accepted")
+   (round 5 (lambda () (tree-assign (para (find-para "Fifth para.")) "Fifth new para.")) "p5" "resolved")
    (list (wait-sync (sync-n 6 "p")) (step "6 there" (find-para "Sixth para.")))
    (propose-and-wait* 6 (lambda () (tree-assign (para (find-para "Sixth para.")) "Sixth new para."))
                       (lambda () (insert-block! (para-count) "Inserted.")))
-   (agent-hears 6 "p6" "accepted")
+   (agent-hears 6 "p6" "resolved")
    (list (step "p7 heard" (== (status-of "p7") "accepted"))
          (act "p7 heard" (check "the agent hears: p7 accepted" #t)))
    (list (wait-sync (sync-n 7 "p")) (step "7 there" (find-para "Seventh para.")))
    (propose-and-wait* 7 (lambda () (tree-assign (para (find-para "Seventh para.")) "Seventh new para."))
                       (lambda () (insert-block! (para-count) "Inserted again.")))
    (agent-hears 7 "p8" "rejected")
-   (round 8 (lambda () (insert-block! (para-count) "Inserted twice.")) "p10" "rejected")
-   (round 9 (lambda () (insert-block! (para-count) "Inserted thrice.")) "p11" "rejected")
+   (round 8 (lambda () (insert-block! (para-count) "Inserted twice.")) "p10" "resolved")
+   (round 9 (lambda () (insert-block! (para-count) "Inserted thrice.")) "p11" "resolved")
    (list (wait-sync (sync-n 10 "p")) (step "10 there" (find-para "Tenth para.")))
    (round 10 (lambda () (tree-assign (para (find-para "Tenth para.")) "Tenth new para.")) "p12" "resolved")
    (list (wait-sync (sync-n 11 "p")) (step "11 there" (find-para "Eleventh para.")))
@@ -463,6 +557,12 @@
    (list (wait-sync (sync-n 12 "p")) (step "12 there" (find-para "Twelfth paragraph.")))
    (round 12 (lambda () (tree-assign (para (find-para "Twelfth paragraph."))
                                      (stree->tree '(concat (with "font-shape" "italic" "First") " paragraph. More words.")))) "p14" "resolved")
+   (list (wait-sync (sync-n 13 "p")) (step "13 there" (find-para "alpha beta gamma.")))
+   (round 13 (lambda () (tree-assign (para (find-para "alpha beta gamma.")) "ALPHA beta GAMMA.")) "p15" "resolved")
+   (list (wait-sync (sync-n 14 "p")) (step "14 there" (find-para "red green blue.")))
+   (round 14 (lambda () (tree-assign (para (find-para "red green blue.")) "RED green BLUE.")) "p16" "resolved")
+   (list (wait-sync (sync-n 15 "p")) (step "15 there" (find-para "Fifteenth para.")))
+   (round 15 (lambda () (tree-assign (para (find-para "Fifteenth para.")) "Fifteenth new para.")) "p17" "resolved")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))

@@ -49,11 +49,12 @@
 #   agentlimits the differences of a proposal known by their identity (#957): a
 #               resolved block edited in place, then undone; its own difference
 #               pasted back; a difference corrected and typed over, then undone;
-#               the redo of a Keep or an Accept of a difference edited by hand;
-#               the redo of Retain all that made the body again; another Keep
-#               that made the body again; the redo of a Keep Old or a Reject of
-#               an insertion; Redo > Branch of an older branch; a Keep that made
-#               the paragraph again
+#               the undo and redo of a Keep or an Accept of a corrected
+#               difference, of Retain all that made the body again, of a Keep
+#               Old or a Reject of an insertion (the redo found from the block);
+#               another Keep that made the body again; Redo > Branch; a Keep
+#               that made the paragraph again; a hand edit that gives the
+#               document of a Keep undone is not that Keep
 #   agentcross  undo of unrelated changes, a withdrawal after it, changes crossing a
 #               Keep, markup of another proposal pasted into a resolved block:
 #               nothing confidently wrong, nothing lost

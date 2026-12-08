@@ -14,23 +14,21 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
-- **Undo and redo of the proposals of an agent, more cases followed**
+- **Undo of the proposals of an agent, more cases followed**
   ([#957](https://github.com/mgubi/texmacs/issues/957)): in the propose
   mode, the host now knows each difference of a proposal by its identity
   (a note on it, which the copies kept by the history have), not by its
   content. A block of a resolved proposal edited in place (a word typed in
   it) still stands for it: undoing that edit and then the resolution makes
-  the proposal pending again (its markup stayed plain version markup).
-  The choices and the outcome are recorded with the state of the document
-  in which they were made, so that an undo or a redo back to that state,
-  by any branch of Edit > Redo, gives them again: a Keep or an Accept of a
-  difference corrected by hand, the inline proposals of a Retain all over
-  an inline and a block proposal, and a Keep Old or a Reject that removed
-  an inserted block now read `accepted` or `rejected` after their redo,
-  not `resolved`, and a branch that replays an older choice gives that
-  choice. A copy of a proposal's difference pasted into its block is not
-  taken for the proposal's markup, and a Keep of a version made of a tag
-  (which makes the paragraph again) no longer loses the proposal.
+  the proposal pending again (its markup stayed plain version markup). A
+  copy of a proposal's difference pasted into its block is not taken for
+  the proposal's markup, a difference corrected by hand is followed however
+  often it is edited, and a Keep of a version made of a tag (which makes
+  the paragraph again) no longer loses the proposal. After a redo, the
+  outcome is still found from the proposal's block (a redo of the Keep of
+  a corrected difference reads `resolved`): telling a redone choice from a
+  hand edit that gives the same document needs the history itself to keep
+  the choice.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New
