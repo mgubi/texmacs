@@ -15,7 +15,7 @@
 #
 # TeXmacs is run with TEXMACS_PATH set to the source tree and a scratch
 # TEXMACS_HOME_PATH (tests/build/scheme/home, or TM_TEST_HOME), with
-# -headless for the Vue build (or when TM_TEST_HEADLESS=1). An error in
+# -headless for the Vue build (or when TM_TEST_HEADLESS is set, not to 0). An error in
 # a -x expression keeps TeXmacs from quitting, so the expression catches
 # every error and exits itself, and a run which takes longer than
 # TM_TEST_TIMEOUT seconds (default 600) is stopped and fails. A TeXmacs
@@ -41,14 +41,16 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$out" "$TEXMACS_HOME_PATH"
 timeout=${TM_TEST_TIMEOUT:-600}
 # the Vue build has no offscreen platform: without -headless its window
-# would open (#980). TM_TEST_HEADLESS=1 runs any build with -headless,
-# TM_TEST_HEADLESS=0 the Vue build with its window.
+# would open (#980). It is found by the makefile of configure: a Vue build
+# made otherwise (CMake, a binary from elsewhere) needs TM_TEST_HEADLESS=1.
+# TM_TEST_HEADLESS=0 runs without -headless (the Vue build with its window),
+# any other value with it.
 headless=${TM_TEST_HEADLESS:-}
 if [ -z "$headless" ]; then
   headless=0
   grep -q -- '-DVUETEXMACS' "$top/src/makefile" 2> /dev/null && headless=1
 fi
-[ "$headless" = 1 ] && headless=-headless || headless=
+[ "$headless" = 0 ] && headless= || headless=-headless
 sentinel="check.sh: the suite returned"
 
 [ $# -eq 0 ] && set -- all typeset-check code-lines-check

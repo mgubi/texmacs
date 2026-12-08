@@ -85,11 +85,13 @@ set it, and `TEXMACS_VUE_FOOTER=plain|interactive` for the preference
 `tests/scheme/check.sh` runs the Vue build with `-headless` (it finds
 `-DVUETEXMACS` in `src/makefile`), since Vue has no offscreen platform and
 its window would open; `TM_TEST_HEADLESS=0` keeps the window, and
-`TM_TEST_HEADLESS=1` runs another build headless too (#980). Under
-`-headless` the view of Vue is attached to a virtual window, which gets the
-focus (Qt's headless stand-in does not), and the office export leaves out
-the drawings, which the editor cannot picture without a window: a check
-must not depend on either.
+`TM_TEST_HEADLESS=1` runs another build headless too (a Vue build made with
+CMake needs it) (#980). Under `-headless` the view of Vue is attached to a
+virtual window, which gets the focus (Qt's headless stand-in does not), and
+the office export writes no picture made by the editor, which needs a
+window: drawings are left out, and an image in a format the office
+programs do not read (PDF, Postscript, SVG, bytes of no known format) is
+written as its name, `[name]`. A check must not depend on either.
 
 `TEXMACS_VUE_CLIPBOARD=private` keeps the selections of the clipboard
 commands inside TeXmacs (`selection_t`, `selection_s`), never on the clipboard
