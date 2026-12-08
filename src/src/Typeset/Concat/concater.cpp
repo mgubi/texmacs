@@ -450,6 +450,11 @@ concater_rep::typeset (tree t, path ip) {
   case ROW:
   case CELL:
   case SUBTABLE:
+    // (the table typesets its rows, cells and subtables: one outside a
+    // table, as the copy of cells of a malformed table gives once pasted, is
+    // shown as an error, which the editor enters and removes; it was not
+    // shown at all, #817)
+    typeset_error (t, ip);
     break;
 
   case ASSIGN:

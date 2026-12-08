@@ -59,9 +59,20 @@ table_get_extents (tree T, int& nr_rows, int& nr_cols) {
   while (is_func (T, TFORMAT)) T= T[N(T)-1];
   nr_rows= N(T);
   if (is_atomic (T) || nr_rows == 0) { nr_rows= nr_cols= 0; return; }
-  T= T[0];
-  while (is_func (T, TFORMAT)) T= T[N(T)-1];
-  nr_cols= N(T);
+  // (the number of columns is that of the narrowest row, as for the
+  // typesetter, which shows no more columns (table_rep::typeset_row): the
+  // rows of a table from a file need not have the same length, and the
+  // editor looks its cells up by (row, column); with the length of the
+  // first row, Delete at the end of a shorter row went to a cell which is
+  // not there, and TeXmacs aborted, #817)
+  nr_cols= -1;
+  for (int i=0; i<nr_rows; i++) {
+    tree R= T[i];
+    while (is_func (R, TFORMAT) && N(R) > 0) R= R[N(R)-1];
+    int n= (is_atomic (R)? 0: N(R));
+    if (nr_cols < 0 || n < nr_cols) nr_cols= n;
+  }
+  if (nr_cols < 0) nr_cols= 0;
 }
 
 static void
@@ -156,6 +167,13 @@ edit_table_rep::search_table (int& row, int& col) {
     if (!is_func (subtree (et, q), TFORMAT)) break;
   }
 
+  // (in a row longer than the narrowest one, the cells after its columns
+  // are not shown, see table_get_extents: the cursor in one of them is in
+  // the last column, which the commands of the table editor read and
+  // change in every row; they read beyond the shorter rows, #817)
+  int nr_rows, nr_cols;
+  table_get_extents (p, nr_rows, nr_cols);
+  if (col >= nr_cols) col= max (0, nr_cols - 1);
   return p;
 }
 
@@ -646,9 +664,37 @@ edit_table_rep::table_go_to_border (path fp, bool right) {
   go_to_border (fp, right);
 }
 
+static bool
+outside_table (tree et, path q) {
+  // is the row or the cell at q (possibly inside formats) outside a table,
+  // as a fragment of a malformed table pasted in a paragraph is? The table
+  // editor then edits it as a tree which is not a table (#817)
+  tree t= subtree (et, q);
+  while (is_func (t, TFORMAT) && N(t) > 0) t= t[N(t)-1];
+  if (!is_func (t, CELL) && !is_func (t, ROW)) return false;
+  tree_label l= L(t);
+  while (true) {
+    if (is_nil (q)) return true;
+    q= path_up (q);
+    tree u= subtree (et, q);
+    if (is_func (u, TFORMAT)) continue;
+    if (l == CELL) {
+      if (!is_func (u, ROW)) return true;
+      l= ROW;
+      continue;
+    }
+    return !is_func (u, TABLE);
+  }
+}
+
 void
 edit_table_rep::back_table (path p, bool forward) {
   path p0= p;
+  if (outside_table (et, p)) {
+    // (#817: a row or a cell which is not in a table)
+    back_general (p, forward);
+    return;
+  }
   while (true) {
     tree st= subtree (et, p);
     if (!is_func (st, TFORMAT)) break;
@@ -663,8 +709,7 @@ edit_table_rep::back_table (path p, bool forward) {
     if (is_func (st, TABLE)) break;
     p= path_up (p);
   }
-  if (!(rp < p)) return;
-  if (is_malformed_table (subtree (et, p))) {
+  if (!(rp < p) || is_malformed_table (subtree (et, p))) {
     // (#817: not a table for the editor)
     back_general (p0, forward);
     return;
@@ -688,7 +733,9 @@ edit_table_rep::back_in_table (tree t, path p, bool forward) {
     }
 
   path tp0= search_upwards (TABLE);
-  if (!is_nil (tp0) && is_malformed_table (subtree (et, tp0))) {
+  if (is_nil (tp0) || is_malformed_table (subtree (et, tp0)) ||
+      ((is_func (t, ROW) || is_func (t, CELL) || is_func (t, TFORMAT)) &&
+       outside_table (et, path_up (p)))) {
     // (#817: not a table for the editor)
     back_in_general (t, p, forward);
     return;
