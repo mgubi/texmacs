@@ -1754,7 +1754,8 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   else if (cfid != NULL && ch >= 0xc000000) {
     // a glyph drawn by its number (a larger size of a delimiter of the TeX
     // Gyre math fonts) stands for the character the font recorded for it,
-    // or for none: its number is no character (#943)
+    // its number being no character (#943); U+0000 when nothing was
+    // recorded, as before
     int code= native_glyph_get_unicode (fn->res_name, ch - 0xc000000);
     if (code > 0) glyphs.push_back (GlyphUnicodeMapping (gl_index, code));
     else glyphs.push_back (GlyphUnicodeMapping (gl_index, ULongVector ()));
