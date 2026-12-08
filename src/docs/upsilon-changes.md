@@ -19,7 +19,8 @@ have the details, and the problems go to the
   Delete at the end of a shorter row aborted TeXmacs, and the commands of
   the Table menu crashed it; the editor now counts the columns of the
   narrowest row, as they are shown. A `tformat`, `datoms`, `dlines` or
-  `dpages` whose last child is removed is shown as an error instead of
+  `dpages` whose last child is removed, or a `with`, `locus`, `mark` or
+  `surround` without its body, is shown as its markup instead of
   aborting. Cells copied from a malformed table and pasted outside a
   table are shown as an error and can be removed with Backspace and
   Delete (they were invisible and stuck). A `gr-effect` whose effect
