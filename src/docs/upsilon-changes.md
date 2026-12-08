@@ -14,6 +14,23 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **Navigation panel: the numbers of equations and theorems**
+  ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
+  the numbered rows of `eqnarray`, `align`... and the theorems and other
+  environments now show their numbers in the panel, in their lines and in
+  the headers of the typeset previews ("Equation (3), eq-a", "Lemma 2").
+  They are the numbers which the references to them show, which is what
+  the standard styles display at the item: the typesetter records
+  the number which each counter gives (`set-binding`) with the tag of the
+  document which it numbers, and a new primitive, `get-typeset-number`,
+  reads the number of a tag. A footnote, an item or a macro which numbers
+  something inside an equation is a tag of its own and does not give it
+  its number (a label after it may have that number, not the equation);
+  starred items have none, a theorem* or a macro which the document makes
+  numbered has its number, and the numbers follow the style and its
+  packages (`number-long-article`: "1.2"). They are those of the last
+  typesetting, and are read again when the lists are made, after a pause
+  in the typing.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New

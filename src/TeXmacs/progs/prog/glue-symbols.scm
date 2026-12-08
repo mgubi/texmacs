@@ -1132,6 +1132,8 @@
 "list-references"
 "list-references*"
 "get-auxiliary"
+"get-typeset-number"
+"get-typeset-numbers-stamp"
 "set-auxiliary"
 "reset-auxiliary"
 "list-auxiliaries"
