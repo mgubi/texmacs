@@ -278,8 +278,13 @@
                 (body (if (and sbody (buffer-exists? su))
                           (tm->stree (buffer-get-body su))
                           sbody)))
-           (when sbody (part-remember name su sbody body))
-           (make-shared su body)))
+           (if (not sbody)
+               ;; (a file which is not there: the include stays, as in
+               ;; the master; it was given to make-shared as #f)
+               doc
+               (begin
+                 (part-remember name su sbody body)
+                 (make-shared su body)))))
         (else doc)))
 
 (define (part-expand doc mas u m name)
@@ -309,7 +314,17 @@
                     (tm-children doc))))
         (else doc)))
 
+(define (part-forget-loaded name)
+  ;; the files which the part view @name read: forgotten when it reads them
+  ;; again (a file which it no longer includes is no longer one of its
+  ;; files) and when it is closed
+  (for (t (list part-loaded part-change-cache))
+    (for (k (map car (ahash-table->list t)))
+      (when (and (pair? k) (== (car k) name))
+        (ahash-remove! t k)))))
+
 (tmfs-load-handler (part name)
+  (part-forget-loaded name)
   (let* ((m (part-master name))
          (f (part-file name))
          (doc (tree-import f "texmacs"))
@@ -319,6 +334,125 @@
 
 (tmfs-master-handler (part name)
   (part-file name))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The files of a part view changed on disk (#818, phase 5)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A part view is made of its own file, of the style of its master and of
+;; the files which it includes, as they were when it read or saved them
+;; (part-loaded, part-loaded-style). They are watched with the files of the
+;; open buffers (disk-watch-sync, tm-files.scm), and the view says that it
+;; changed on disk when one of them is no longer what it read: the body of
+;; its own file or of an included file, or the style of its master (the
+;; other parts of the master are not shown). Reload (disk-change-reload)
+;; makes the view again from the files. Our own saves are not changes: they
+;; remember what they wrote.
+
+(define (part-loaded-files name)
+  ;; the files of which the part view @name keeps what it read
+  ;; (sorted: the state of the view, disk-state, is compared as a list)
+  (map unix->url
+       (sort (list-filter (map (lambda (x) (and (== (caar x) name) (cdar x)))
+                               (ahash-table->list part-loaded))
+                          identity)
+             string<?)))
+
+(tm-define (buffer-dependencies u)
+  (:require (part-view? u))
+  (let* ((name (part-open-name u))
+         (l (cons* (part-file name) (part-master name)
+                   (part-loaded-files name))))
+    (let loop ((l l) (seen (list)) (r (list)))
+      (cond ((null? l) (reverse r))
+            ((or (url-rooted-tmfs? (car l)) (url-rooted-web? (car l))
+                 (in? (url->unix (car l)) seen))
+             (loop (cdr l) seen r))
+            (else (loop (cdr l) (cons (url->unix (car l)) seen)
+                        (cons (car l) r)))))))
+
+(define part-change-cache (make-ahash-table))
+
+(define (part-shown name buf u m f)
+  ;; what the part view @buf shows now of the file @u: (body . style), the
+  ;; body of the own file or of an included file (as it is saved), and the
+  ;; style when @u is the master (or #f)
+  (with (nm f* body copies) (part-view-info buf)
+    (cons (cond ((== (url->unix u) (url->unix f)) (part-compress-body body f))
+                ((assoc-ref copies (url->unix u)) => identity)
+                (else #f))
+          (and (== (url->unix u) (url->unix m))
+               (part-style (part-buffer-style buf))))))
+
+(define (part-dependency-changed? buf name u m f)
+  ;; did the file @u of the part view @buf (master @m, own file @f) change
+  ;; on disk? Its body (the own file, an included file) and, for the
+  ;; master, its style are not what the view read or saved, nor what the
+  ;; view shows now (a save made elsewhere in TeXmacs, of the buffer of an
+  ;; included file or of the master, wrote what the view shows). The file
+  ;; is read and parsed again only when its date or size changed
+  (let* ((key (cons name (url->unix u)))
+         (body? (!= (url->unix u) (url->unix m)))
+         (body? (or body? (== (url->unix m) (url->unix f))))
+         (style? (== (url->unix u) (url->unix m)))
+         (st (if (url-exists? u)
+                 (cons (url-last-modified u) (url-size u))
+                 'removed))
+         (c (ahash-ref part-change-cache key))
+         ;; (the body and the style of the file, parsed again only when its
+         ;; date or size changed; what they are compared with is not kept,
+         ;; since what the view shows changes with its edits)
+         (parsed (if (and c (== (car c) st)) (cdr c)
+                     (with p (if (== st 'removed) (cons #f #f)
+                                 (let* ((doc (tree-import u "texmacs"))
+                                        (b (and doc (tmfile-extract doc 'body))))
+                                   (cons (and b (tm->stree b))
+                                         (and style? doc
+                                              (part-style (tmfile-extract doc 'style))))))
+                       (ahash-set! part-change-cache key (cons st p))
+                       p)))
+         (b (car parsed))
+         (sty (cdr parsed))
+         (known-b (and body? (part-loaded-disk name u)))
+         (known-s (and style? (ahash-ref part-loaded-style name)))
+         (shown #f)
+         (now (lambda ()
+                (when (not shown) (set! shown (part-shown name buf u m f)))
+                shown)))
+    (cond ((== st 'removed) #t)
+          ((not (or known-b known-s)) #f)
+          (else
+           (when (and known-b (!= b known-b) (== b (car (now))))
+             ;; (written elsewhere in TeXmacs as the view shows it: what
+             ;; the view has of the file now)
+             (part-remember name u b (part-loaded-start name u))
+             (set! known-b b))
+           (when (and known-s (!= sty known-s) (== sty (cdr (now))))
+             (part-remember-style name sty)
+             (set! known-s sty))
+           (or (and known-b (!= b known-b))
+               (and known-s (!= sty known-s)))))))
+
+(tm-define (buffer-dependencies-removed? u)
+  (:require (part-view? u))
+  ;; its own file or its master is no longer there
+  (with name (part-open-name u)
+    (or (not (url-exists? (part-file name)))
+        (not (url-exists? (part-master name))))))
+
+(tm-define (buffer-dependencies-changed? u)
+  (:require (part-view? u))
+  (let* ((name (part-open-name u))
+         (m (part-master name))
+         (f (part-file name)))
+    (list-or (map (lambda (x) (part-dependency-changed? u name x m f))
+                  (buffer-dependencies u)))))
+
+(tm-define (notify-buffer-closed name)
+  (former name)
+  (with u (if (url? name) name (string->url name))
+    (when (part-view? u)
+      (part-forget-loaded (part-open-name u)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The copies of the included files in a part view
@@ -512,7 +646,21 @@
   (set! part-save-refused (append part-save-refused (list (cons u why)))))
 
 (define (part-save-wrote u)
-  (set! part-save-written (append part-save-written (list u))))
+  (set! part-save-written (append part-save-written (list u)))
+  (part-wrote-file))
+
+(define part-wrote? #f)
+
+(define (part-wrote-file)
+  ;; (a file written by the save: at its end, a document which includes it
+  ;; shows the new version, and the watch of the inclusions finds it read
+  ;; already, with no message about a change made by another program, #818)
+  (set! part-wrote? #t))
+
+(define (part-wrote-flush)
+  (when part-wrote?
+    (set! part-wrote? #f)
+    (inclusions-gc)))
 
 (define (part-save-copies name copies)
   (with refuse part-save-refuse
@@ -835,7 +983,8 @@
                      (part-remember-init name (tmfile-extract doc 'initial)
                                          (and now (cdr now))))
                    (set! own-ok? #t)
-                   (set! part-save-written (cons f part-save-written)))))
+                   (begin (set! part-save-written (cons f part-save-written))
+                        (part-wrote-file)))))
             ((tree-export (tm->tree com) f "texmacs")
              (buffer-pretend-modified f)
              (part-save-refuse f "the file could not be written"))
@@ -857,12 +1006,15 @@
              (part-remember-init name (tmfile-extract doc 'initial)
                                  (tmfile-extract com 'initial))
              (set! own-ok? #t)
-             (set! part-save-written (cons f part-save-written)))))
+             (begin (set! part-save-written (cons f part-save-written))
+                        (part-wrote-file)))))
     (part-save-copies name (part-copies body))
-    (when (and (!= f m) own-ok?)
-      ;; (the master does not get the style of a view whose file could not
-      ;; be written: the view stays modified)
-      (part-save-master-style name m style))))
+    (with r (when (and (!= f m) own-ok?)
+              ;; (the master does not get the style of a view whose file
+              ;; could not be written: the view stays modified)
+              (part-save-master-style name m style))
+      (part-wrote-flush)
+      r)))
 
 (tmfs-wrap-handler (part name)
   (part-file name))

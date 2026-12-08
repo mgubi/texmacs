@@ -44,6 +44,18 @@ have the details, and the problems go to the
   Schoolbook; a dotless j is no longer drawn as a j. A TrueType font of
   the system which writes `¾` or `³` is no longer marked as a symbol font,
   whose encoding and `cmap` PDF/UA rejected.
+- **Files changed on disk: part views and included files**
+  ([#818](https://github.com/mgubi/texmacs/issues/818), phase 5): a part
+  view of a document (a chapter of a master) is told as changed on disk
+  when its own file, a file which it includes or the style of its master
+  changes. The footer and File > Changed on disk then offer Reload, which
+  makes the view again from the files, keeping the changes of the view in
+  the recovered folder, and Keep mine. Compare is not offered for a part
+  view. The included documents (`include`) are watched too: when one
+  changes, it is read again and the document which includes it is
+  typeset again, with a short message and nothing asked. These files are
+  watched by the system (kqueue, inotify, ReadDirectoryChangesW) like the
+  files of the documents, or polled where it cannot watch them.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New
