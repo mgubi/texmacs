@@ -17,8 +17,14 @@
 ;; 7. the differences of a pending proposal keep their notes when another
 ;;    proposal's Keep makes the body again;
 ;; 8. 9. the redo of a Keep Old or a Reject that removed the block of an
-;;    insertion gives "rejected", not "resolved" (the redo is told from an
-;;    undo by the count of the undo steps).
+;;    insertion gives "rejected", not "resolved" (a redo is told from an
+;;    undo by busy-redoing?);
+;; 10. 11. Edit > Redo > Branch of an older branch is not taken as the redo
+;;    of the newest choice undone: a hand deletion replayed is "resolved",
+;;    a Keep Old replayed "rejected" (found from the block);
+;; 12. a Keep whose version is a tag makes the paragraph again: the copy
+;;    gets the notes, and the undo of a later Retain all makes the proposal
+;;    pending again.
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (has-version? st)
@@ -301,6 +307,78 @@
     (act "check 9b" (check "p11: rejected after the redo" (== (status-of "p11") "rejected"))
          (check "no insertion" (not (find-para "Inserted thrice."))))
     (act "sig 9" (sync-set! (sync-n 9 "a"))))
+   ;; 10. Redo > Branch replaying a hand deletion: a word change; its block
+   ;; deleted by hand, undo: pending; Keep New, undo: pending; Edit > Redo
+   ;; > Branch 2 (the deletion): not accepted (the Keep is not the step
+   ;; replayed)
+   (person! 10 (lambda () (insert-block! (para-count) "Tenth para.")))
+   (list
+    (wait-sync (sync-n 10 "b"))
+    (step "p12" (== (status-of "p12") "pending"))
+    (act "delete 10" (check "p12: its block deleted by hand"
+                            (person-step! (lambda () (tree-remove (body) (index-of "p12") 1)))))
+    (step "settled 10" (!= (status-of "p12") "pending"))
+    (act "undo 10" (step-undo!))
+    (timed-wait 600)
+    (act "check 10" (check "p12: pending after the undo of the deletion" (holds-markup? "p12")))
+    (act "keep 10" (check "p12: Keep New" (keep-step! "p12" 1)))
+    (step "settled 10b" (== (status-of "p12") "accepted"))
+    (act "undo 10b" (step-undo!))
+    (timed-wait 600)
+    (act "check 10b" (check "p12: pending after the undo of the Keep" (holds-markup? "p12")))
+    (act "branch 10" (person-step! (lambda () (redo 1))))
+    (timed-wait 600)
+    (act "check 10c" (check "p12: the deletion replayed" (not (find-para "Tenth new para.")))
+         (check "p12: not accepted after the replay of the deletion" (== (status-of "p12") "resolved")))
+    (act "sig 10" (sync-set! (sync-n 10 "a"))))
+   ;; 11. Redo > Branch replaying an older choice: a word change kept Old,
+   ;; undo, kept New, undo, Edit > Redo > Branch 2 (the Keep Old):
+   ;; rejected, found from its block (not the newest choice undone)
+   (person! 11 (lambda () (insert-block! (para-count) "Eleventh para.")))
+   (list
+    (wait-sync (sync-n 11 "b"))
+    (step "p13" (== (status-of "p13") "pending"))
+    (act "keep 11" (check "p13: Keep Old" (keep-step! "p13" 0)))
+    (step "settled 11" (== (status-of "p13") "rejected"))
+    (act "undo 11" (step-undo!))
+    (timed-wait 600)
+    (act "keep 11b" (check "p13: Keep New" (keep-step! "p13" 1)))
+    (step "settled 11b" (== (status-of "p13") "accepted"))
+    (act "undo 11b" (step-undo!))
+    (timed-wait 600)
+    (act "check 11" (check "p13: pending after the undos" (holds-markup? "p13")))
+    (act "branch 11" (person-step! (lambda () (redo 1))))
+    (timed-wait 600)
+    (act "check 11b" (check "p13: the Keep Old replayed" (find-para "Eleventh para."))
+         (check "p13: rejected after the replay of the Keep Old" (== (status-of "p13") "rejected")))
+    (act "sig 11" (sync-set! (sync-n 11 "a"))))
+   ;; 12. a difference whose new version is a tag: its Keep New makes the
+   ;; paragraph again (tree-normalize of a nested concat); the notes go to
+   ;; the copy: a word typed elsewhere and undone, still pending; Retain
+   ;; all New: accepted; undo: pending again; Retain all Old: resolved
+   ;; (the first difference was kept New)
+   (person! 12 (lambda () (insert-block! (para-count) "Twelfth paragraph.")))
+   (list
+    (wait-sync (sync-n 12 "b"))
+    (step "p14" (== (status-of "p14") "pending"))
+    (act "two 12" (check "p14: two differences" (== (length (versions (para (index-of "p14")))) 2)))
+    (act "keep 12" (check "p14: Keep New on the first" (keep-step! "p14" 1)))
+    (timed-wait 600)
+    (act "check 12" (check "p14: pending after the Keep, in its block" (holds-markup? "p14")))
+    (act "type 12" (person-step! (lambda () (tree-insert (first-leaf (para (find-para "Eleventh para."))) 0 "Z"))))
+    (timed-wait 300)
+    (act "undo 12" (step-undo!))
+    (timed-wait 600)
+    (act "check 12b" (check "p14: still pending after an unrelated undo" (holds-markup? "p14")))
+    (act "keep 12b" (keep-all! 1))
+    (step "settled 12" (== (status-of "p14") "accepted"))
+    (act "undo 12b" (step-undo!))
+    (timed-wait 600)
+    (act "check 12c" (check "p14: pending again after the undo of Retain all" (holds-markup? "p14")))
+    (act "keep 12c" (keep-all! 0))
+    (step "settled 12c" (and (not (version-in-doc?)) (!= (status-of "p14") "pending")))
+    (act "check 12d" (check "p14: resolved (New then Old)" (== (status-of "p14") "resolved"))
+         (sync-set! (sync-n 12 "a"))))
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -362,6 +440,13 @@
    (agent-hears 7 "p8" "rejected")
    (round 8 (lambda () (insert-block! (para-count) "Inserted twice.")) "p10" "rejected")
    (round 9 (lambda () (insert-block! (para-count) "Inserted thrice.")) "p11" "rejected")
+   (list (wait-sync (sync-n 10 "p")) (step "10 there" (find-para "Tenth para.")))
+   (round 10 (lambda () (tree-assign (para (find-para "Tenth para.")) "Tenth new para.")) "p12" "resolved")
+   (list (wait-sync (sync-n 11 "p")) (step "11 there" (find-para "Eleventh para.")))
+   (round 11 (lambda () (tree-assign (para (find-para "Eleventh para.")) "Eleventh new para.")) "p13" "rejected")
+   (list (wait-sync (sync-n 12 "p")) (step "12 there" (find-para "Twelfth paragraph.")))
+   (round 12 (lambda () (tree-assign (para (find-para "Twelfth paragraph."))
+                                     (stree->tree '(concat (with "font-shape" "italic" "First") " paragraph. More words.")))) "p14" "resolved")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))

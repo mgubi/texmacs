@@ -1745,7 +1745,8 @@
 
 (define (proposal-observe! pr t history?)
   ;; the keys of the choices of @pr in its block @t (#f: none) since the last
-  ;; time; @history?: a change of the history happened in between
+  ;; time; @history?: a change of the history happened in between ('redo:
+  ;; every change was a redo of the newest branch, see busy-redoing?)
   (let* ((all (map caddr (append (or (prop-get pr 'retained) '())
                                  (or (prop-get pr 'undone) '()))))
          (now (if (not t) '()
@@ -1761,8 +1762,13 @@
             (prop-put! pr 'retained (list-filter (prop-get pr 'retained)
                                                  (lambda (c) (not ((key? k) c)))))
             (prop-put! pr 'undone (append l (or (prop-get pr 'undone) '())))))))
+    ;; (a key gone by a redo: its choice is made again; by an edit: its
+    ;; undone choice is forgotten; by another change of the history (an
+    ;; undo of the change of the agent, a redo of an older branch, which
+    ;; may replay another choice): it stays set aside, and the outcome is
+    ;; found from the block, see proposals-classify-noted!)
     (for (k before)
-      (when (not (member k now))
+      (when (and (not (member k now)) (or (not history?) (eq? history? 'redo)))
         (with l (list-filter (or (prop-get pr 'undone) '()) (key? k))
           (when (pair? l)
             (prop-put! pr 'undone (list-filter (prop-get pr 'undone)
@@ -2046,32 +2052,29 @@
     ;; keeping a version made of blocks makes the body again (tree-normalize
     ;; in version-edit.scm), and the proposals lose their block: found again
     ;; at their index, shifted by the blocks that the resolved ones became,
-    ;; when the count of the blocks agrees. A pending one there holds
-    ;; version markup; its differences get their notes back when they are
-    ;; the same as before, in the same order. A proposal resolved inside
-    ;; its block by the same Keep gets its note back on that block, so that
-    ;; a redo finds it (#957)
+    ;; when the count of the blocks agrees and the block there holds version
+    ;; markup. A Keep inside a paragraph may make the paragraph again too
+    ;; (tree-normalize of a nested concat, after a version made of a tag):
+    ;; the pointer follows that replacement, the notes do not. Either way,
+    ;; the copy gets the note of the block, and its differences theirs when
+    ;; they are the same as before, in the same order (#957)
     (let* ((body (sf-body sf))
            (shift (lambda (i)
                     (+ i (apply + (map (lambda (e) (if (and (cadddr e) (< (list-ref e 4) i)) (list-ref e 5) 0))
                                        touched))))))
-      (when (= (tree-arity body) arity)
-        (for-each
-         (lambda (x rs)
-           (let* ((pr (car x)) (i (caddr x)) (j (shift i))
-                  (e (list-find touched (lambda (e) (eq? (car e) pr))))
-                  (inline? (and e (cadddr e) (not (list-ref e 6)))))
-             (when (and (not (proposal-tree sf pr)) (>= j 0) (< j (tree-arity body)))
-               (cond ((and (proposal-pending? pr)
-                           (version-tag-in? (tm->stree (tree-ref body j))))
-                      (proposal-attach! sf pr (tree-ref body j))
-                      ;; (a copy of its block: its note again)
-                      (tree-set-note (tree-ref body j) (proposal-note pr))
-                      (proposal-renote! (tree-ref body j) rs))
-                     ((and inline? (not (proposal-pending? pr)))
-                      (proposal-attach! sf pr (tree-ref body j))
-                      (tree-set-note (tree-ref body j) (proposal-note pr)))))))
-         pend rest))
+      (for-each
+       (lambda (x rs)
+         (let* ((pr (car x)) (j (shift (caddr x)))
+                (u (or (proposal-tree sf pr)
+                       (and (= (tree-arity body) arity) (>= j 0) (< j (tree-arity body))
+                            (tree-ref body j)))))
+           (when (and u (proposal-pending? pr)
+                      (version-tag-in? (tm->stree u))
+                      (!= (tree-note u) (proposal-note pr)))
+             (proposal-attach! sf pr u)
+             (tree-set-note u (proposal-note pr))
+             (proposal-renote! u rs))))
+       pend rest)
       ;; the first block kept of a whole block of markup is the block of
       ;; its proposal, with its note (a redo puts it back with it)
       (when (= (tree-arity body) arity)
@@ -2152,19 +2155,20 @@
               (proposal-attach! sf pr t)
               (prop-put! pr 'status "pending")
               (sf-put! sf 'prop-changed #t))))
-        (proposals-observe! sf #t)
+        (proposals-observe! sf (if (sf-get sf 'prop-redo) 'redo #t))
         ;; a pending proposal without a block with its note, after a redo
         ;; only: the keys of its choices went with its block (Keep Old on
         ;; an insertion, Reject, Keep New on a deletion redone), so those
         ;; choices are made again. Not after an undo: the change of the
         ;; agent undone also takes its block away, with no choice redone
         ;; (busy-redoing?: the observer notes whether every change of the
-        ;; history since the last look was made by a redo)
+        ;; history since the last look was made by a redo of the newest
+        ;; branch, the one that the last undo made)
         (when (sf-get sf 'prop-redo)
           (for (pr (list-filter (or (sf-get sf 'proposals) '())
                                 (lambda (x) (and (not (list? x)) (proposal-pending? x)))))
             (unless (ahash-ref h (proposal-note pr))
-              (proposal-observe! pr body #t))))
+              (proposal-observe! pr body 'redo))))
         (sf-put! sf 'prop-history-seen #t)))))
 
 (define (retain-sf)

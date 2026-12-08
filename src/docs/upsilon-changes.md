@@ -25,8 +25,11 @@ have the details, and the problems go to the
   difference corrected by hand, the inline proposals of a Retain all over
   an inline and a block proposal, and a Keep Old or a Reject that removed
   an inserted block now read `accepted` or `rejected` after their redo,
-  not `resolved`. A copy of a proposal's difference pasted into its block
-  is not taken for the proposal's markup.
+  not `resolved`; Edit > Redo > Branch of an older branch is no longer
+  taken for the redo of the newest choice (the outcome is found from the
+  block). A copy of a proposal's difference pasted into its block is not
+  taken for the proposal's markup, and a Keep of a version made of a tag
+  (which makes the paragraph again) no longer loses the proposal.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New

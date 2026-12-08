@@ -48,8 +48,12 @@
 #               proposal's markup (#963); a choice undone, then typed over: resolved (#957)
 #   agentlimits the differences of a proposal known by their identity (#957): a
 #               resolved block edited in place, then undone; its own difference
-#               pasted back; the redo of a Keep or an Accept of a difference
-#               edited by hand; the redo of Retain all that made the body again
+#               pasted back; a difference corrected and typed over, then undone;
+#               the redo of a Keep or an Accept of a difference edited by hand;
+#               the redo of Retain all that made the body again; another Keep
+#               that made the body again; the redo of a Keep Old or a Reject of
+#               an insertion; Redo > Branch of an older branch; a Keep that made
+#               the paragraph again
 #   agentcross  undo of unrelated changes, a withdrawal after it, changes crossing a
 #               Keep, markup of another proposal pasted into a resolved block:
 #               nothing confidently wrong, nothing lost
