@@ -102,7 +102,6 @@ struct tt_font_glyphs_rep: font_glyphs_rep {
   //bool* done;
   tt_font_glyphs_rep (string name, string family, int size, int hdpi, int vdpi);
   glyph& get (int char_code);
-  bool exists (int char_code);
   glyph color_glyph_union (glyph base, array<int> layers);
 };
 
