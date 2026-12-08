@@ -84,8 +84,18 @@ std::string FreeTypeFaceWrapper::NotDefGlyphName()
     if (mNotDefGlyphName.length() == 0) {
 		if(FT_HAS_GLYPH_NAMES(mFace))
 		{
+			// (TeXmacs: FT_Get_Name_Index gives 0 for a name which is not
+			// there and for the glyph 0, which is .notdef in most fonts: the
+			// name of the first character stood for .notdef in them, and a
+			// code which the encoding of an ec font leaves out (223, and 156
+			// and 188 in Palatino) got its name in /Differences, acute or
+			// idieresis, and the width of .notdef in /Widths, 500; #948)
 			char* aString = (char*)".notdef";
-			if(FT_Get_Name_Index(mFace,aString) == 0) {
+			char glyph0[100];
+			glyph0[0] = 0;
+			if(mFace->num_glyphs > 0)
+				FT_Get_Glyph_Name(mFace,0,glyph0,100);
+			if(FT_Get_Name_Index(mFace,aString) == 0 && strcmp(glyph0,aString) != 0) {
 				FT_UInt   gindex;
 				FT_Get_First_Char( mFace, &gindex ); 
 				if (gindex != 0)
