@@ -92,6 +92,17 @@ parse_column_width (string s, int& i) {
     string u= units[k];
     if (test (s, i, u)) {
       i += N(u);
+      // the rest of an expression, as in \dimexpr0.5\textwidth-2cm, is
+      // skipped: the first term is the width
+      while (i<n && (s[i] == '+' || s[i] == '-')) {
+        i++;
+        while (i<n && (is_digit (s[i]) || s[i] == '.')) i++;
+        for (int q=0; units[q][0] != '\0'; q++)
+          if (test (s, i, string (units[q]))) {
+            i += N (string (units[q]));
+            break;
+          }
+      }
       if (starts (u, "tex-")) return (nr == ""? string ("1"): nr) * "par";
       if (nr == "") return "";
       return nr * u;
@@ -171,6 +182,12 @@ parse_matrix_params (tree t, string tr, string br, string hoff) {
         tformat << tree (CWITH, tr, br, col_s, col_s, hbor, how);
         break;
       }
+    case '<':
+      {
+        // a symbol, as the <gtr> of >{...}: not columns
+        while (i+1<n && s[i] != '>') i++;
+        break;
+      }
     case ';':
       {
         // TODO: for the moment, we ignore dashed lines        
@@ -183,7 +200,12 @@ parse_matrix_params (tree t, string tr, string br, string hoff) {
         break;
       }
     case '@':
-      // FIXME: emergency exit; parameters of @ no longer between {}
+      // @{} (an empty separator) before a column goes; otherwise the
+      // parameters of @ are no longer between {}: emergency exit
+      if (i+1<n && (s[i+1] == 'l' || s[i+1] == 'c' || s[i+1] == 'r' ||
+                    s[i+1] == 'p' || s[i+1] == 'm' || s[i+1] == 'b' ||
+                    s[i+1] == 'X' || s[i+1] == '|' || s[i+1] == '<'))
+        break;
       return tformat;
     }
   }
@@ -2418,8 +2440,10 @@ finalize_tags (tree t) {
       tree lab= "";
       tree body= remove_compound (r[0], "eq-lab*", lab);
       if (is_document (body) && N(body) == 1) body= body[0];
+      // (the binding first, for the labels of the body)
+      tree r= tag_star_to_tree (lab);
       return compound ("equation*",
-                       document (concat (body, tag_star_to_tree (lab))));
+                       document (concat (r[0], body, r[1], r[2])));
     }
     if (is_compound (r, "equation", 1) &&
         (contains_compound (r[0], "nonumber") ||

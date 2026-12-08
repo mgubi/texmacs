@@ -108,6 +108,15 @@ remove_labels (tree t, tree& labels) {
 }
 
 static tree
+remove_tags (tree t, tree& tags) {
+  if (is_cmp (t, "eq-lab") || is_cmp (t, "eq-lab*")) { tags << t; return ""; }
+  if (is_atomic (t)) return t;
+  tree r (t, N(t));
+  for (int i=0; i<N(t); i++) r[i]= remove_tags (t[i], tags);
+  return r;
+}
+
+static tree
 rewrite_multline (tree t, tree from, tree to) {
   // multline has one number, on its last row: \nonumber (or \notag) on
   // any row removes it (#869)
@@ -122,6 +131,20 @@ rewrite_multline (tree t, tree from, tree to) {
   tree r= replace_subtree (t, from, "");
   bool tagged= contains_compound (r, "eq-lab") ||
                contains_compound (r, "eq-lab*");
+  if (tagged && to == cmp ("eq-number") && N(r) > 1) {
+    // the tag of multline is on its last row (#780)
+    tree tags (CONCAT);
+    for (int i=0; i<N(r)-1; i++) r[i]= remove_tags (r[i], tags);
+    tree last= r[N(r)-1];
+    if (N(tags) > 0 && N(last) > 0 && is_cmp (last[N(last)-1], "cell", 1)) {
+      tree c= last[N(last)-1][0];
+      tree cc (CONCAT);
+      if (is_concat (c)) cc << A(c);
+      else cc << c;
+      cc << A(tags);
+      last[N(last)-1][0]= cc;
+    }
+  }
   if (!numbered || tagged) return r;
   if (to == cmp ("eq-number")) {
     // the labels of all the rows refer to the number of the last one

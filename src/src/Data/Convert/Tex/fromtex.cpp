@@ -1942,9 +1942,13 @@ latex_command_to_tree (tree t) {
     return r;
   }
   // the optional argument of \pagebreak[n] and the like is a priority
+  // (below 4, \linebreak and \pagebreak only allow a break)
   if (is_tuple (t, "\\linebreak*", 1)  || is_tuple (t, "\\nolinebreak*", 1) ||
       is_tuple (t, "\\pagebreak*", 1)  || is_tuple (t, "\\nopagebreak*", 1)) {
     string s= as_string (t[0]);
+    if ((s == "\\linebreak*" || s == "\\pagebreak*") &&
+        trim_spaces (string_arg (t[1])) != "4")
+      return "";
     return latex_symbol_to_tree (s (0, N(s)-1));
   }
   if (is_tuple (t, "\\@addtoreset", 2))
@@ -1957,7 +1961,8 @@ latex_command_to_tree (tree t) {
                                         true);
   // \caption*{x} (of the package caption, and in a longtable): the caption
   // (\caption[short]{long} has two arguments)
-  if (is_tuple (t, "\\caption*", 1)) return compound ("caption", l2e (t[1]));
+  // (TeXmacs has no caption without number: its text)
+  if (is_tuple (t, "\\caption*", 1)) return l2e (t[1]);
   // \begin{subarray}{c}: a stack (#780)
   if (is_tuple (t, "\\begin-subarray", 1)) return tree (BEGIN, "stack");
   if (is_tuple (t) && N(t)>1) {
@@ -2440,6 +2445,8 @@ latex_command_to_tree (tree t) {
     else if (N(c) > 0 && N(c) <= 7 && is_int (c)) code= as_int (c);
     if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) code= 0;
     if (code <= 0) return "";
+    if (code == 60) return "<less>";
+    if (code == 62) return "<gtr>";
     if (code < 128 && code >= 32) return string ((char) code);
     return "<#" * upcase_all (as_hexadecimal (code)) * ">";
   }
