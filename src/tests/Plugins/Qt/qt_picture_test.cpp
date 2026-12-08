@@ -16,6 +16,7 @@
 #include "sys_utils.hpp"
 #include <QImage>
 #include <QColor>
+#include <QGuiApplication>
 #include <utime.h>
 #include <time.h>
 
@@ -58,8 +59,83 @@ test_file_change () {
   remove (u);
 }
 
+static void
+save_text (url u, string s) {
+  save_string (u, s, false);
+}
+
+static bool
+dark_at (picture p, int x, int y) {
+  int r, g, b, a;
+  get_rgb_color (p->get_pixel (x, y), r, g, b, a);
+  return a > 128 && r + g + b < 200;
+}
+
+// the point markers of gnuplot: a <use> painted in currentColor takes the
+// colour of the <use> (#878)
+static void
+test_svg_marker_colour () {
+  if (get_env ("TEXMACS_HOME_PATH") == "")
+    SKIP ("TEXMACS_HOME_PATH is not set");
+  url u= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_marker.svg");
+  save_text (u,
+    "<svg xmlns='http://www.w3.org/2000/svg' "
+    "xmlns:xlink='http://www.w3.org/1999/xlink' width='40' height='20' "
+    "viewBox='0 0 40 20'><defs>"
+    "<circle id='gpPt5' stroke-width='0.222' stroke='currentColor' "
+    "cx='0' cy='0' r='1'/>"
+    "<use xlink:href='#gpPt5' id='gpPt6' fill='currentColor' "
+    "stroke='none'/></defs>"
+    "<g color='black' stroke='currentColor'>"
+    "<use xlink:href='#gpPt6' transform='translate(10,10) scale(8)' "
+    "color='rgb(148,   0, 211)'/></g></svg>");
+  picture p= load_picture (u, 40, 20, "", 1);
+  int r, g, b, a;
+  get_rgb_color (p->get_pixel (10, 10), r, g, b, a);
+  CHECK_EQ (r, 148);
+  CHECK_EQ (g, 0);
+  CHECK_EQ (b, 211);
+  remove (u);
+}
+
+// enhanced text of gnuplot: a <tspan> moved by dy (#878)
+static void
+test_svg_superscript () {
+  if (get_env ("TEXMACS_HOME_PATH") == "")
+    SKIP ("TEXMACS_HOME_PATH is not set");
+  url u= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_sup.svg");
+  save_text (u,
+    "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='60' "
+    "viewBox='0 0 100 60'><g font-family='Arial' font-size='20' "
+    "fill='black'><text x='5' y='55'><tspan>a</tspan>"
+    "<tspan dy='-35.00px'>H</tspan><tspan dy='35.00'></tspan>"
+    "</text></g></svg>");
+  picture p= load_picture (u, 100, 60, "", 1);
+  // the H is between y = 5 and 20, right of the a
+  bool high= false;
+  for (int y= 0; y < 25; y++)
+    for (int x= 0; x < 100; x++)
+      if (dark_at (p, x, 59 - y)) high= true;
+  bool low_right= false;
+  for (int y= 40; y < 60; y++)
+    for (int x= 22; x < 100; x++)
+      if (dark_at (p, x, 59 - y)) low_right= true;
+  CHECK (high);
+  CHECK (!low_right);
+  remove (u);
+}
+
 int
 main () {
+  // the fonts need an application; no window is opened
+  if (qgetenv ("QT_QPA_PLATFORM").isEmpty ())
+    qputenv ("QT_QPA_PLATFORM", "offscreen");
+  int argc= 1;
+  char arg0[]= "qt_picture_test";
+  char* argv[]= { arg0, NULL };
+  QGuiApplication app (argc, argv);
   RUN (test_file_change);
+  RUN (test_svg_marker_colour);
+  RUN (test_svg_superscript);
   return test_report ();
 }

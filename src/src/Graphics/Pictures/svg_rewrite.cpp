@@ -1,0 +1,834 @@
+
+/******************************************************************************
+* MODULE     : svg_rewrite.cpp
+* DESCRIPTION: rewriting SVG for the renderers which miss some of its features
+* COPYRIGHT  : (C) 2026  Massimiliano Gubinelli
+*******************************************************************************
+* This software falls under the GNU general public license version 3 or later.
+* It comes WITHOUT ANY WARRANTY WHATSOEVER. For details, see the file LICENSE
+* in the root directory or <http://www.gnu.org/licenses/gpl-3.0.html>.
+******************************************************************************/
+
+#include "svg_rewrite.hpp"
+#include "analyze.hpp"
+#include "hashmap.hpp"
+#include "tree.hpp"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/******************************************************************************
+* A light tree of the XML of an SVG file
+*
+* An element is (tuple name (tuple key1 val1 ...) child1 ...), everything
+* else (text, comments, processing instructions, CDATA, the doctype) is an
+* atomic tree holding its text as it was. The values of the attributes are
+* kept as they are written (entities included), so that printing the tree
+* gives back the file, but for the quotes and the spaces between attributes.
+******************************************************************************/
+
+static bool
+svg_name_char (char c) {
+  return is_alpha (c) || is_digit (c) || c == ':' || c == '-' ||
+         c == '_' || c == '.' || ((unsigned char) c) >= 128;
+}
+
+static bool
+svg_space (char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
+static bool
+svg_starts (string s, int i, const char* what) {
+  int n= strlen (what);
+  if (i + n > N(s)) return false;
+  for (int k= 0; k < n; k++)
+    if (s[i+k] != what[k]) return false;
+  return true;
+}
+
+// false when s is not well formed enough to be printed back
+static bool
+svg_parse (string s, tree& doc) {
+  doc= tree (TUPLE, tree ("#document"), tree (TUPLE));
+  array<tree> st;
+  st << doc;
+  int i= 0, n= N(s);
+  while (i < n) {
+    tree& top= st[N(st)-1];
+    if (s[i] != '<') {
+      int j= i;
+      while (j < n && s[j] != '<') j++;
+      top << tree (s (i, j));
+      i= j;
+      continue;
+    }
+    const char* close= NULL;
+    if (svg_starts (s, i, "<!--")) close= "-->";
+    else if (svg_starts (s, i, "<![CDATA[")) close= "]]>";
+    else if (svg_starts (s, i, "<?")) close= "?>";
+    if (close != NULL) {
+      int j= search_forwards (close, i + 2, s);
+      if (j < 0) return false;
+      j += strlen (close);
+      top << tree (s (i, j));
+      i= j;
+      continue;
+    }
+    if (svg_starts (s, i, "<!")) {
+      // a doctype, maybe with an internal subset in brackets
+      int j= i + 2, depth= 0;
+      while (j < n && (s[j] != '>' || depth > 0)) {
+        if (s[j] == '[') depth++;
+        else if (s[j] == ']') depth--;
+        else if (s[j] == '"' || s[j] == '\'') {
+          char q= s[j++];
+          while (j < n && s[j] != q) j++;
+        }
+        j++;
+      }
+      if (j >= n) return false;
+      top << tree (s (i, j + 1));
+      i= j + 1;
+      continue;
+    }
+    if (svg_starts (s, i, "</")) {
+      int j= search_forwards (">", i, s);
+      if (j < 0 || N(st) <= 1) return false;
+      string name= trim_spaces (s (i + 2, j));
+      if (name != top[0]->label) return false;
+      st= range (st, 0, N(st) - 1);
+      i= j + 1;
+      continue;
+    }
+    int j= i + 1;
+    while (j < n && svg_name_char (s[j])) j++;
+    if (j == i + 1) return false;
+    tree el (TUPLE, tree (s (i + 1, j)), tree (TUPLE));
+    bool empty= false;
+    while (true) {
+      while (j < n && svg_space (s[j])) j++;
+      if (j >= n) return false;
+      if (s[j] == '>') { j++; break; }
+      if (s[j] == '/' && j + 1 < n && s[j+1] == '>') { j += 2; empty= true; break; }
+      int k= j;
+      while (k < n && svg_name_char (s[k])) k++;
+      if (k == j) return false;
+      string key= s (j, k);
+      while (k < n && svg_space (s[k])) k++;
+      if (k >= n || s[k] != '=') return false;
+      k++;
+      while (k < n && svg_space (s[k])) k++;
+      if (k >= n || (s[k] != '"' && s[k] != '\'')) return false;
+      char q= s[k];
+      int e= k + 1;
+      while (e < n && s[e] != q) e++;
+      if (e >= n) return false;
+      el[1] << tree (key) << tree (s (k + 1, e));
+      j= e + 1;
+    }
+    top << el;
+    if (!empty) st << el;
+    i= j;
+  }
+  return N(st) == 1;
+}
+
+static void
+svg_print (tree t, string& r) {
+  if (is_atomic (t)) { r << t->label; return; }
+  bool doc= (t[0]->label == "#document");
+  if (!doc) {
+    r << "<" << t[0]->label;
+    tree a= t[1];
+    for (int i= 0; i+1 < N(a); i += 2) {
+      string v= a[i+1]->label;
+      string q= (search_forwards ("\"", 0, v) >= 0? string ("'"): string ("\""));
+      r << " " << a[i]->label << "=" << q << v << q;
+    }
+    if (N(t) == 2) { r << "/>"; return; }
+    r << ">";
+  }
+  for (int k= 2; k < N(t); k++) svg_print (t[k], r);
+  if (!doc) r << "</" << t[0]->label << ">";
+}
+
+static inline bool
+is_element (tree t) {
+  return is_compound (t);
+}
+
+static inline string
+el_name (tree t) {
+  return t[0]->label;
+}
+
+static bool
+has_attr (tree t, string k) {
+  tree a= t[1];
+  for (int i= 0; i+1 < N(a); i += 2)
+    if (a[i]->label == k) return true;
+  return false;
+}
+
+static string
+get_attr (tree t, string k) {
+  tree a= t[1];
+  for (int i= 0; i+1 < N(a); i += 2)
+    if (a[i]->label == k) return a[i+1]->label;
+  return "";
+}
+
+static void
+set_attr (tree t, string k, string v) {
+  tree& a= t[1];
+  for (int i= 0; i+1 < N(a); i += 2)
+    if (a[i]->label == k) { a[i+1]= tree (v); return; }
+  a << tree (k) << tree (v);
+}
+
+static void
+remove_attr (tree t, string k) {
+  tree a= t[1], r (TUPLE);
+  for (int i= 0; i+1 < N(a); i += 2)
+    if (a[i]->label != k) r << a[i] << a[i+1];
+  t[1]= r;
+}
+
+// the value of the property p in a style attribute ("" when absent)
+static string
+style_property (string style, string p) {
+  array<string> l= tokenize (style, ";");
+  for (int i= 0; i < N(l); i++) {
+    int c= search_forwards (":", 0, l[i]);
+    if (c < 0) continue;
+    if (trim_spaces (l[i] (0, c)) == p) return trim_spaces (l[i] (c + 1, N(l[i])));
+  }
+  return "";
+}
+
+// the property p of an element, from its attribute or from its style
+static string
+get_property (tree t, string p) {
+  string v= style_property (get_attr (t, "style"), p);
+  if (v != "") return v;
+  return trim_spaces (get_attr (t, p));
+}
+
+static string
+href_of (tree t) {
+  string h= get_attr (t, "xlink:href");
+  if (h == "") h= get_attr (t, "href");
+  return trim_spaces (h);
+}
+
+static void
+collect_ids (tree t, hashmap<string,tree>& ids) {
+  if (!is_element (t)) return;
+  string id= get_attr (t, "id");
+  if (id != "" && !ids->contains (id)) ids (id)= t;
+  for (int k= 2; k < N(t); k++) collect_ids (t[k], ids);
+}
+
+static int
+node_count (tree t) {
+  if (!is_element (t)) return 1;
+  int r= 1;
+  for (int k= 2; k < N(t); k++) r += node_count (t[k]);
+  return r;
+}
+
+/******************************************************************************
+* Numbers
+******************************************************************************/
+
+// reads a number at i (after spaces and commas); false when there is none
+static bool
+read_number (string s, int& i, double& x) {
+  int n= N(s);
+  while (i < n && (svg_space (s[i]) || s[i] == ',')) i++;
+  int b= i, j= i;
+  if (j < n && (s[j] == '+' || s[j] == '-')) j++;
+  bool digits= false;
+  while (j < n && is_digit (s[j])) { j++; digits= true; }
+  if (j < n && s[j] == '.') {
+    j++;
+    while (j < n && is_digit (s[j])) { j++; digits= true; }
+  }
+  if (!digits) return false;
+  if (j < n && (s[j] == 'e' || s[j] == 'E')) {
+    int k= j + 1;
+    if (k < n && (s[k] == '+' || s[k] == '-')) k++;
+    if (k < n && is_digit (s[k])) {
+      while (k < n && is_digit (s[k])) k++;
+      j= k;
+    }
+  }
+  c_string cs (s (b, j));
+  x= strtod ((char*) cs, NULL);
+  i= j;
+  return true;
+}
+
+// a length in user units: a number, maybe with px, pt or (relative to the
+// font size em) em; false for anything else (lists, percentages...)
+static bool
+read_length (string s, double& x, double em= 16.0) {
+  s= trim_spaces (s);
+  int i= 0;
+  if (!read_number (s, i, x)) return false;
+  string u= s (i, N(s));
+  if (u == "" || u == "px") return true;
+  if (u == "pt") { x *= 4.0 / 3.0; return true; }
+  if (u == "em") { x *= em; return true; }
+  return false;
+}
+
+static string
+as_svg_number (double x) {
+  char buf[64];
+  snprintf (buf, sizeof (buf), "%.4f", x);
+  string r (buf);
+  if (search_forwards (".", 0, r) >= 0) {
+    int n= N(r);
+    while (n > 0 && r[n-1] == '0') n--;
+    if (n > 0 && r[n-1] == '.') n--;
+    r= r (0, n);
+  }
+  if (r == "-0") r= "0";
+  return r;
+}
+
+/******************************************************************************
+* currentColor
+******************************************************************************/
+
+static bool
+has_current_color (string v) {
+  return search_forwards ("currentcolor", 0, locase_all (v)) >= 0;
+}
+
+static string
+replace_current_color (string v, string col) {
+  string l= locase_all (v), r;
+  int i= 0;
+  while (true) {
+    int j= search_forwards ("currentcolor", i, l);
+    if (j < 0) break;
+    r << v (i, j) << col;
+    i= j + 12;
+  }
+  r << v (i, N(v));
+  return r;
+}
+
+// does t, or what its <use>s refer to, paint in currentColor?
+static bool
+uses_current_color (tree t, hashmap<string,tree>& ids, int depth) {
+  if (!is_element (t) || depth > 8) return false;
+  tree a= t[1];
+  for (int i= 1; i < N(a); i += 2)
+    if (has_current_color (a[i]->label)) return true;
+  if (el_name (t) == "use") {
+    string h= href_of (t);
+    if (N(h) > 1 && h[0] == '#' && ids->contains (h (1, N(h))))
+      if (uses_current_color (ids[h (1, N(h))], ids, depth + 1)) return true;
+  }
+  for (int k= 2; k < N(t); k++)
+    if (uses_current_color (t[k], ids, depth)) return true;
+  return false;
+}
+
+static void
+strip_ids (tree t) {
+  if (!is_element (t)) return;
+  if (has_attr (t, "id")) remove_attr (t, "id");
+  for (int k= 2; k < N(t); k++) strip_ids (t[k]);
+}
+
+// The <use>s of elements painted in currentColor replaced by a group with
+// a copy of the element, so that currentColor is the colour of the place of
+// use (SVG: the copy inherits from the <use>). budget is the number of nodes
+// which may still be added; false when it runs out.
+static bool
+expand_uses (tree& t, hashmap<string,tree>& ids, int depth, int& budget,
+             bool& changed) {
+  if (!is_element (t)) return true;
+  if (el_name (t) == "use" && depth < 8) {
+    string h= href_of (t);
+    if (N(h) > 1 && h[0] == '#' && ids->contains (h (1, N(h)))) {
+      tree target= ids[h (1, N(h))];
+      string tn= el_name (target);
+      double x= 0.0, y= 0.0;
+      bool ok= (tn != "svg" && tn != "symbol" &&
+                (!has_attr (t, "x") || read_length (get_attr (t, "x"), x)) &&
+                (!has_attr (t, "y") || read_length (get_attr (t, "y"), y)));
+      if (ok && uses_current_color (target, ids, 0)) {
+        tree c= copy (target);
+        strip_ids (c);
+        budget -= node_count (c) + 1;
+        if (budget < 0) return false;
+        tree g (TUPLE, tree ("g"), tree (TUPLE));
+        tree a= t[1];
+        for (int i= 0; i+1 < N(a); i += 2) {
+          string k= a[i]->label;
+          if (k == "xlink:href" || k == "href" || k == "x" || k == "y" ||
+              k == "width" || k == "height") continue;
+          g[1] << a[i] << a[i+1];
+        }
+        if (x != 0.0 || y != 0.0) {
+          string tr= trim_spaces (get_attr (g, "transform"));
+          if (tr != "") tr << " ";
+          tr << "translate(" << as_svg_number (x) << ","
+             << as_svg_number (y) << ")";
+          set_attr (g, "transform", tr);
+        }
+        if (!expand_uses (c, ids, depth + 1, budget, changed)) return false;
+        g << c;
+        t= g;
+        changed= true;
+        return true;
+      }
+    }
+  }
+  for (int k= 2; k < N(t); k++)
+    if (!expand_uses (t[k], ids, depth, budget, changed)) return false;
+  return true;
+}
+
+// currentColor replaced by the inherited colour, where it is known
+static void
+resolve_current_color (tree t, string col, bool& changed) {
+  if (!is_element (t)) return;
+  string c= get_property (t, "color");
+  if (c != "" && c != "inherit" && !has_current_color (c)) col= c;
+  if (col != "") {
+    tree& a= t[1];
+    for (int i= 1; i < N(a); i += 2)
+      if (has_current_color (a[i]->label)) {
+        a[i]= tree (replace_current_color (a[i]->label, col));
+        changed= true;
+      }
+  }
+  for (int k= 2; k < N(t); k++) resolve_current_color (t[k], col, changed);
+}
+
+/******************************************************************************
+* Units of the positions of text
+******************************************************************************/
+
+static void
+text_units (tree t, bool& changed) {
+  if (!is_element (t)) return;
+  string n= el_name (t);
+  if (n == "text" || n == "tspan") {
+    const char* keys[]= { "x", "y", "dx", "dy" };
+    for (int k= 0; k < 4; k++) {
+      string v= get_attr (t, keys[k]);
+      if (search_forwards ("px", 0, v) < 0) continue;
+      // only numbers followed by px
+      string r;
+      int i= 0;
+      bool ok= true;
+      while (i < N(v)) {
+        if (svg_space (v[i]) || v[i] == ',') { r << v[i++]; continue; }
+        int b= i;
+        double x;
+        if (!read_number (v, i, x)) { ok= false; break; }
+        r << v (b, i);
+        if (svg_starts (v, i, "px")) i += 2;
+      }
+      if (ok && r != v) { set_attr (t, keys[k], r); changed= true; }
+    }
+  }
+  for (int k= 2; k < N(t); k++) text_units (t[k], changed);
+}
+
+/******************************************************************************
+* Text in runs
+******************************************************************************/
+
+static string
+utf8_char (int c) {
+  string r;
+  if (c < 0x80) r << ((char) c);
+  else if (c < 0x800) {
+    r << ((char) (0xC0 | (c >> 6)));
+    r << ((char) (0x80 | (c & 0x3F)));
+  }
+  else if (c < 0x10000) {
+    r << ((char) (0xE0 | (c >> 12)));
+    r << ((char) (0x80 | ((c >> 6) & 0x3F)));
+    r << ((char) (0x80 | (c & 0x3F)));
+  }
+  else {
+    r << ((char) (0xF0 | (c >> 18)));
+    r << ((char) (0x80 | ((c >> 12) & 0x3F)));
+    r << ((char) (0x80 | ((c >> 6) & 0x3F)));
+    r << ((char) (0x80 | (c & 0x3F)));
+  }
+  return r;
+}
+
+// the entities of XML decoded (for measuring)
+static string
+xml_decode (string s) {
+  if (search_forwards ("&", 0, s) < 0) return s;
+  string r;
+  int i= 0, n= N(s);
+  while (i < n) {
+    if (s[i] == '&') {
+      int j= search_forwards (";", i, s);
+      if (j > i && j - i < 12) {
+        string e= s (i + 1, j);
+        bool done= true;
+        if (e == "amp") r << "&";
+        else if (e == "lt") r << "<";
+        else if (e == "gt") r << ">";
+        else if (e == "quot") r << "\"";
+        else if (e == "apos") r << "'";
+        else if (N(e) > 1 && e[0] == '#') {
+          int c= 0;
+          if (e[1] == 'x' || e[1] == 'X') {
+            string h= e (2, N(e));
+            for (int k= 0; k < N(h); k++)
+              if (!is_hex_digit (h[k])) { done= false; break; }
+            if (done && N(h) > 0 && N(h) <= 6) c= from_hexadecimal (h);
+            else done= false;
+          }
+          else {
+            string d= e (1, N(e));
+            if (N(d) > 7 || !is_int (d)) done= false;
+            else c= as_int (d);
+          }
+          if (done && c > 0 && c < 0x110000) r << utf8_char (c);
+          else done= false;
+        }
+        else done= false;
+        if (done) { i= j + 1; continue; }
+      }
+    }
+    r << s[i++];
+  }
+  return r;
+}
+
+struct svg_font_state {
+  string family, weight, style, anchor;
+  double size;
+};
+
+static svg_font_state
+font_state (tree t, svg_font_state f) {
+  string v= get_property (t, "font-family");
+  if (v != "" && v != "inherit") f.family= v;
+  v= get_property (t, "font-weight");
+  if (v != "" && v != "inherit") f.weight= v;
+  v= get_property (t, "font-style");
+  if (v != "" && v != "inherit") f.style= v;
+  v= get_property (t, "text-anchor");
+  if (v != "" && v != "inherit") f.anchor= v;
+  v= get_property (t, "font-size");
+  double sz;
+  if (v != "" && read_length (v, sz, f.size) && sz > 0) f.size= sz;
+  return f;
+}
+
+static bool
+is_bold (string w) {
+  if (w == "bold" || w == "bolder") return true;
+  return is_int (w) && as_int (w) >= 600;
+}
+
+struct svg_run {
+  tree attrs;      // of the <text> and its <tspan>s, the last one winning
+  string text;     // as written (entities kept)
+  double x, y, w;  // place and width
+  int chunk;       // runs placed by an absolute x are anchored apart
+  svg_font_state f;
+  bool preserve;   // xml:space="preserve"
+};
+
+static const char* svg_positional[]= {
+  "x", "y", "dx", "dy", "rotate", "textLength", "lengthAdjust",
+  "text-anchor", "transform", "id", NULL };
+
+static bool
+is_positional (string k) {
+  for (int i= 0; svg_positional[i] != NULL; i++)
+    if (k == svg_positional[i]) return true;
+  return false;
+}
+
+static void
+put_attr (tree& r, string k, string v) {
+  for (int j= 0; j+1 < N(r); j += 2)
+    if (r[j]->label == k) { r[j+1]= tree (v); return; }
+  r << tree (k) << tree (v);
+}
+
+// the properties of a run: those inherited, then the attributes of t, then
+// the properties of its style (which win over its attributes), all as
+// attributes (the style of a <tspan> would otherwise replace the whole
+// style of its <text>, and a style would win over an attribute of a
+// <tspan> inside it)
+// the properties which are not inherited and apply to the <text> as a whole
+static bool
+is_group_property (string k) {
+  return k == "filter" || k == "clip-path" || k == "mask" || k == "opacity" ||
+         k == "display" || k == "class" || k == "requiredFeatures" ||
+         k == "systemLanguage" || k == "requiredExtensions";
+}
+
+static tree
+merge_attrs (tree base, tree t, tree* group= NULL) {
+  tree r= copy (base);
+  tree a= t[1];
+  for (int i= 0; i+1 < N(a); i += 2) {
+    string k= a[i]->label;
+    if (is_positional (k) || k == "style") continue;
+    if (group != NULL && is_group_property (k)) put_attr (*group, k, a[i+1]->label);
+    else put_attr (r, k, a[i+1]->label);
+  }
+  array<string> l= tokenize (get_attr (t, "style"), ";");
+  for (int i= 0; i < N(l); i++) {
+    int c= search_forwards (":", 0, l[i]);
+    if (c < 0) continue;
+    string k= trim_spaces (l[i] (0, c)), v= trim_spaces (l[i] (c + 1, N(l[i])));
+    if (k == "" || v == "" || is_positional (k)) continue;
+    // a value written for CSS may hold quotes of both kinds
+    if (search_forwards ("\"", 0, v) >= 0 &&
+        search_forwards ("'", 0, v) >= 0) v= replace (v, "\"", "'");
+    // only the names which are names of XML attributes (not -inkscape-...)
+    bool name= is_alpha (k[0]) || k[0] == '_';
+    for (int j= 0; j < N(k); j++)
+      if (!svg_name_char (k[j]) || k[j] == ':') name= false;
+    if (!name) continue;
+    if (group != NULL && is_group_property (k)) put_attr (*group, k, v);
+    else put_attr (r, k, v);
+  }
+  return r;
+}
+
+struct svg_layout {
+  svg_text_measure measure;
+  array<svg_run> runs;
+  double x, y;
+  int chunk;
+  bool space;      // the text so far ends with a space
+  tree group;      // the properties of the <text> as a whole
+  bool ok;
+};
+
+// a position attribute: its single value, or false when absent; ok set to
+// false when it is a list or has a unit which is not understood
+static bool
+position_attr (tree t, string k, double em, double& v, bool& ok) {
+  if (!has_attr (t, k)) return false;
+  string s= trim_spaces (get_attr (t, k));
+  if (s == "") return false;
+  if (!read_length (s, v, em)) { ok= false; return false; }
+  return true;
+}
+
+static void
+layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
+             svg_layout& L) {
+  f= font_state (t, f);
+  attrs= merge_attrs (attrs, t, el_name (t) == "text"? &L.group: NULL);
+  string xs= trim_spaces (get_attr (t, "xml:space"));
+  if (xs == "preserve") preserve= true;
+  else if (xs == "default") preserve= false;
+  double v;
+  if (position_attr (t, "x", f.size, v, L.ok)) { L.x= v; L.chunk++; }
+  if (position_attr (t, "y", f.size, v, L.ok)) L.y= v;
+  if (position_attr (t, "dx", f.size, v, L.ok)) L.x += v;
+  if (position_attr (t, "dy", f.size, v, L.ok)) L.y += v;
+  if (has_attr (t, "rotate") || has_attr (t, "textLength")) L.ok= false;
+  if (!L.ok) return;
+  for (int k= 2; k < N(t); k++) {
+    tree c= t[k];
+    if (is_element (c)) {
+      if (el_name (c) == "tspan") layout_text (c, attrs, f, preserve, L);
+      else { L.ok= false; return; }
+      if (!L.ok) return;
+      continue;
+    }
+    string s= c->label;
+    if (N(s) > 0 && s[0] == '<') {
+      if (svg_starts (s, 0, "<!--")) continue;
+      L.ok= false; return; // CDATA and the like
+    }
+    // xml:space="default": newlines removed, tabs as spaces, runs of
+    // spaces as one; "preserve": newlines and tabs as spaces
+    string r;
+    for (int i= 0; i < N(s); i++) {
+      char ch= s[i];
+      if (ch == '\t') ch= ' ';
+      if (preserve) { if (ch == '\n' || ch == '\r') ch= ' '; }
+      else if (ch == '\n' || ch == '\r') continue;
+      if (!preserve) {
+        if (ch == ' ' && (L.space || (N(L.runs) == 0 && N(r) == 0)))
+          continue;
+        if (ch == ' ' && N(r) > 0 && r[N(r)-1] == ' ') continue;
+      }
+      r << ch;
+      L.space= (ch == ' ');
+    }
+    if (N(r) == 0) continue;
+    svg_run run;
+    run.attrs= attrs;
+    run.text= r;
+    run.x= L.x;
+    run.y= L.y;
+    run.chunk= L.chunk;
+    run.f= f;
+    run.preserve= preserve;
+    run.w= L.measure (f.family, f.size, is_bold (f.weight),
+                      f.style == "italic" || f.style == "oblique",
+                      xml_decode (r));
+    if (run.w != run.w || run.w < 0) { L.ok= false; return; }
+    L.runs << run;
+    L.x += run.w;
+  }
+}
+
+// does a <tspan> move away from the place of the <text> (x0, y0)? A
+// <tspan> at that very place (Inkscape writes its lines so) is drawn there
+// by every renderer; a position which is not read counts as a move
+static bool
+moves_tspans (tree t, double x0, double y0) {
+  for (int k= 2; k < N(t); k++)
+    if (is_element (t[k]) && el_name (t[k]) == "tspan") {
+      tree c= t[k];
+      const char* keys[]= { "x", "y", "dx", "dy" };
+      for (int i= 0; i < 4; i++) {
+        string v= trim_spaces (get_attr (c, keys[i]));
+        if (v == "") continue;
+        double z;
+        if (!read_length (v, z)) return true;
+        double ref= (i == 0? x0: (i == 1? y0: 0.0));
+        if (fabs (z - ref) > 1.0e-6) return true;
+      }
+      if (moves_tspans (c, x0, y0)) return true;
+    }
+  return false;
+}
+
+// a <text> with moved <tspan>s as a group of <text>s, one per run
+static bool
+text_as_runs (tree& t, svg_font_state f, svg_text_measure m) {
+  svg_layout L;
+  L.measure= m;
+  L.x= 0.0;
+  L.y= 0.0;
+  L.chunk= 0;
+  L.space= false;
+  L.ok= true;
+  L.group= tree (TUPLE);
+  f= font_state (t, f);
+  layout_text (t, tree (TUPLE), f, false, L);
+  if (!L.ok) return false;
+  // a trailing space is not drawn
+  if (N(L.runs) > 0) {
+    svg_run& last= L.runs[N(L.runs)-1];
+    if (N(last.text) > 0 && last.text[N(last.text)-1] == ' ' &&
+        !last.preserve) {
+      last.text= last.text (0, N(last.text) - 1);
+      svg_font_state& lf= last.f;
+      last.w= m (lf.family, lf.size, is_bold (lf.weight),
+                 lf.style == "italic" || lf.style == "oblique",
+                 xml_decode (last.text));
+    }
+  }
+  // the anchor (of the <text>) shifts each chunk, which an absolute x
+  // begins, by its width or half of it
+  string anchor= f.anchor;
+  if (anchor == "middle" || anchor == "end") {
+    int i= 0;
+    while (i < N(L.runs)) {
+      int j= i;
+      while (j < N(L.runs) && L.runs[j].chunk == L.runs[i].chunk) j++;
+      double left= L.runs[i].x;
+      double right= L.runs[j-1].x + L.runs[j-1].w;
+      double sh= (anchor == "end"? right - left: (right - left) / 2.0);
+      for (int k= i; k < j; k++) L.runs[k].x -= sh;
+      i= j;
+    }
+  }
+  tree g (TUPLE, tree ("g"), tree (TUPLE));
+  if (has_attr (t, "transform")) set_attr (g, "transform", get_attr (t, "transform"));
+  if (has_attr (t, "id")) set_attr (g, "id", get_attr (t, "id"));
+  for (int i= 0; i+1 < N(L.group); i += 2) g[1] << L.group[i] << L.group[i+1];
+  for (int i= 0; i < N(L.runs); i++) {
+    tree r (TUPLE, tree ("text"), copy (L.runs[i].attrs));
+    set_attr (r, "x", as_svg_number (L.runs[i].x));
+    set_attr (r, "y", as_svg_number (L.runs[i].y));
+    set_attr (r, "text-anchor", "start");
+    r << tree (L.runs[i].text);
+    g << r;
+  }
+  t= g;
+  return true;
+}
+
+static void
+text_runs (tree& t, svg_font_state f, svg_text_measure m, bool& changed) {
+  if (!is_element (t)) return;
+  string n= el_name (t);
+  if (n == "defs" || n == "symbol" || n == "pattern" || n == "marker" ||
+      n == "clipPath" || n == "mask") {
+    // text there may be referred to by a <use>; leave it
+    return;
+  }
+  if (n == "text") {
+    double x0= 0.0, y0= 0.0;
+    bool lists= (has_attr (t, "x") && !read_length (get_attr (t, "x"), x0)) ||
+                (has_attr (t, "y") && !read_length (get_attr (t, "y"), y0));
+    if ((lists || moves_tspans (t, x0, y0)) && text_as_runs (t, f, m))
+      changed= true;
+    return;
+  }
+  f= font_state (t, f);
+  for (int k= 2; k < N(t); k++) text_runs (t[k], f, m, changed);
+}
+
+/******************************************************************************
+* The interface
+******************************************************************************/
+
+string
+svg_rewrite (string s, int what, svg_text_measure measure) {
+  string l= locase_all (s);
+  bool cc= (what & SVG_CURRENT_COLOR) &&
+           search_forwards ("currentcolor", 0, l) >= 0;
+  bool tr= (what & SVG_TEXT_RUNS) && measure != NULL &&
+           search_forwards ("<tspan", 0, s) >= 0;
+  bool tu= (what & SVG_TEXT_UNITS) && search_forwards ("px", 0, s) >= 0 &&
+           search_forwards ("<t", 0, s) >= 0;
+  if (!cc && !tr && !tu) return s;
+  tree doc;
+  if (!svg_parse (s, doc)) return s;
+  bool changed= false;
+  if (cc) {
+    hashmap<string,tree> ids;
+    collect_ids (doc, ids);
+    int budget= 200000;
+    if (!expand_uses (doc, ids, 0, budget, changed)) return s;
+    resolve_current_color (doc, "", changed);
+  }
+  if (tu) text_units (doc, changed);
+  if (tr) {
+    svg_font_state f;
+    f.family= "";
+    f.weight= "normal";
+    f.style= "normal";
+    f.anchor= "start";
+    f.size= 16.0;
+    text_runs (doc, f, measure, changed);
+  }
+  if (!changed) return s;
+  string r;
+  svg_print (doc, r);
+  return r;
+}
