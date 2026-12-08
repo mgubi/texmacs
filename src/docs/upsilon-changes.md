@@ -14,6 +14,16 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **No error lines on the terminal at a scan of the menus by macOS**
+  ([#792](https://github.com/mgubi/texmacs/issues/792), Cocoa build,
+  s7): when Spotlight computes the menus without opening them, the error
+  of a menu still printed two lines of Scheme on the terminal
+  (`TeXmacs] Guile error: ...` and `Error: ...`) before the one line which
+  says that the error was caught. What Scheme writes to the error port
+  while a menu is computed is now kept with the reports of the errors and
+  printed with them, in order, when the menu is really opened (or at
+  once, when the menu is computed without failing). A scan prints only
+  the line "an error was caught while a menu was computed".
 - **Navigation panel: the numbers of equations and theorems**
   ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
   the numbered rows of `eqnarray`, `align`... and the theorems and other
@@ -443,8 +453,9 @@ have the details, and the problems go to the
   them, an error of a menu (Debug > Miscellaneous > Provoke menu error)
   printed its whole report on the terminal, some 40 lines with the
   backtrace, before the one line which says that it was caught. That
-  report is no longer printed at a scan (the one-line message of Scheme,
-  `Guile error: ...` or s7's `Error: ...`, still is); the reports are
+  report is no longer printed at a scan (the one-line messages of Scheme,
+  `Guile error: ...` and s7's `Error: ...`, still were, until the change
+  of 8 December 2026); the reports are
   printed when the menu is really opened (that
   of the error and those of the errors which led to it, in order), with
   the error shown in the Error messages window as before.

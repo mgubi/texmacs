@@ -152,15 +152,22 @@ void tm_throw (const char* msg);
 // last; the others are only counted in dropped). The caller decides when
 // to print them, with print_throw_reports (as tm_throw would have done).
 // The scopes nest: an inner one keeps only its own throws.
+// What Scheme writes to the error port (quiet_errput, from tm-errput and
+// the error lines of the s7 calls) is kept in the same way: lines[i] is
+// the text written before the throw i, and the last line the text written
+// after the last throw (N(lines) == N(msgs) + 1), at most quiet_errput_max
+// characters in all.
 template<class T> class array;
 extern int tm_throw_quiet; // the depth of the quiet scopes
 extern const int quiet_throws_max;
+extern const int quiet_errput_max;
 void quiet_throws_begin ();
 void quiet_throws_end (array<string>& msgs, array<string>& reports,
-                       int& dropped);
+                       array<string>& lines, int& dropped);
+void quiet_errput (string s);
 void print_throw_report (string msg, string report);
 void print_throw_reports (array<string> msgs, array<string> reports,
-                          int dropped);
+                          array<string> lines, int dropped);
 void handle_exceptions ();
 #define ASSERT(cond,msg) { if (!(cond)) tm_throw (msg); }
 #define FAILED(msg) { tm_throw (msg); }

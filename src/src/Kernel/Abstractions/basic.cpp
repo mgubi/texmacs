@@ -284,32 +284,44 @@ throw_count (string key) {
 
 int tm_throw_quiet= 0;
 const int quiet_throws_max= 6;
-// (the throws kept by the open quiet scopes, one after the other; for each
-// scope, where its throws begin and how many of them were not kept)
-static array<string> quiet_msgs, quiet_reports;
-static array<int> quiet_starts, quiet_dropped;
+const int quiet_errput_max= 8192;
+// (the throws kept by the open quiet scopes, one after the other, with the
+// text written to the error port before each of them; for each scope,
+// where its throws begin, how many of them were not kept, the text written
+// since its last throw, and the length of the text it kept)
+static array<string> quiet_msgs, quiet_reports, quiet_lines;
+static array<int> quiet_starts, quiet_dropped, quiet_chars;
+static array<string> quiet_tails;
 
 void
 quiet_throws_begin () {
   quiet_starts << N (quiet_msgs);
   quiet_dropped << 0;
+  quiet_tails << string ("");
+  quiet_chars << 0;
   tm_throw_quiet++;
 }
 
 void
 quiet_throws_end (array<string>& msgs, array<string>& reports,
-                  int& dropped) {
-  msgs= array<string> (); reports= array<string> (); dropped= 0;
+                  array<string>& lines, int& dropped) {
+  msgs= array<string> (); reports= array<string> ();
+  lines= array<string> (); dropped= 0;
   int k= N (quiet_starts) - 1;
   if (k < 0) return;
   int start= quiet_starts[k];
   msgs   = range (quiet_msgs, start, N (quiet_msgs));
   reports= range (quiet_reports, start, N (quiet_reports));
+  lines  = range (quiet_lines, start, N (quiet_lines));
+  lines << quiet_tails[k];
   dropped= quiet_dropped[k];
   quiet_msgs   = range (quiet_msgs, 0, start);
   quiet_reports= range (quiet_reports, 0, start);
+  quiet_lines  = range (quiet_lines, 0, start);
   quiet_starts = range (quiet_starts, 0, k);
   quiet_dropped= range (quiet_dropped, 0, k);
+  quiet_tails  = range (quiet_tails, 0, k);
+  quiet_chars  = range (quiet_chars, 0, k);
   tm_throw_quiet--;
 }
 
@@ -320,12 +332,41 @@ quiet_throws_keep (string msg, string report) {
   if (N (quiet_msgs) - quiet_starts[k] < quiet_throws_max) {
     quiet_msgs << msg;
     quiet_reports << report;
+    quiet_lines << quiet_tails[k];
   }
   else {
-    // (the last one kept so far is replaced: it was not the last)
+    // (the last one kept so far is replaced: it was not the last; the text
+    // written before it and after it is kept, before the new one)
     quiet_dropped[k]++;
     quiet_msgs[N (quiet_msgs) - 1]= msg;
     quiet_reports[N (quiet_reports) - 1]= report;
+    quiet_lines[N (quiet_lines) - 1]=
+      quiet_lines[N (quiet_lines) - 1] * quiet_tails[k];
+  }
+  quiet_tails[k]= string ("");
+}
+
+void
+quiet_errput (string s) {
+  // the text which Scheme writes to the error port (tm-errput, e.g. the
+  // "Guile error: ..." of wrap-catch, and the "Error: ..." of an error
+  // caught at a call from C++ to s7): in a quiet scope, it goes with the
+  // reports of the throws, in order, else to the terminal at once (#792)
+  if (tm_throw_quiet > 0 && N (quiet_starts) > 0) {
+    int k= N (quiet_starts) - 1;
+    if (quiet_chars[k] > quiet_errput_max) return;
+    if (quiet_chars[k] + N (s) > quiet_errput_max) {
+      s= "TeXmacs] (more error output, not kept)\n";
+      quiet_chars[k]= quiet_errput_max + 1;
+    }
+    else quiet_chars[k] += N (s);
+    // (a new string: << would append in place to a shared one)
+    quiet_tails[k]= quiet_tails[k] * s;
+  }
+  else {
+    cout.flush ();
+    cerr << s;
+    cerr.flush ();
   }
 }
 
@@ -349,16 +390,28 @@ print_throw_report (string msg, string report) {
   }
 }
 
+static void
+print_errput (string s) {
+  if (N (s) == 0) return;
+  cout.flush ();
+  cerr << s;
+  cerr.flush ();
+}
+
 void
 print_throw_reports (array<string> msgs, array<string> reports,
-                     int dropped) {
-  // the reports kept by a quiet scope, in the order of the throws
+                     array<string> lines, int dropped) {
+  // the reports kept by a quiet scope, in the order of the throws, each
+  // after the text written to the error port before it (lines)
   for (int i= 0; i < N (msgs); i++) {
+    if (i < N (lines)) print_errput (lines[i]);
     if (dropped > 0 && i == N (msgs) - 1 && N (msgs) > 1)
       cout << "(" << dropped << " more errors thrown before the next one, "
            << "their reports were not kept)" << LF;
     print_throw_report (msgs[i], reports[i]);
   }
+  for (int i= N (msgs); i < N (lines); i++) print_errput (lines[i]);
+  cout.flush ();
 }
 
 void
