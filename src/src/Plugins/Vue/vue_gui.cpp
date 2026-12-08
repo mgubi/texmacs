@@ -6605,12 +6605,19 @@ under_tooltip (vue_window win, float& x, float& y) {
 // a text of a drop, with its HTML when there is one (UTF-8): the HTML and the
 // text are given to dropped-object (kbd-handlers.scm), which reads the one
 // which the mode where the drop lands takes, as the Qt and Cocoa ports do
-// (#927); a plain text is read as a pasted one (#918): utf8_to_cork of the
-// whole text kept its newlines and tabs, the dot accents and macrons of Cork
+// (#927), when the editor takes the drop, not in the handler of the event
+// (a long text takes long); a plain text alone (empty HTML) is read as a
+// pasted one there (#918). SDL gives a text cut at its line breaks, one
+// event a line (Cocoa, X11, Wayland): the lines of one drop are put
+// together again
 static void
 drop_add_text (string html, string text) {
-  if (N(html) > 0) drop_doc << compound ("dropped-html", html, text);
-  else if (N(text) > 0) drop_doc << as_tree (call ("dropped-text", text));
+  if (N(html) == 0 && N(text) == 0) return;
+  int n= N(drop_doc);
+  if (N(html) == 0 && n > 0 && is_compound (drop_doc[n-1], "dropped-html", 2) &&
+      drop_doc[n-1][0] == "")
+    drop_doc[n-1][1]= drop_doc[n-1][1]->label * "\n" * text;
+  else drop_doc << compound ("dropped-html", html, text);
 }
 
 // a file of a drop: images are inserted as such, everything else by name
@@ -6687,6 +6694,13 @@ drop_deliver (vue_window win, float x, float y) {
   in.mouse_x= (int) (x * win->density);
   in.mouse_y= (int) (y * win->density);
   in.mouse_ticket= ++drop_serial;
+  // (the window under the pointer now, as route_pointer makes it for a
+  // motion: the one it was over before leaves its hovered element)
+  if (single_window_mode () && win != pointer_hover) {
+    vue_window old= pointer_hover;
+    pointer_hover= win;
+    if (old != NULL) pointer_left (old);
+  }
   // the element under the drop is the one under the pointer: no motion
   // comes while something is dragged (neither from the browser nor from
   // SDL), and the pointer was elsewhere, or out of the window, so that the
@@ -6698,6 +6712,8 @@ drop_deliver (vue_window win, float x, float y) {
   }
   // a text of several lines alone: its document, not a concat of it; an
   // HTML alone as such, for dropped-object; with other items, its HTML
+  // (no port gives a text with files in one drop: SDL takes either; this
+  // is in case one does)
   if (N(drop_doc) == 1 && (is_func (drop_doc[0], DOCUMENT) ||
                            is_compound (drop_doc[0], "dropped-html", 2)))
     payloads (in.mouse_ticket)= drop_doc[0];

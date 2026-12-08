@@ -26,7 +26,8 @@ have the details, and the problems go to the
   something is dragged. In the Vue application on macOS, the pasteboard of
   the drag gives the HTML and the whole text: SDL gives only the plain
   text, cut into lines, so a dropped text of several lines had lost its
-  line breaks. On Linux and Windows, SDL still gives only the plain text.
+  line breaks. On Linux, SDL gives only the plain text, still cut into
+  lines; they are now put together again with their line breaks.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New

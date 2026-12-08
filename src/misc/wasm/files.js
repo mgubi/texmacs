@@ -963,15 +963,23 @@ var tmFiles = (function () {
       e.stopImmediatePropagation ();
       var html = hasHtml ? e.dataTransfer.getData ('text/html') : '';
       var text = hasText ? e.dataTransfer.getData ('text/plain') : '';
-      // (on the stack of the module, 16 MB: a larger HTML is left out)
-      if (html.length > 2000000) html = '';
-      if (text.length > 2000000) return;
       var r = canvas.getBoundingClientRect ();
-      withStackSave (function () {
-        _vue_web_drop_text (e.clientX - r.left, e.clientY - r.top,
-                            stringToUTF8OnStack (html),
-                            stringToUTF8OnStack (text));
-      });
+      // (in the heap of the module, not on its stack: a drop may be large;
+      // the browser drop never reaches SDL, which takes none either, the
+      // files above being handled here too)
+      var utf8 = function (s) {
+        var n = lengthBytesUTF8 (s) + 1, p = _malloc (n);
+        if (p) stringToUTF8 (s, p, n);
+        return p;
+      };
+      var ph = utf8 (html), pt = utf8 (text);
+      try {
+        if (ph && pt) _vue_web_drop_text (e.clientX - r.left, e.clientY - r.top, ph, pt);
+        else toast ('The dropped text is too large');
+      } finally {
+        if (ph) _free (ph);
+        if (pt) _free (pt);
+      }
     }, true);
   }
   if (typeof window !== 'undefined') installDrop ();
