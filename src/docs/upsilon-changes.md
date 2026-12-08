@@ -12,6 +12,20 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 8 December 2026
+
+- **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
+  Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
+  the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New
+  Century Schoolbook fonts of TeXmacs (`font|times`...) lost glyphs in
+  the exported PDF (an `A` or an `Æ` next to an accented letter was not
+  in the embedded font, and some viewers drew nothing), some widths
+  were those of another glyph, and the accents of letters such as
+  `č`, `ě` or `ñ` were drawn a little too far to the left. The fonts
+  are now embedded with every glyph which the text draws, at its
+  width, and with the accents in place; `tests/documents/check.sh`
+  checks the fonts of every sample.
+
 ## 7 December 2026
 
 - **A navigation panel for documents**
