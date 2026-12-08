@@ -67,6 +67,15 @@ add_eqnonumber (tree t, tree add) {
     return concat (t, add);
 }
 
+static bool
+contains_compound (tree t, string name) {
+  if (is_atomic (t)) return false;
+  if (is_cmp (t, name)) return true;
+  for (int i=0; i<N(t); i++)
+    if (contains_compound (t[i], name)) return true;
+  return false;
+}
+
 static tree
 rewrite_in_tables (tree t, tree from, tree to) {
   if (is_cmp (t, "document") || is_cmp (t, "tformat") || is_cmp (t, "table")) {
@@ -78,11 +87,59 @@ rewrite_in_tables (tree t, tree from, tree to) {
   else if (is_cmp (t, "row")) {
     if (contains_subtree (t, from))
       return replace_subtree (t, from, "");
+    // a row with its own tag (\tag, eq-lab) has no other number (#780)
+    else if (contains_compound (t, "eq-lab") ||
+             contains_compound (t, "eq-lab*"))
+      return t;
     else
       return add_eqnonumber (t, to);
   }
   else
     return t;
+}
+
+static tree
+remove_labels (tree t, tree& labels) {
+  if (is_cmp (t, "label")) { labels << t; return ""; }
+  if (is_atomic (t)) return t;
+  tree r (t, N(t));
+  for (int i=0; i<N(t); i++) r[i]= remove_labels (t[i], labels);
+  return r;
+}
+
+static tree
+rewrite_multline (tree t, tree from, tree to) {
+  // multline has one number, on its last row: \nonumber (or \notag) on
+  // any row removes it (#869)
+  if (is_cmp (t, "document") || is_cmp (t, "tformat")) {
+    if (N(t) == 0) return t;
+    tree r= copy (t);
+    r[N(r)-1]= rewrite_multline (t[N(t)-1], from, to);
+    return r;
+  }
+  if (!is_cmp (t, "table") || N(t) == 0) return t;
+  bool numbered= !contains_subtree (t, from);
+  tree r= replace_subtree (t, from, "");
+  bool tagged= contains_compound (r, "eq-lab") ||
+               contains_compound (r, "eq-lab*");
+  if (!numbered || tagged) return r;
+  if (to == cmp ("eq-number")) {
+    // the labels of all the rows refer to the number of the last one
+    tree labels (CONCAT);
+    for (int i=0; i<N(r)-1; i++) r[i]= remove_labels (r[i], labels);
+    tree last= add_eqnonumber (r[N(r)-1], to);
+    if (N(labels) > 0 && N(last) > 0 && is_cmp (last[N(last)-1], "cell", 1)) {
+      tree c= last[N(last)-1][0];
+      tree cc (CONCAT);
+      if (is_concat (c)) cc << A(c);
+      else cc << c;
+      cc << A(labels);
+      last[N(last)-1][0]= cc;
+    }
+    r[N(r)-1]= last;
+  }
+  else r[N(r)-1]= add_eqnonumber (r[N(r)-1], to);
+  return r;
 }
 
 tree
@@ -110,6 +167,11 @@ rewrite_equation_number (tree t, tree from, tree to) {
     if (is_cmp (t, "align*")) r= cmp ("align");
     if (is_cmp (t, "alignat*")) r= cmp ("alignat");
     if (is_cmp (t, "flalign*")) r= cmp ("flalign");
+    if (is_cmp (r, "multline")) {
+      for (int i=0; i<N(t); i++)
+        r << rewrite_multline (t[i], from, to);
+      return r;
+    }
     for (int i=0; i<N(t); i++)
       r << rewrite_in_tables (t[i], from, to);
     return r;

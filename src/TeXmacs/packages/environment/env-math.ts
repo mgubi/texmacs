@@ -64,7 +64,7 @@
 
   <assign|eq-number|<value|req-number>>
 
-  <assign|eq-lab|<macro|lab|<htab|5mm><with|mode|text|font-shape|right|(<arg|lab>)>>>
+  <assign|eq-lab|<macro|lab|<set-binding|<arg|lab>><htab|5mm><with|mode|text|font-shape|right|(<arg|lab>)>>>
 
   <assign|no-number|<macro|>>
 
