@@ -3872,6 +3872,28 @@ tmg_tree_load_inclusion (tmscm arg1) {
 }
 
 tmscm
+tmg_inclusion_files () {
+  // TMSCM_DEFER_INTS;
+  array_url out= inclusion_files ();
+  // TMSCM_ALLOW_INTS;
+
+  return array_url_to_tmscm (out);
+}
+
+tmscm
+tmg_tree_includes (tmscm arg1) {
+  TMSCM_ASSERT_TREE (arg1, TMSCM_ARG1, "tree-includes");
+
+  tree in1= tmscm_to_tree (arg1);
+
+  // TMSCM_DEFER_INTS;
+  array_string out= tree_includes (in1);
+  // TMSCM_ALLOW_INTS;
+
+  return array_string_to_tmscm (out);
+}
+
+tmscm
 tmg_tree_as_string (tmscm arg1) {
   TMSCM_ASSERT_CONTENT (arg1, TMSCM_ARG1, "tree-as-string");
 
@@ -13667,6 +13689,8 @@ initialize_glue_basic () {
   tmscm_install_procedure ("tree-descendant-env*",  tmg_tree_descendant_env_dot, 3, 0, 0);
   tmscm_install_procedure ("tree-descendant-env",  tmg_tree_descendant_env, 4, 0, 0);
   tmscm_install_procedure ("tree-load-inclusion",  tmg_tree_load_inclusion, 1, 0, 0);
+  tmscm_install_procedure ("inclusion-files",  tmg_inclusion_files, 0, 0, 0);
+  tmscm_install_procedure ("tree-includes",  tmg_tree_includes, 1, 0, 0);
   tmscm_install_procedure ("tree-as-string",  tmg_tree_as_string, 1, 0, 0);
   tmscm_install_procedure ("tree-extents",  tmg_tree_extents, 1, 0, 0);
   tmscm_install_procedure ("tree-empty?",  tmg_tree_emptyP, 1, 0, 0);

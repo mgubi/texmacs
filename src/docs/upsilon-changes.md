@@ -31,6 +31,44 @@ have the details, and the problems go to the
   packages (`number-long-article`: "1.2"). They are those of the last
   typesetting, and are read again when the lists are made, after a pause
   in the typing.
+- **Text and missing letters of the Adobe fonts in a PDF** (the PDF text:
+  desktop application, Qt and Cocoa builds; the letters drawn: all builds,
+  [#1052](https://github.com/mgubi/texmacs/issues/1052),
+  [#948](https://github.com/mgubi/texmacs/issues/948)):
+  the text of the exported PDF (copy, search) now has the right letters
+  in the Times, Palatino, Helvetica... fonts of TeXmacs also without
+  tagging, and their ligatures read as `fi`, `ffi`... The letters which
+  these fonts do not have are no longer drawn as blanks: the capital
+  sharp s (`SS`) is drawn as two letters S, in every font, and `Ĳ`, `ĳ`
+  with another font in Palatino, Avant Garde, Bookman and New Century
+  Schoolbook; a dotless j is no longer drawn as a j. A TrueType font of
+  the system which writes `¾` or `³` is no longer marked as a symbol font,
+  whose encoding and `cmap` PDF/UA rejected.
+- **Files changed on disk: part views and included files**
+  ([#818](https://github.com/mgubi/texmacs/issues/818), phase 5): a part
+  view of a document (a chapter of a master) is told as changed on disk
+  when its own file, a file which it includes or the style of its master
+  changes. The footer and File > Changed on disk then offer Reload, which
+  makes the view again from the files, keeping the changes of the view in
+  the recovered folder, and Keep mine. Compare is not offered for a part
+  view. The included documents (`include`) are watched too: when one
+  changes, it is read again and the document which includes it is
+  typeset again, with a short message and nothing asked. These files are
+  watched by the system (kqueue, inotify, ReadDirectoryChangesW) like the
+  files of the documents, or polled where it cannot watch them.
+- **Malformed tables and graphics, the rest** ([#817](https://github.com/mgubi/texmacs/issues/817)):
+  in a table whose rows have different lengths, as a file can hold,
+  Delete at the end of a shorter row aborted TeXmacs, and the commands of
+  the Table menu crashed it; the editor now counts the columns of the
+  narrowest row, as they are shown. A `tformat`, `datoms`, `dlines` or
+  `dpages` whose last child is removed, or a `with`, `locus`, `mark` or
+  `surround` without its body, is shown as its markup instead of
+  aborting. Cells copied from a malformed table and pasted outside a
+  table are shown as an error and can be removed with Backspace and
+  Delete (they were invisible and stuck). A `gr-effect` whose effect
+  names an argument that the tag does not have is shown as an error, and
+  a light of a 3D object with points of fewer than three coordinates is
+  ignored.
 - **Drag and drop of HTML in the browser and in the Vue application**
   ([#927](https://github.com/mgubi/texmacs/issues/927)): a selection
   dragged from a web page or a word processor and dropped on a document is
@@ -151,6 +189,14 @@ have the details, and the problems go to the
   build now starts also when `TEXMACS_BOOT_PATH` is set (it skipped the
   last file of its start-up).
 
+- **HTML export with static formulas: faster for documents with many
+  macros** ([#779](https://github.com/mgubi/texmacs/issues/779)): each
+  formula was typeset after writing again all the macros of the preamble,
+  so that the export took the number of formulas times the size of the
+  preamble (3000 macros and 3000 formulas: 12 s, now 3.5 s, as without
+  the macros). The environment of the formulas is now made once and
+  kept, and the expansion of the document no longer records the whole
+  preamble with each formula. The pages are the same as before.
 - **Malformed tables no longer crash TeXmacs**
   ([#817](https://github.com/mgubi/texmacs/issues/817)): a table whose
   children are not all rows with cells (`<table|X>`, a row followed by

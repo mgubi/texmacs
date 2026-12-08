@@ -804,21 +804,9 @@ void
 edit_main_rep::snippet_env_begin (int env_nr) {
   // the prepared environment, or the one recorded by exec_html for a formula,
   // at the resolution of printing
-  typeset_prepare ();
-  if (recording_editor (env_nr) == (editor_rep*) this) {
-    env->patch_env (html_base);
-    env->patch_env (html_envs[env_nr - html_first]);
-    // the tags which the export keeps for itself (tmhtml-expand.scm)
-    env->write ("html-display",
-                tree (MACRO, "x", compound ("equation*", tree (ARG, "x"))));
-    env->write ("html-equations-base",
-                tree (MACRO, "x", compound ("equations-base",
-                                            tree (ARG, "x"))));
-    env->write ("html-equation-lab",
-                tree (MACRO, "x", "n",
-                      compound ("equation-lab", tree (ARG, "x"),
-                                tree (ARG, "n"))));
-  }
+  if (recording_editor (env_nr) == (editor_rep*) this)
+    html_prepare (env_nr - html_first);
+  else typeset_prepare ();
   tree old_info_flag= env->read (INFO_FLAG);
   env->write (DPI, printing_dpi);
   if (is_compound (old_info_flag) || !ends (old_info_flag->label, "paper"))

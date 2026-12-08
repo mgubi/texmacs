@@ -220,6 +220,7 @@
         ("Reload" (disk-change-reload))
         ("Keep mine" (disk-change-keep))
         (if (and (== (url-format (current-buffer)) "texmacs")
+                 (not (url-rooted-tmfs? (current-buffer)))
                  (not (buffer-encrypted? (current-buffer))))
             ("Compare" (disk-change-compare))))
     (if (== ch 'removed)

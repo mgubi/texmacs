@@ -79,8 +79,8 @@ Işık, İstanbul,
 kůň úpěl ďábelské ódy, Čtvrtek, Řeka. Işık, İstanbul, Şehir, ağaç.
 
 Some codes of the ec encoding have no glyph in some of these fonts (the capital SS in all of them,
-IJ and ij in Palatino): they draw the .notdef glyph (#1052), whose name and width the PDF must
-give, not those of another glyph; tests/documents/ref/type1-fonts.notdef counts them: STRAßE, �¼ß,
-ß, �¼ß, �¼ß, �¼ß.
+IJ and ij in Palatino, Avant Garde, Bookman and New Century Schoolbook): they are not drawn
+as .notdef (#1052), but the SS as two letters S of the font, IJ and ij with another font: STRASSE,
+Ĳĳ SS, SS, Ĳĳ SS, Ĳĳ SS, Ĳĳ SS.
 
 

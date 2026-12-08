@@ -315,6 +315,11 @@
     <item>A big parenthesis, bracket or brace which a mathematical font
     builds from pieces is copied from a PDF as one character, not as its
     pieces, in the readers which take the actual text of a PDF.
+
+    <item>A capital sharp s (SS) which a font does not have is drawn as two
+    letters S of the font, also in emulated small caps, and a dotless j as
+    a dotless j; the letters which the Adobe fonts of <TeXmacs> (Times,
+    Palatino...) lack are drawn with another font.
   </itemize>
 
   <paragraph|7 December 2026>

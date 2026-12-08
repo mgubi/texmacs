@@ -21,6 +21,10 @@
 #include "Pdf/PDFWriter/Type1Input.h"
 #include "Pdf/PDFWriter/InputStringStream.h"
 #include "Pdf/PDFWriter/InputByteArrayStream.h"
+#include "Pdf/PDFWriter/FreeTypeFaceWrapper.h"
+#include "Pdf/PDFWriter/WinAnsiEncoding.h"
+#include "Pdf/PDFWriter/PDFDocEncoding.h"
+#include <cstdlib>
 
 // A custom CFF encoding of no codes (format 1, no ranges: STIX Two,
 // Libertinus, EB Garamond) left mEncodingsCount undefined, and
@@ -128,10 +132,49 @@ test_type1_ps_string () {
             string ("TestFont"));
 }
 
+// A TrueType font is written with WinAnsiEncoding when every character it
+// draws has a code there, and it was flagged symbolic when one of them was
+// not in the Adobe standard Latin character set: then the PDF had an
+// Encoding and a cmap of several subtables for a symbolic font, and the
+// widths of its codes taken through the wrong cmap (PDF/UA-1 7.21.6-3,
+// 7.21.6-4, 7.21.5-1; #948 item 3). Every character of WinAnsiEncoding and
+// PDFDocEncoding is in the set (ISO 32000-1, Annex D).
+static void
+test_adobe_standard_latin () {
+  const char* tm= getenv ("TEXMACS_PATH");
+  if (tm == NULL) SKIP ("TEXMACS_PATH not set");
+  std::string path= std::string (tm) + "/fonts/type1/adobe/times-rm.pfb";
+  FT_Library lib;
+  if (FT_Init_FreeType (&lib) != 0) SKIP ("no FreeType");
+  FT_Face face;
+  if (FT_New_Face (lib, path.c_str (), 0, &face) != 0) {
+    FT_Done_FreeType (lib);
+    SKIP ("times-rm.pfb missing");
+  }
+  {
+    FreeTypeFaceWrapper w (face, path, 0, false);
+    WinAnsiEncoding win;
+    PDFDocEncoding doc;
+    int missing= 0;
+    for (unsigned long u= 0x20; u < 0x10000; u++) {
+      bool in= win.Encode (u).first || doc.Encode (u).first;
+      if (in && !w.IsCharachterCodeAdobeStandard (u)) missing++;
+    }
+    CHECK_EQ (missing, 0);
+    // (characters of no such encoding: Polish, the Cork SS read as one)
+    CHECK (!w.IsCharachterCodeAdobeStandard (0x17C));
+    CHECK (!w.IsCharachterCodeAdobeStandard (0x1E9E));
+    CHECK (!w.IsCharachterCodeAdobeStandard (0x2665));
+  }
+  FT_Done_Face (face);
+  FT_Done_FreeType (lib);
+}
+
 #else
 static void test_cff_encodings_info () { SKIP ("no PDFHummus in this build"); }
 static void test_cff_encoding_ranges () { SKIP ("no PDFHummus in this build"); }
 static void test_type1_ps_string () { SKIP ("no PDFHummus in this build"); }
+static void test_adobe_standard_latin () { SKIP ("no PDFHummus in this build"); }
 #endif
 
 int
@@ -139,5 +182,6 @@ main () {
   RUN (test_cff_encodings_info);
   RUN (test_cff_encoding_ranges);
   RUN (test_type1_ps_string);
+  RUN (test_adobe_standard_latin);
   return test_report ();
 }

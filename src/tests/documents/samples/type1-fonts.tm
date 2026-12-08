@@ -53,9 +53,9 @@
   <with|font|new-century-schoolbook|font-series|bold|font-shape|right|Æsop, Æ, ÷, Ø, ø, Straÿe, c÷ur, æ. Za»óª¢ g¦±l¡ ja¹«, Šód¹, ‘wie»y. P°íli² ºlu´ou£ký k·¬ úp¥l ¤ábelské ódy, ƒtvrtek, eka. I³\<#131\>k, stanbul, “ehir, a§aç.>
 
   Some codes of the ec encoding have no glyph in some of these fonts (the
-  capital SS in all of them, IJ and ij in Palatino): they draw the .notdef
-  glyph (#1052), whose name and width the PDF must give, not those of another
-  glyph; tests/documents/ref/type1-fonts.notdef counts them:
+  capital SS in all of them, IJ and ij in Palatino, Avant Garde, Bookman and
+  New Century Schoolbook): they are not drawn as .notdef (#1052), but the SS
+  as two letters S of the font, IJ and ij with another font:
   <with|font|times|STRAßE>, <with|font|palatino|œ¼ ß>,
   <with|font|helvetica|ß>, <with|font|avant-garde|œ¼ ß>,
   <with|font|bookman|œ¼ ß>, <with|font|new-century-schoolbook|œ¼

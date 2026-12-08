@@ -86,6 +86,34 @@ bridge_needs_arity (tree_label l) {
   }
 }
 
+bool
+bridge_indexes_children (tree_label l) {
+  // does the bridge of this primitive read its children by their index (a
+  // body, the variables of a with...)? It is made for the number of
+  // children of its tree: when an edit changes that number, the bridge is
+  // made again (see notify_insert in typesetter.cpp, #817)
+  switch (l) {
+  case DATOMS: case DLINES: case DPAGES: case TFORMAT:
+  case WITH: case SURROUND: case LOCUS: case MARK: case VAR_MARK:
+  case EXPAND_AS: case CANVAS: case ORNAMENT: case ART_BOX:
+  case COMPOUND: case ARG: case INCLUDE: case STYLE_ONLY: case VAR_STYLE_ONLY:
+  case ACTIVE: case VAR_ACTIVE: case HLINK: case ACTION:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool
+bridge_body_missing (tree t) {
+  // has t, whose bridge reads its children by their index, a wrong number
+  // of them (a format or a with whose last child an edit removed...)? Its
+  // bridge read the children which are not there; the concater shows it
+  // as an error (#817)
+  return is_compound (t) && bridge_indexes_children (L(t)) &&
+         !std_drd->correct_arity (L(t), N(t));
+}
+
 bridge
 make_bridge (typesetter ttt, tree st, path ip) {
   // cout << "Make bridge " << st << ", " << ip << LF;
@@ -103,12 +131,12 @@ make_bridge (typesetter ttt, tree st, path ip) {
   // bridge: it is shown as an inactive tree, so that a document, or a patch
   // from another process, with such a tree does not crash the typesetter.
   // The same for the other primitives whose bridge indexes its children
-  // (`ornament', `canvas', `hlink'...): a patch can leave `(ornament)' with no
-  // child. (The other primitives with a wrong arity are left to the failure
+  // (`ornament', `canvas', `hlink', a `compound' or an `arg'...): a patch
+  // or an edit can leave `(ornament)' with no child (bridge_body_missing,
+  // #817). (The other primitives with a wrong arity are left to the failure
   // detection of the typesetter, which the tests of `typeset' exercise, as
   // for `anim-compose'.)
-  if (is_compound (st) && bridge_needs_arity (L(st)) &&
-      !std_drd->correct_arity (L(st), N(st)))
+  if (bridge_body_missing (st))
     return make_inactive_bridge (ttt, st, ip);
   switch (L(st)) {
   case _ERROR:
