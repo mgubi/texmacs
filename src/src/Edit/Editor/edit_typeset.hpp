@@ -40,8 +40,9 @@ public:
   // the HTML export (exec_html). They have the numbers html_first, ... and
   // numbers are never given twice, in all editors: formula html_first + i is
   // typeset in the prepared environment, patched with html_base, with
-  // html_segs[1], ..., html_segs[html_seg_of[i]] and then with html_envs[i]
-  // (recorded by edit_env_rep::record_formula).
+  // html_segs_full[html_seg_of[i]] (or html_segs[1], ...,
+  // html_segs[html_seg_of[i]]) and then with html_envs[i] (recorded by
+  // edit_env_rep::record_formula).
   static int html_count;                          // numbers given so far
   static array<edit_typeset_rep*> html_recorders; // editors with formulas
   int html_first;
@@ -49,6 +50,7 @@ public:
   array<hashmap<string,tree> > html_envs; // changes for each formula
   array<hashmap<string,tree> > html_segs; // and those before them
   array<hashmap<string,tree> > html_segs_back;
+  array<hashmap<string,tree> > html_segs_full;
   array<int> html_seg_of;                 // (see edit_env_rep::formula_envs)
   void forget_html_envs ();
   // The prepared environment patched with html_base and with the segments
@@ -61,6 +63,7 @@ public:
   hashmap<string,tree> html_resolve (hashmap<string,tree> patch);
   void html_prepare (int i);
   void html_move (hashmap<string,tree> h);
+  void html_goto_segment (int seg);
   // The formulas typeset for the export, with what their typesetting read,
   // as a bridge records it (see bridge_rep::same_inputs): a formula whose
   // inputs have the same values, in whatever environment, is the same, and

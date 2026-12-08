@@ -360,7 +360,8 @@ public:
   // env_formula_base () is a variable which has the value of formula_base,
   // so that each formula does not carry all of them (#779). Segment s is
   // segment s-1 patched with formula_segs[s], and formula_segs_back[s]
-  // makes it segment s-1 again; formula_seg is the last one, and the
+  // makes it segment s-1 again; formula_segs_full[s] is all of it (the
+  // changes since formula_base), formula_seg the last one, and the
   // segment of formula i is formula_seg_of[i]
   bool                         record_formulas;
   int                          formula_depth;
@@ -370,6 +371,7 @@ public:
   hashmap<string,tree>         formula_seg;
   array<hashmap<string,tree> > formula_segs;
   array<hashmap<string,tree> > formula_segs_back;
+  array<hashmap<string,tree> > formula_segs_full;
   array<int>                   formula_seg_of;
   array<array<int> >           size_cache;  // math font size cache
   array<rectangle>             white_zones; // text exclusion zones for curves

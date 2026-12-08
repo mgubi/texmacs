@@ -792,6 +792,8 @@ edit_env_rep::start_recording_formulas (hashmap<string,tree> base,
   formula_segs << hashmap<string,tree> (UNINIT);
   formula_segs_back= array<hashmap<string,tree> > ();
   formula_segs_back << hashmap<string,tree> (UNINIT);
+  formula_segs_full= array<hashmap<string,tree> > ();
+  formula_segs_full << hashmap<string,tree> (UNINIT);
   formula_seg_of= array<int> ();
   // the variables written from now on: env_table::touch
   env.follow= true;
@@ -874,6 +876,7 @@ edit_env_rep::record_formula () {
     }
     formula_segs << diff;
     formula_segs_back << back;
+    formula_segs_full << copy (seg);
     env.touched= array<string> ();
     env.touched_set= hashmap<string,bool> (false);
     diff= hashmap<string,tree> (UNINIT);
