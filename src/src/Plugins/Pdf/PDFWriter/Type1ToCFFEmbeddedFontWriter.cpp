@@ -777,7 +777,8 @@ EStatusCode Type1ToCFFEmbeddedFontWriter::WriteCharStrings(const StringVector& i
 		for(; itGlyphs != inSubsetGlyphIDs.end() && PDFHummus::eSuccess == status; ++itGlyphs,++i)
 		{
 			offsets[i] = (unsigned long)charStringsDataWriteStream.GetCurrentPosition();
-			// TeXmacs: a font without .notdef gets an empty one (0 endchar)
+			// TeXmacs: a font without .notdef gets an empty one (0 endchar:
+			// of width nominalWidthX, 0 here)
 			if(!mType1Input.GetGlyphCharString(*itGlyphs))
 			{
 				const Byte emptyGlyph[] = {139, 14};

@@ -367,7 +367,7 @@ function get(o, k) {
 }
 
 var doc = Document.openDocument(scriptArgs[0]);
-var problems = 0, nfonts = 0, ncodes = 0, notdefs = 0;
+var problems = 0, nfonts = 0, ncodes = 0, notdefs = 0, notdefSeen = {};
 
 function encodingOf(font, cff) {
   var e = get(font, "Encoding"), enc;
@@ -408,8 +408,12 @@ function checkFont(font, codes) {
     if (g == ".notdef") {
       // a code of no glyph of the font (PDF/UA-1 7.21.8 forbids it): its
       // width is checked like the others, and it is counted apart
-      print(name + ": the code " + code + " draws .notdef");
-      notdefs++;
+      // (once for a font and a code in the whole document)
+      if (!notdefSeen[name + " " + code]) {
+        notdefSeen[name + " " + code] = true;
+        print(name + ": the code " + code + " draws .notdef");
+        notdefs++;
+      }
     }
     var i = code - first, w = (i >= 0 && i < widths.length) ? widths.get(i).asNumber() : null;
     var gw = cff.glyphs[g].width;
