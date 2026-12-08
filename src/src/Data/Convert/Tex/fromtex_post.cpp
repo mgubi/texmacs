@@ -267,6 +267,22 @@ is_displayed_math (string s) {
          s == "multline" || s == "displaymath";
 }
 
+static int
+display_end_in_table (tree t, int i, string table_env) {
+  // the end of the display which begins at t[i], before the end of the
+  // table, or -1 (an empty $$ or a \[ which is not closed in a cell)
+  string env= t[i][0]->label;
+  int depth= 0;
+  for (int j= i; j<N(t); j++) {
+    if (is_func (t[j], BEGIN) && N(t[j]) > 0 && t[j][0] == env) depth++;
+    if (is_func (t[j], END, 1) && t[j][0] == env && --depth == 0) return j;
+    if (is_func (t[j], END, 1) && is_atomic (t[j][0]) &&
+        (t[j][0]->label == table_env || t[j][0]->label == table_env * "*"))
+      return -1;
+  }
+  return -1;
+}
+
 static bool
 caption_only_row (tree L, tree E, tree& caption) {
   // the row of a caption of a longtable: nothing else than spaces and the
@@ -311,6 +327,8 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
   // \endfirsthead, \endhead, \endfoot and \endlastfoot after their rows,
   // and the caption is a row of its own
   bool longtable= (t[i][0] == "longtable" || t[i][0] == "longtable*");
+  string table_env= is_atomic (t[i][0])? t[i][0]->label: string ("");
+  if (ends (table_env, "*")) table_env= table_env (0, N(table_env)-1);
   array<int>    marks;      // the rows before each mark
   array<string> mark_kinds;
   array<int>    empty_rows; // rows of a caption only
@@ -399,7 +417,8 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
       continue;
     }
     else if (is_func (v, BEGIN) && N(v) > 0 && is_atomic (v[0]) &&
-             is_displayed_math (v[0]->label)) {
+             is_displayed_math (v[0]->label) &&
+             display_end_in_table (t, i, table_env) >= 0) {
       // a display in a cell (in a p{} column): its rows are not rows of
       // the table (#869)
       string env= v[0]->label;
@@ -2394,6 +2413,16 @@ contains_compound (tree t, string name) {
   return false;
 }
 
+static bool
+contains_direct (tree t, string name) {
+  // t is name, or a concat with name among its children
+  if (is_compound (t, name)) return true;
+  if (!is_concat (t)) return false;
+  for (int i=0; i<N(t); i++)
+    if (is_compound (t[i], name)) return true;
+  return false;
+}
+
 static tree
 remove_compound (tree t, string name, tree& found) {
   // t without its subtrees name, the last of which is put in found
@@ -2459,6 +2488,47 @@ finalize_tags (tree t) {
       tree body= remove_compound (r[0], "nonumber", dummy);
       body= remove_compound (body, "no-number", dummy);
       return compound ("equation*", body);
+    }
+  }
+  if (is_func (r, ROW)) {
+    // a label in another cell of the row than the tag: after the tag
+    int k= -1;
+    for (i=0; i<n; i++)
+      if (is_func (r[i], CELL, 1) &&
+          (contains_direct (r[i][0], "eq-lab") ||
+           contains_direct (r[i][0], "eq-lab*")))
+        k= i;
+    if (k >= 0) {
+      tree labels (CONCAT);
+      tree row= copy (r);
+      for (i=0; i<n; i++)
+        if (i != k && is_func (row[i], CELL, 1)) {
+          tree c= row[i][0];
+          if (is_compound (c, "label", 1)) { labels << c; row[i][0]= ""; }
+          else if (is_concat (c)) {
+            tree d (CONCAT);
+            for (int j=0; j<N(c); j++)
+              if (is_compound (c[j], "label", 1)) labels << c[j];
+              else d << c[j];
+            row[i][0]= (N(d) == 0? tree (""): (N(d) == 1? d[0]: d));
+          }
+        }
+      if (N(labels) > 0) {
+        tree c= row[k][0], d (CONCAT);
+        if (is_concat (c)) d << A(c); else d << c;
+        for (int j=0; j<N(d); j++)
+          if (is_compound (d[j], "eq-lab", 1) ||
+              is_compound (d[j], "eq-lab*", 1)) {
+            tree e (CONCAT);
+            for (int q=0; q<=j; q++) e << d[q];
+            e << A(labels);
+            for (int q=j+1; q<N(d); q++) e << d[q];
+            d= e;
+            break;
+          }
+        row[k][0]= d;
+        return row;
+      }
     }
   }
   if (is_concat (r)) {
