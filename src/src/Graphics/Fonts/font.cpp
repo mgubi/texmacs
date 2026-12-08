@@ -532,6 +532,20 @@ qt_font (string family, int size, int dpi) {
 static hashmap<string,font> larger_font_table;
 bool has_poor_rubber= true;
 
+static hashmap<string,int> native_unicode (-1);
+
+void
+native_glyph_set_unicode (string glyphs_name, int glyph, int code) {
+  string key= glyphs_name * "#" * as_string (glyph);
+  // a character is never replaced, and replaces the absence of one
+  if (native_unicode [key] <= 0) native_unicode (key)= code;
+}
+
+int
+native_glyph_get_unicode (string glyphs_name, int glyph) {
+  return native_unicode [glyphs_name * "#" * as_string (glyph)];
+}
+
 bool
 use_poor_rubber (font fn) {
   return has_poor_rubber && fn->type == FONT_TYPE_UNICODE &&

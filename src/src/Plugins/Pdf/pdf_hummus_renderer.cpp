@@ -13,6 +13,7 @@
 #include "Metafont/tex_files.hpp"
 #include "Metafont/load_tfm.hpp"
 #include "Freetype/tt_file.hpp"
+#include "font.hpp" // native_glyph_get_unicode
 #include "file.hpp"
 #include "image_files.hpp"
 #include "analyze.hpp"
@@ -1749,6 +1750,15 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
       contentContext->TjLow (buf);
     }
     contentContext->WriteFreeCode (" EMC\r\n");
+  }
+  else if (cfid != NULL && ch >= 0xc000000) {
+    // a glyph drawn by its number (a larger size of a delimiter of the TeX
+    // Gyre math fonts) stands for the character the font recorded for it,
+    // or for none: its number is no character (#943)
+    int code= native_glyph_get_unicode (fn->res_name, ch - 0xc000000);
+    if (code > 0) glyphs.push_back (GlyphUnicodeMapping (gl_index, code));
+    else glyphs.push_back (GlyphUnicodeMapping (gl_index, ULongVector ()));
+    contentContext->Tj (glyphs);
   }
   else {
     if (cfid != NULL) {
