@@ -2,8 +2,11 @@
 // Type1C: PDFHummus converts the Type 1 fonts so): every code which the
 // pages draw must name, through the /Encoding of the font, a glyph of the
 // embedded program, and the /Widths of the code must be the width of that
-// glyph (veraPDF, PDF/UA-1 7.21.4.1-2 and 7.21.5-1; #948). Prints one line
-// per problem, then a summary.
+// glyph (veraPDF, PDF/UA-1 7.21.4.1-2 and 7.21.5-1; #948). A code which
+// names .notdef (a character which the font lacks; PDF/UA-1 7.21.8) is
+// counted apart. Prints one line per problem and per .notdef drawn, then
+// a summary: "<n> uses of CFF fonts, <n> codes drawn, <n> .notdef, <n>
+// problems".
 //
 // usage: mutool run tests/documents/pdf-fonts.js file.pdf
 
@@ -270,10 +273,12 @@ function readCFF(b) {
 
 // the codes drawn by the content streams
 
-function contentCodes(stm, fontsUsed, forms) {
+function contentCodes(stm, fontsUsed, forms, state) {
   // fontsUsed: resource name -> { code: true }; forms: the names of the
   // XObjects drawn (Do)
-  var b = stm.readStream(), n = b.length, p = 0, ops = [], cur = null;
+  // (state: the font and the saved ones, which go on from a stream of a
+  // page to the next)
+  var b = stm.readStream(), n = b.length, p = 0, cur = state.cur;
   function isWhite(c) { return c == 32 || c == 10 || c == 13 || c == 9 || c == 12 || c == 0; }
   function isDelim(c) { return c == 40 || c == 41 || c == 60 || c == 62 || c == 91 || c == 93 || c == 47 || c == 37 || c == 123 || c == 125; }
   function addCodes(codes) {
@@ -281,7 +286,7 @@ function contentCodes(stm, fontsUsed, forms) {
     if (!fontsUsed[cur]) fontsUsed[cur] = {};
     for (var i = 0; i < codes.length; i++) fontsUsed[cur][codes[i]] = true;
   }
-  var stack = [], saved = [];
+  var stack = [], saved = state.saved;
   while (p < n) {
     var c = b.readByte(p);
     if (isWhite(c)) { p++; continue; }
@@ -344,6 +349,7 @@ function contentCodes(stm, fontsUsed, forms) {
     }
     stack = [];
   }
+  state.cur = cur;
 }
 
 // the checks
@@ -361,7 +367,7 @@ function get(o, k) {
 }
 
 var doc = Document.openDocument(scriptArgs[0]);
-var problems = 0, nfonts = 0, ncodes = 0, checked = {};
+var problems = 0, nfonts = 0, ncodes = 0, notdefs = 0;
 
 function encodingOf(font, cff) {
   var e = get(font, "Encoding"), enc;
@@ -399,6 +405,12 @@ function checkFont(font, codes) {
       print(name + ": the code " + code + " names " + (g || "nothing") + ", not in the embedded font");
       problems++; continue;
     }
+    if (g == ".notdef") {
+      // a code of no glyph of the font (PDF/UA-1 7.21.8 forbids it): its
+      // width is checked like the others, and it is counted apart
+      print(name + ": the code " + code + " draws .notdef");
+      notdefs++;
+    }
     var i = code - first, w = (i >= 0 && i < widths.length) ? widths.get(i).asNumber() : null;
     var gw = cff.glyphs[g].width;
     if (gw !== null && (w === null || Math.abs(w - gw) > 1)) {
@@ -411,8 +423,9 @@ function checkFont(font, codes) {
 function scan(stm, resources, depth) {
   // the text of a content stream and of the forms which it draws
   var used = {}, forms = [];
-  if (stm.isArray()) for (var i = 0; i < stm.length; i++) contentCodes(stm.get(i), used, forms);
-  else if (stm.isStream()) contentCodes(stm, used, forms);
+  var state = { cur: null, saved: [] };
+  if (stm.isArray()) for (var i = 0; i < stm.length; i++) contentCodes(stm.get(i), used, forms, state);
+  else if (stm.isStream()) contentCodes(stm, used, forms, state);
   if (!resources.isDictionary()) return;
   var fonts = get(resources, "Font"), xobjects = get(resources, "XObject");
   if (fonts.isDictionary())
@@ -437,4 +450,4 @@ for (var pn = 0; pn < doc.countPages(); pn++) {
   var page = doc.findPage(pn), res = page.getInheritable("Resources");
   scan(get(page, "Contents"), res ? res : missing, 0);
 }
-print(nfonts + " uses of CFF fonts, " + ncodes + " codes drawn, " + problems + " problems");
+print(nfonts + " uses of CFF fonts, " + ncodes + " codes drawn, " + notdefs + " .notdef, " + problems + " problems");

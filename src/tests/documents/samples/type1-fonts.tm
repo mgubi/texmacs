@@ -54,7 +54,8 @@
 
   Some codes of the ec encoding have no glyph in some of these fonts (the
   capital SS in all of them, IJ and ij in Palatino): they draw the .notdef
-  glyph, whose name and width the PDF must give, not those of another glyph:
+  glyph (#1052), whose name and width the PDF must give, not those of another
+  glyph; tests/documents/ref/type1-fonts.notdef counts them:
   <with|font|times|STRAßE>, <with|font|palatino|œ¼ ß>,
   <with|font|helvetica|ß>, <with|font|avant-garde|œ¼ ß>,
   <with|font|bookman|œ¼ ß>, <with|font|new-century-schoolbook|œ¼
