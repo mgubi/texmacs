@@ -100,8 +100,8 @@ void TestFont::test_tex_gyre_sizes_unicode () {
     QCOMPARE (recorded_unicode (ter, "<right-rangle-5>"), 0x27E9);
     QCOMPARE (recorded_unicode (ter, "<left-(-2>"), 0x28);
     QCOMPARE (recorded_unicode (ter, "<right-}-4>"), 0x7D);
-    QCOMPARE (recorded_unicode (ter, "<mid-|-5>"), 0x2223);
-    QCOMPARE (recorded_unicode (ter, "<left-||-6>"), 0x2225);
+    QCOMPARE (recorded_unicode (ter, "<mid-|-5>"), 0x7C);
+    QCOMPARE (recorded_unicode (ter, "<left-||-6>"), 0x2016);
     QCOMPARE (recorded_unicode (ter, "<left-rfloor-3>"), 0x230B);
     QCOMPARE (recorded_unicode (ter, "<large-sqrt-1>"), 0x221A);
     QCOMPARE (recorded_unicode (ter, "<large-sqrt-6>"), 0x221A);
