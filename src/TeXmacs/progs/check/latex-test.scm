@@ -1001,7 +1001,26 @@
               '("LaTeX import: environments nested more than 128 deep skipped"))
       (with r (object->string (lt big))
         (check-false (string-occurs? "\"x\"" r))
-        (check-true (string-occurs? "\"b\"" r))))))
+        (check-true (string-occurs? "\"b\"" r)))))
+  ;; brackets (#803): they are matched pass after pass, which took minutes
+  ;; for 20000 nested \left( (and 4000 crashed the typesetter), and 20000
+  ;; \sum crashed; beyond 1000, they are left as they come, unmatched
+  (let* ((rep (lambda (s n) (apply string-append (make-list n s))))
+         (left (lambda (n) (string-append "$" (rep "\\left( a+" n) "x"
+                                          (rep "\\right)" n) "$")))
+         (parens (lambda (n) (string-append "$" (rep "(a+" n) "x"
+                                            (rep ")" n) "$")))
+         (around? (lambda (t) (string-occurs? "around" (object->string t)))))
+    (check-true (around? (lt (left 100))))
+    (check-true (around? (lt (parens 100))))
+    (with t (lt (left 2000))
+      (check-false (around? t))
+      (check-true (string-occurs? "(left \"(\")" (object->string t))))
+    (check-false (around? (lt (parens 2000))))
+    (check= (length (cdadr (lt (string-append "$" (rep "\\sum " 1000) "x$"))))
+            1001)
+    (with t (lt (string-append "$" (rep "\\sum " 20000) "x$"))
+      (check= (length (cdadr t)) 20001))))
 
 (define (all-debug-messages)
   (tree-children (get-debug-messages "Debugging console" 100000000)))

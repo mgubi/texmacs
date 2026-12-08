@@ -14,6 +14,18 @@ have the details, and the problems go to the
 
 ## 7 December 2026
 
+- **Runaway macros and very deep nesting: an error, not all the memory or
+  a crash** ([#813](https://github.com/mgubi/texmacs/issues/813),
+  [#803](https://github.com/mgubi/texmacs/issues/803)): a macro which
+  calls itself twice, as `<assign|d|<macro|x|<d|<arg|x>><d|<arg|x>>>>`, took
+  all the memory when it was typeset or exported; past 20000 recursive
+  applications it now gives "macro expansion too large". Trees nested too
+  deep for the typesetter (3000 nested brackets, 20000 nested `<with>` made
+  by a program) show "[nesting too deep]" instead of crashing, and the
+  import of LaTeX leaves brackets nested more than 1000 deep (or more than
+  1000 big operators) unmatched: 20000 nested `\left(` took minutes,
+  20000 `\sum` crashed.
+
 - **A navigation panel for documents**
   ([#820](https://github.com/mgubi/texmacs/issues/820), first stage):
   View > Navigation panel opens a side panel, on the left, with the
