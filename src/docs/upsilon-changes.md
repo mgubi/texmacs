@@ -31,6 +31,19 @@ have the details, and the problems go to the
   packages (`number-long-article`: "1.2"). They are those of the last
   typesetting, and are read again when the lists are made, after a pause
   in the typing.
+- **Text and missing letters of the Adobe fonts in a PDF** (the PDF text:
+  desktop application, Qt and Cocoa builds; the letters drawn: all builds,
+  [#1052](https://github.com/mgubi/texmacs/issues/1052),
+  [#948](https://github.com/mgubi/texmacs/issues/948)):
+  the text of the exported PDF (copy, search) now has the right letters
+  in the Times, Palatino, Helvetica... fonts of TeXmacs also without
+  tagging, and their ligatures read as `fi`, `ffi`... The letters which
+  these fonts do not have are no longer drawn as blanks: the capital
+  sharp s (`SS`) is drawn as two letters S, in every font, and `Ĳ`, `ĳ`
+  with another font in Palatino, Avant Garde, Bookman and New Century
+  Schoolbook; a dotless j is no longer drawn as a j. A TrueType font of
+  the system which writes `¾` or `³` is no longer marked as a symbol font,
+  whose encoding and `cmap` PDF/UA rejected.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New
