@@ -1335,6 +1335,16 @@ latex_key_arg (tree t) {
   return r;
 }
 
+static tree
+latex_counter_value (string c) {
+  // the value of the counter c, in \arabic{c} and the like: the theorems
+  // of TeXmacs share the counter of their group, which counter-c gives
+  // (#869); the other counters are c-nr
+  if (latex_type ("\\begin-" * c) == "enunciation")
+    return tree (VALUE, compound ("value-counter", c));
+  return tree (APPLY, c * "-nr");
+}
+
 static bool
 is_optional_command (string s) {
   // the commands of MathJax and of packages which the import converts
@@ -1945,6 +1955,9 @@ latex_command_to_tree (tree t) {
     return latex_counter_reset_to_tree (trim_spaces (string_arg (t[1])),
                                         trim_spaces (string_arg (t[2])),
                                         true);
+  // \caption*{x} (of the package caption, and in a longtable): the caption
+  // (\caption[short]{long} has two arguments)
+  if (is_tuple (t, "\\caption*", 1)) return compound ("caption", l2e (t[1]));
   // \begin{subarray}{c}: a stack (#780)
   if (is_tuple (t, "\\begin-subarray", 1)) return tree (BEGIN, "stack");
   if (is_tuple (t) && N(t)>1) {
@@ -2266,37 +2279,37 @@ latex_command_to_tree (tree t) {
   if (is_tuple (t, "\\Roman", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "Roman");
+    return tree (NUMBER, latex_counter_value (u->label), "Roman");
   }
 
    if (is_tuple (t, "\\roman", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "roman");
+    return tree (NUMBER, latex_counter_value (u->label), "roman");
   }
 
   if (is_tuple (t, "\\Alph", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "Alpha");
+    return tree (NUMBER, latex_counter_value (u->label), "Alpha");
   }
 
   if (is_tuple (t, "\\alph", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "alpha");
+    return tree (NUMBER, latex_counter_value (u->label), "alpha");
   }
 
   if (is_tuple (t, "\\fnsymbol", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "fnsymbol");
+    return tree (NUMBER, latex_counter_value (u->label), "fnsymbol");
   }
 
   if (is_tuple (t, "\\arabic", 1)) {
     tree u= l2e (t[1]);
     if (is_compound (u)) return "";
-    return tree (NUMBER, tree(APPLY, u->label*"-nr"), "arabic");
+    return tree (NUMBER, latex_counter_value (u->label), "arabic");
   }
 
   if (is_tuple (t, "\\equal", 2))
@@ -2425,7 +2438,7 @@ latex_command_to_tree (tree t) {
       if (hex) code= from_hexadecimal (c);
     }
     else if (N(c) > 0 && N(c) <= 7 && is_int (c)) code= as_int (c);
-    if (code > 0x10FFFF) code= 0;
+    if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) code= 0;
     if (code <= 0) return "";
     if (code < 128 && code >= 32) return string ((char) code);
     return "<#" * upcase_all (as_hexadecimal (code)) * ">";

@@ -93,7 +93,7 @@
   Comment COMMENT For ForAll If Input KwData KwResult KwRet lnl nllabel
   lElse uElse Output Until UNTIL While
   etalchar MR listpart custombinding cref Cref
-  tag tag* rlap llap mathrlap mathllap)
+  tag tag* rlap llap mathrlap mathllap caption*)
 
 (logic-group latex-command-1% ;; . needs a special treatment
   ,(string->symbol "."))

@@ -1068,18 +1068,20 @@
                           "\\fi.\\arabic{theorem}}"))
           '(document
             (assign "the-theorem"
-                    (macro (concat (if (equal (value-counter "subsection") "0")
+                    (macro (concat (if (equal (value (value-counter "subsection")) "0")
                                        (the-section) (the-subsection))
-                                   "." (number (theorem-nr) "arabic"))))))
+                                   "."
+                                   (number (value (value-counter "theorem"))
+                                           "arabic"))))))
   ;; (another conditional inside does not end it)
   (check= (doc-preamble
            "\\newcommand{\\x}{\\ifnum\\value{a}=1 \\ifx\\p\\q Y\\fi Z\\else W\\fi}")
-          '(document (assign "x" (macro (if (equal (value-counter "a") "1")
+          '(document (assign "x" (macro (if (equal (value (value-counter "a")) "1")
                                             (concat (ifx) (p) (q) "Y" (fi) "Z")
                                             "W")))))
   (check= (doc-preamble
            "\\newcommand{\\x}{\\ifnum\\value{page}<3 a\\fi}")
-          '(document (assign "x" (macro (if (less (value-counter "page") "3")
+          '(document (assign "x" (macro (if (less (value (value-counter "page")) "3")
                                             "a")))))
   ;; the widths of p{} columns, one for each column
   (check= (lt "\\begin{tabular}{p{0.24\\textwidth}p{2cm}|l}a&b&c\\\\\\end{tabular}")
@@ -1130,6 +1132,16 @@
              (cwith "1" "-1" "1" "1" "cell-rborder" "0ln")
              (table (row (cell "a")))))
             "Long"))
+  ;; the caption of the first head, not of the heads of the other pages
+  (check= (lt (string-append "\\begin{longtable}{l}\\caption{Main}\\label{t}\\\\"
+                             "A\\\\\\endfirsthead \\caption*{(cont.)}\\\\A\\\\"
+                             "\\endhead a\\\\\\end{longtable}"))
+          '(big-table (tabular* (tformat
+             (cwith "1" "-1" "1" "1" "cell-halign" "l")
+             (cwith "1" "-1" "1" "1" "cell-lborder" "0ln")
+             (cwith "1" "-1" "1" "1" "cell-rborder" "0ln")
+             (table (row (cell "A")) (row (cell "a")))))
+            (concat "Main" (label "t"))))
   ;; a display in a p{} cell stays in the cell
   (check= (lt "\\begin{tabular}{p{3cm}}x\\begin{gather*}a\\\\b\\end{gather*}\\\\\\end{tabular}")
           '(document (tabular* (tformat
@@ -1177,8 +1189,13 @@
           '(document (equation-lab (document (concat "a" (label "e"))) "x")))
   (check= (lt "$$a\\tag{y}$$") '(document (equation-lab (document "a") "y")))
   (check= (lt "\\begin{equation}a=b\\tag*{x}\\end{equation}")
-          '(document (equation* (document (concat "a=b" (htab "5mm")
-                                                  (text "x"))))))
+          '(document (equation* (document (concat "a=b" (set-binding "x")
+                                                  (htab "5mm") (text "x"))))))
+  (check= (lt "\\begin{gather}a\\label{g}\\tag*{T}\\end{gather}")
+          '(document (gather (document (tformat (table (row (cell
+             (concat "a" (set-binding "T") (htab "5mm") (text "T")
+                     (label "g"))))))))))
+
   ;; a label before the tag goes after it, which sets it
   (check= (lt "\\begin{align}a&=b\\label{la}\\tag{TA}\\end{align}")
           '(document (align (document (tformat (table
@@ -1190,7 +1207,8 @@
   (check= (lt "\\begin{align}a&=b\\tag{1.2}\\\\c&=d\\tag*{$\\ast$}\\\\e&=f\\end{align}")
           '(document (align (document (tformat (table
              (row (cell "a") (cell (concat "=b" (eq-lab "1.2"))))
-             (row (cell "c") (cell (concat "=d" (htab "5mm")
+             (row (cell "c") (cell (concat "=d" (set-binding (math "<ast>"))
+                                           (htab "5mm")
                                            (text (math "<ast>")))))
              (row (cell "e") (cell (concat "=f" (eq-number))))))))))
   ;; \mathop is an operator
@@ -1230,6 +1248,7 @@
   (check= (lt "$\\varGamma\\unicode{x263A}\\unicode{65}$")
           '(math (concat (with "math-font-family" "it" "<Gamma>")
                          "<#263A>*A")))
+  (check= (lt "$a\\unicode{xD800}b$") '(math "ab"))
   (check= (lt "$\\unicode{8364}\\unicode[sans-serif]{x263A}$")
           '(math "<#20AC>*<#263A>"))
   (check= (lt "${n\\brace k}{n\\brack k}$")

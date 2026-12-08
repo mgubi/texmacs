@@ -77,6 +77,8 @@
   (theorembodyfont "theorem")
   (substack "mathtools")
 
+  (tag "amsmath")
+  (tag* "amsmath")
   (begin-align "amsmath")
   (begin-align* "amsmath")
   (begin-alignat "amsmath")

@@ -300,7 +300,7 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
   array<string> mark_kinds;
   array<int>    empty_rows; // rows of a caption only
   tree caption= "";
-  bool caption_row= false;
+  bool caption_row= false, other_caption= false;
   if (lb != "") r << tree (LEFT, lb);
 
   int rows=0, cols=0;
@@ -344,17 +344,22 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
                            is_compound (v, "caption", 1) ||
                            is_apply (v, "caption*", 2) ||
                            is_compound (v, "caption*", 2))) {
-      // (\caption[short]{long}: the long one)
-      caption= v[N(v)-1];
+      // (\caption[short]{long}: the long one); the captions of the heads
+      // of the other pages, which are left out, are left out too
+      if (caption == "") caption= v[N(v)-1];
+      else other_caption= true;
       caption_row= true;
       continue;
     }
     else if (v == tree (FORMAT, "next line") ||
         is_apply (v, "tabularnewline", 0)) {
-      if (caption_row && caption_only_row (L, E, caption)) {
+      tree dummy= "";
+      if (caption_row &&
+          caption_only_row (L, E, other_caption? dummy: caption)) {
         // the row of the caption, empty when the caption is taken out
         empty_rows << N(V);
         caption_row= false;
+        other_caption= false;
       }
       L << simplify_concat (E);
       for (int j=0; j<N(F); j++) L << F[j];
@@ -508,7 +513,9 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
     }
     else E << v;
   }
-  if (caption_row && caption_only_row (L, E, caption)) {
+  tree dummy_caption= "";
+  if (caption_row &&
+      caption_only_row (L, E, other_caption? dummy_caption: caption)) {
     // a caption after the last row, without \\ after it
     E= tree (CONCAT);
     F= tree (CONCAT);
@@ -560,6 +567,30 @@ parse_pmatrix (tree& r, tree t, int& i, string lb, string rb, string fm) {
         // the formats of all the rows (1 to -1) stay; a border below the
         // last row of the original table is given as that row
         if (r1 > 0 && r1 <= nr && r2 > 0 && r2 <= nr) {
+          if (new_row[r1-1] == 0 && r1 == r2 && N(w) == 6 &&
+              (w[4] == CELL_TBORDER || w[4] == CELL_BBORDER)) {
+            // a rule of a row which is left out (the caption): the rule
+            // above the next row which stays, or below the previous one
+            int q= -1;
+            for (int y= r1; y<nr && q<0; y++)
+              if (new_row[y] != 0) q= new_row[y];
+            if (q > 0) {
+              w= copy (w);
+              w[0]= w[1]= as_string (q);
+              w[4]= copy (CELL_TBORDER);
+              tf << w;
+              continue;
+            }
+            for (int y= r1-2; y>=0 && q<0; y--)
+              if (new_row[y] != 0) q= new_row[y];
+            if (q > 0) {
+              w= copy (w);
+              w[0]= w[1]= as_string (q);
+              w[4]= copy (CELL_BBORDER);
+              tf << w;
+            }
+            continue;
+          }
           if (new_row[r1-1] == 0) continue;
           w= copy (w);
           w[0]= as_string (new_row[r1-1]);
@@ -2354,7 +2385,8 @@ remove_compound (tree t, string name, tree& found) {
 static tree
 tag_star_to_tree (tree t) {
   // \tag*{x}: x on the right, without the parentheses
-  return concat (tree (HTAB, "5mm"), compound ("text", t[0]));
+  return concat (compound ("set-binding", t[0]), tree (HTAB, "5mm"),
+                 compound ("text", t[0]));
 }
 
 static tree
@@ -2402,7 +2434,8 @@ finalize_tags (tree t) {
     // \label{x}\tag{y} in a row: the label after the tag, which sets it
     int k= -1;
     for (i=0; i<n; i++)
-      if (is_compound (r[i], "eq-lab", 1)) k= i;
+      if (is_compound (r[i], "eq-lab", 1) || is_compound (r[i], "eq-lab*", 1))
+        k= i;
     bool before= false;
     for (i=0; i<k; i++) before= before || is_compound (r[i], "label", 1);
     if (before) {
@@ -2450,6 +2483,15 @@ concat_of (array<tree> a) {
 static tree finalize_ifnum (tree t);
 
 static tree
+ifnum_operand (tree t) {
+  // \value{c} is value-counter, which gives the name of the variable of
+  // the counter: its value is <value|<value-counter|c>>
+  if (is_compound (t, "value-counter", 1)) return tree (VALUE, t);
+  if (is_atomic (t)) return trim_spaces (t->label);
+  return t;
+}
+
+static tree
 ifnum_to_if (tree u, int a, int e, int f) {
   // u[a] is \ifnum, u[e] its \else (or -1) and u[f] its \fi: the
   // condition is <number><relation><number> where a number is a counter
@@ -2490,7 +2532,8 @@ ifnum_to_if (tree u, int a, int e, int f) {
     for (j= e+1; j<f; j++) no << u[j];
   if (N(yes) > 0 && is_atomic (yes[0])) yes[0]= trim_spaces_left (yes[0]->label);
   if (N(no) > 0 && is_atomic (no[0])) no[0]= trim_spaces_left (no[0]->label);
-  tree cond= compound (rel, concat_of (lhs), concat_of (rhs));
+  tree cond= compound (rel, ifnum_operand (concat_of (lhs)),
+                      ifnum_operand (concat_of (rhs)));
   tree r (IF, cond, finalize_ifnum (concat_of (yes)));
   if (e >= 0) r << finalize_ifnum (concat_of (no));
   return r;
