@@ -2490,6 +2490,39 @@ finalize_tags (tree t) {
       return compound ("equation*", body);
     }
   }
+  if (is_func (r, ROW) && n > 0) {
+    // the tag of a row (\tag{T} at the start of it): at its end
+    tree tags (CONCAT);
+    tree row= copy (r);
+    bool moved= false;
+    for (i=0; i<n; i++)
+      if (is_func (row[i], CELL, 1)) {
+        tree c= row[i][0];
+        if (!is_concat (c)) c= tree (CONCAT, c);
+        int last= N(c)-1;
+        while (last >= 0 && is_compound (c[last], "label", 1)) last--;
+        tree d (CONCAT);
+        for (int j=0; j<N(c); j++)
+          if ((is_compound (c[j], "eq-lab", 1) ||
+               is_compound (c[j], "eq-lab*", 1)) &&
+              (i < n-1 || j < last)) {
+            tags << c[j];
+            moved= true;
+          }
+          else d << c[j];
+        row[i][0]= (N(d) == 0? tree (""): (N(d) == 1? d[0]: d));
+      }
+    if (moved && is_func (row[n-1], CELL, 1)) {
+      tree c= row[n-1][0], d (CONCAT), labels (CONCAT);
+      if (!is_concat (c)) c= tree (CONCAT, c);
+      for (int j=0; j<N(c); j++)
+        if (is_compound (c[j], "label", 1)) labels << c[j];
+        else if (c[j] != "") d << c[j];
+      d << A(tags) << A(labels);
+      row[n-1][0]= d;
+      r= row;
+    }
+  }
   if (is_func (r, ROW)) {
     // a label in another cell of the row than the tag: after the tag
     int k= -1;

@@ -981,6 +981,8 @@
   ;; (the verbatim commands of packages, as \verbcode+...+)
   (check= (lt "\\verbcode+\\usepackage{x}+ and \\verbatimfoo b")
           '(concat (verbatim "\\usepackage{x}") " and " (verbatimfoo) "b"))
+  (check= (lt "Use {\\verbatimfont(}x{\\verbatimfont)} here (and) now.")
+          '(concat "Use " (verbatimfont) "(x" (verbatimfont) ") here (and) now."))
   ;; (@ may delimit the argument of \verb, \url and \path)
   (check= (lt "A \\verb@\\foo@ \\url@http://x@ \\path@a/b@")
           '(concat "A " (verbatim "\\foo") " " (slink "http://x") " "
@@ -1302,8 +1304,15 @@
   ;; the argument of \tag is text; a label in another cell than the tag
   (check= (lt "\\begin{align}a\\tag{*}\\\\\\label{x}b&=c\\tag{T}\\end{align}")
           '(document (align (document (tformat (table
-             (row (cell (concat "a" (eq-lab "*"))) (cell ""))
+             (row (cell "a") (cell (eq-lab "*")))
              (row (cell "b") (cell (concat "=c" (eq-lab "T") (label "x"))))))))))
+  ;; a tag at the start of a row goes to its end
+  (check= (lt "\\begin{gather}a\\\\ \\tag{T}\\label{g} E=F\\end{gather}")
+          '(document (gather (document (tformat (table
+             (row (cell (concat "a" (eq-number))))
+             (row (cell (concat "E=F" (eq-lab "T") (label "g"))))))))))
+  (check= (lt "$\\mathop{\\lim}\\limits_{x} f$")
+          '(math (concat "lim" (rsub "x") " f")))
   ;; the export writes \tag
   (check= (tl '(equation-lab (document "a") "x"))
           "\\begin{equation}\n  a\\tag{x}\n\\end{equation}")
