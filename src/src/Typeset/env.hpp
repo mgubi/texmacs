@@ -1068,6 +1068,10 @@ void players_set_speed (tree t, double sp);
 // list of 1400 items with sublists, all of them made by the macro list,
 // was cut when all the applications of list under way were counted).
 #define MACRO_FRAME "\1macro"
-bool macro_in_frames (list<hashmap<string,tree> > l, tree f);
+// (the macro is compared by value, not only by pointer: <value|d> gives a
+// copy of the macro at each application; @f is then set to the tree of the
+// frame where it was found, the key of the count of stack_guard.hpp, which
+// the frame of this application holds in turn)
+bool macro_in_frames (list<hashmap<string,tree> > l, tree& f);
 
 #endif // defined ENV_H

@@ -204,9 +204,10 @@ bridge_compound_rep::my_typeset (int desired_status) {
   // error box once the budget of recursive applications is spent (#813).
   // A bridge costs more than a box, and what it made is not dropped (its
   // items are already in the stack of the typesetter): it counts more.
-  tree keep= f; // (the key of the scope stays the macro while it is counted)
-  macro_work_scope work (is_applicable (f)? (const void*) inside (f): nullptr,
-                         MACRO_WORK_BLOCK, macro_in_frames (env->macro_arg, f));
+  tree key= f; // (see macro_in_frames; it keeps the key of the count alive)
+  bool rec= is_applicable (f) && macro_in_frames (env->macro_arg, key);
+  macro_work_scope work (is_applicable (f)? (const void*) inside (key): nullptr,
+                         MACRO_WORK_BLOCK, rec);
   if (work.over)
     f= tree (_ERROR, "macro expansion too large");
 
@@ -216,7 +217,7 @@ bridge_compound_rep::my_typeset (int desired_status) {
       hashmap<string,tree> (UNINIT), env->macro_arg);
     env->macro_src= list<hashmap<string,path> > (
       hashmap<string,path> (path (DECORATION)), env->macro_src);
-    env->macro_arg->item (MACRO_FRAME)= f; // (see macro_in_frames)
+    env->macro_arg->item (MACRO_FRAME)= key; // (see macro_in_frames)
     if (L(f) == XMACRO) {
       if (is_atomic (f[0])) {
         string var= f[0]->label;
