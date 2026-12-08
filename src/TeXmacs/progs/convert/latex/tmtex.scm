@@ -3098,6 +3098,20 @@
         (list (list '!begin s) r)
         (list '!eqn r))))
 
+(define (tmtex-eq-lab s l)
+  ;; the number of its own of an equation (\tag of the import, #780)
+  (tmtex-env-set "mode" "text")
+  (let ((r (tmtex (car l))))
+    (tmtex-env-reset "mode")
+    (list 'tag r)))
+
+(define (tmtex-equation-lab s l)
+  (tmtex-env-set "mode" "math")
+  (let ((r (tmtex (car l))))
+    (tmtex-env-reset "mode")
+    (list (list '!begin "equation")
+          (list '!concat r (tmtex-eq-lab "eq-lab" (cdr l))))))
+
 (define (tmtex-eqnarray s l)
   (tmtex-env-set "mode" "math")
   (let ((r (tmtex-table-apply (string->symbol s) '() (car l))))
@@ -4124,6 +4138,8 @@
   (equations-base (,tmtex-equations-base 1))
 
   (eq-number (,tmtex-default -1))
+  (eq-lab (,tmtex-eq-lab 1))
+  (equation-lab (,tmtex-equation-lab 2))
   (separating-space (,tmtex-hspace* 1))
   (application-space (,tmtex-hspace* 1))
 

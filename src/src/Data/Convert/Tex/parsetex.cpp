@@ -1874,8 +1874,15 @@ latex_parser::parse_mu_length (string s, int& i, int e) {
   string nr= s (start, j);
   while (j<n && s[j] == ' ') j++;
   if (nr == "" || nr == "-" || nr == "+" || !test (s, j, "mu")) {
-    i= e;
-    return "";
+    // another unit, as in \mkern3pt
+    i= start;
+    bool old_flag= textm_class_flag;
+    textm_class_flag= true;
+    tree r= "";
+    if (can_parse_length (s, i)) r= tuple ("\\hspace", parse_length (s, i));
+    else i= e;
+    textm_class_flag= old_flag;
+    return r;
   }
   i= j+2;
   double x= as_double (nr) / 18.0;

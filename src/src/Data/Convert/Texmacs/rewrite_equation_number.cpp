@@ -154,6 +154,14 @@ rewrite_equation_number (tree t, tree from, tree to) {
             is_cmp (t, "alignat*") ||
             is_cmp (t, "flalign*")) && !contains_subtree (t, from))
     return t;
+  else if ((is_cmp (t, "eqnarray*") ||
+            is_cmp (t, "gather*") ||
+            is_cmp (t, "multline*") ||
+            is_cmp (t, "align*") ||
+            is_cmp (t, "alignat*") ||
+            is_cmp (t, "flalign*")) && to == cmp ("eq-number"))
+    // \nonumber (\notag) in an environment without numbers (#869)
+    return replace_subtree (t, from, "");
   else if (is_cmp (t, "eqnarray*") || is_cmp (t, "eqnarray") ||
            is_cmp (t, "gather*") || is_cmp (t, "gather") ||
            is_cmp (t, "multline*") || is_cmp (t, "multline") ||
