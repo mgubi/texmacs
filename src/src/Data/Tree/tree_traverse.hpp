@@ -60,6 +60,7 @@ bool inside_same_or_more (tree t, path p, path q, tree_label which);
 bool inside_contiguous_document (tree t, path op, path oq);
 
 array<tree> search_sections (tree t);
+array<int> tree_auto_ids (tree t);
 path previous_section (tree t, path p);
 
 #endif // defined TREE_TRAVERSE_H

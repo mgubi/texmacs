@@ -160,6 +160,10 @@
         ("Focus dependent icons" (toggle-visible-icon-bar 2))
         ("User provided icons" (toggle-visible-icon-bar 3)))
   ("Status bar" (toggle-visible-footer))
+  ((check "Navigation panel" "v"
+          (or (tool-active? :left 'doc-navigation-tool)
+              (tool-active? :right 'doc-navigation-tool)))
+   (toggle-navigation-panel))
   (if (or (vue-gui?) (ns-gui?))
       (when (visible-footer?)
         ("Interactive status bar" (toggle-preference "interactive footer"))))

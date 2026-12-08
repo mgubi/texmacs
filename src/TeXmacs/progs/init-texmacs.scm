@@ -157,6 +157,8 @@
            document-metadata-tool document-colors-tool)
 (lazy-tool (generic pattern-tools)
            color-tool pattern-tool gradient-tool picture-tool)
+(lazy-define (text doc-navigate) toggle-navigation-panel)
+(lazy-tool (text doc-navigate) doc-navigation-tool)
 (tm-property (open-search) (:interactive #t))
 (tm-property (open-replace) (:interactive #t))
 (tm-property (open-paragraph-format) (:interactive #t))
