@@ -672,13 +672,15 @@
                 ("pre-edit:" 300) ("~" 300) 1000))
             '("<triplesim>"))
     ;; the delayed command of a superseded pre-edit stops at its first
-    ;; poll, the last one once it has run
-    (with polls '()
-      (with-global exec-delayed-pause
-          (lambda (c) (set! polls (append polls (list c))))
-        (with-global idle-time (lambda () 0)
-          (in-buffer '(document (math "")) '(0 0 0)
-            (lambda ()
+    ;; poll, the last one once it has run. (Only the commands of the two
+    ;; pre-edits are caught: opening the buffer may delay others, as the
+    ;; database toolbar when the view gets the focus under Vue, #980.)
+    (in-buffer '(document (math "")) '(0 0 0)
+      (lambda ()
+        (with polls '()
+          (with-global exec-delayed-pause
+              (lambda (c) (set! polls (append polls (list c))))
+            (with-global idle-time (lambda () 0)
               (delayed-keyboard-press acc 100)
               (delayed-keyboard-press "pre-edit:" 150)
               (check= (map (lambda (c) (== (c) #t)) polls) '(#t #f))

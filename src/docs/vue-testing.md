@@ -82,6 +82,15 @@ need `-debug-events` on the command line.
 set it, and `TEXMACS_VUE_FOOTER=plain|interactive` for the preference
 "interactive footer" (test `footer-emoji`).
 
+`tests/scheme/check.sh` runs the Vue build with `-headless` (it finds
+`-DVUETEXMACS` in `src/makefile`), since Vue has no offscreen platform and
+its window would open; `TM_TEST_HEADLESS=0` keeps the window, and
+`TM_TEST_HEADLESS=1` runs another build headless too (#980). Under
+`-headless` the view of Vue is attached to a virtual window, which gets the
+focus (Qt's headless stand-in does not), and the office export leaves out
+the drawings, which the editor cannot picture without a window: a check
+must not depend on either.
+
 `TEXMACS_VUE_CLIPBOARD=private` keeps the selections of the clipboard
 commands inside TeXmacs (`selection_t`, `selection_s`), never on the clipboard
 of the system, as while a script of the driver runs and under `-headless`
