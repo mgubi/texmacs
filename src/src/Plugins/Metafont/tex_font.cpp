@@ -70,6 +70,7 @@ struct tex_font_rep: font_rep {
   double           unit;
   bool             exec;             // execute ligature and kerning program?
   bool             found;            // family found (else ecrm took its place)
+  bool             cork;             // glyphs in the Cork encoding
 
   tex_font_rep (string name, int status,
 		string family, int size, int dpi, int dsize);
@@ -117,6 +118,7 @@ tex_font_rep::tex_font_rep (string name, int status2,
   font_rep (name), status (status2), dsize (dsize2)
 {
   found= load_tex (family2, size2, dpi2, dsize, tfm, pk);
+  cork = (status == TEX_EC || !found);
 
   family       = family2;
   type         = FONT_TYPE_TEX;
@@ -859,7 +861,9 @@ tex_font_rep::draw_fixed (renderer ren, string s, SI ox, SI y) {
     int c= buf[i];
     glyph gl= pk->get (c);
     if (is_nil (gl)) continue;
-    ren->draw (c, pk, x, y);
+    // (the Cork word joiner draws nothing, and its glyph is .notdef in
+    // the Type 1 fonts: the EC fonts, the Adobe ec-fonts)
+    if (!cork || c != 0x17) ren->draw (c, pk, x, y);
     x += conv (tfm->w(c)+ ker[i]);
   }
   STACK_DELETE_ARRAY (str);
