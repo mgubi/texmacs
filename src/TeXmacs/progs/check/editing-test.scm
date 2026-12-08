@@ -48,7 +48,8 @@
 ;; ones, never "primary", which is the clipboard of the system.
 
 (texmacs-module (check editing-test)
-  (:use (check check-lib) (utils library cursor) (utils misc file-chooser)))
+  (:use (check check-lib) (utils library cursor) (utils misc file-chooser)
+        (part part-tmfs)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helpers
@@ -2474,6 +2475,130 @@
        (check= (file-watch-drain) '())
        (file-unwatch f)))))
 
+;; The files of which a part view is made (its own file, the style of its
+;; master, the files which it includes), and the files which the documents
+;; include (the cache of the inclusions), watched with those of the buffers
+;; (#818, phase 5). The sizes of the versions differ: the dates of the files
+;; are in seconds.
+(define (test-disk-dependencies)
+  (check-group "the files of part views and included files")
+  (let* ((m (tmp-file* "dep-master.tm"))
+         (c (tmp-file* "dep-one.tm"))
+         (c2 (tmp-file* "dep-two.tm"))
+         (doc (lambda (style body)
+                (stree->tree `(document (TeXmacs "2.1") (style (tuple ,style))
+                                        (body ,body)))))
+         (write (lambda (u style body) (tree-export (doc style body) u "texmacs")))
+         (master '(document (include "dep-one.tm") (include "dep-two.tm") "end"))
+         (sys (lambda (l) (map url->system l)))
+         (old (current-buffer))
+         (before (buffer-list)))
+    (write m "book" master)
+    (write c "book" '(document (chapter "One") "first"))
+    (write c2 "book" '(document (chapter "Two") "two"))
+    ;; a part view of the first chapter: its file and the master
+    (with pv (string->url (part-url m c))
+      (load-buffer pv)
+      (check= (sys (buffer-dependencies pv)) (sys (list c m)))
+      (check-false (buffer-dependencies-changed? pv))
+      (check-false (buffer-disk-change pv))
+      ;; a change of its file: told at the second look, as for a file
+      (write c "book" '(document (chapter "One") "second one"))
+      (check-true (buffer-dependencies-changed? pv))
+      (check= (buffer-disk-change pv) 'changed)
+      (check-false (disk-look pv))
+      (check= (disk-look pv) 'told)
+      ;; Reload makes the view again from the files
+      (check= (disk-change-reload pv) #t)
+      (check-true (string-contains? (object->string (tree->stree (buffer-get-body pv)))
+                                    "second one"))
+      (check-false (buffer-modified? pv))
+      (check-false (buffer-disk-change pv))
+      ;; (the reload forgot what the watch had told)
+      (check-false (disk-look pv))
+      ;; the file written again as it is (another date): not a change
+      (write c "book" '(document (chapter "One") "second one"))
+      (check-false (buffer-disk-change pv))
+      ;; Keep mine: until the files change again
+      (write c "book" '(document (chapter "One") "third, longer"))
+      (check= (buffer-disk-change pv) 'changed)
+      (disk-change-keep pv)
+      (check-false (buffer-disk-change pv))
+      (write c "book" '(document (chapter "One") "fourth, longer still"))
+      (check= (buffer-disk-change pv) 'changed)
+      ;; with changes in the view: they go to the recovered folder first
+      (edit (go-end) (insert "MINE"))
+      (let* ((r0 (recovered-files))
+             (copy (disk-change-reload pv)))
+        (check-true (url? copy))
+        (check= (length (recovered-files)) (+ (length r0) 1))
+        (when (and (url? copy) (url-exists? copy)) (system-remove copy)))
+      (check-true (string-contains? (object->string (tree->stree (buffer-get-body pv)))
+                                    "fourth"))
+      ;; Compare is not offered for a part view
+      (disk-change-compare pv)
+      (check-false (buffer-modified? pv))
+      ;; the style of the master changed; the rest of the master is not
+      ;; shown in the view
+      (write m "article" master)
+      (check= (buffer-disk-change pv) 'changed)
+      (disk-change-reload pv)
+      (check-false (buffer-disk-change pv))
+      (write m "article" (append master '("more")))
+      (check-false (buffer-disk-change pv))
+      ;; the file removed: changed
+      (system-remove c)
+      (check= (buffer-disk-change pv) 'changed)
+      (write c "book" '(document (chapter "One") "back"))
+      (disk-change-reload pv)
+      (buffer-close pv))
+    ;; a part view of the master: the files which it includes
+    (with pv (string->url (part-url m m))
+      (load-buffer pv)
+      (check= (sys (buffer-dependencies pv)) (sys (list m c c2)))
+      (check-false (buffer-disk-change pv))
+      (write c2 "book" '(document (chapter "Two") "two, changed"))
+      (check= (buffer-disk-change pv) 'changed)
+      (check= (disk-change-reload pv) #t)
+      (check-false (buffer-disk-change pv))
+      ;; its save writes the files: not a change
+      (edit (go-start) (insert "S"))
+      (save-buffer pv)
+      (check-false (buffer-modified? pv))
+      (check-false (buffer-disk-change pv))
+      (buffer-close pv))
+    ;; a document which includes files: the cache of the inclusions is read
+    ;; again when one changes, without a question
+    (load-buffer m)
+    (update-forced)
+    (with l (sys (inclusion-files))
+      (check-true (and (in? (url->system c) l) (in? (url->system c2) l))))
+    ;; (the first look asks the cache, which has the file as it is)
+    (check-false (disk-inclusion-look c2))
+    (check-false (disk-inclusion-look c2))
+    (write c2 "book" '(document (chapter "Two") "two, changed again"))
+    ;; (told when the file is the same for two looks)
+    (check-false (disk-inclusion-look c2))
+    (check= (disk-inclusion-look c2) 'updated)
+    (check-true (string-contains? (object->string (tree->stree (tree-load-inclusion c2)))
+                                  "changed again"))
+    (check-false (disk-inclusion-look c2))
+    ;; watched with the files of the buffers, and no longer once the
+    ;; buffers are closed
+    (with-global file-watch-available? (lambda () #t)
+      (disk-watch-sync))
+    (when (!= (file-watch-backend) "none")
+      (file-watch-drain)
+      (write c "book" '(document (chapter "One") "watched by the system"))
+      (check-true (in? (url->system c) (drain-within 3000))))
+    (buffer-close m)
+    (check-restore-buffer old)
+    (inclusions-gc)
+    (disk-watch-sync)
+    (disk-watch-reset)
+    (file-watch-drain)
+    (check= (length (buffer-list)) (length before))))
+
 (define (test-disk-change)
   (check-group "a file changed on disk")
   ;; a new document without a name, written by its autosave: no notice
@@ -3234,6 +3359,7 @@
   (test-disk-change)
   (test-disk-watch)
   (test-disk-system-watch)
+  (test-disk-dependencies)
   (test-open-from-system)
   (test-open-from-system-literal)
   (test-open-from-system-literal-windows)

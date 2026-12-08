@@ -339,6 +339,7 @@
 "tree-descendant-env*"
 "tree-descendant-env"
 "tree-load-inclusion"
+"inclusion-files"
 "tree-as-string"
 "tree-extents"
 "tree-empty?"

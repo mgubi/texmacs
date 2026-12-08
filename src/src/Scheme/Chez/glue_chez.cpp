@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1420 routines.
+* 1421 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -487,6 +487,7 @@ extern tmscm tmg_tree_child_env (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_descendant_env_dot (tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_descendant_env (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_load_inclusion (tmscm);
+extern tmscm tmg_inclusion_files ();
 extern tmscm tmg_tree_as_string (tmscm);
 extern tmscm tmg_tree_extents (tmscm);
 extern tmscm tmg_tree_emptyP (tmscm);
@@ -2013,6 +2014,7 @@ TMG_GUARDED_4 ("tree-child-env", tmg_tree_child_env)
 TMG_GUARDED_3 ("tree-descendant-env*", tmg_tree_descendant_env_dot)
 TMG_GUARDED_4 ("tree-descendant-env", tmg_tree_descendant_env)
 TMG_GUARDED_1 ("tree-load-inclusion", tmg_tree_load_inclusion)
+TMG_GUARDED_0 ("inclusion-files", tmg_inclusion_files)
 TMG_GUARDED_1 ("tree-as-string", tmg_tree_as_string)
 TMG_GUARDED_1 ("tree-extents", tmg_tree_extents)
 TMG_GUARDED_1 ("tree-empty?", tmg_tree_emptyP)
@@ -3552,6 +3554,7 @@ static const tmg_entry tmg_entries[]= {
   { "tree-descendant-env*", 3, (void*) tmgc_tmg_tree_descendant_env_dot },
   { "tree-descendant-env", 4, (void*) tmgc_tmg_tree_descendant_env },
   { "tree-load-inclusion", 1, (void*) tmgc_tmg_tree_load_inclusion },
+  { "inclusion-files", 0, (void*) tmgc_tmg_inclusion_files },
   { "tree-as-string", 1, (void*) tmgc_tmg_tree_as_string },
   { "tree-extents", 1, (void*) tmgc_tmg_tree_extents },
   { "tree-empty?", 1, (void*) tmgc_tmg_tree_emptyP },

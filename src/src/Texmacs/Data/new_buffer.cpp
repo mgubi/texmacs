@@ -880,6 +880,16 @@ refresh_inclusions () {
   return changed;
 }
 
+// the files of the cache of the inclusions: those which the documents
+// include, which are watched on disk (disk-watch-sync in tm-files.scm, #818)
+array<url>
+inclusion_files () {
+  array<url> r;
+  iterator<string> it= iterate (document_inclusions);
+  while (it->busy ()) r << url_system (it->next ());
+  return r;
+}
+
 tree
 load_inclusion (url name) {
   // url name= relative (base_file_name, file_name);

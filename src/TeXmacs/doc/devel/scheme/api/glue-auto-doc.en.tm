@@ -2499,6 +2499,14 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(inclusion-files)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|inclusion_files> which returns
+    <scm|array_url>.
+  </explain>
+
+  <\explain>
     <scm|(tree-as-string <scm-arg|content>)>
 <explain-synopsis|no synopsis>
   <|explain>

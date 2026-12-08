@@ -321,6 +321,72 @@
   (part-file name))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The files of a part view changed on disk (#818, phase 5)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A part view is made of its own file, of the style of its master and of
+;; the files which it includes, as they were when it read or saved them
+;; (part-loaded, part-loaded-style). They are watched with the files of the
+;; open buffers (disk-watch-sync, tm-files.scm), and the view says that it
+;; changed on disk when one of them is no longer what it read: the body of
+;; its own file or of an included file, or the style of its master (the
+;; other parts of the master are not shown). Reload (disk-change-reload)
+;; makes the view again from the files. Our own saves are not changes: they
+;; remember what they wrote.
+
+(define (part-loaded-files name)
+  ;; the files of which the part view @name keeps what it read
+  (list-filter (map (lambda (x) (and (== (caar x) name) (unix->url (cdar x))))
+                    (ahash-table->list part-loaded))
+               identity))
+
+(tm-define (buffer-dependencies u)
+  (:require (part-view? u))
+  (let* ((name (part-open-name u))
+         (l (cons* (part-file name) (part-master name)
+                   (part-loaded-files name))))
+    (let loop ((l l) (seen (list)) (r (list)))
+      (cond ((null? l) (reverse r))
+            ((or (url-rooted-tmfs? (car l)) (url-rooted-web? (car l))
+                 (in? (url->unix (car l)) seen))
+             (loop (cdr l) seen r))
+            (else (loop (cdr l) (cons (url->unix (car l)) seen)
+                        (cons (car l) r)))))))
+
+(define part-change-cache (make-ahash-table))
+
+(define (part-dependency-changed? name u m f)
+  ;; is the file @u of the part view @name (master @m, own file @f) not
+  ;; what the view read or saved? (the file is read and parsed again only
+  ;; when its date or size, or what the view remembers, changed)
+  (let* ((key (cons name (url->unix u)))
+         (master? (and (== (url->unix u) (url->unix m))
+                       (!= (url->unix m) (url->unix f))))
+         (known (if master?
+                    (ahash-ref part-loaded-style name)
+                    (part-loaded-disk name u)))
+         (st (if (url-exists? u)
+                 (cons (url-last-modified u) (url-size u))
+                 'removed))
+         (c (ahash-ref part-change-cache key)))
+    (if (and c (== (car c) st) (eq? (cadr c) known))
+        (caddr c)
+        (with r (cond ((not known) #f)
+                      (master? (!= (part-file-style u) known))
+                      (else (with b (part-file-body u)
+                              (or (not b) (!= (tm->stree b) known)))))
+          (ahash-set! part-change-cache key (list st known r))
+          r))))
+
+(tm-define (buffer-dependencies-changed? u)
+  (:require (part-view? u))
+  (let* ((name (part-open-name u))
+         (m (part-master name))
+         (f (part-file name)))
+    (list-or (map (lambda (x) (part-dependency-changed? name x m f))
+                  (buffer-dependencies u)))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The copies of the included files in a part view
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
