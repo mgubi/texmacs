@@ -1,0 +1,21 @@
+# Texts and HTML dropped on the canvas (#927, misc/wasm/files.js): the HTML
+# of the drop is read as a paste of it, a plain text as a pasted one.
+#   node misc/wasm/browser-run.mjs --script misc/wasm/test/drop.script
+# Expected, in this order:
+#   1. "ready", "ok" (the helpers) and "new document" (the drops go to a
+#      new document, not to the welcome page, which is read-only);
+#   2. an HTML with bold and a link dropped: the document has them, as a
+#      paste of the HTML gives them ("bold":true, "link":true,
+#      "plain":false);
+#   3. a plain text of two lines dropped: two paragraphs ("lines":true);
+#   4. an HTML dropped in a C++ code block: its plain text, the lines kept,
+#      not the HTML ("code":true, "bold":false);
+#   5. a drop on another element of the page is left to it ("left":true).
+wait 15000
+eval (async()=>{for(let i=0;i<120&&!(typeof _malloc=='function'&&typeof _vue_web_scheme_eval=='function');i++)await new Promise(r=>setTimeout(r,1000));await new Promise(r=>setTimeout(r,3000));return 'ready'})()
+eval window.tmS=(c)=>{const n=lengthBytesUTF8(c)+1,p=_malloc(n);stringToUTF8(c,p,n);const r=UTF8ToString(_vue_web_scheme_eval(p));_free(p);return r}; window.pause=(ms)=>new Promise(r=>setTimeout(r,ms)); window.dropOn=(el,html,text)=>{const dt=new DataTransfer();if(html)dt.setData('text/html',html);if(text)dt.setData('text/plain',text);const r=el.getBoundingClientRect();const e=new DragEvent('drop',{dataTransfer:dt,clientX:r.left+r.width/2,clientY:r.top+r.height/2,bubbles:true,cancelable:true});el.dispatchEvent(e);return e.defaultPrevented}; window.body=()=>tmS('(object->string (tree->stree (buffer-get-body (current-buffer))))'); window.fresh=(doc)=>tmS('(begin (buffer-set-body (current-buffer) (stree->tree (quote '+doc+'))) (go-to (append (buffer-path) (list 0 0))) "set")'); 'ok'
+eval (async()=>{tmS('(begin (new-document) "new")');await pause(3000);return tmS('(if (url-scratch? (current-buffer)) "new document" (url->string (current-buffer)))')})()
+eval (async()=>{fresh('(document "")');await pause(500);dropOn(document.getElementById('canvas'),'<p>Some <b>bold</b> and a <a href="https://www.texmacs.org">link</a>.</p>','Some bold and a link.');await pause(1500);const b=body();return JSON.stringify({bold:b.indexOf('(with "font-series" "bold" "bold")')>=0,link:b.indexOf('(hlink "link" "https://www.texmacs.org")')>=0,plain:b.indexOf('"Some bold and a link."')>=0,body:b})})()
+eval (async()=>{fresh('(document "")');await pause(500);dropOn(document.getElementById('canvas'),'','first line\nsecond line');await pause(1500);const b=body();return JSON.stringify({lines:b.indexOf('"first line" "second line"')>=0,body:b})})()
+eval (async()=>{tmS('(begin (buffer-set-body (current-buffer) (stree->tree (quote (document (cpp-code (document "")))))) (go-to (append (buffer-path) (list 0 0 0 0))) "set")');await pause(500);dropOn(document.getElementById('canvas'),'<pre><b>int</b> x;\nint y;</pre>','int x;\nint y;');await pause(1500);const b=body();return JSON.stringify({code:b.indexOf('"int x;" "int y;"')>=0,bold:b.indexOf('font-series')>=0,body:b})})()
+eval (async()=>{fresh('(document "")');await pause(300);const d=document.createElement('div');d.style.cssText='position:fixed;left:0;top:0;width:50px;height:50px';document.body.appendChild(d);const prevented=dropOn(d,'<b>x</b>','x');await pause(1000);d.remove();return JSON.stringify({left:!prevented&&body()=='(document "")',body:body()})})()

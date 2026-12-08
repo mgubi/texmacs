@@ -2,4 +2,4 @@
 ;; default handler of kbd-handlers.scm does
 (tm-define (mouse-drop-event x y obj)
   (display* "DROP at " x "," y " -> " (tm->stree obj) "\n")
-  (insert obj))
+  (insert (dropped-object obj)))

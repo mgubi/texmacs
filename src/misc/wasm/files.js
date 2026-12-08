@@ -19,6 +19,7 @@
 // - the files and folders dropped on the page: copied into ~/Documents,
 //   keeping their structure; the documents are opened, the images dropped
 //   on a document inserted where they fall, a folder shown in the panel;
+//   a text dropped on a document inserted with its HTML (as a paste);
 // - a document given in the address of the page (texmacs.html?open=<url>),
 //   opened once TeXmacs runs: the page as a viewer of documents on the web;
 //   or a document kept in the browser (?file=<path>).
@@ -900,14 +901,26 @@ var tmFiles = (function () {
 
   function installDrop () {
     // ahead of SDL (which keeps the files of a drop in /tmp, and no folder):
-    // the drops of files are handled here, those of texts left to SDL
+    // the drops of files are handled here, and those of texts on the canvas
+    // (below): SDL gives a text without its HTML
     function hasFiles (e) {
       return e.dataTransfer && Array.prototype.indexOf.call (e.dataTransfer.types, 'Files') >= 0;
     }
+    function hasText (e) {
+      var t = e.dataTransfer && e.dataTransfer.types;
+      return t && (Array.prototype.indexOf.call (t, 'text/plain') >= 0 ||
+                   Array.prototype.indexOf.call (t, 'text/html') >= 0);
+    }
     window.addEventListener ('dragover', function (e) {
-      if (!hasFiles (e)) return;
+      // (a text dragged over the canvas is copied, never moved: the page it
+      // comes from keeps it, also when TeXmacs does not take the drop)
+      var textOnCanvas = e.target === document.getElementById ('canvas') && hasText (e);
+      if (!hasFiles (e) && !textOnCanvas) return;
       e.preventDefault ();
-      e.dataTransfer.dropEffect = 'copy';
+      // (a source which only allows a move keeps the effect of the browser)
+      var allowed = e.dataTransfer.effectAllowed;
+      if (hasFiles (e) || ['copy', 'copyMove', 'copyLink', 'all', 'uninitialized'].indexOf (allowed) >= 0)
+        e.dataTransfer.dropEffect = 'copy';
     }, true);
     window.addEventListener ('drop', function (e) {
       if (!hasFiles (e) || current) return;
@@ -947,6 +960,38 @@ var tmFiles = (function () {
         if (folders.length > 0) panel ('browse', { dir: folders[0] }, null);
         toast ('Copied to Documents: ' + names.map (function (n) { return renamed[n]; }).join (', '));
       }).catch (function (err) { console.error ('TeXmacs: the drop failed', err); });
+    }, true);
+    // a text dropped on the canvas (a selection of a web page or of a word
+    // processor), with its HTML: read as a paste of it (#927), as by the
+    // desktop applications; SDL would give the plain text alone
+    window.addEventListener ('drop', function (e) {
+      var canvas = document.getElementById ('canvas');
+      if (!canvas || e.target !== canvas || !e.dataTransfer || hasFiles (e)) return;
+      var types = Array.prototype.slice.call (e.dataTransfer.types);
+      var hasHtml = types.indexOf ('text/html') >= 0;
+      var hasText = types.indexOf ('text/plain') >= 0;
+      if (!hasHtml && !hasText) return;
+      e.preventDefault ();
+      e.stopImmediatePropagation ();
+      var html = hasHtml ? e.dataTransfer.getData ('text/html') : '';
+      var text = hasText ? e.dataTransfer.getData ('text/plain') : '';
+      var r = canvas.getBoundingClientRect ();
+      // (the strings in the heap of the module, not on its stack: a drop may
+      // be large. The event does not reach SDL, as for the files above: its
+      // state of a drop in progress stays, which Vue does not use)
+      var utf8 = function (s) {
+        var n = lengthBytesUTF8 (s) + 1, p = _malloc (n);
+        if (p) stringToUTF8 (s, p, n);
+        return p;
+      };
+      var ph = utf8 (html), pt = utf8 (text);
+      try {
+        if (ph && pt) _vue_web_drop_text (e.clientX - r.left, e.clientY - r.top, ph, pt);
+        else toast ('The dropped text is too large');
+      } finally {
+        if (ph) _free (ph);
+        if (pt) _free (pt);
+      }
     }, true);
   }
   if (typeof window !== 'undefined') installDrop ();

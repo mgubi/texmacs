@@ -1672,8 +1672,8 @@
 ;; give the files by their full names (TMView, QTMWidget), and a text which
 ;; is dropped as a plain string: only full names of local files count, so
 ;; that a dropped word is never taken for a file next to the document, and
-;; no web address is fetched (a dropped text which is the full name of a
-;; document opens it, as its file would).
+;; no web address is fetched (a dropped text whose lines are each the full
+;; name of a document opens them, as their files would).
 
 (define (dropped-file-name? s)
   ;; a full local name: /a/b, or c:/a, c:\a (Windows)
@@ -1685,8 +1685,11 @@
 
 (tm-define (dropped-documents x)
   (:synopsis "The files of the drop @x when all are documents, or #f")
-  (let* ((l (cond ((string? x) (list x))
+  (let* ((x (dropped-plain x))
+         (l (cond ((string? x) (list x))
                   ((tm-func? x 'concat) (cdr x))
+                  ;; (a dropped text of several lines: one name a line)
+                  ((tm-func? x 'document) (cdr x))
                   (else (list x))))
          ;; (several files are separated by spaces; the names are in the
          ;; Cork encoding, as strings of the document)
