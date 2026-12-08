@@ -1508,6 +1508,8 @@
   (let* ((x (dropped-plain x))
          (l (cond ((string? x) (list x))
                   ((tm-func? x 'concat) (cdr x))
+                  ;; (a dropped text of several lines: one name a line)
+                  ((tm-func? x 'document) (cdr x))
                   (else (list x))))
          ;; (several files are separated by spaces; the names are in the
          ;; Cork encoding, as strings of the document)

@@ -134,19 +134,17 @@
   ;; the editor takes the drop: the handlers of mouse-drop-event which look
   ;; at the names of files, dropped-documents and ai-dropped-files, read it
   ;; as the other ports give it, the tree of dropped-text)
-  ;; (only a text which may be names of files: one which starts with a
-  ;; slash or a drive letter, without a line break; the others are text,
+  ;; (only a text short enough to be names of files: absolute or relative,
+  ;; one or several lines; the handlers act only when all are files which
+  ;; exist, so that an ordinary text stays a text. A longer text is
   ;; converted once, by dropped-object)
   (if (and (func? x 'dropped-html 2) (string? (cadr x)) (string? (caddr x))
            (dropped-blank? (cadr x))
-           (with s (caddr x)
-             (and (or (string-starts? s "/")
-                      (and (> (string-length s) 2)
-                           (char-alphabetic? (string-ref s 0))
-                           (== (string-ref s 1) #\:)))
-                  (not (string-index s #\newline)))))
+           (<= (string-length (caddr x)) dropped-names-max))
       (tm->stree (dropped-text (caddr x)))
       x))
+
+(define dropped-names-max 16384)
 
 (tm-define (dropped-object obj)
   (:synopsis "The tree which the payload @obj of a drop inserts")
