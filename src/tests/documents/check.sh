@@ -17,7 +17,8 @@
 # compared with tests/documents/ref/<sample>.txt, which is committed, so a
 # change of the line breaks, the page breaks, the numbering or the glyphs
 # shows up as a difference. A PDF which mutool reads with a syntax error
-# fails as well.
+# fails as well, and so does one whose embedded CFF fonts lack a glyph which
+# the text draws or disagree with the widths of the font (pdf-fonts.js).
 #
 # The documents are typeset with TEXMACS_PATH set to the source tree and a
 # scratch TEXMACS_HOME_PATH under tests/build/documents, so the user's own
@@ -80,6 +81,12 @@ for name in "$@"; do
   errors=$(mutool draw -q -F txt -o /dev/null "$pdf" 2>&1 | grep -c 'syntax error')
   if [ "$errors" != "0" ]; then
     echo "$name: FAILED, $errors syntax errors in the PDF"; status=1
+  fi
+  fonts=$(mutool run "$here/pdf-fonts.js" "$pdf" 2>&1)
+  if ! echo "$fonts" | tail -1 | grep -q ' 0 problems$'; then
+    echo "$name: FAILED, the fonts of the PDF:"
+    echo "$fonts" | head -20 | sed 's/^/    /'
+    status=1
   fi
   extract "$pdf" > "$out/$name.txt"
   ref="$here/ref/$name.txt"
