@@ -107,6 +107,10 @@ public:
   string glyph_src;         // the text of the next glyph (begin_glyph_source)
   int    glyph_src_depth;   // ... how many fonts said it, the outermost first
   bool   glyph_src_taken;   // ... and whether a glyph took it
+  string glyph_txt;         // the text of several glyphs (begin_glyph_text)
+  int    glyph_txt_depth;   // ... how many fonts said it, the outermost first
+  bool   glyph_txt_taken;   // ... whether the first glyph took it
+  bool   glyph_txt_busy;    // ... and whether a glyph is drawn with it
 
 public:
   renderer_rep (bool screen_flag, double pixel_ratio= 1);
@@ -213,6 +217,14 @@ public:
   void begin_glyph_source (string s);
   void end_glyph_source ();
   string take_glyph_source ();
+  // the characters (in Cork) which the glyphs drawn until end_glyph_text
+  // stand for together (a negation, = and /; a delimiter of pieces): the
+  // writer gives them to the first glyph and nothing to the others, each
+  // with an /ActualText of its own (a span around all of them is read by
+  // Preview as the text of the first, the others then read from the map)
+  void begin_glyph_text (string s);
+  void end_glyph_text ();
+  bool take_glyph_text (string& s);
   // a glyph as text only, invisible (the characters of an emoji drawn in
   // layers, for the text of a PDF), its width scaled by hscale: nothing on
   // a screen

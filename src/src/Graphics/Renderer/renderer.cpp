@@ -66,7 +66,8 @@ renderer_rep::renderer_rep (bool screen_flag, double pixel_ratio2):
   pixel (PIXEL), retina_pixel (pixel_ratio2 * PIXEL),
   brushpx (-1), thicken (0),
   master (NULL), cur_page (0), tagger (NULL),
-  glyph_src_depth (0), glyph_src_taken (false) {}
+  glyph_src_depth (0), glyph_src_taken (false),
+  glyph_txt_depth (0), glyph_txt_taken (false), glyph_txt_busy (false) {}
 
 renderer_rep::~renderer_rep () {}
 
@@ -170,6 +171,24 @@ renderer_rep::take_glyph_source () {
   if (glyph_src_depth == 0 || glyph_src_taken) return "";
   glyph_src_taken= true;
   return glyph_src;
+}
+
+void
+renderer_rep::begin_glyph_text (string s) {
+  if (glyph_txt_depth++ == 0) { glyph_txt= s; glyph_txt_taken= false; }
+}
+
+void
+renderer_rep::end_glyph_text () {
+  if (glyph_txt_depth > 0 && --glyph_txt_depth == 0) glyph_txt= "";
+}
+
+bool
+renderer_rep::take_glyph_text (string& s) {
+  if (glyph_txt_depth == 0 || glyph_txt_busy) return false;
+  s= (glyph_txt_taken? string (""): glyph_txt);
+  glyph_txt_taken= true;
+  return true;
 }
 
 array<int>

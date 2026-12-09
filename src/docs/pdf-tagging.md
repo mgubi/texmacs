@@ -178,8 +178,7 @@ program, `tfm->execute`, took each glyph; a code of a Cork font is the
 character its map gives, `--` the dash; a math or symbol font says none
 itself, j of cmsy being |), a TeX font of the symbols inside a text
 (`special_draw`), a big delimiter of a TeX font its character
-(`rubber_name_unicode`, an assembly of pieces as a whole with
-`begin_actual_text`; not a big operator, whose name gives the binary
+(`rubber_name_unicode`, an assembly of pieces as a whole; not a big operator, whose name gives the binary
 one), and a virtual font its symbol (several glyphs, the negations `=`
 and `/`, as a whole). The first use of a code of a simple or Type 3 font
 (MuPDF; of a glyph of a native font and a code of a Type 3 font in
@@ -196,9 +195,12 @@ and spelled by the `/ActualText`, and a size of a TeX
 font no longer takes the characters of another one. The encoding tables
 remain for the glyphs drawn without a source (an accent drawn over a
 letter of an OT1 font, the markup of the symbol fonts, the pictures).
-A symbol drawn with several glyphs says its text on the box of its first
-glyph only, so MuPDF's text extraction may start a line or drop a space
-after it (`x ≠y`, `↦` then a line). *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
+A symbol drawn with several glyphs (a negation, a delimiter of pieces)
+gives its text to its first glyph and nothing to the others, each with
+an `/ActualText` of its own (`begin_glyph_text`): Preview reads the text
+of a span around them as that of the first glyph and the others from
+their maps (`≠ /`), which an empty `/ActualText` does not prevent either,
+so the dots (…, ⋯), which their glyphs say well enough, say nothing. *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
 `(tex fam ...)`) says nothing, and reads after its table, which a symbol
 of the same font drawn elsewhere gives it (`Bbb*` ABC reads 𝔸𝔹ℂ when the
 document has a `bbb-R`, else ABC). A family not found is drawn with the glyphs of

@@ -1162,6 +1162,17 @@ mupdf_pdf_renderer_rep::draw_invisible (int c, font_glyphs fn, SI x, SI y,
 
 void
 mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
+  // (a glyph of several which stand for some characters together, see
+  // renderer_rep::begin_glyph_text: an /ActualText of its own)
+  string together;
+  if (!is_nil (fn->get (ch)) && take_glyph_text (together)) {
+    glyph_txt_busy= true;
+    begin_actual_text (together);
+    draw (ch, fn, x, y);
+    end_actual_text ();
+    glyph_txt_busy= false;
+    return;
+  }
   if (contents == NULL) return;
   string src= take_glyph_source ();
   glyph gl= fn->get (ch);
@@ -1264,7 +1275,7 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     c_string cs (said);
     app ("/Span << /ActualText <FEFF%s> >> BDC\n", (const char*) cs);
   }
-  else if (N(lig) > 0) {
+  else if (N(lig) > 0 && actual_depth == 0) {
     c_string cl (lig);
     app ("/Span << /ActualText (%s) >> BDC\n",
                       (const char*) cl);
@@ -1284,7 +1295,8 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   }
   else
     app ("<%04x> Tj\n", ((int) gl->index) & 0xffff);
-  if (N(said) > 0 || N(lig) > 0 || blank || actual > 0) put ("EMC\n");
+  if (N(said) > 0 || (N(lig) > 0 && actual_depth == 0) || blank ||
+      actual > 0) put ("EMC\n");
 }
 
 // The name of the glyph a font draws for key -- the code in a simple

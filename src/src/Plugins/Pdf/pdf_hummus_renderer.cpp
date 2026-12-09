@@ -1907,6 +1907,17 @@ pdf_hummus_renderer_rep::write_actual_text (array<int> u) {
 
 void
 pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
+  // (a glyph of several which stand for some characters together, see
+  // renderer_rep::begin_glyph_text: an /ActualText of its own)
+  string together;
+  if (!is_nil (fn->get (ch)) && take_glyph_text (together)) {
+    glyph_txt_busy= true;
+    begin_actual_text (together);
+    draw (ch, fn, x, y);
+    end_actual_text ();
+    glyph_txt_busy= false;
+    return;
+  }
   //debug_convert << "draw \"" << (char)ch << "\" " << ch << " "
   //		<< fn->res_name << "\n";
   glyph gl= fn->get(ch);
@@ -2041,7 +2052,8 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     array<int> m= said_glyphs [key];
     array<int> say;
     if (N(su) > 0) { if (su != m && actual_depth == 0) say= su; }
-    else if (N(spelled) > 0) { if (spelled != m) say= spelled; }
+    else if (N(spelled) > 0) {
+      if (spelled != m && actual_depth == 0) say= spelled; }
     // (an occurrence without a source after one which said another
     // character, \ after <setminus>: the character of its code)
     else if (mine != m && actual_depth == 0 && N(mine) > 0 &&
