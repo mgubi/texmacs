@@ -79,6 +79,19 @@
            "{\"kind\":\"separator\"},"
            "{\"kind\":\"submenu\",\"pull\":\"right\",\"label\":\"Sub\","
            "\"enabled\":true,\"contents\":N}]}]}"))
+  ;; a balloon: a text is the help
+  (check= (numbers->N
+           (tau-serialize-part "tau-test"
+             '((balloon "Plain" "A help") (noop))))
+          (string-append
+           "{\"items\":[{\"kind\":\"entry\",\"label\":\"Plain\","
+           "\"shortcut\":\"\",\"check\":\"\",\"enabled\":true,"
+           "\"help\":\"A help\",\"action\":N}]}"))
+  ;; (a symbol: its help is the text; the picture of the core is its balloon
+  ;; only in a page, which has the pictures)
+  (with r (tau-serialize-part "tau-test" '(symbol "<alpha>"))
+    (check-true (>= (string-search-forwards "\"help\":" 0 r) 0))
+    (check-true (< (string-search-forwards "\"tip\":" 0 r) 0)))
   ;; (what waits is said once, then nothing)
   (tau-outbox)
   (tau-post "visible" "tau-test" '((visible . #t)))

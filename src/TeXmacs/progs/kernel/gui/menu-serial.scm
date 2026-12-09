@@ -369,6 +369,21 @@
         (ahash-set! symbol-files sym f)
         f)))
 
+(define (symbol-tip symstring sh)
+  "The balloon of a symbol in the page: the picture of the symbol, as the core
+   draws it (the balloon of the core is its markup), and its keyboard
+   equivalent. Nothing where the page has no pictures: the help is the text."
+  (with f (if (in-browser?) (symbol-file symstring) "")
+    (if (== f "") '()
+        `((tip . ,(list->vector
+                   (cons `((kind . text) (label . ,(serial-text symstring))
+                           (symbol . #t) (file . ,f))
+                         (if (== sh "") '()
+                             (list `((kind . text)
+                                     (label . ,(string-append
+                                                "keyboard equivalent: "
+                                                sh))))))))))))
+
 (define (serial-symbol p style)
   "The node of the symbol button @p."
   (with (tag symstring . opt) p
@@ -392,6 +407,7 @@
         (help . ,(if (== sh "") (serial-text symstring)
                      (string-append (serial-text symstring)
                                     ",  keyboard equivalent: " sh)))
+        ,@(symbol-tip symstring sh)
         (action . ,(serial-keep-action (or opt-cmd
                                     (lambda () (insert symstring)))))))))
 

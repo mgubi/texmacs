@@ -2006,6 +2006,279 @@ test("a message while a dialog is open", async p => {
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
+// A balloon which is not a text: the picture of a symbol and its keyboard
+// equivalent, shown on hover near the symbol (a title is only a text)
+test("the balloon of a symbol is its picture", async p => {
+	await p.open();
+	await p.newDocument();
+	await p.scheme('(dialogue-window (lambda (cmd) (list (quote vertical) (list (quote tile) 2 (list (quote symbol) "<alpha>") (list (quote symbol) "<beta>")))) noop "Symbols")');
+	await p.until("the dialog", async () => (await p.count(".tau-dialog")) === 1);
+	await p.until("the symbols", async () => (await p.count(".tau-dialog .tau-tile button")) === 2);
+	check("no title on a symbol which has a balloon", (await p.page.$eval(".tau-dialog .tau-tile button", b => b.title)) === "");
+	await p.page.hover(".tau-dialog .tau-tile button");
+	await p.until("the balloon", async () => (await p.count(".tau-balloon")) === 1);
+	await p.until("the picture of the symbol in it", async () => (await p.page.$eval(".tau-balloon", b => !!b.querySelector("img.tau-symbol"))));
+	const box = await p.page.$eval(".tau-balloon", b => { const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+	check("the balloon is in view", box.x >= 0 && box.y >= 0 && box.w > 0 && box.h > 0, box);
+	await p.page.mouse.move(2, 2);
+	await p.until("the balloon goes", async () => (await p.count(".tau-balloon")) === 0);
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+// A text typed in a field of a dialog and not left before Ok is clicked is
+// the one the command gets (a page without the focus of the system gets no
+// blur, so no change: the field's text goes before the button's command)
+test("a field not left before Ok", async p => {
+	await p.open();
+	await p.newDocument();
+	await p.scheme('(begin (define tau-field-ok "") ' +
+		'(tm-widget (tau-field-ok-widget cmd) (input (set! tau-field-ok answer) "string" (list "") "20em") ' +
+		'(bottom-buttons >>> ("Ok" (cmd tau-field-ok)))) ' +
+		'(dialogue-window tau-field-ok-widget (lambda (x) (set-message (string-append "GOT[" x "]") "")) "Fields"))');
+	await p.until("the dialog", async () => (await p.count(".tau-dialog input.tau-input")) === 1);
+	const input = await p.page.$(".tau-dialog input.tau-input");
+	await input.evaluate(e => { e.focus(); e.select(); });
+	await input.type("Hello");
+	await p.forget();
+	// (the click of the button without leaving the field first)
+	await p.page.evaluate(() => [...document.querySelectorAll(".tau-dialog .tau-button")].find(b => b.textContent.trim() === "Ok").click());
+	await p.until("the command got the text", async () => (await p.got("footer")).some(m => m.text === "GOT[Hello]"));
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+// The dialogs of the Remote menu which need no server: they open as dialogs
+// of the page from the menu, have their fields (a password is hidden, a
+// choice of the protocol), and close (a login to a port where nobody listens makes Firefox report a
+// connection error as an error of the page, which the harness counts: not tried)
+test("the dialogs of the Remote menu without a server", async p => {
+	await p.open();
+	await p.newDocument();
+	await p.scheme('(set-preference "remote tool" "on")');
+	await p.until("the Remote menu", async () => (await p.page.$$eval("#tau-menubar .tau-entry, #tau-menu .tau-entry, .tau-menubar .tau-entry", l => l.map(e => e.textContent.trim()))).includes("Remote"), 20000);
+	const closeAll = async () => {
+		for (let i = 0; i < 6 && (await p.count(".tau-dialog")) > 0; i++) {
+			for (const b of await p.page.$$(".tau-dialog-close")) await b.click().catch(() => {});
+			await sleep(400);
+		}
+	};
+	const button = async name => {
+		for (const b of await p.page.$$(".tau-dialog button")) if ((await b.evaluate(e => e.textContent)).trim() === name) return b;
+		return null;
+	};
+	const fields = () => p.page.$$eval(".tau-dialog input.tau-input", l => l.map(i => i.type));
+
+	// Remote > Login
+	await p.choose("Remote", "Login");
+	let d = await p.dialog("Remote login");
+	check("login: no part left unsupported", d.unsupported === 0, d);
+	check("login: server, port, pseudo, password", JSON.stringify(await fields()) === '["text","text","text","password"]', await fields());
+	check("login: a choice of the protocol", (await p.page.$$eval(".tau-dialog select.tau-enum option", l => l.map(o => o.value))).includes("Password via legacy server"));
+	// "Reset credentials" leaves for the next dialog
+	await (await button("Reset credentials")).click();
+	await p.dialog("Notify forgotten credentials");
+	check("the login dialog went", (await p.dialogs()).every(x => !x.title.startsWith("Remote login")));
+	await (await button("Cancel")).click();
+	await p.until("closed", async () => (await p.count(".tau-dialog")) === 0);
+
+	// Remote > New account
+	await p.choose("Remote", "New account");
+	d = await p.dialog("Create remote account");
+	check("new account: server, port and a protocol", (await fields()).length >= 2 && d.text.includes("TLS") && d.text.includes("legacy"), d.text);
+	await closeAll();
+
+	// Remote > Reset credentials
+	await p.choose("Remote", "Reset credentials", "Notify forgotten credentials");
+	await p.dialog("Notify forgotten credentials");
+	await closeAll();
+	await p.choose("Remote", "Reset credentials", "Reset credentials from secret code");
+	d = await p.dialog("Login with confirmation code");
+	check("the code is asked", d.text.includes("Code:"), d.text);
+	await closeAll();
+
+	// Remote > Client Preferences: its fields
+	await p.choose("Remote", "Client Preferences");
+	d = await p.dialog("Client preferences");
+	check("client preferences: five settings", d.text.includes("Contact timeout") && d.text.includes("Show the cursors of the others"), d.text);
+	check("client preferences: two fields and three toggles", (await p.count(".tau-dialog input.tau-toggle")) === 3 && (await fields()).length === 2);
+	// the toggle of the heartbeat changes the preference of the client
+	const heartbeat = async () => {
+		await p.forget();
+		await p.scheme('(set-message (if (get-boolean-preference "client heartbeat") "heartbeat on" "heartbeat off") "")');
+		await p.until("the state of the heartbeat", async () => (await p.got("footer")).some(m => /^heartbeat o/.test(m.text)));
+		return (await p.got("footer")).find(m => /^heartbeat o/.test(m.text)).text;
+	};
+	const before = await heartbeat();
+	await p.page.click(".tau-dialog .tau-setting:nth-of-type(1) input.tau-toggle, .tau-dialog input.tau-toggle");
+	await sleep(800);
+	const after = await heartbeat();
+	check("the toggle changed the preference", before !== after, [before, after]);
+	await closeAll();
+	// (the preferences of the page stay for the next tests of the run)
+	await p.scheme('(begin (set-boolean-preference "client heartbeat" ' + (before === "heartbeat on" ? "#t" : "#f") + ') (set-preference "remote tool" "off"))');
+
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+// The dialogs of the Remote menu against a TeXmacs server which listens for
+// WebSocket clients at localhost:6562 (the test server of
+// misc/wasm/remote/server.scm: admin/secret123, bob/secret456). Skipped when
+// no server answers there: this is a test of the dialogs of the page, which
+// the server only feeds.
+async function remoteServerUp() {
+	return await new Promise(resolve => {
+		const s = net.connect(6562, "127.0.0.1");
+		s.on("connect", () => { s.destroy(); resolve(true); });
+		s.on("error", () => resolve(false));
+	});
+}
+
+test("the dialogs of the Remote menu against a server", async p => {
+	if (!(await remoteServerUp())) { console.log("browser: no test server at localhost:6562: skipped"); return; }
+	await p.open();
+	await p.newDocument();
+	const S = "(car (client-active-servers))";
+	const name = "ui-" + Date.now().toString(36); // (the server keeps what a run made)
+	const tabs = () => p.page.$$eval(".tau-doc-tab", l => l.map(e => e.textContent.replace(/×$/, "").trim()));
+	const button = async (name, root = ".tau-dialog") => {
+		for (const b of await p.page.$$(root + " button")) if ((await b.evaluate(e => e.textContent)).trim() === name) return b;
+		return null;
+	};
+	const press = async (name, root) => {
+		let b = null;
+		await p.until("the button " + name, async () => (b = await button(name, root)));
+		await b.click();
+	};
+	const closeAll = async () => {
+		for (let i = 0; i < 6 && (await p.count(".tau-dialog")) > 0; i++) {
+			for (const b of await p.page.$$(".tau-dialog-close")) await b.click().catch(() => {});
+			await sleep(500);
+		}
+	};
+	const gone = (what) => p.until("the dialog " + what + " is closed", async () => (await p.count(".tau-dialog")) === 0);
+	const fill = async (i, text) => {
+		const inputs = await p.page.$$(".tau-dialog input.tau-input");
+		await inputs[i].evaluate(e => { e.focus(); e.select(); });
+		await inputs[i].type(text);
+		// (a page which has no focus of the system gets no blur, so no
+		// change: the event which leaving the field makes is given)
+		await inputs[i].evaluate(e => e.dispatchEvent(new Event("change", { bubbles: true })));
+		await sleep(400);
+	};
+
+	// the login dialog: the fields, the password hidden, a wrong password
+	await p.scheme('(open-remote-login "" "6561" "" (quote ()))');
+	await p.dialog("Remote login");
+	await p.page.select(".tau-dialog select", "Password via TLS");
+	await fill(0, "localhost"); await fill(1, "6561"); await fill(2, "admin");
+	await fill(3, "wrong");
+	check("the password is hidden", (await p.page.$$eval(".tau-dialog input", l => l.map(i => i.type))).slice(-1)[0] === "password");
+	await p.forget();
+	await press("Login");
+	await p.until("an error for the wrong password", async () => (await p.dialogs()).some(d => /rror|ncorrect|nvalid|ailed/.test(d.text)), 20000);
+	await closeAll();
+	await gone("of the error");
+	check("still not logged in", (await tabs()).every(t => !t.startsWith("~admin")), await tabs());
+	await p.scheme('(open-remote-login "localhost" "6561" "admin" (quote ()))');
+	await p.dialog("Remote login");
+	await p.page.select(".tau-dialog select", "Password via TLS");
+	await fill(3, "secret123");
+	await press("Login");
+	await p.until("the home directory of the account", async () => (await tabs()).some(t => t.startsWith("~admin")), 30000);
+	await gone("of the login");
+	await sleep(1500);
+
+	// the account: change the full name, apply, see it again
+	await p.scheme(`(open-account-editor ${S})`);
+	await p.dialog("Remote account information");
+	await fill(0, "Admin of the test");
+	await press("Apply");
+	await p.dialog("Success");
+	await press("Ok");
+	await gone("of the account");
+	await p.scheme(`(open-account-editor ${S})`);
+	await p.dialog("Remote account information");
+	check("the full name was kept by the server", (await p.page.$$eval(".tau-dialog input.tau-input", l => l[0].value)) === "Admin of the test");
+	await press("Cancel");
+	await gone("of the account again");
+
+	// a remote file: the question for its name, the new tab
+	await p.scheme(`(remote-create-file-interactive ${S})`);
+	await p.dialog("Enter data");
+	await fill(0, name + ".tm");
+	await p.forget();
+	await press("Ok");
+	await p.until("the tab of the new file",async () => (await tabs()).some(t => t === name + ".tm"), 20000);
+	await gone("of the name");
+	await sleep(1500);
+
+	// its permissions: all users may read it, which hides the list of users
+	await p.scheme(`(open-permissions-editor ${S} (current-buffer))`);
+	await p.dialog("Change permissions");
+	const box = ".tau-dialog .tau-tab-page:not([hidden]) input.tau-toggle";
+	await p.until("the toggle for all users", async () => (await p.count(box)) === 1);
+	check("the users of the server in the list", (await p.page.$$eval(".tau-dialog .tau-choice option", l => l.map(o => o.textContent))).join("|").includes("bob"));
+	await p.page.click(box);
+	await p.until("the list of users goes away", async () => (await p.page.$$eval(".tau-dialog .tau-tab-page:not([hidden]) .tau-choice", l => l.length)) === 0);
+	await sleep(1500);
+	for (const b of await p.page.$$(".tau-dialog-close")) await b.click();
+	await gone("of the permissions");
+	await p.scheme(`(open-permissions-editor ${S} (current-buffer))`);
+	await p.dialog("Change permissions");
+	await p.until("the toggle is on again", async () => (await p.page.$$eval(".tau-dialog .tau-tab-page:not([hidden]) input.tau-toggle", l => l.length && l[0].checked)) === true);
+	await p.page.click(box); // (as it was)
+	await p.until("the list of users is back", async () => (await p.page.$$eval(".tau-dialog .tau-tab-page:not([hidden]) .tau-choice", l => l.length)) === 1);
+	for (const b of await p.page.$$(".tau-dialog-close")) await b.click();
+	await gone("of the permissions again");
+
+	// the other dialogs of the file: share, message, rename, then remove
+	await p.scheme(`(open-share-document-widget ${S} (current-buffer))`);
+	await p.dialog("Instant message");
+	check("a button to send", !!(await button("Send")));
+	for (const b of await p.page.$$(".tau-dialog-close")) await b.click();
+	await gone("of the sharing");
+	await p.scheme(`(open-message-editor ${S})`);
+	await p.dialog("Message editor");
+	check("the list of the users and a view for the message", (await p.count(".tau-dialog .tau-choice")) === 1 && (await p.count(".tau-dialog canvas")) >= 1);
+	for (const b of await p.page.$$(".tau-dialog-close")) await b.click();
+	await gone("of the message");
+	await p.scheme(`(remote-rename-interactive ${S} (current-buffer))`);
+	await p.dialog("Rename file");
+	await fill(0, name + "-renamed.tm");
+	await press("Ok");
+	await gone("of the rename");
+	await sleep(2500);
+	// (the tab keeps its name: the new one is on the server)
+	await p.scheme(`(load-document "tmfs://remote-file/localhost/~admin/${name}-renamed.tm")`);
+	await p.until("the file under its new name", async () => (await tabs()).some(t => t === name + "-renamed.tm"), 20000);
+	await p.scheme(`(remote-remove-interactive ${S} (current-buffer))`);
+	await p.dialog("Question");
+	await press("yes");
+	await gone("of the question");
+	await sleep(2500);
+
+	// the chat room and the administration of the accounts
+	await p.scheme(`(chat-room-create-interactive ${S})`);
+	await p.dialog("Enter data");
+	await fill(0, "room-" + name);
+	await press("Ok");
+	await p.until("the chat room opens", async () => (await tabs()).some(t => t.includes("room-" + name)), 20000);
+	await gone("of the chat room");
+	await p.scheme(`(open-admin-accounts-editor ${S})`);
+	await p.dialog("Server accounts");
+	check("both accounts are listed", (await p.dialogs()).some(d => d.text.includes("admin") && d.text.includes("bob")));
+	// choose bob and edit it: the account editor of an administrator
+	await p.page.select(".tau-dialog select.tau-choice", await p.page.$eval(".tau-dialog select.tau-choice", sel => Array.from(sel.options).find(o => o.textContent.includes("bob")).value));
+	await sleep(500);
+	await press("Edit");
+	await p.until("the editor of the account of bob", async () => (await p.dialogs()).some(d => d.title.startsWith("Edit server account") && d.text.includes("bob")), 20000);
+	await closeAll();
+	await gone("of the accounts");
+	// the file panels of the transfers open as panels of the page
+	for (const [call, title] of [["simple-interactive-download", "Download file or directory"], ["simple-interactive-upload", "Upload file or directory"]]) {
+		await p.scheme(`(${call} ${S})`);
+		await p.until("the panel " + title, async () => (await p.page.$$eval(".tau-files .tau-dialog-name", l => l.map(e => e.textContent))).includes(title), 20000);
+		await p.page.keyboard.press("Escape");
+		await p.until("the panel closes", async () => (await p.count(".tau-files")) === 0, 10000);
+	}
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;

@@ -236,9 +236,19 @@ const fieldKinds = new Set(["input", "choice", "toggle"]);
 function renderItems(items, context) {
 	const out = [];
 	for (const node of items || []) {
+		const start = out.length;
+		renderOne(node, context, out);
+		// (a balloon which is not a text: the nodes of a widget)
+		if (node.tip) for (const e of out.slice(start)) attachTip(e, node.tip, context);
+	}
+	return out;
+}
+
+function renderOne(node, context, out) {
+	{
 		// (the fields are those of a dialog in a bar too: the bar of the
 		// focus has some, the label of a tag, its parameters)
-		if ((context.dialog || fieldKinds.has(node.kind)) && renderDialogItem(node, context, out)) continue;
+		if ((context.dialog || fieldKinds.has(node.kind)) && renderDialogItem(node, context, out)) return;
 		switch (node.kind) {
 		case "refreshable":
 			// the part is kept, to be described again (the palette of the
@@ -305,13 +315,18 @@ function renderItems(items, context) {
 			out.push(el(context.bar ? "span" : "div", "tau-group", node.label || ""));
 			break;
 		case "text":
-			out.push(el(context.bar ? "span" : "div", "tau-text" + (node.bold ? " tau-bold" : ""), node.label || ""));
+			if (node.symbol && node.file) {
+				// (the picture of a symbol, in a balloon)
+				const e = el(context.bar ? "span" : "div", "tau-text");
+				e.append(...label(node, context));
+				out.push(e);
+			}
+			else out.push(el(context.bar ? "span" : "div", "tau-text" + (node.bold ? " tau-bold" : ""), node.label || ""));
 			break;
 		case "entry": out.push(renderEntry(node, context)); break;
 		case "submenu": out.push(renderSubmenu(node, context)); break;
 		}
 	}
-	return out;
 }
 
 function renderEntry(node, context) {
@@ -323,15 +338,24 @@ function renderEntry(node, context) {
 		b.append(...label(node, context));
 		if (node.check) b.classList.add("tau-pressed");
 		const tip = tooltip(node);
-		if (tip) b.title = tip;
+		if (tip && !node.tip) b.title = tip;
 	} else {
 		b.append(el("span", "tau-check", CHECKS[node.check] || ""), ...label(node, context),
 			el("span", "tau-shortcut", node.shortcut || ""));
-		if (node.help) b.title = node.help;
+		if (node.help && !node.tip) b.title = node.help;
 	}
-	b.addEventListener("click", () => invoke(node, context));
+	b.addEventListener("click", () => { commitFields(b); invoke(node, context); });
 	b.addEventListener("pointerenter", () => { if (!context.bar) closePopups(context.depth); });
 	return b;
+}
+
+// A field sends its text when it is left (change), but a button of its
+// dialog may be clicked while the field still has the keyboard, or in a
+// browser which has not the focus of the system and so never says that
+// the field is left: the texts not yet sent go before the button's command
+function commitFields(button) {
+	const d = button.closest(".tau-dialog");
+	if (d) for (const f of d.querySelectorAll("input")) if (f.tauCommit) f.tauCommit();
 }
 
 function renderSubmenu(node, context) {
@@ -345,7 +369,7 @@ function renderSubmenu(node, context) {
 		if (context.footer) b.append(el("span", "tau-arrow", "▴"));
 		else if (node.icon || context.dialog) b.append(el("span", "tau-arrow", "▾"));
 		const tip = tooltip(node);
-		if (tip) b.title = tip;
+		if (tip && !node.tip) b.title = tip;
 	} else {
 		b.append(el("span", "tau-check", ""), ...label(node, context), el("span", "tau-shortcut tau-arrow", "▸"));
 	}
@@ -778,7 +802,8 @@ function proposals(input, values) {
 function renderInput(node) {
 	const wrap = el("span", "tau-input-wrap");
 	const input = el("input", "tau-input");
-	input.type = node.type === "password" ? "password" : "text";
+	// (the type of a field of a form is "name#form-n:type")
+	input.type = /(^|:)password$/.test(String(node.type)) ? "password" : "text";
 	input.value = node.value;
 	input.disabled = !node.enabled;
 	input.spellcheck = false;
@@ -815,6 +840,7 @@ function renderInput(node) {
 	let sent = node.value;
 	const commit = () => { if (input.value !== sent) { sent = input.value; answer(node, sent); } };
 	input.addEventListener("change", commit);
+	input.tauCommit = commit; // (see commitFields)
 	input.addEventListener("keydown", event => {
 		// (the Enter which chooses a candidate of an input method is not
 		// the one which validates)
@@ -837,7 +863,10 @@ function renderEnum(node) {
 		const wrap = el("span", "tau-input-wrap");
 		const w = cssSize(node.width);
 		if (w && !w.endsWith("%")) wrap.style.width = w;
-		input.addEventListener("change", () => answer(node, input.value));
+		let sent = node.value;
+		const commit = () => { if (input.value !== sent) { sent = input.value; answer(node, sent); } };
+		input.addEventListener("change", commit);
+		input.tauCommit = commit; // (see commitFields)
 		wrap.append(input, ...proposals(input, node.values.concat([""])));
 		return wrap;
 	}
@@ -1079,6 +1108,42 @@ export function fit(c) {
 // ---------------------------------------------------------------------------
 // Tooltips
 // ---------------------------------------------------------------------------
+
+// A balloon which is not a text (a tip made of widgets, as the nodes of a
+// dialog): shown near the item after the pointer rests on it, in the same
+// place as a title, and taken away when the pointer leaves.
+const TIP_DELAY = 400;
+let tipBox = null;
+
+function hideTip() {
+	if (tipBox) { tipBox.remove(); tipBox = null; }
+}
+
+function attachTip(target, nodes, context) {
+	let timer = 0;
+	target.addEventListener("pointerenter", event => {
+		if (event.pointerType === "touch") return;
+		clearTimeout(timer);
+		timer = setTimeout(() => {
+			hideTip();
+			// (its menu may have closed meanwhile)
+			if (!target.isConnected) return;
+			const box = el("div", "tau-tooltip tau-balloon");
+			box.append(...renderItems(nodes, { bar: false, tip: true, depth: 0 }));
+			box.style.pointerEvents = "none";
+			document.body.append(box);
+			tipBox = box;
+			const r = target.getBoundingClientRect();
+			const w = box.offsetWidth, h = box.offsetHeight;
+			box.style.left = Math.max(2, Math.min(r.left, window.innerWidth - w - 8)) + "px";
+			const below = r.bottom + 4;
+			box.style.top = Math.max(2, below + h > window.innerHeight - 4 ? r.top - h - 4 : below) + "px";
+		}, TIP_DELAY);
+	});
+	const leave = () => { clearTimeout(timer); hideTip(); };
+	target.addEventListener("pointerleave", leave);
+	target.addEventListener("click", leave);
+}
 
 // A tooltip of a document (the text of a reference, a note...): a view
 // which the core draws, shown over the view which has the keyboard, at a

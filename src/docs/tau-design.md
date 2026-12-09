@@ -641,9 +641,10 @@ over WebSocket, whose home directory opens as a tab.
 Not done then (the JavaScript plugin, TikZ, Asymptote and R: done
 later, see "The other plugins" below; the browser tests run a session of
 JavaScript, Asymptote and TikZ, 2026-12-08):
-`tree-view`, `color-input` and `ink`; tooltips other than titles; the
-pointer of a view which only shows a document; the dialogs of the Remote
-menu were not gone through.
+`tree-view`, `color-input` and `ink`; tooltips other than titles (done
+2026-12-09, below); the pointer of a view which only shows a document;
+the dialogs of the Remote menu were not gone through (done 2026-12-09,
+below).
 
 **The keyboard, done again** (2026-10-09), as the other ports have it
 (`lookup_key` and `postprocess_key_event` of the Vue port, `ime.js` of the
@@ -917,7 +918,7 @@ panes one above the other.
   keeps a part which the core describes again (`refresh`) as a dialog
   does.
 
-Not gone through: the dialogs of the Remote menu.
+Not gone through then: the dialogs of the Remote menu (done 2026-12-09, see "The windows of Scheme, Chrome, dark colours").
 
 **The icon of Tau** (2026-10-13): a bold upright sans serif tau between
 peach chalk angle brackets, centered on a blue slate blackboard with a
@@ -2324,8 +2325,51 @@ and the shell:
   then (`set-message`) never reached the footer of the page, which stays
   in view. An editor without the keyboard now shows a message at once
   (`edit_footer.cpp`).
-- Not done: tooltips other than titles (a balloon which is not a text);
-  the dialogs of the Remote menu were not gone through.
+- **Tooltips other than titles** (2026-12-09). The menus of TeXmacs only
+  have balloons which are texts (`(balloon label "text")`: the grammar of
+  `menu-widget.scm` says `:translatable?`), a title in the page. The one
+  balloon of the core which is not a text is that of a symbol of a
+  palette: its markup, drawn, and its keyboard equivalent after it. A
+  symbol of the page says it as a `tip`: the nodes of a small widget (the
+  picture of the symbol, which the core makes as for the button, and a
+  text for the shortcut), next to its `help`, which stays the text. The
+  page shows the nodes of a `tip` (any node may carry one: `renderItems`)
+  in a `tau-balloon`, in the place of a title (under the item, over it at
+  the bottom of the page) after the pointer rests for 0.4 s, and takes
+  it away when the pointer leaves or clicks; an item with a `tip` has no
+  title. A finger has none (it has no hover). Test: `menus` of
+  `tau-serial-test.scm` (the help of a symbol, no tip where the page has
+  no pictures) and the browser test "the balloon of a symbol is its
+  picture".
+- **The dialogs of the Remote menu** were gone through (2026-12-09) in the
+  page, against the test server of `misc/wasm/remote/server.scm` (the
+  desktop build of `wip_pdf_tagging` with a scratch home, admin/secret123
+  and bob/secret456; its WebSocket at the port after 6561). All open as
+  dialogs of the page and work: Login (a wrong password says so in a
+  dialog, the right one opens the home directory), New account, Reset
+  credentials (both), Client preferences (a toggle changes the
+  preference), Edit account (the full name is kept by the server), Server
+  infos, Send message, Share, Permissions (the toggle for all users hides
+  the list of users and is kept by the server), New remote file, Rename,
+  Remove, New chat room, the accounts of the server (choose one, Edit),
+  Synchronize, and the panels of Download and Upload (the files of the
+  page). The server preferences are a document of a form, not a dialog.
+  Found and fixed: the password of a form (`form-input` of type
+  `password`, whose type is `name#form-n:password`) was shown in clear;
+  the field was taken for text unless its type was exactly `password`.
+  Also fixed: a field which is not continuous (the questions of
+  `interactive`: "Name:") gives its value when it changes, that is when it
+  is left; a page which has no focus of the system (in the background, or
+  driven by a script) gets no `blur`, so no `change`, and Ok sent an empty
+  value (a new remote file without a name). A button of a dialog now first
+  sends the texts of its fields not yet sent (`commitFields` in
+  `chrome.mjs`); test "a field not left before Ok". Found, not changed:
+  after "Rename" the tab keeps its old name. A login to a
+  port where nobody listens makes Firefox report the failed WebSocket as an
+  error of the page, which the test harness counts as a failure: that case
+  is not tested. Tests: "the dialogs of the Remote menu without a server"
+  (from the menu) and "... against a server" (skipped when nothing
+  answers at localhost:6562).
 
 ## Order of the work
 
