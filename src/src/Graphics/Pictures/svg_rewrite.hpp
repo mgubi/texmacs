@@ -24,18 +24,20 @@
 //   one <text> per run, each at its own place, the widths of the runs being
 //   given by the measure function. QSvgRenderer ignores the positions of
 //   <tspan> (the superscripts of gnuplot's enhanced text are on the line).
-// SVG_TEXT_UNITS: x, y, dx and dy of <text> and <tspan> lose their unit px
-//   (dy="-6.00px"), which some renderers ignore.
+//   Not done for a file with a <style> element (CSS), whose selectors the
+//   split text may no longer match.
 
 #define SVG_CURRENT_COLOR 1
 #define SVG_TEXT_RUNS     2
-#define SVG_TEXT_UNITS    4
 
 // the advance width, in the units of size, of the text (UTF-8) in a font
 typedef double (*svg_text_measure) (string family, double size,
                                     bool bold, bool italic, string text);
 
-// s rewritten; s itself when it needs nothing or cannot be parsed
-string svg_rewrite (string s, int what, svg_text_measure measure= NULL);
+// s rewritten; s itself when it needs nothing or cannot be parsed. The
+// relative references of its images are made absolute with respect to the
+// folder base, when it is given (the result is read from memory).
+string svg_rewrite (string s, int what, svg_text_measure measure= NULL,
+                    string base= "");
 
 #endif // SVG_REWRITE_H

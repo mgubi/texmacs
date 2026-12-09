@@ -568,8 +568,13 @@ bool
 qt_load_svg (QSvgRenderer& r, url image) {
   string s;
   if (!load_string (image, s, false)) {
+    // the folder of the file, against which its images are found
+    string path= concretize (image), dir;
+    int i= N(path) - 1;
+    while (i >= 0 && path[i] != '/' && path[i] != '\\') i--;
+    if (i > 0) dir= path (0, i);
     string t= svg_rewrite (s, SVG_CURRENT_COLOR | SVG_TEXT_RUNS,
-                           qt_svg_text_width);
+                           qt_svg_text_width, dir);
     if (t != s) {
       c_string cs (t);
       return r.load (QByteArray ((char*) cs, N(t)));
