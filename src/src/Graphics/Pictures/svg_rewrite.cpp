@@ -13,6 +13,7 @@
 #include "analyze.hpp"
 #include "hashmap.hpp"
 #include "tree.hpp"
+#include "iterator.hpp"
 #include "math_util.hpp"
 #include <algorithm>
 #include <utility>
@@ -177,7 +178,8 @@ svg_parse (string s, tree& doc) {
 }
 
 static void
-svg_print (tree t, string& r) {
+svg_print (tree t, string& r, int limit) {
+  if (N(r) > limit) return; // too big: the caller gives up
   if (is_atomic (t)) { r << t->label; return; }
   bool doc= (t[0]->label == "#document");
   if (!doc) {
@@ -191,7 +193,7 @@ svg_print (tree t, string& r) {
     if (N(t) == 2) { r << "/>"; return; }
     r << ">";
   }
-  for (int k= 2; k < N(t); k++) svg_print (t[k], r);
+  for (int k= 2; k < N(t); k++) svg_print (t[k], r, limit);
   if (!doc) r << "</" << t[0]->label << ">";
 }
 
@@ -302,13 +304,23 @@ collect_ids (tree t, hashmap<string,tree>& ids) {
   for (int k= 2; k < N(t); k++) collect_ids (t[k], ids);
 }
 
-static int
-node_count (tree t) {
+// the size of t once printed (about), charged as work
+static double
+tree_bytes (tree t) {
   svg_charge (1);
-  if (!is_element (t)) return 1;
-  int r= 1;
-  for (int k= 2; k < N(t); k++) r += node_count (t[k]);
+  if (!is_element (t)) return N(t->label);
+  double r= 2 * N(t[0]->label) + 5;
+  tree a= t[1];
+  for (int i= 0; i+1 < N(a); i += 2) r += N(a[i]->label) + N(a[i+1]->label) + 4;
+  for (int k= 2; k < N(t); k++) r += tree_bytes (t[k]);
   return r;
+}
+
+// bytes which a pass is about to make: false when the meter cannot pay
+static bool
+svg_take_bytes (double bytes) {
+  svg_bytes_left -= bytes;
+  return svg_bytes_left >= 0;
 }
 
 /******************************************************************************
@@ -500,7 +512,7 @@ resolve_current_color (tree t, string col, svg_cc& C, int hops, int frames) {
       }
       else if (tn != "svg" && tn != "symbol" &&
                id_uses_current_color (id, C.ids, C.memo, frames) &&
-               svg_charge (node_count (target))) {
+               svg_take_bytes (tree_bytes (target)) && !svg_out ()) {
         tree cl= copy (target);
         strip_ids (cl);
         string nid;
@@ -533,6 +545,22 @@ current_color (tree doc, bool& changed) {
   C.defs= tree (TUPLE, tree ("defs"), tree (TUPLE));
   C.serial= 0;
   C.changed= false;
+  // whether each element paints in currentColor, known before any of them
+  // is changed (a <use> after its target, in a coloured group, would see
+  // it resolved already)
+  iterator<string> it= iterate (C.ids);
+  while (it->busy () && !svg_out ())
+    (void) id_uses_current_color (it->next (), C.ids, C.memo, 0);
+  // and the clones are made from the elements as they were
+  array<string> painted;
+  it= iterate (C.ids);
+  while (it->busy ()) {
+    string id= it->next ();
+    if (C.memo[id] == 1) painted << id;
+  }
+  for (int i= 0; i < N(painted) && !svg_out (); i++)
+    if (svg_take_bytes (tree_bytes (C.ids[painted[i]])))
+      C.ids (painted[i])= copy (C.ids[painted[i]]);
   resolve_current_color (doc, "", C, 0, 0);
   if (N(C.defs) > 2) {
     tree r (TUPLE, root[0], root[1]);
@@ -793,6 +821,14 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
     run.chunk= L.chunk;
     run.f= f;
     run.preserve= preserve;
+    // the run will be printed with all its properties
+    double bytes= N(r) + 60;
+    for (int k= 0; k+1 < N(attrs); k += 2)
+      bytes += N(attrs[k]->label) + N(attrs[k+1]->label) + 4;
+    if (!svg_take_bytes (bytes) || !svg_charge (N(attrs))) {
+      L.ok= false;
+      return;
+    }
     run.w= L.measure (f.family, f.size, is_bold (f.weight),
                       f.style == "italic" || f.style == "oblique",
                       xml_decode (r));
@@ -1664,8 +1700,11 @@ xml_escape (string s) {
 string
 svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   string l= locase_all (s);
+  // (CSS may set the colour, which is not read here: such a file is left
+  // as it is)
   bool cc= (what & SVG_CURRENT_COLOR) &&
-           search_forwards ("currentcolor", 0, l) >= 0;
+           search_forwards ("currentcolor", 0, l) >= 0 &&
+           search_forwards ("<style", 0, s) < 0;
   // text styled by CSS (<style>, classes) cannot be measured, nor its
   // selectors kept when the text is split
   bool tr= (what & SVG_TEXT_RUNS) && measure != NULL &&
@@ -1704,7 +1743,8 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   if (!changed || svg_out ()) return s;
   if (base != "") absolute_images (doc, xml_escape (base));
   string r;
-  svg_print (doc, r);
-  if (N(r) > 8.0e6 + 4.0 * N(s)) return s;
+  int limit= (int) min (8.0e6 + 4.0 * N(s), 1.0e9);
+  svg_print (doc, r, limit);
+  if (N(r) > limit) return s;
   return r;
 }
