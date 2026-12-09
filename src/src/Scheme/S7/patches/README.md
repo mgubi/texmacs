@@ -15,6 +15,7 @@ marked `TeXmacs:` in `s7.c`.
 | `0006-unshadow-global.patch` | `s7_unshadow_global`: `define-public` removes the module's binding of a public name, so lookups from other modules go straight to the rootlet (also changes `s7.h`) |
 | `0007-no-signal-mask-in-set-jump-info.patch` | `set_jump_info` saves no signal mask (`sigsetjmp (buf, 0)`): a system call less at each `s7_call`, 7 to 10% faster parses with a Scheme scanner of tree-sitter; these jumps never leave a signal handler |
 | `0008-grow-heap-by-an-eighth-when-gc-is-off.patch` | a heap whose free cells run out while C++ builds a list (collector held) grows by an eighth, not by 4: a heap of 8M cells became 32M (2.5 GB) at random (#719) |
+| `0009-find-cells-of-heap-block-crossing-2gb.patch` | `heap_location` compares unsigned addresses: in 32-bit WebAssembly a heap block crossing 2GB was not found, so `petrify` (a global function taken out of the heap at definition) left the cell in the heap and replaced another: code of global functions was freed and reused (`(if . <free cell!>)` in the menus of kbd-menu) |
 
 To upgrade s7, from `src/src/Scheme/S7`:
 

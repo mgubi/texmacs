@@ -1159,7 +1159,7 @@ typedef struct s7_big_cell {
 typedef struct s7_big_cell *s7_big_pointer;
 
 typedef struct heap_block_t {
-  intptr_t start, end;
+  uintptr_t start, end;     /* TeXmacs: unsigned, see heap_location (a block can cross 2GB in a 32-bit address space) */
   s7_int offset;
   struct heap_block_t *next;
 } heap_block_t;
@@ -4952,8 +4952,8 @@ static s7_pointer unbound_variable(s7_scheme *sc, s7_pointer sym); /* see lookup
 static s7_int heap_location(s7_scheme *sc, s7_pointer p)
 {
   for (heap_block_t *hp = sc->heap_blocks; hp; hp = hp->next)
-    if (((intptr_t)p >= hp->start) && ((intptr_t)p < hp->end))
-      return(hp->offset + (((intptr_t)p - hp->start) / sizeof(s7_cell)));
+    if (((uintptr_t)p >= hp->start) && ((uintptr_t)p < hp->end))   /* TeXmacs: unsigned: with intptr_t (32 bits in WebAssembly) a block */
+      return(hp->offset + (((uintptr_t)p - hp->start) / sizeof(s7_cell))); /*   which crosses 2GB has end < start, and none of its cells is found */
   return(((s7_big_pointer)p)->big_hloc);
 }
 
@@ -8424,8 +8424,8 @@ static void resize_heap_to(s7_scheme *sc, s7_int size)
     sc->free_heap_top = sc->free_heap + old_free + (sc->heap_size - old_size);
     {
       heap_block_t *hp = (heap_block_t *)Malloc(sizeof(heap_block_t));
-      hp->start = (intptr_t)cells;
-      hp->end = (intptr_t)cells + ((sc->heap_size - old_size) * sizeof(s7_cell));
+      hp->start = (uintptr_t)cells;
+      hp->end = (uintptr_t)cells + ((sc->heap_size - old_size) * sizeof(s7_cell));
       hp->offset = old_size;
       hp->next = sc->heap_blocks;
       sc->heap_blocks = hp;
@@ -104065,8 +104065,8 @@ s7_scheme *s7_init(void)
     /* memcpy((void *)(sc->free_heap), (const void *)(sc->heap), sizeof(s7_pointer) * sc->heap_size); */
     /*   weird that this memcpy (without the equivalent sets above) is much slower */
     sc->heap_blocks = (heap_block_t *)Malloc(sizeof(heap_block_t));
-    sc->heap_blocks->start = (intptr_t)cells;
-    sc->heap_blocks->end = (intptr_t)cells + (sc->heap_size * sizeof(s7_cell));
+    sc->heap_blocks->start = (uintptr_t)cells;
+    sc->heap_blocks->end = (uintptr_t)cells + (sc->heap_size * sizeof(s7_cell));
     sc->heap_blocks->offset = 0;
     sc->heap_blocks->next = NULL;
   }

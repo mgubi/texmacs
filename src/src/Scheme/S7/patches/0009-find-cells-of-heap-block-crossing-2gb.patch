@@ -1,0 +1,72 @@
+Find the cells of a heap block which crosses 2GB (32-bit WebAssembly) (TeXmacs)
+
+heap_location, which petrify (remove_from_heap, remove_function_from_heap
+and the like: at safety 0 a global function is taken out of the heap when
+it is defined) uses to know where in sc->heap a cell is, compared
+(intptr_t)p with the start and the end of each block of the heap. In
+WebAssembly intptr_t has 32 bits: a block which crosses 2GB has a start
+which is positive and an end which is negative (end < start), and no cell
+of it is found. heap_location then takes the cell for an s7_big_cell and
+returns what is in the 8 bytes after it (the type of the next cell, such as
+0x200001): petrify puts its replacement at that index of sc->heap, which is
+another cell (it is no longer in the heap and no longer freed or marked),
+and leaves the petrified cell where it was, with its unheap bit, in the heap
+and unmarked from then on: the next collection frees it, and it is reused,
+while it is part of the code of a global function. A list of the code
+then ends at a cell which is a slot, a let, a closure or whatever has taken
+its place: (if . <free cell!>), (-> "Control flow" . #<slot...>), menu
+items of the suite kbd-menu which "read back" with a freed tail.
+
+It happens only when the heap is big enough (a block of 25M cells of 32
+bytes, 800 MB, from 0x5abd97b0 to 0x962251b0, in the suites of TeXmacs under
+node: after the 8.3M cells of the earlier blocks the heap grows by 4), when
+a function is defined after that (the menus, loaded when the first one is
+used), so it depends on the memory layout and not on the code: the cache of
+macro expansions (patch 0005) only makes the heap larger, and a safety of 1
+does not petrify. In a 64-bit address space intptr_t is enough. Unsigned
+comparisons, and unsigned start and end of the blocks, find the cells.
+
+--- a/s7.c
++++ b/s7.c
+@@ -1159,7 +1159,7 @@
+ typedef struct s7_big_cell *s7_big_pointer;
+ 
+ typedef struct heap_block_t {
+-  intptr_t start, end;
++  uintptr_t start, end;     /* TeXmacs: unsigned, see heap_location (a block can cross 2GB in a 32-bit address space) */
+   s7_int offset;
+   struct heap_block_t *next;
+ } heap_block_t;
+@@ -4952,8 +4952,8 @@
+ static s7_int heap_location(s7_scheme *sc, s7_pointer p)
+ {
+   for (heap_block_t *hp = sc->heap_blocks; hp; hp = hp->next)
+-    if (((intptr_t)p >= hp->start) && ((intptr_t)p < hp->end))
+-      return(hp->offset + (((intptr_t)p - hp->start) / sizeof(s7_cell)));
++    if (((uintptr_t)p >= hp->start) && ((uintptr_t)p < hp->end))   /* TeXmacs: unsigned: with intptr_t (32 bits in WebAssembly) a block */
++      return(hp->offset + (((uintptr_t)p - hp->start) / sizeof(s7_cell))); /*   which crosses 2GB has end < start, and none of its cells is found */
+   return(((s7_big_pointer)p)->big_hloc);
+ }
+ 
+@@ -8424,8 +8424,8 @@
+     sc->free_heap_top = sc->free_heap + old_free + (sc->heap_size - old_size);
+     {
+       heap_block_t *hp = (heap_block_t *)Malloc(sizeof(heap_block_t));
+-      hp->start = (intptr_t)cells;
+-      hp->end = (intptr_t)cells + ((sc->heap_size - old_size) * sizeof(s7_cell));
++      hp->start = (uintptr_t)cells;
++      hp->end = (uintptr_t)cells + ((sc->heap_size - old_size) * sizeof(s7_cell));
+       hp->offset = old_size;
+       hp->next = sc->heap_blocks;
+       sc->heap_blocks = hp;
+@@ -104065,8 +104065,8 @@
+     /* memcpy((void *)(sc->free_heap), (const void *)(sc->heap), sizeof(s7_pointer) * sc->heap_size); */
+     /*   weird that this memcpy (without the equivalent sets above) is much slower */
+     sc->heap_blocks = (heap_block_t *)Malloc(sizeof(heap_block_t));
+-    sc->heap_blocks->start = (intptr_t)cells;
+-    sc->heap_blocks->end = (intptr_t)cells + (sc->heap_size * sizeof(s7_cell));
++    sc->heap_blocks->start = (uintptr_t)cells;
++    sc->heap_blocks->end = (uintptr_t)cells + (sc->heap_size * sizeof(s7_cell));
+     sc->heap_blocks->offset = 0;
+     sc->heap_blocks->next = NULL;
+   }
