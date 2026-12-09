@@ -1422,8 +1422,13 @@ read_pattern (tree p, svg_pattern& P) {
       // background of the others), without stroke: the background
       array<svg_subpath> a;
       if (!shape_subpaths (c, a) || N(a) == 0) return false;
-      if (fill == "none") continue;
       string st= get_property (c, "stroke");
+      if (st == "") st= get_property (p, "stroke");
+      // a stroked outline (a grid): not handled, the file stays as it was
+      if (fill == "none") {
+        if (st != "" && st != "none") return false;
+        continue;
+      }
       if (st != "" && st != "none") return false;
       double l= a[0].pts[0], b= a[0].pts[1], r= l, u= b;
       for (int i= 0; i < N(a); i++)
@@ -1458,6 +1463,7 @@ read_pattern (tree p, svg_pattern& P) {
     if (H.width == "") H.width= get_property (p, "stroke-width");
     H.opacity= get_property (c, "stroke-opacity");
     H.linecap= get_property (c, "stroke-linecap");
+    if (H.linecap == "") H.linecap= get_property (p, "stroke-linecap");
     array<svg_subpath> a;
     if (!shape_subpaths (c, a)) return false;
     for (int i= 0; i < N(a); i++) {
@@ -1685,12 +1691,15 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
     set_attr (p, "d", d);
     set_attr (p, "fill", "none");
     set_attr (p, "stroke", H.stroke);
-    if (H.width != "") set_attr (p, "stroke-width", H.width);
-    if (H.linecap != "") set_attr (p, "stroke-linecap", H.linecap);
+    // the stroke as in the pattern, not as where the shape is: the hatch
+    // lines are drawn there, and would inherit from there
+    set_attr (p, "stroke-width", H.width != ""? H.width: string ("1"));
+    set_attr (p, "stroke-linecap", H.linecap != ""? H.linecap: string ("butt"));
+    set_attr (p, "stroke-linejoin", "miter");
     double o= 1.0, v;
     if (H.opacity != "" && read_length (H.opacity, v)) o *= v;
     if (s.fill_opacity != "" && read_length (s.fill_opacity, v)) o *= v;
-    if (o < 1.0) set_attr (p, "stroke-opacity", as_svg_number (max (o, 0.0)));
+    set_attr (p, "stroke-opacity", as_svg_number (max (o, 0.0)));
     set_attr (p, "stroke-dasharray", "none");
     g << p;
   }

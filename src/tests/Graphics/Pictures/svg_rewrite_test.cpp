@@ -420,7 +420,9 @@ test_patterns () {
   string r= mupdf (s);
   CHECK_HAS (r, "<g transform=\"translate(1,2)\"><path d=\"M0,0 L8,8 "
                 "M0,8 L8,16 M8,0 L16,8 M8,8 L16,16\" fill=\"none\" stroke=\"rgb(230,159,0)\" "
-                "stroke-width=\"1.5\" stroke-dasharray=\"none\"/>"
+                "stroke-width=\"1.5\" stroke-linecap=\"butt\" "
+                "stroke-linejoin=\"miter\" stroke-opacity=\"1\" "
+                "stroke-dasharray=\"none\"/>"
                 "<polygon fill=\"none\" points=\"0,0 16,0 16,16 0,16 \"/></g>");
   // clipped to a concave shape: an L, the diagonals cut by the notch
   string l= svg (gnuplot_pattern *
@@ -794,6 +796,27 @@ test_text_family_entities () {
   }
 }
 
+// the hatch lines have the stroke of the pattern, not of where the shape
+// is; a pattern of stroked outlines is not handled (audit 8)
+static void
+test_hatch_stroke () {
+  string s= svg ("<pattern id='h' patternUnits='userSpaceOnUse' width='10' "
+                 "height='10'><path d='M0,10 L10,0' stroke='red' fill='none'/>"
+                 "</pattern><g stroke-width='4' stroke-linecap='round' "
+                 "stroke-opacity='0.5'><rect x='10' y='10' width='100' "
+                 "height='60' fill='url(#h)' stroke='black' "
+                 "stroke-width='1'/></g>");
+  string r= mupdf (s);
+  CHECK_HAS (r, "stroke=\"red\" stroke-width=\"1\" stroke-linecap=\"butt\" "
+                "stroke-linejoin=\"miter\" stroke-opacity=\"1\"");
+  string grid= svg ("<pattern id='h' patternUnits='userSpaceOnUse' "
+                    "width='10' height='10'><rect width='10' height='10' "
+                    "fill='none' stroke='blue'/></pattern><rect x='10' "
+                    "y='10' width='100' height='60' fill='url(#h)' "
+                    "stroke='black'/>");
+  CHECK_EQ (mupdf (grid), grid);
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -817,6 +840,7 @@ main () {
   RUN (test_text_space_inherited);
   RUN (test_mupdf_bounds);
   RUN (test_hatching_exact);
+  RUN (test_hatch_stroke);
   RUN (test_costly);
   RUN (test_costly_bytes);
   RUN (test_costly_colour);
