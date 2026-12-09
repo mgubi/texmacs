@@ -48,13 +48,13 @@ macro_work_enter (const void* key, int weight, bool& recursive,
   macro_work_count& c= v.back ();
   c.done += weight;
   c.depth += weight;
-  // (an application past the limit makes no other: the depth is at most
-  // MACRO_NESTING_MAX + MACRO_WORK_BLOCK, and the budget is spent only once
-  // about 1000 applications have ended, as in a macro which calls itself
-  // several times; when both are past, the callers give the error of the
-  // budget)
-  deep= c.depth > MACRO_NESTING_MAX;
   if (c.done <= MACRO_WORK_BUDGET) return false;
+  // (past the budget, while no application of the count has ended: a chain
+  // of applications nested in one another, a macro which calls itself once,
+  // too deep rather than too large; the application makes no other, and
+  // the budget is not spent: a macro which calls itself several times
+  // spends it in its next branch, as an application of its first one ends)
+  if (c.depth == c.done) { deep= true; return false; }
   c.spent= true;
   return true;
 }
