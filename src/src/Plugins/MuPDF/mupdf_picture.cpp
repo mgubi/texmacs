@@ -16,6 +16,7 @@
 #include "effect.hpp"
 #include "analyze.hpp"
 #include "hashmap.hpp"
+#include "svg_rewrite.hpp"
 #include "Freetype/tt_file.hpp"
 
 /******************************************************************************
@@ -747,7 +748,10 @@ mupdf_render_svg (url u, int w, int h, int scale) {
       unsigned char* data= NULL;
       size_t len= fz_buffer_storage (ctx, buf, &data);
       string text ((char*) data, (int) len);
-      string flat= svg_outline_tex_text (svg_flatten_gradients (text));
+      // and what MuPDF does not draw: currentColor through <use> (the
+      // point markers of gnuplot), dashes and patterns of lines (#878)
+      string flat= svg_outline_tex_text (svg_flatten_gradients (
+        svg_rewrite (text, SVG_CURRENT_COLOR | SVG_DASHES | SVG_PATTERNS)));
       if (N(flat) != N(text) || flat != text) {
         fz_drop_buffer (ctx, buf);
         buf= NULL;

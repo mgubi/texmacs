@@ -29,6 +29,7 @@
 *
 ******************************************************************************/
 
+#include "svg_rewrite.hpp"
 #include "mupdf_pdf_renderer.hpp"
 #include "Metafont/tex_unicode.hpp"
 #include "pdf_tags.hpp"
@@ -2154,6 +2155,8 @@ mupdf_svg_to_pdf (fz_context* ctx, url svg, url pdf) {
     cout << "TeXmacs] SVG to PDF: cannot read " << svg << LF;
     return false;
   }
+  // what MuPDF does not draw, rewritten as for the screen (#878)
+  data= svg_rewrite (data, SVG_CURRENT_COLOR | SVG_DASHES | SVG_PATTERNS);
   // made before fz_try: a throw is a longjmp, which skips destructors
   c_string out (concretize (pdf));
   const unsigned char* bytes= (const unsigned char*) &(data[0]);
