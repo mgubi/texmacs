@@ -111,8 +111,9 @@ tm_output (string s) {
 
 void
 tm_errput (string s) {
-  cerr << s;
-  cerr.flush ();
+  // (kept with the reports of the throws in a quiet scope: a menu which
+  // macOS computes without opening it, #792)
+  quiet_errput (s);
 }
 
 void

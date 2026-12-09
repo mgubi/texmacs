@@ -142,25 +142,30 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
   // terminal either, only one line: all the throws of the computation are
   // kept (the root cause, e.g. an ASSERT in a glue function, as well as
   // the "widget expected" of the promise which it made fail) and printed
-  // in order when the error is shown (#792). If the computation succeeds,
-  // the errors thrown and caught inside it are printed at once, as
-  // tm_throw did: they are not the error of the menu, which would never be
-  // shown, and their repeats are damped by print_throw_report.
+  // in order when the error is shown (#792), with the lines which Scheme
+  // wrote to the error port meanwhile ("Guile error: ...", "Error: ...",
+  // quiet_errput). If the computation succeeds, the errors thrown and
+  // caught inside it are printed at once, as tm_throw did: they are not
+  // the error of the menu, which would never be shown, and their repeats
+  // are damped by print_throw_report.
   bool failed= false;
   failure= ""; failure_report= "";
-  array<string> msgs, reports;
+  array<string> msgs, reports, lines;
   int dropped= 0;
   // (so that a report from before cannot pass for the one of this error)
   the_exception= ""; the_report= "";
   // (an object, so that the scope ends however the computation ends)
   struct quiet_throws {
-    array<string>& msgs; array<string>& reports; int& dropped;
-    quiet_throws (array<string>& m, array<string>& r, int& d):
-      msgs (m), reports (r), dropped (d) { quiet_throws_begin (); }
-    ~quiet_throws () { quiet_throws_end (msgs, reports, dropped); } };
+    array<string>& msgs; array<string>& reports; array<string>& lines;
+    int& dropped;
+    quiet_throws (array<string>& m, array<string>& r, array<string>& l,
+                  int& d):
+      msgs (m), reports (r), lines (l), dropped (d) {
+      quiet_throws_begin (); }
+    ~quiet_throws () { quiet_throws_end (msgs, reports, lines, dropped); } };
   try {
     @try {
-      quiet_throws quiet (msgs, reports, dropped);
+      quiet_throws quiet (msgs, reports, lines, dropped);
       widget w = pm->eval();
       menu2 = to_nsmenu (w);
     }
@@ -184,12 +189,13 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
   catch (...) {
     failure= "an unknown C++ exception"; failed= true; }
   if (failed) {
-    failure_msgs= msgs; failure_reports= reports; failure_dropped= dropped;
+    failure_msgs= msgs; failure_reports= reports; failure_lines= lines;
+    failure_dropped= dropped;
   }
   else {
     failure_msgs= array<string> (); failure_reports= array<string> ();
-    failure_dropped= 0;
-    print_throw_reports (msgs, reports, dropped);
+    failure_lines= array<string> (); failure_dropped= 0;
+    print_throw_reports (msgs, reports, lines, dropped);
   }
   if (failed) {
     if (N (failure) == 0) failure= "an error";
@@ -286,11 +292,12 @@ int ns_menu_stats[4]= {0, 0, 0, 0};
   if (N (failure) == 0) return;
   string what= failure, report= failure_report;
   array<string> msgs= failure_msgs, reports= failure_reports;
+  array<string> lines= failure_lines;
   int dropped= failure_dropped;
   failure= ""; failure_report= "";
   failure_msgs= array<string> (); failure_reports= array<string> ();
-  failure_dropped= 0;
-  print_throw_reports (msgs, reports, dropped);
+  failure_lines= array<string> (); failure_dropped= 0;
+  print_throw_reports (msgs, reports, lines, dropped);
   the_exception= what; the_report= report;
   ns_report_exception ("a menu", what);
 }

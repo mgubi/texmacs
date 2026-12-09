@@ -43,7 +43,8 @@ extern int ns_menu_stats[4]; // begin, end, willOpen, didClose
   string failure_report;  //!< and its report (see menuWillOpen:)
   array<string> failure_msgs;    //!< the throws kept off the terminal
   array<string> failure_reports; //!< (see quiet_throws_begin), printed
-  int failure_dropped;           //!< by reportFailure
+  array<string> failure_lines;   //!< by reportFailure, with what Scheme
+  int failure_dropped;           //!< wrote to the error port
   BOOL opened;            //!< between menuWillOpen: and menuDidClose:
 }
 - (void)setPromise:(promise_rep<widget> *)p;
