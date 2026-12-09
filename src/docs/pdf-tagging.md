@@ -170,26 +170,31 @@ program; a ligature of a TeX font stands for several letters. The fonts
 which know what a glyph stands for say it to the renderer around its
 drawing (`renderer_rep::begin_glyph_source`, the outermost font
 deciding, and the writer taking it for that one glyph): a math font the
-symbol or the letter it draws with a character of another font
-(`math_font_rep::draw_fixed`: `<b-x>`, `<bbb-R>`, `x`; not a sign, `-`
-being a minus, which the map of the font says), a TeX font its letters
-and digits and its ligatures of letters (`ffi`, from where the ligature
+symbol or the letter it draws with one glyph (`math_font_rep::draw_fixed`:
+`<b-x>`, `<bbb-R>`, `x`; not a sign, `-` being a minus, which the map of
+the font says), a TeX text font (Cork, OT1, T2A, Adobe) its letters and
+digits and its ligatures of letters (`ffi`, from where the ligature
 program, `tfm->execute`, took each glyph; a code of a Cork font is the
-character its map gives, `--` the dash), a TeX font of the symbols
-inside a text (`special_draw`), a big delimiter of a TeX font its
-character (`rubber_name_unicode`, an assembly of pieces as a whole with
-`begin_actual_text`), and a virtual font its symbol (several glyphs, the
-negations `=` and `/`, as a whole). The first characters said for a code
-of a simple or Type 3 font (MuPDF; for a glyph of a native font and a
-code of a Type 3 font in PDFHummus, which keeps the first characters it
-is given) are what its `/ToUnicode` map gives for it, and an occurrence
-which stands for other ones says them with an `/ActualText`: bold `a f`
-with a `b-f` reads `af 𝒇` (`af f` in a reader of the maps only), a size
-of a TeX font no longer takes the characters of another one, and a TeX
-font used as a text font (`Bbb*`) reads as the letters typed, also when
-the document draws a symbol of its encoding (`bbb-R`). The encoding tables remain for the glyphs drawn
-without a source (an accent drawn over a letter of an OT1 font, the
-pictures). A family not found is drawn with the glyphs of
+character its map gives, `--` the dash; a math or symbol font says none
+itself, j of cmsy being |), a TeX font of the symbols inside a text
+(`special_draw`), a big delimiter of a TeX font its character
+(`rubber_name_unicode`, an assembly of pieces as a whole with
+`begin_actual_text`; not a big operator, whose name gives the binary
+one), and a virtual font its symbol (several glyphs, the negations `=`
+and `/`, as a whole). The first use of a code of a simple or Type 3 font
+(MuPDF; of a glyph of a native font and a code of a Type 3 font in
+PDFHummus, which keeps the first characters it is given) decides what
+its `/ToUnicode` map gives: the characters said, or those of the table
+when it was drawn first without a source. An occurrence which stands for
+other ones says them with an `/ActualText`: bold `a f` with a `b-f`
+reads `af 𝒇` (`af f` in a reader of the maps only), and a size of a TeX
+font no longer takes the characters of another one. The encoding tables
+remain for the glyphs drawn without a source (an accent drawn over a
+letter of an OT1 font, the markup of the symbol fonts, the pictures).
+*Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
+`(tex fam ...)`) says nothing, and reads after its table, which a symbol
+of the same font drawn elsewhere gives it (`Bbb*` ABC reads 𝔸𝔹ℂ when the
+document has a `bbb-R`, else ABC). A family not found is drawn with the glyphs of
 ecrm, which are Cork; Dingbats (rpzdr) has no encoding.
 The Cyrillic fonts are T2A (not `larm.enc`, which has Є and є at the
 codes of Ѕ and ѕ); in the MuPDF writer the sizes of a TeX font, which

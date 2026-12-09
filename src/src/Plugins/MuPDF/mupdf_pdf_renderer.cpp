@@ -134,6 +134,7 @@ struct pdf_font_item {
   // the UTF-16 of a CMap: what its map gives, the other occurrences
   // saying theirs with an /ActualText (#950)
   hashmap<int,string> said;
+  hashset<int> unsaid;  // ... the codes drawn before without a source
   pdf_font_item ()
     : font (NULL), obj (NULL), num (0), simple (false), t3 (false), chunk (0),
       lig (""), drawn (0), named (0), used (false), cmap_read (false),
@@ -311,6 +312,8 @@ class mupdf_pdf_renderer_rep : public renderer_rep {
   void end_page ();
   void end_text ();
   void begin_actual_text (string s);
+  array<int> joined_table (pdf_font_item& it);
+  string code_map_now (pdf_font_item& it, int c);
   void end_actual_text ();
   void draw_invisible (int c, font_glyphs fn, SI x, SI y, double hscale);
   void fix_to_unicode (pdf_font_item& it);
@@ -1197,16 +1200,26 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   // math, the sizes share the program): the first ones said are what the
   // map gives for the code, and another occurrence which stands for others
   // says them (#950). They replace those of the name of a ligature.
+  // (A code drawn before without a source keeps the character the map
+  // gives it then, as PDFHummus, which maps a glyph by its first use.)
   string said;
-  if (N(src) > 0 && ch < 0xc000000 &&
-      (font_list[k].simple || font_list[k].t3)) {
-    array<int> u= glyph_source_unicode (src);
-    if (N(u) > 0) {
+  if (ch < 0xc000000 && (font_list[k].simple || font_list[k].t3)) {
+    pdf_font_item& it= font_list[k];
+    int c= ch & 255;
+    array<int> u;
+    if (N(src) > 0) u= glyph_source_unicode (src);
+    if (N(u) == 0) {
+      if (!it.said->contains (c)) it.unsaid->insert (c);
+    }
+    else {
       string hex= utf16_hex (u);
-      hashmap<int,string>& m= font_list[k].said;
-      if (!m->contains (ch & 255)) m (ch & 255)= hex;
+      if (!it.said->contains (c)) {
+        string now;
+        if (it.unsaid->contains (c)) now= code_map_now (it, c);
+        it.said (c)= (N(now) > 0? now: hex);
+      }
       lig= "";
-      if (m [ch & 255] != hex && actual_depth == 0) said= hex;
+      if (it.said [c] != hex && actual_depth == 0) said= hex;
     }
   }
   // A glyph drawn by its number stands for the character the font recorded
@@ -1584,6 +1597,59 @@ mupdf_pdf_renderer_rep::glyph_name_unicode (pdf_font_item& it, int gid) {
   return (u >= 0x20 && u != 0xfffd)? u: -1;
 }
 
+// The characters of the codes of a simple font after the encodings of the
+// glyphs drawn with it until now (a copy: the table is cached)
+array<int>
+mupdf_pdf_renderer_rep::joined_table (pdf_font_item& it) {
+  // (the encodings of all the glyphs drawn with it, in one order)
+  array<string> parts;
+  string metric;
+  for (int e=0; e<N(it.encs); e++) {
+    string enc= it.encs[e]->get_encoding ();
+    if (metric == "") metric= it.encs[e]->get_metric ();
+    int i= 0, n= N(enc);
+    while (i < n) {
+      int j= i;
+      while (j < n && enc[j] != '+') j++;
+      string p= enc (i, j);
+      i= j + 1;
+      int k= 0;
+      while (k < N(parts) && parts[k] < p) k++;
+      if (k < N(parts) && parts[k] == p) continue;
+      parts << p;
+      for (int m= N(parts) - 1; m > k; m--) parts[m]= parts[m-1];
+      parts[k]= p;
+    }
+  }
+  string joined;
+  for (int k=0; k<N(parts); k++)
+    joined= (k == 0? parts[k]: joined * "+" * parts[k]);
+  // (a copy: the table is cached, and the caller may change it)
+  return copy (tex_encoding_table (joined, metric, false));
+}
+
+// The character the map of a simple or Type 3 font gives for the code c,
+// as it stands now, when the typesetter said nothing for it: in UTF-16, ""
+// when it is not known before the fonts are written (#950)
+string
+mupdf_pdf_renderer_rep::code_map_now (pdf_font_item& it, int c) {
+  int u= -1;
+  if (it.t3) {
+    if (it.gid[c] < 0) return "";
+    u= it.gid[c];
+    array<int> tex= tex_encoding_table (it.fn->get_encoding (),
+                                        it.fn->get_metric (), false);
+    if (tagger != NULL)
+      u= tex_encoding_char (it.fn->get_encoding (), it.fn->get_metric (), u);
+    else if (u >= 0 && u < N(tex) && tex[u] >= 0) u= tex[u];
+  }
+  else {
+    array<int> tex= joined_table (it);
+    if (c < N(tex)) u= tex[c];
+  }
+  return (u >= 0x20? utf16_hex (u): string (""));
+}
+
 // The characters of the codes of a TeX math font (cmmi, cmsy, cmex, msbm...)
 // or of a Cyrillic TeX font (T2A), as a /ToUnicode CMap: the names of their glyphs (summationdisplay,
 // parenleftbig...) mean nothing to a reader, which then gave U+FFFD for
@@ -1596,34 +1662,7 @@ mupdf_pdf_renderer_rep::write_tex_to_unicode (pdf_font_item& it, int first,
   // font; T2A, whose fonts name their glyphs after the Latin-1 letters at
   // the same positions, a reader taking å for е; a text font goes by the
   // names of its glyphs)
-  array<int> tex;
-  {
-    // (the encodings of all the glyphs drawn with it, in one order)
-    array<string> parts;
-    string metric;
-    for (int e=0; e<N(it.encs); e++) {
-      string enc= it.encs[e]->get_encoding ();
-      if (metric == "") metric= it.encs[e]->get_metric ();
-      int i= 0, n= N(enc);
-      while (i < n) {
-        int j= i;
-        while (j < n && enc[j] != '+') j++;
-        string p= enc (i, j);
-        i= j + 1;
-        int k= 0;
-        while (k < N(parts) && parts[k] < p) k++;
-        if (k < N(parts) && parts[k] == p) continue;
-        parts << p;
-        for (int m= N(parts) - 1; m > k; m--) parts[m]= parts[m-1];
-        parts[k]= p;
-      }
-    }
-    string joined;
-    for (int k=0; k<N(parts); k++)
-      joined= (k == 0? parts[k]: joined * "+" * parts[k]);
-    // (a copy: the table is cached, and is changed below)
-    tex= copy (tex_encoding_table (joined, metric, false));
-  }
+  array<int> tex= joined_table (it);
   // (the codes of what the typesetter said, #950, are in the map; a reader
   // then reads the others of a font of no table after the names of their
   // glyphs, as without a map)

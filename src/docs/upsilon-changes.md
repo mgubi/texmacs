@@ -21,8 +21,7 @@ have the details, and the problems go to the
   as `𝒂𝒇` as soon as the document had a `b-f` somewhere, and now reads
   `af`, with `𝒇` for the `b-f`; a bold `b-alpha` read α; the sizes of a TeX
   font took the characters of the first size drawn (`𝒇𝒂𝒙𝒇𝒂` for
-  `fa 𝒙fa`); a text in the `Bbb*` font read as 𝔸𝔹ℂ when the document
-  had a ℝ (`bbb-R`); the
+  `fa 𝒙fa`); the
   ligatures of the TeX fonts read as `ﬃ` in the readers of the character
   maps only (Preview, Ghostscript), and `Donaudampfschiff ahrt` with a
   space; a negation (`≠`) read `=/`, and a big parenthesis built from

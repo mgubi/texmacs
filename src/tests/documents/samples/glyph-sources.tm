@@ -15,8 +15,12 @@
   <with|font-series|bold|<with|font-size|1.19|<math|f a>>
   <math|\<b-x\> f a>>.
 
-  A TeX font used as a text font: <with|font|Bbb*|ABC>,
+  A symbol and the letters of a style drawn with the same font:
   <math|\<bbb-R\>> and <with|math-font|Bbb|<math|R x>>.
+
+  Signs of a symbol font, which are letters there: <math|\|x\| \{y\}
+  <around|\||z|\|>>, <error|oops>, and big operators: <math|<big|cup>
+  <big|oplus> <big|sum>>.
 
   Ligatures: office, fluffy, affine, Donaudampfschifffahrt; signs: --
   and ---.

@@ -267,11 +267,14 @@ tex_rubber_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
   if ((pre_c<tfm->bc) || (pre_c>tfm->ec)) return;
   N8 c = tfm->nth_in_list (pre_c, n);
 
-  // the character the delimiter stands for, for the text of a PDF (#950):
+  // the character a delimiter stands for, for the text of a PDF (#950):
   // a size is a glyph of its own, which says it; an assembly of pieces,
   // which are shared by several delimiters (and read as hooks and
   // extenders), says it as a whole
-  int code= ren->is_printer ()? rubber_name_unicode (s): 0;
+  // (not a big operator: the name of <big-cup-1> gives the binary cup,
+  // where the map of the font has the n-ary one)
+  int code= (ren->is_printer () && !starts (s, "<big-"))?
+            rubber_name_unicode (s): 0;
   string txt= (code > 0? "<#" * as_hexadecimal (code) * ">": string (""));
   if (tfm->tag (c) != 3) {
     if (code > 0) ren->begin_glyph_source (txt);

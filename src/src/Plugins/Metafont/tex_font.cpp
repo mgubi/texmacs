@@ -71,6 +71,7 @@ struct tex_font_rep: font_rep {
   bool             exec;             // execute ligature and kerning program?
   bool             found;            // family found (else ecrm took its place)
   bool             cork;             // glyphs in the Cork encoding
+  int              kind;             // the status the font was made with
 
   tex_font_rep (string name, int status,
 		string family, int size, int dpi, int dsize);
@@ -138,6 +139,7 @@ tex_font_rep::tex_font_rep (string name, int status2,
   mspc         = spc;
   sep          = ((((dpi*PIXEL)/72)*design_size) >> 8) / 10;
   exec         = !ends (family, "tt");
+  kind         = status;
 
   // the encoding of the codes drawn (the text of a PDF): that of the kind
   // of the font; a font of any kind is given its own by the compound or
@@ -890,16 +892,17 @@ tex_font_rep::draw_fixed (renderer ren, string s, SI ox, SI y) {
 // The characters of s from i to j which a glyph drawn for them stands for,
 // "" when they do not say it. A code of a Cork font is one character,
 // which its map gives, but a ligature of letters stands for them (ffi),
-// not one of signs (-- is the dash it draws, `` the quote); the other
-// fonts are in encodings of their own, of which only the letters and
-// digits are themselves (not in a Greek font), and the fonts which draw
-// for other characters say these (math_font, special_draw).
+// not one of signs (-- is the dash it draws, `` the quote). The letters
+// and digits of the other text fonts (OT1, T2A, Adobe) are themselves;
+// those of a font of any kind (a math or symbol font: j of cmsy is |) are
+// said by the fonts which draw through it (math_font, special_draw).
 string
 tex_font_rep::glyph_source (string s, int i, int j) {
   if (i < 0 || j > N(s) || i >= j) return "";
   string r= s (i, j);
   if (cork && N(r) == 1) return "";
-  if (!cork && status == TEX_GR) return "";
+  if (!cork && kind != TEX_CM && kind != TEX_LA &&
+      !(kind == TEX_ADOBE && !starts (family, "rpzd"))) return "";
   for (int k=0; k<N(r); k++)
     if (cork? !is_alpha (r[k]): !(is_alpha (r[k]) || is_digit (r[k])))
       return "";

@@ -10,7 +10,9 @@ math symbol 𝒇; 𝜶α and 𝜶.
 
 The sizes of a TeX font, which share one program: fa 𝒙fa.
 
-A TeX font used as a text font: ABC, ℝand Rx.
+A symbol and the letters of a style drawn with the same font: ℝand Rx.
+
+Signs of a symbol font, which are letters there: |x|{y}|z|, ⟨error|oops⟩, and big operators: ⋃⨁∑.
 
 Ligatures: office, fluffy, affine, Donaudampfschifffahrt; signs: – and —.
 
