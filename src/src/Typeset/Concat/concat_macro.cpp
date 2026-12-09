@@ -121,11 +121,7 @@ concater_rep::typeset_compound (tree t, path ip) {
     bool rec= macro_in_frames (env->macro_arg, key);
     macro_work_scope work (inside (key), 1, rec);
     if (work.over) {
-      typeset (tree ("[macro expansion too large]"), decorate (ip));
-      return;
-    }
-    if (work.deep) {
-      typeset (tree ("[macro nesting too deep]"), ip);
+      typeset (tree ("[" * string (work.error ()) * "]"), decorate (ip));
       return;
     }
     int i, n=N(f)-1, m=N(t)-d;
@@ -163,7 +159,7 @@ concater_rep::typeset_compound (tree t, path ip) {
       // of its applications under way gives the error; on a decorated path,
       // as in concater_rep::typeset, so that the cursor goes over it)
       if (N(a) > start) a->resize (start);
-      typeset (tree ("[macro expansion too large]"), decorate (ip));
+      typeset (tree ("[" * string (work.error ()) * "]"), decorate (ip));
     }
   }
   else {

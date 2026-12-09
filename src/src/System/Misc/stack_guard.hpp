@@ -75,52 +75,50 @@ extern char* (*scheme_stack_low) ();
 // it: past MACRO_WORK_BUDGET, the macro gives an error, and the
 // applications counted there, which are under way, drop what they made and
 // give the error too, so that one error is left in place of the application
-// which is not recursive. A macro which calls itself once is stopped when
-// its recursive applications under way, counted in the same way, nest
-// deeper than MACRO_NESTING_MAX, or by the guards of the stack before: an
-// error "macro nesting too deep". The limit is below the budget, so that
-// such a macro gives that error on every system: without it, the depth
-// reached depended on the stack and on the frames of the compiler (in the
-// evaluator, about 3500 levels on macOS, where the guards count 8 MB, but
-// more than 20000 in the CI on Linux and Windows, with 16 MB and the frames
-// of GCC: the budget was spent first, "macro expansion too large"). In the
-// documents of the tests and all the documentation, at most 47 applications
-// of a macro are recursive. A macro which doubles spends the budget in about
-// 0.05 s and 50 MB. An application as a block (a bridge, about 40 KB) counts
-// as MACRO_WORK_BLOCK, for the budget and for the depth.
+// which is not recursive. The error says "macro nesting too deep" when the
+// budget is spent by one chain of applications, none of which has ended (a
+// macro which calls itself once), and "macro expansion too large" else: a
+// macro which calls itself once is stopped by the guards of the stack, or
+// by the budget where the stack lets it go deeper (in the evaluator, about
+// 3500 levels on macOS, where the guards count 8 MB, more than 20000 in the
+// CI on Linux and Windows, with 16 MB and the frames of GCC; blocks count
+// more), with the same error on every system. In the documents of the tests
+// and all the documentation, at most 47 applications of a macro are
+// recursive. A macro which doubles spends the budget in about 0.05 s and
+// 50 MB. An application as a block (a bridge, about 40 KB) counts as
+// MACRO_WORK_BLOCK.
 #define MACRO_WORK_BUDGET 20000L
-#define MACRO_NESTING_MAX (MACRO_WORK_BUDGET / 2)
 #define MACRO_WORK_BLOCK 16
 
 // enter the application of the macro @key (its tree), which counts @weight
 // if it is @recursive (set to false if it gets a count of its own); @count
-// is set to the count it belongs to, @deep says if the recursive
-// applications under way in that count nest deeper than MACRO_NESTING_MAX,
-// and the result says if that count is past the budget
-bool macro_work_enter (const void* key, int weight, bool& recursive,
-                       int& count, bool& deep);
+// is set to the count it belongs to, and the result says if that count is
+// past the budget
+bool macro_work_enter (const void* key, int weight, bool& recursive, int& count);
 // has the count @count of the macro @key, being applied, been spent?
 bool macro_work_is_spent (const void* key, int count);
-// leave the application of @key entered with @weight
-void macro_work_leave (const void* key, int weight, bool recursive);
+// the error of the count @count of @key, once spent (see above)
+const char* macro_work_error (const void* key, int count);
+// leave the application of @key, in the count @count, entered with @weight
+void macro_work_leave (const void* key, int count, int weight, bool recursive);
 
 struct macro_work_scope {
   const void* key;  // the macro applied, or nullptr
   int  weight;      // what the application counts
   bool recursive;   // is the application recursive?
   int  count;       // the count to which the application belongs
-  bool deep;        // do the recursive applications nest too deep?
   bool over;        // is this application past the budget?
   inline macro_work_scope (const void* key2, int weight2, bool recursive2):
     key (key2), weight (weight2), recursive (recursive2), count (0),
-    deep (false),
     over (key2 != nullptr &&
-          macro_work_enter (key2, weight2, recursive, count, deep)) {}
+          macro_work_enter (key2, weight2, recursive, count)) {}
   // has the budget of this application been spent, here or within?
   inline bool spent () {
     return key != nullptr && macro_work_is_spent (key, count); }
+  // the error, once spent
+  inline const char* error () { return macro_work_error (key, count); }
   inline ~macro_work_scope () {
-    if (key != nullptr) macro_work_leave (key, weight, recursive); }
+    if (key != nullptr) macro_work_leave (key, count, weight, recursive); }
 };
 
 #endif // STACK_GUARD_H
