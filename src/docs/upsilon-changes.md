@@ -23,7 +23,7 @@ have the details, and the problems go to the
   which reaches the budget now gives "macro nesting too deep" in place of
   its innermost application, as the guard of the stack does: the error is
   the same everywhere, and a macro which doubles still gives "macro
-  expansion too large". The depths where recursions stop do not change.
+  expansion too large". The budget stops recursions where it did.
 
 ## 8 December 2026
 
