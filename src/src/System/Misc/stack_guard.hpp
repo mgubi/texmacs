@@ -73,7 +73,8 @@ extern char* (*scheme_stack_low) ();
 // it: past MACRO_WORK_BUDGET, the macro gives an error, and the
 // applications counted there, which are under way, drop what they made and
 // give the error too, so that one error is left in place of the application
-// which is not recursive. A macro which calls itself once is stopped by the
+// which is not recursive (in the evaluator and in a line; the bridges of
+// blocks keep what they made). A macro which calls itself once is stopped by the
 // guards of the stack or, where the stack lets it go deeper, at the
 // application which passes the budget while none of the count has ended
 // (the recursive applications under way, counted in the same way, are all
@@ -83,10 +84,11 @@ extern char* (*scheme_stack_low) ();
 // error there was "macro expansion too large", so that it depended on the
 // stack and on the frames of the compiler (in the evaluator, about 3500
 // levels on macOS, where the guards count 8 MB, but more than 20000 in the
-// CI on Linux and Windows, with 16 MB and the frames of GCC). The error is
-// thus the same on every system for such a chain, and for a macro whose
-// work passes the budget even when each of its chains is stopped by the
-// guards, as one which doubles ("macro expansion too large"). Other macros
+// CI on Linux under s7 and on Windows, with 16 MB and the frames of GCC).
+// The error is thus the same on every system for such a chain, and for a
+// macro whose work passes the budget even when each of its chains is
+// stopped by the guards, as one which doubles ("macro expansion too
+// large"). Other macros
 // which call themselves several times may still give either, depending on
 // whether the guards or the budget stop them first: one with a chain which
 // never ends, before or after an application of the count which ends (as
