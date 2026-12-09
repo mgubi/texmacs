@@ -19,10 +19,11 @@ have the details, and the problems go to the
   "macro nesting too deep" on macOS but "macro expansion too large" on
   Linux and Windows, where the stack let the evaluator go past the 20000
   applications of the budget of the runaway macros (7 December), and also
-  on macOS as a block. The applications nested in one another now stop at
-  19000 (1187 levels of blocks), just below the budget: the error is
-  "macro nesting too deep" everywhere, and a macro which calls itself
-  several times still gives "macro expansion too large".
+  on macOS as a block. A chain of applications nested in one another
+  which reaches the budget now gives "macro nesting too deep", as the
+  guard of the stack does: the error is the same everywhere, and a macro
+  which calls itself several times still gives "macro expansion too
+  large". The depths where recursions stop do not change.
 
 ## 8 December 2026
 
