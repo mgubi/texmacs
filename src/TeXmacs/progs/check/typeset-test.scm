@@ -3650,11 +3650,11 @@
 
 ;; The evaluator and the typesetter expand a macro by recursion: one which
 ;; calls itself used to overflow the stack of the process (a crash, with a
-;; stack_guard.hpp check now: an error when less than 1 MB is left). Where
-;; the stack lets it go deeper, it spends the budget of the macros which
-;; call themselves several times (see below), with the same error, as all
-;; its applications are under way: on Linux and Windows the evaluator went
-;; past 20000 levels, and gave "macro expansion too large".
+;; stack_guard.hpp check now: an error when less than 1 MB is left, or past
+;; MACRO_NESTING_MAX levels). That limit is below the budget of the macros
+;; which call themselves several times (see below), so that the error is
+;; the same on every system: on Linux and Windows the evaluator went past
+;; the 20000 applications of the budget, "macro expansion too large".
 
 (define (test-runaway-macro-recursion)
   (check-group "macro that calls itself")

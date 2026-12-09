@@ -22,7 +22,6 @@ struct macro_work_count {
   long done;   // the recursive applications counted here
   long depth;  // those of them under way (nested in one another)
   bool spent;  // has it spent the budget?
-  bool chain;  // was it spent by one chain of applications, none ended?
 };
 }
 // for each macro being applied, the counts of its applications which are
@@ -33,14 +32,15 @@ static thread_local
   macro_active= NULL;
 
 bool
-macro_work_enter (const void* key, int weight, bool& recursive, int& count) {
+macro_work_enter (const void* key, int weight, bool& recursive,
+                  int& count, bool& deep) {
   if (macro_active == NULL)
     macro_active=
       new std::unordered_map<const void*, std::vector<macro_work_count> > ();
   std::vector<macro_work_count>& v= (*macro_active)[key];
   if (!recursive || v.empty ()) {
     recursive= false; // (it has a count of its own)
-    v.push_back (macro_work_count {0, 0, false, false});
+    v.push_back (macro_work_count {0, 0, false});
     count= (int) v.size () - 1;
     return false;
   }
@@ -48,44 +48,31 @@ macro_work_enter (const void* key, int weight, bool& recursive, int& count) {
   macro_work_count& c= v.back ();
   c.done += weight;
   c.depth += weight;
+  // (an application past the limit makes no other: the depth is at most
+  // MACRO_NESTING_MAX + MACRO_WORK_BLOCK, and the budget is spent only once
+  // about 1000 applications have ended, as in a macro which calls itself
+  // several times; when both are past, the callers give the error of the
+  // budget)
+  deep= c.depth > MACRO_NESTING_MAX;
   if (c.done <= MACRO_WORK_BUDGET) return false;
-  // (all the applications counted are still under way: the macro calls
-  // itself once, and goes too deep, rather than too wide)
-  if (!c.spent) c.chain= c.depth == c.done;
   c.spent= true;
   return true;
 }
 
-static macro_work_count*
-macro_work_find (const void* key, int count) {
-  if (macro_active == NULL) return NULL;
-  auto it= macro_active->find (key);
-  if (it == macro_active->end () || count >= (int) it->second.size ())
-    return NULL;
-  return &(it->second[count]);
-}
-
 bool
 macro_work_is_spent (const void* key, int count) {
-  macro_work_count* c= macro_work_find (key, count);
-  return c != NULL && c->spent;
-}
-
-const char*
-macro_work_error (const void* key, int count) {
-  macro_work_count* c= macro_work_find (key, count);
-  return c != NULL && c->chain? "macro nesting too deep":
-                                "macro expansion too large";
+  auto it= macro_active->find (key);
+  return it != macro_active->end () && count < (int) it->second.size () &&
+         it->second[count].spent;
 }
 
 void
-macro_work_leave (const void* key, int count, int weight, bool recursive) {
+macro_work_leave (const void* key, int weight, bool recursive) {
   auto it= macro_active->find (key);
   if (it == macro_active->end ()) return;
-  // (the count of a recursive application is still the last one: those of
-  // the applications made within it are gone)
-  if (recursive && count < (int) it->second.size ())
-    it->second[count].depth -= weight;
+  // (a recursive application belongs to the innermost count, the last one:
+  // those made after it, within, are gone)
+  if (recursive && !it->second.empty ()) it->second.back ().depth -= weight;
   // (the count of an application which is not recursive goes with it)
   if (!recursive && !it->second.empty ()) it->second.pop_back ();
   if (it->second.empty ()) macro_active->erase (it);

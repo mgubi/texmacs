@@ -780,7 +780,8 @@ edit_env_rep::exec_compound (tree t) {
     tree key= f; // (see macro_in_frames)
     bool rec= macro_in_frames (macro_arg, key);
     macro_work_scope work (inside (key), 1, rec);
-    if (work.over) return tree (_ERROR, work.error ());
+    if (work.over) return tree (_ERROR, "macro expansion too large");
+    if (work.deep) return tree (_ERROR, "macro nesting too deep");
     int i, n=N(f)-1, m=N(t)-d;
     macro_arg= list<hashmap<string,tree> > (
       hashmap<string,tree> (UNINIT), macro_arg);
@@ -803,7 +804,7 @@ edit_env_rep::exec_compound (tree t) {
     // (spent by this macro, within: what was made is dropped, and each of its
     // applications under way gives the error, the outermost one too; else
     // the result, as large as the budget, would be copied at each of them)
-    if (work.spent ()) return tree (_ERROR, work.error ());
+    if (work.spent ()) return tree (_ERROR, "macro expansion too large");
     return r;
   }
   else return exec (f);
