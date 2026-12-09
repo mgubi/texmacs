@@ -44,7 +44,7 @@ svg_charge (double work) {
   svg_work_left -= work;
   // the charges estimate the work; the clock bounds it, so that work which
   // an estimate misses cannot run away (every loop charges something)
-  if ((++svg_calls & 1023) == 0 && texmacs_time () > svg_deadline)
+  if ((++svg_calls & 63) == 0 && texmacs_time () > svg_deadline)
     svg_work_left= -1;
   return svg_work_left >= 0;
 }
@@ -253,6 +253,8 @@ remove_attr (tree t, string k) {
 // neither in quotes nor the end of an entity (&quot;)
 static array<string>
 style_split (string style) {
+  // (every look at a style goes through here: charged by its size)
+  svg_charge (1 + N(style) / 16);
   array<string> r;
   int i= 0, b= 0, n= N(style), amp= -1;
   char q= 0;
@@ -507,6 +509,8 @@ resolve_current_color (tree t, string col, svg_cc& C, int hops, int frames) {
     tree& a= t[1];
     for (int i= 1; i < N(a); i += 2)
       if (is_paint_attr (a[i-1]->label) && has_current_color (a[i]->label)) {
+        if (!svg_take_bytes (N(a[i]->label) + N(col)) ||
+            !svg_charge (1 + N(a[i]->label) / 32)) return;
         a[i]= tree (replace_current_color (a[i]->label, col));
         C.changed= true;
       }

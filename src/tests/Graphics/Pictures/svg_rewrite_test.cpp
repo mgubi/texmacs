@@ -729,6 +729,22 @@ test_hatching_exact () {
   CHECK (time (NULL) - t0 < 3);
 }
 
+// a huge colour inherited by many elements: the bytes of the replacement
+// are metered (sixth audit)
+static void
+test_costly_colour () {
+  string col= "rgb(";
+  for (int i= 0; i < 1000000; i++) col << '0';
+  col << "1,0,0)";
+  string s= "<svg xmlns=\"http://www.w3.org/2000/svg\"><g color=\"" * col *
+            "\">";
+  for (int i= 0; i < 100000; i++) s << "<path fill=\"currentColor\"/>";
+  s << "</g></svg>";
+  time_t t0= time (NULL);
+  CHECK_EQ (cc (s), s);
+  CHECK (time (NULL) - t0 < 3);
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -754,6 +770,7 @@ main () {
   RUN (test_hatching_exact);
   RUN (test_costly);
   RUN (test_costly_bytes);
+  RUN (test_costly_colour);
   RUN (test_current_color_css);
   RUN (test_current_color_order);
   return test_report ();
