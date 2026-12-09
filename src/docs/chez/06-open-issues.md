@@ -18,7 +18,10 @@
 - **Hand-kept lists.** The compiler relies on several lists, which a change
   upstream can make wrong, breaking only Chez:
   - the modules and their order (`compile-inventory.scm`): a new module is
-    loaded from source until it is added;
+    loaded from source until it is added, where its private definitions are
+    global and a `tm-define` of the same name elsewhere replaces them (the
+    navigation panel, #1039); the `tm-define` suite fails for a module of
+    `progs` which has no compiled file;
   - the private helpers that macros of other modules call
     (`chez-promoted-names`): a missing one fails when the macro is used;
   - the private names reached by the tests (`chez-global-names`);
