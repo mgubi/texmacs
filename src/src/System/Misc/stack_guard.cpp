@@ -20,6 +20,7 @@ char* (*scheme_stack_low) () = NULL;
 namespace {
 struct macro_work_count {
   long done;   // the recursive applications counted here
+  long depth;  // those of them under way (nested in one another)
   bool spent;  // has it spent the budget?
 };
 }
@@ -31,20 +32,26 @@ static thread_local
   macro_active= NULL;
 
 bool
-macro_work_enter (const void* key, int weight, bool& recursive, int& count) {
+macro_work_enter (const void* key, int weight, bool& recursive,
+                  int& count, bool& deep) {
   if (macro_active == NULL)
     macro_active=
       new std::unordered_map<const void*, std::vector<macro_work_count> > ();
   std::vector<macro_work_count>& v= (*macro_active)[key];
   if (!recursive || v.empty ()) {
     recursive= false; // (it has a count of its own)
-    v.push_back (macro_work_count {0, false});
+    v.push_back (macro_work_count {0, 0, false});
     count= (int) v.size () - 1;
     return false;
   }
   count= (int) v.size () - 1;
   macro_work_count& c= v.back ();
   c.done += weight;
+  c.depth += weight;
+  // (when both are past, the callers give the error of the budget: a macro
+  // which calls itself several times spends it, as its first branch, at
+  // most MACRO_NESTING_MAX deep, does not)
+  deep= c.depth > MACRO_NESTING_MAX;
   if (c.done <= MACRO_WORK_BUDGET) return false;
   c.spent= true;
   return true;
@@ -58,9 +65,12 @@ macro_work_is_spent (const void* key, int count) {
 }
 
 void
-macro_work_leave (const void* key, bool recursive) {
+macro_work_leave (const void* key, int weight, bool recursive) {
   auto it= macro_active->find (key);
   if (it == macro_active->end ()) return;
+  // (a recursive application belongs to the innermost count, the last one:
+  // those made after it, within, are gone)
+  if (recursive && !it->second.empty ()) it->second.back ().depth -= weight;
   // (the count of an application which is not recursive goes with it)
   if (!recursive && !it->second.empty ()) it->second.pop_back ();
   if (it->second.empty ()) macro_active->erase (it);
