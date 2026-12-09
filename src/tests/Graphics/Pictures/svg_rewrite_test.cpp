@@ -745,6 +745,55 @@ test_costly_colour () {
   CHECK (time (NULL) - t0 < 10);
 }
 
+// a big style looked at again and again: the time limit is kept (audit 8)
+static void
+test_costly_style () {
+  string st;
+  for (int i= 0; i < 2000000; i++) st << "a:b;";
+  st << "fill:none;stroke:black";
+  string s= "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs><g id=\"m\" "
+            "style=\"" * st * "\"><path fill=\"currentColor\" d=\"M0,0\"/>"
+            "</g></defs>";
+  for (int i= 0; i < 3000; i++)
+    s << "<use href=\"#m\" color=\"#" << as_hexadecimal (i, 6) << "\"/>";
+  s << "</svg>";
+  time_t t0= time (NULL);
+  CHECK_EQ (cc (s), s);
+  CHECK (time (NULL) - t0 < 4);
+  // a file bigger than 16 MB is not parsed at all
+  string big= svg ("<g color='red'><path fill='currentColor'/></g><!--");
+  for (int i= 0; i < 4100000; i++) big << "xxxx";
+  big << "-->";
+  t0= time (NULL);
+  CHECK_EQ (cc (big), big);
+  CHECK (time (NULL) - t0 < 2);
+  string small= svg ("<g color='red'><path fill='currentColor'/></g>");
+  CHECK (cc (small) != small);
+}
+
+// the family as the renderer reads it: entities decoded (audit 8)
+static double
+family_width (string family, double size, bool b, bool i, string t) {
+  (void) b; (void) i;
+  return (family == "\"Courier\"" || family == "'Courier'"? 0.5: 0.9) *
+         size * N(t);
+}
+
+static void
+test_text_family_entities () {
+  const char* fams[]= { "&quot;Courier&quot;", "&#39;Courier&#39;" };
+  for (int k= 0; k < 2; k++) {
+    string s= svg ("<text font-size=\"10\" font-family=\"" * string (fams[k]) *
+                   "\">ab<tspan dy=\"1\">c</tspan></text>"
+                   "<text font-size=\"10\" style=\"font-family:" *
+                   string (fams[k]) * "\">ab<tspan dy=\"1\">c</tspan></text>");
+    string r= svg_rewrite (s, SVG_TEXT_RUNS, family_width);
+    CHECK_HAS (r, "x=\"10\" y=\"1\" text-anchor=\"start\" "
+                  "xml:space=\"preserve\">c</text></g><g>");
+    CHECK_HAS_NOT (r, "x=\"18\"");
+  }
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -771,6 +820,8 @@ main () {
   RUN (test_costly);
   RUN (test_costly_bytes);
   RUN (test_costly_colour);
+  RUN (test_costly_style);
+  RUN (test_text_family_entities);
   RUN (test_current_color_css);
   RUN (test_current_color_order);
   return test_report ();
