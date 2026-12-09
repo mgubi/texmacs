@@ -592,9 +592,13 @@ is cloned once per colour it is drawn in, the `<use>`s referring to their
 clone, so the point markers of gnuplot have the colour of their `<use>`;
 MuPDF read `currentColor` as black), `stroke-dasharray` becomes the
 dashes themselves, and a fill by a `<pattern>` of lines in user space (the
-hatching of gnuplot) becomes those lines clipped to the shape. Every pass
-is bounded (nesting, clones, dashes and hatching per shape): what would
-cost more is left as MuPDF drew it before. Gradients
+hatching of gnuplot) becomes those lines clipped to the shape. All the passes
+charge one meter, whose capacity grows with the size of the file (a
+fraction of a second of work, a result a few times the size): a file
+which would cost more is left exactly as it was, drawn as MuPDF drew it
+before. The number of dashes and the work of the hatching are known
+before they are done; the hatching clips each segment with the edges of
+its row of tiles only, by winding number. Gradients
 are flattened to a colour (`svg_flatten_gradients`), and the text of TeX
 fonts drawn as outlines (`svg_outline_tex_text`). The Qt build rewrites
 for QSvgRenderer with the same code (`qt_load_svg`).

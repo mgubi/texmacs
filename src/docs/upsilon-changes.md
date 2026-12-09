@@ -25,7 +25,8 @@ have the details, and the problems go to the
   dashed lines (`stroke-dasharray`) are dashed and the hatching of a
   pattern fill (`fs pattern`, a `<pattern>` of lines) is drawn instead of
   a black area. The SVG file is rewritten for the renderer before it is
-  drawn (`svg_rewrite.cpp`); what it cannot rewrite is drawn as before.
+  drawn (`svg_rewrite.cpp`); what it does not handle, or a file which
+  would cost more to rewrite than its size warrants, is drawn as before.
   The icons with dotted lines (copy, cut, paste, the borders of tables
   and cells, the decorations...) are therefore dotted in the Vue builds
   and in the browser too, as in the Qt builds: 132 icons, each now closer
