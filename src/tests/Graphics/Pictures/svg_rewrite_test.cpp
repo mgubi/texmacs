@@ -12,6 +12,7 @@
 #include "tm_test.hpp"
 #include "svg_rewrite.hpp"
 #include "analyze.hpp"
+#include <time.h>
 
 // half the size per byte: "ab" at 16 is 16 wide
 static double
@@ -145,10 +146,12 @@ test_text_runs () {
                  "<tspan font-size=\"8\" dy=\"-6.00px\">cd</tspan>\n"
                  "<tspan font-size=\"16.0\" dy=\"6.00\"></tspan>e</text></g>");
   string r= runs (s);
-  CHECK_HAS (r, "<g><text x=\"10\" y=\"50\" text-anchor=\"start\">ab</text>"
+  CHECK_HAS (r, "<g><text x=\"10\" y=\"50\" text-anchor=\"start\" "
+                "font-size=\"16\" xml:space=\"preserve\">ab</text>"
                 "<text font-size=\"8\" x=\"26\" y=\"44\" "
-                "text-anchor=\"start\">cd</text>"
-                "<text x=\"34\" y=\"50\" text-anchor=\"start\">e</text>"
+                "text-anchor=\"start\" xml:space=\"preserve\">cd</text>"
+                "<text x=\"34\" y=\"50\" text-anchor=\"start\" "
+                "font-size=\"16\" xml:space=\"preserve\">e</text>"
                 "</g>");
 }
 
@@ -165,11 +168,13 @@ test_text_anchor () {
   string r= runs (s);
   // "a & b" is 5 characters (25 wide), "2" one (5)
   CHECK_HAS (r, "<g transform=\"translate(100,0)\" id=\"t\"><text x=\"-30\" "
-                "y=\"0\" text-anchor=\"start\">a &amp; b</text>"
-                "<text x=\"-5\" y=\"-4\" text-anchor=\"start\">2</text></g>");
+                "y=\"0\" text-anchor=\"start\" font-size=\"10\" "
+                "xml:space=\"preserve\">a &amp; b</text>"
+                "<text x=\"-5\" y=\"-4\" text-anchor=\"start\" "
+                "font-size=\"10\" xml:space=\"preserve\">2</text></g>");
   CHECK_HAS (r, "<text font-size=\"10\" fill=\"red\" x=\"39\" "
-                "y=\"0\" text-anchor=\"start\">ab</text>");
-  CHECK_HAS (r, "x=\"51\" y=\"0\" text-anchor=\"start\">cd</text>");
+                "y=\"0\" text-anchor=\"start\" xml:space=\"preserve\">ab</text>");
+  CHECK_HAS (r, "x=\"51\" y=\"0\" text-anchor=\"start\" xml:space=\"preserve\">cd</text>");
 }
 
 // the styles of the <text> and of its <tspan>s are merged, a style winning
@@ -181,15 +186,15 @@ test_text_styles () {
                  "y=\"20\"><tspan x=\"50\" y=\"22\" font-size=\"8\" "
                  "style=\"fill:blue;font-size:10px\">a  b</tspan></text>");
   string r= runs (s);
-  CHECK_HAS (r, "<text xml:space=\"preserve\" font-size=\"10px\" "
+  CHECK_HAS (r, "<text xml:space=\"preserve\" font-size=\"10\" "
                 "font-family='\"A B\", C' fill=\"blue\" x=\"40\" "
                 "y=\"22\" text-anchor=\"start\">a  b</text>");
   // collapsed spaces, and none at the ends
   string d= svg ("<text font-size=\"10\"> a \t <tspan dy=\"1\"> b </tspan>"
                  " </text>");
   string rd= runs (d);
-  CHECK_HAS (rd, "x=\"0\" y=\"0\" text-anchor=\"start\">a </text>");
-  CHECK_HAS (rd, "x=\"10\" y=\"1\" text-anchor=\"start\">b</text>");
+  CHECK_HAS (rd, "x=\"0\" y=\"0\" text-anchor=\"start\" xml:space=\"preserve\">a </text>");
+  CHECK_HAS (rd, "x=\"10\" y=\"1\" text-anchor=\"start\" xml:space=\"preserve\">b</text>");
 }
 
 // a new absolute x begins a chunk, anchored apart
@@ -200,9 +205,9 @@ test_text_chunks () {
                  "abcd</tspan></text>");
   string r= runs (s);
   CHECK_HAS (r, "<text font-size=\"10\" x=\"90\" y=\"5\" "
-                "text-anchor=\"start\">ab</text>");
+                "text-anchor=\"start\" xml:space=\"preserve\">ab</text>");
   CHECK_HAS (r, "<text font-size=\"10\" x=\"80\" y=\"17\" "
-                "text-anchor=\"start\">abcd</text>");
+                "text-anchor=\"start\" xml:space=\"preserve\">abcd</text>");
 }
 
 // what cannot be laid out is left to the renderer
@@ -232,14 +237,96 @@ test_text_untouched () {
   CHECK (runs (two) != two);
 }
 
+// what the audit of #1069 found
 static void
-test_text_units () {
-  string s= svg ("<text x=\"1px\" y=\"2\" dy=\"-6.00px, 1e1px\">a</text>"
-                 "<rect width=\"10px\"/><text dx=\"1em\">b</text>");
-  string r= svg_rewrite (s, SVG_TEXT_UNITS);
-  CHECK_HAS (r, "<text x=\"1\" y=\"2\" dy=\"-6.00, 1e1\">a</text>");
-  CHECK_HAS (r, "<rect width=\"10px\"/>");
-  CHECK_HAS (r, "<text dx=\"1em\">b</text>");
+test_robustness () {
+  // a style with an entity: split at its declarations, not at the entity
+  string q= svg ("<text style=\"font-family:'Helvetica', &quot;Arial&quot;; "
+                 "font-size:20px\">a<tspan dy=\"-5\">b</tspan></text>");
+  string rq= runs (q);
+  CHECK_HAS (rq, "font-family=\"'Helvetica', &quot;Arial&quot;\" "
+                 "font-size=\"20\" x=\"0\"");
+  // currentColor only where it is a colour
+  string c= svg ("<g color='red'><rect class='currentColorIcon' "
+                 "id='currentColor1' fill='currentColor'/></g>");
+  CHECK_HAS (cc (c), "<rect class=\"currentColorIcon\" id=\"currentColor1\" "
+                     "fill=\"red\"/>");
+  // CSS: the text is left alone
+  string css= svg ("<style>text.big{fill:green}</style><text class=\"big\">"
+                   "a<tspan dy=\"-5\">b</tspan></text>");
+  CHECK_EQ (runs (css), css);
+  // a font which is not read: left alone; a size in percent is read
+  string sh= svg ("<text style=\"font: 12px Arial\">a<tspan dy=\"-5\">b"
+                  "</tspan></text>");
+  CHECK_EQ (runs (sh), sh);
+  string pc= svg ("<text font-size=\"20\">ab<tspan font-size=\"50%\" "
+                  "dy=\"-5\">cd</tspan>e</text>");
+  string rpc= runs (pc);
+  CHECK_HAS (rpc, "<text font-size=\"10\" x=\"20\" y=\"-5\"");
+  CHECK_HAS (rpc, "<text font-size=\"20\" x=\"30\" y=\"-5\"");
+  // the anchor of a chunk is the one where it begins (Inkscape writes it
+  // on the <tspan>s)
+  string ia= svg ("<text font-size=\"10\" x=\"50\" y=\"10\"><tspan x=\"50\" "
+                  "y=\"10\" style=\"text-anchor:middle\">ab</tspan><tspan "
+                  "x=\"50\" y=\"20\" style=\"text-anchor:middle\">abcd</tspan>"
+                  "</text>");
+  string ria= runs (ia);
+  CHECK_HAS (ria, "x=\"45\" y=\"10\"");
+  CHECK_HAS (ria, "x=\"40\" y=\"20\"");
+}
+
+// a file of nested <use>s is looked at in linear time
+static void
+test_use_bomb () {
+  string s= "<svg xmlns=\"http://www.w3.org/2000/svg\" "
+            "xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs>"
+            "<circle id=\"l0\" r=\"1\"/>";
+  for (int k= 1; k <= 12; k++) {
+    s << "<g id=\"l" << as_string (k) << "\">";
+    for (int i= 0; i < 10; i++)
+      s << "<use xlink:href=\"#l" << as_string (k - 1) << "\"/>";
+    s << "</g>";
+  }
+  s << "</defs><circle r=\"3\" fill=\"currentColor\"/>";
+  for (int i= 0; i < 20; i++)
+    s << "<use xlink:href=\"#l12\" x=\"" << as_string (i) << "\"/>";
+  s << "</svg>";
+  time_t t0= time (NULL);
+  string r= cc (s);
+  CHECK (time (NULL) - t0 < 5);
+  CHECK_EQ (r, s);
+}
+
+// when there are too many copies to make, those made are kept
+static void
+test_use_budget () {
+  string s= svg (gnuplot_defs);
+  for (int i= 0; i < 120000; i++)
+    s << "<use xlink:href='#gpPt4' color='red'/>";
+  string r= cc (s);
+  CHECK_HAS (r, "<g color=\"red\"><rect stroke-width=\"0.222\" "
+                "stroke=\"red\" fill=\"red\"");
+  CHECK_HAS (r, "<use xlink:href=\"#gpPt4\" color=\"red\"/>");
+}
+
+// the images of a rewritten file are found where the file is
+static void
+test_image_base () {
+  string s= svg ("<g color='red'><path stroke='currentColor' d='M0,0'/></g>"
+                 "<image xlink:href='pic.png'/><image href='sub/b&amp;c.png'/>"
+                 "<image href='data:image/png;base64,AA'/>"
+                 "<image href='/abs.png'/><image href='http://x/y.png'/>"
+                 "<image href='C:/w.png'/>");
+  string r= svg_rewrite (s, SVG_CURRENT_COLOR, NULL, "/my dir/a&b");
+  CHECK_HAS (r, "<image xlink:href=\"/my dir/a&amp;b/pic.png\"/>");
+  CHECK_HAS (r, "<image href=\"/my dir/a&amp;b/sub/b&amp;c.png\"/>");
+  CHECK_HAS (r, "<image href=\"data:image/png;base64,AA\"/>");
+  CHECK_HAS (r, "<image href=\"/abs.png\"/>");
+  CHECK_HAS (r, "<image href=\"http://x/y.png\"/>");
+  CHECK_HAS (r, "<image href=\"C:/w.png\"/>");
+  // a file which needs nothing is not touched
+  string n= svg ("<image href='pic.png'/>");
+  CHECK_EQ (svg_rewrite (n, SVG_CURRENT_COLOR, NULL, "/d"), n);
 }
 
 static string
@@ -347,6 +434,29 @@ test_patterns () {
   CHECK_EQ (mupdf (grad), grad);
 }
 
+// what replaces a shape keeps its id, for the <use>s of it (audit of #1070)
+static void
+test_rewritten_ids () {
+  string s= svg ("<defs><path id='d' fill='none' stroke='red' "
+                 "stroke-dasharray='10,5' d='M0,0 L30,0'/>"
+                 "<rect id='r' fill='yellow' stroke='blue' rx='0' "
+                 "stroke-dasharray='6,3' width='9' height='9'/></defs>"
+                 "<use xlink:href='#d' y='10'/><use xlink:href='#r'/>");
+  string r= mupdf (s);
+  CHECK_HAS (r, "<path fill=\"none\" stroke=\"red\" stroke-dasharray=\"none\" "
+                "d=\"M0,0 L10,0 M15,0 L25,0\" id=\"d\"/>");
+  CHECK_HAS (r, "<g id=\"r\"><rect fill=\"yellow\" stroke=\"none\"");
+  CHECK_HAS (r, "<path fill=\"none\" stroke=\"blue\" "
+                "stroke-dasharray=\"none\" d=\"M0,0 L6,0 M9,0 L9,6");
+  string h= svg (gnuplot_pattern *
+                 "<polygon id='p' fill='url(#gpPat1)' style='opacity:0.5' "
+                 "points='0,0 8,0 8,8 0,8'/><use xlink:href='#p' x='20'/>");
+  string rh= mupdf (h);
+  CHECK_HAS (rh, "<g opacity=\"0.5\" id=\"p\"><path d=\"M0,0 L8,8\"");
+  CHECK_HAS (rh, "<polygon fill=\"none\" style=\"\" "
+                 "points=\"0,0 8,0 8,8 0,8\"/></g>");
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -358,9 +468,13 @@ main () {
   RUN (test_text_styles);
   RUN (test_text_chunks);
   RUN (test_text_untouched);
-  RUN (test_text_units);
+  RUN (test_robustness);
+  RUN (test_use_bomb);
+  RUN (test_use_budget);
+  RUN (test_image_base);
   RUN (test_dashes);
   RUN (test_dashes_budget);
   RUN (test_patterns);
+  RUN (test_rewritten_ids);
   return test_report ();
 }

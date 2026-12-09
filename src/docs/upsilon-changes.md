@@ -28,7 +28,7 @@ have the details, and the problems go to the
   drawn (`svg_rewrite.cpp`); what it cannot rewrite is drawn as before.
   The icons with dotted lines (copy, cut, paste, the borders of tables
   and cells, the decorations...) are therefore dotted in the Vue builds
-  and in the browser too, as in the Qt builds: 133 icons, each now closer
+  and in the browser too, as in the Qt builds: 132 icons, each now closer
   to what `rsvg-convert` draws.
 
 - **Navigation panel: the numbers of equations and theorems**

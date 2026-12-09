@@ -196,10 +196,40 @@ remove_attr (tree t, string k) {
   t[1]= r;
 }
 
+// the declarations of a style attribute: split at the semicolons which are
+// neither in quotes nor the end of an entity (&quot;)
+static array<string>
+style_split (string style) {
+  array<string> r;
+  int i= 0, b= 0, n= N(style), amp= -1;
+  char q= 0;
+  for (i= 0; i < n; i++) {
+    char c= style[i];
+    if (q != 0) { if (c == q) q= 0; continue; }
+    if (c == '"' || c == '\'') { q= c; continue; }
+    if (c == '&') { amp= i; continue; }
+    if (c == ';') {
+      if (amp >= 0) {
+        bool entity= (i > amp + 1);
+        for (int k= amp + 1; k < i; k++)
+          if (!is_alpha (style[k]) && !is_digit (style[k]) && style[k] != '#')
+            entity= false;
+        amp= -1;
+        if (entity) continue;
+      }
+      r << style (b, i);
+      b= i + 1;
+    }
+    else if (!is_alpha (c) && !is_digit (c) && c != '#') amp= -1;
+  }
+  if (b < n) r << style (b, n);
+  return r;
+}
+
 // the value of the property p in a style attribute ("" when absent)
 static string
 style_property (string style, string p) {
-  array<string> l= tokenize (style, ";");
+  array<string> l= style_split (style);
   for (int i= 0; i < N(l); i++) {
     int c= search_forwards (":", 0, l[i]);
     if (c < 0) continue;
@@ -309,6 +339,15 @@ has_current_color (string v) {
   return search_forwards ("currentcolor", 0, locase_all (v)) >= 0;
 }
 
+// the attributes in which currentColor stands for a colour (not a class or
+// an id which happens to contain the word)
+static bool
+is_paint_attr (string k) {
+  return k == "fill" || k == "stroke" || k == "stop-color" ||
+         k == "flood-color" || k == "lighting-color" || k == "style" ||
+         k == "color";
+}
+
 static string
 replace_current_color (string v, string col) {
   string l= locase_all (v), r;
@@ -323,20 +362,30 @@ replace_current_color (string v, string col) {
   return r;
 }
 
-// does t, or what its <use>s refer to, paint in currentColor?
+// does t, or what its <use>s refer to, paint in currentColor? The answer
+// for each element referred to is remembered (memo: 1 yes, 0 no or being
+// computed), so that each is looked at once
 static bool
-uses_current_color (tree t, hashmap<string,tree>& ids, int depth) {
-  if (!is_element (t) || depth > 8) return false;
+uses_current_color (tree t, hashmap<string,tree>& ids,
+                    hashmap<string,int>& memo) {
+  if (!is_element (t)) return false;
   tree a= t[1];
-  for (int i= 1; i < N(a); i += 2)
-    if (has_current_color (a[i]->label)) return true;
+  for (int i= 0; i+1 < N(a); i += 2)
+    if (is_paint_attr (a[i]->label) && has_current_color (a[i+1]->label))
+      return true;
   if (el_name (t) == "use") {
     string h= href_of (t);
-    if (N(h) > 1 && h[0] == '#' && ids->contains (h (1, N(h))))
-      if (uses_current_color (ids[h (1, N(h))], ids, depth + 1)) return true;
+    if (N(h) > 1 && h[0] == '#' && ids->contains (h (1, N(h)))) {
+      string id= h (1, N(h));
+      if (!memo->contains (id)) {
+        memo (id)= 0;
+        memo (id)= uses_current_color (ids[id], ids, memo)? 1: 0;
+      }
+      if (memo[id] == 1) return true;
+    }
   }
   for (int k= 2; k < N(t); k++)
-    if (uses_current_color (t[k], ids, depth)) return true;
+    if (uses_current_color (t[k], ids, memo)) return true;
   return false;
 }
 
@@ -350,10 +399,11 @@ strip_ids (tree t) {
 // The <use>s of elements painted in currentColor replaced by a group with
 // a copy of the element, so that currentColor is the colour of the place of
 // use (SVG: the copy inherits from the <use>). budget is the number of nodes
-// which may still be added; false when it runs out.
+// which may still be added; false when it runs out (what was expanded until
+// then stays expanded, which is as correct).
 static bool
-expand_uses (tree& t, hashmap<string,tree>& ids, int depth, int& budget,
-             bool& changed) {
+expand_uses (tree& t, hashmap<string,tree>& ids, hashmap<string,int>& memo,
+             int depth, int& budget, bool& changed) {
   if (!is_element (t)) return true;
   if (el_name (t) == "use" && depth < 8) {
     string h= href_of (t);
@@ -364,7 +414,7 @@ expand_uses (tree& t, hashmap<string,tree>& ids, int depth, int& budget,
       bool ok= (tn != "svg" && tn != "symbol" &&
                 (!has_attr (t, "x") || read_length (get_attr (t, "x"), x)) &&
                 (!has_attr (t, "y") || read_length (get_attr (t, "y"), y)));
-      if (ok && uses_current_color (target, ids, 0)) {
+      if (ok && uses_current_color (target, ids, memo)) {
         tree c= copy (target);
         strip_ids (c);
         budget -= node_count (c) + 1;
@@ -384,7 +434,8 @@ expand_uses (tree& t, hashmap<string,tree>& ids, int depth, int& budget,
              << as_svg_number (y) << ")";
           set_attr (g, "transform", tr);
         }
-        if (!expand_uses (c, ids, depth + 1, budget, changed)) return false;
+        if (!expand_uses (c, ids, memo, depth + 1, budget, changed))
+          return false;
         g << c;
         t= g;
         changed= true;
@@ -393,7 +444,7 @@ expand_uses (tree& t, hashmap<string,tree>& ids, int depth, int& budget,
     }
   }
   for (int k= 2; k < N(t); k++)
-    if (!expand_uses (t[k], ids, depth, budget, changed)) return false;
+    if (!expand_uses (t[k], ids, memo, depth, budget, changed)) return false;
   return true;
 }
 
@@ -406,43 +457,12 @@ resolve_current_color (tree t, string col, bool& changed) {
   if (col != "") {
     tree& a= t[1];
     for (int i= 1; i < N(a); i += 2)
-      if (has_current_color (a[i]->label)) {
+      if (is_paint_attr (a[i-1]->label) && has_current_color (a[i]->label)) {
         a[i]= tree (replace_current_color (a[i]->label, col));
         changed= true;
       }
   }
   for (int k= 2; k < N(t); k++) resolve_current_color (t[k], col, changed);
-}
-
-/******************************************************************************
-* Units of the positions of text
-******************************************************************************/
-
-static void
-text_units (tree t, bool& changed) {
-  if (!is_element (t)) return;
-  string n= el_name (t);
-  if (n == "text" || n == "tspan") {
-    const char* keys[]= { "x", "y", "dx", "dy" };
-    for (int k= 0; k < 4; k++) {
-      string v= get_attr (t, keys[k]);
-      if (search_forwards ("px", 0, v) < 0) continue;
-      // only numbers followed by px
-      string r;
-      int i= 0;
-      bool ok= true;
-      while (i < N(v)) {
-        if (svg_space (v[i]) || v[i] == ',') { r << v[i++]; continue; }
-        int b= i;
-        double x;
-        if (!read_number (v, i, x)) { ok= false; break; }
-        r << v (b, i);
-        if (svg_starts (v, i, "px")) i += 2;
-      }
-      if (ok && r != v) { set_attr (t, keys[k], r); changed= true; }
-    }
-  }
-  for (int k= 2; k < N(t); k++) text_units (t[k], changed);
 }
 
 /******************************************************************************
@@ -517,6 +537,7 @@ xml_decode (string s) {
 struct svg_font_state {
   string family, weight, style, anchor;
   double size;
+  bool unknown;    // a font given in a way which is not read (shorthand)
 };
 
 static svg_font_state
@@ -531,7 +552,14 @@ font_state (tree t, svg_font_state f) {
   if (v != "" && v != "inherit") f.anchor= v;
   v= get_property (t, "font-size");
   double sz;
-  if (v != "" && read_length (v, sz, f.size) && sz > 0) f.size= sz;
+  if (v != "" && v != "inherit") {
+    int n= N(v);
+    if (n > 1 && v[n-1] == '%' && read_length (v (0, n - 1), sz) && sz > 0)
+      f.size= f.size * sz / 100.0;
+    else if (read_length (v, sz, f.size) && sz > 0) f.size= sz;
+    else f.unknown= true;
+  }
+  if (get_property (t, "font") != "") f.unknown= true;
   return f;
 }
 
@@ -591,7 +619,7 @@ merge_attrs (tree base, tree t, tree* group= NULL) {
     if (group != NULL && is_group_property (k)) put_attr (*group, k, a[i+1]->label);
     else put_attr (r, k, a[i+1]->label);
   }
-  array<string> l= tokenize (get_attr (t, "style"), ";");
+  array<string> l= style_split (get_attr (t, "style"));
   for (int i= 0; i < N(l); i++) {
     int c= search_forwards (":", 0, l[i]);
     if (c < 0) continue;
@@ -645,7 +673,8 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
   if (position_attr (t, "y", f.size, v, L.ok)) L.y= v;
   if (position_attr (t, "dx", f.size, v, L.ok)) L.x += v;
   if (position_attr (t, "dy", f.size, v, L.ok)) L.y += v;
-  if (has_attr (t, "rotate") || has_attr (t, "textLength")) L.ok= false;
+  if (has_attr (t, "rotate") || has_attr (t, "textLength") || f.unknown)
+    L.ok= false;
   if (!L.ok) return;
   for (int k= 2; k < N(t); k++) {
     tree c= t[k];
@@ -742,14 +771,15 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m) {
                  xml_decode (last.text));
     }
   }
-  // the anchor (of the <text>) shifts each chunk, which an absolute x
-  // begins, by its width or half of it
-  string anchor= f.anchor;
-  if (anchor == "middle" || anchor == "end") {
+  // the anchor shifts each chunk (which an absolute x begins) by its width
+  // or half of it; it is the anchor of the first run of the chunk
+  {
     int i= 0;
     while (i < N(L.runs)) {
       int j= i;
       while (j < N(L.runs) && L.runs[j].chunk == L.runs[i].chunk) j++;
+      string anchor= L.runs[i].f.anchor;
+      if (anchor != "middle" && anchor != "end") { i= j; continue; }
       double left= L.runs[i].x;
       double right= L.runs[j-1].x + L.runs[j-1].w;
       double sh= (anchor == "end"? right - left: (right - left) / 2.0);
@@ -766,6 +796,10 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m) {
     set_attr (r, "x", as_svg_number (L.runs[i].x));
     set_attr (r, "y", as_svg_number (L.runs[i].y));
     set_attr (r, "text-anchor", "start");
+    // the size as measured (a relative one would be relative to the group)
+    set_attr (r, "font-size", as_svg_number (L.runs[i].f.size));
+    // the spaces were collapsed already, those left are measured
+    set_attr (r, "xml:space", "preserve");
     r << tree (L.runs[i].text);
     g << r;
   }
@@ -939,7 +973,11 @@ shape_subpaths (tree t, array<svg_subpath>& r) {
     return true;
   }
   if (n == "rect") {
-    if (has_attr (t, "rx") || has_attr (t, "ry")) return false;
+    double rr;
+    if ((has_attr (t, "rx") &&
+         (!read_length (get_attr (t, "rx"), rr) || rr != 0)) ||
+        (has_attr (t, "ry") &&
+         (!read_length (get_attr (t, "ry"), rr) || rr != 0))) return false;
     double x= 0, y= 0, w, h;
     if (has_attr (t, "x") && !read_length (get_attr (t, "x"), x)) return false;
     if (has_attr (t, "y") && !read_length (get_attr (t, "y"), y)) return false;
@@ -988,7 +1026,7 @@ static void
 set_property (tree t, string k, string v) {
   string st= get_attr (t, "style");
   if (st != "" && style_property (st, k) != "") {
-    array<string> l= tokenize (st, ";");
+    array<string> l= style_split (st);
     string ns;
     for (int i= 0; i < N(l); i++) {
       int c= search_forwards (":", 0, l[i]);
@@ -1134,16 +1172,22 @@ dashes (tree& t, svg_paint_state s, int& budget, bool& changed) {
     if (!shape_subpaths (t, a) || N(a) == 0) return;
     string d;
     if (!dashed_data (a, dash, off, d, budget)) return;
+    // the id goes to what replaces the shape, for the <use>s of it
     tree p= shape_copy_as_path (t, d);
     set_property (p, "fill", "none");
     set_property (p, "stroke-dasharray", "none");
     if (has_attr (p, "stroke-dashoffset")) remove_attr (p, "stroke-dashoffset");
-    if (s.fill == "none") t= p;
+    if (s.fill == "none") {
+      if (has_attr (t, "id")) set_attr (p, "id", get_attr (t, "id"));
+      t= p;
+    }
     else {
       // the fill as it was, the dashes over it
       tree f= copy (t);
       set_property (f, "stroke", "none");
+      if (has_attr (f, "id")) remove_attr (f, "id");
       tree g (TUPLE, tree ("g"), tree (TUPLE));
+      if (has_attr (t, "id")) set_attr (g, "id", get_attr (t, "id"));
       g << f << p;
       t= g;
     }
@@ -1399,8 +1443,14 @@ patterns (tree& t, svg_paint_state s, hashmap<string,tree>& ids,
     tree o= copy (t);
     set_property (o, "fill", "none");
     g << o;
+    // the transform and the opacity are those of the group, and its id
     if (has_attr (o, "transform")) remove_attr (o, "transform");
-    if (has_attr (o, "opacity")) remove_attr (o, "opacity");
+    set_property (o, "opacity", "");
+    remove_attr (o, "opacity");
+    if (has_attr (o, "id")) {
+      set_attr (g, "id", get_attr (o, "id"));
+      remove_attr (o, "id");
+    }
     t= g;
     changed= true;
     return;
@@ -1412,29 +1462,65 @@ patterns (tree& t, svg_paint_state s, hashmap<string,tree>& ids,
 * The interface
 ******************************************************************************/
 
+// the relative references of the <image>s made absolute (the rewritten
+// file is read from memory, where they would be relative to nothing)
+static void
+absolute_images (tree t, string base) {
+  if (!is_element (t)) return;
+  if (el_name (t) == "image") {
+    string k= has_attr (t, "xlink:href")? string ("xlink:href"): string ("href");
+    string h= trim_spaces (get_attr (t, k));
+    bool scheme= false;
+    for (int i= 0; i < N(h); i++) {
+      if (h[i] == ':') { scheme= (i > 1); break; }
+      if (!is_alpha (h[i]) && !is_digit (h[i]) && h[i] != '+' && h[i] != '-' &&
+          h[i] != '.') break;
+    }
+    bool drive= (N(h) >= 2 && is_alpha (h[0]) && h[1] == ':');
+    if (h != "" && h[0] != '/' && h[0] != '\\' && h[0] != '#' &&
+        !scheme && !drive)
+      set_attr (t, k, base * "/" * h);
+  }
+  for (int k= 2; k < N(t); k++) absolute_images (t[k], base);
+}
+
+// the characters of a path which XML needs as entities in an attribute
+static string
+xml_escape (string s) {
+  string r;
+  for (int i= 0; i < N(s); i++)
+    if (s[i] == '&') r << "&amp;";
+    else if (s[i] == '<') r << "&lt;";
+    else if (s[i] == '"') r << "&quot;";
+    else if (s[i] == '\'') r << "&apos;";
+    else r << s[i];
+  return r;
+}
+
 string
-svg_rewrite (string s, int what, svg_text_measure measure) {
+svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   string l= locase_all (s);
   bool cc= (what & SVG_CURRENT_COLOR) &&
            search_forwards ("currentcolor", 0, l) >= 0;
+  // text styled by CSS (<style>, classes) cannot be measured, nor its
+  // selectors kept when the text is split
   bool tr= (what & SVG_TEXT_RUNS) && measure != NULL &&
-           search_forwards ("<tspan", 0, s) >= 0;
-  bool tu= (what & SVG_TEXT_UNITS) && search_forwards ("px", 0, s) >= 0 &&
-           search_forwards ("<t", 0, s) >= 0;
+           search_forwards ("<tspan", 0, s) >= 0 &&
+           search_forwards ("<style", 0, s) < 0;
   bool pa= (what & SVG_PATTERNS) && search_forwards ("<pattern", 0, s) >= 0;
   bool da= (what & SVG_DASHES) && search_forwards ("dasharray", 0, s) >= 0;
-  if (!cc && !tr && !tu && !pa && !da) return s;
+  if (!cc && !tr && !pa && !da) return s;
   tree doc;
   if (!svg_parse (s, doc)) return s;
   bool changed= false;
   if (cc) {
     hashmap<string,tree> ids;
+    hashmap<string,int> memo (0);
     collect_ids (doc, ids);
     int budget= 200000;
-    if (!expand_uses (doc, ids, 0, budget, changed)) return s;
+    (void) expand_uses (doc, ids, memo, 0, budget, changed);
     resolve_current_color (doc, "", changed);
   }
-  if (tu) text_units (doc, changed);
   if (tr) {
     svg_font_state f;
     f.family= "";
@@ -1442,6 +1528,7 @@ svg_rewrite (string s, int what, svg_text_measure measure) {
     f.style= "normal";
     f.anchor= "start";
     f.size= 16.0;
+    f.unknown= false;
     text_runs (doc, f, measure, changed);
   }
   svg_paint_state ps;
@@ -1456,6 +1543,7 @@ svg_rewrite (string s, int what, svg_text_measure measure) {
     dashes (doc, ps, budget, changed);
   }
   if (!changed) return s;
+  if (base != "") absolute_images (doc, xml_escape (base));
   string r;
   svg_print (doc, r);
   return r;
