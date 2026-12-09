@@ -189,8 +189,8 @@ end of the part. Such keys cost a second parse of the part: in real files,
 1.2 to 1.7 ms instead of 1.1 to 1.3 in C++, 36 to 39 ms instead of 31 to 33
 in Python, about 27% more in JavaScript (the scanners of Python and
 JavaScript are in Scheme), and in a part where tree-sitter parses again up
-to its end at each key (a Lua file with an error of 4000 lines) about twice
-the time of before. The parts joined are twice as many at each step. A
+to its end at each key (a Lua file with an error of 4000 lines) 2.2 to 2.6
+times the time of before. The parts joined are twice as many at each step. A
 comment which does not end makes the lines after it one part: in a C file of
 100000 lines, typing `/*` near the start took about 0.5 s, and a key after
 it about 60 ms (55 to 67), while the comment was open (tree-sitter lexes the
