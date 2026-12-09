@@ -504,6 +504,40 @@ test_text_space_inherited () {
   CHECK_HAS (runs (s), ">a   b</text>");
 }
 
+// the bounds of the dashes and of the hatching (second audit of #1070)
+static void
+test_mupdf_bounds () {
+  // a shape with too many dashes stays solid, the others are dashed
+  string d= svg ("<path fill='none' stroke='red' stroke-dasharray='1e-9' "
+                 "d='M0,0 L100,0'/><path fill='none' stroke='red' "
+                 "stroke-dasharray='5' d='M0,0 L20,0'/>");
+  string rd= mupdf (d);
+  CHECK_HAS (rd, "stroke-dasharray=\"1e-9\" d=\"M0,0 L100,0\"/>");
+  CHECK_HAS (rd, "d=\"M0,0 L5,0 M10,0 L15,0\"");
+  // a dash of length zero at the start is a dot
+  string z= svg ("<path fill='none' stroke='red' stroke-linecap='round' "
+                 "stroke-dasharray='0 6' d='M0,0 L13,0'/>");
+  CHECK_HAS (mupdf (z), "d=\"M0,0 L0,0 M6,0 L6,0 M12,0 L12,0\"");
+  // too many segments in the tiles: left as it was
+  string many= "<pattern id='p' patternUnits='userSpaceOnUse' width='1' "
+               "height='1'><path fill='none' stroke='red' d='";
+  for (int i= 0; i < 200; i++) many << "M0," << as_string (i) << " L1,0 ";
+  many << "'/></pattern><rect width='199' height='199' fill='url(#p)'/>";
+  string sm= svg (many);
+  time_t t0= time (NULL);
+  CHECK_EQ (mupdf (sm), sm);
+  CHECK (time (NULL) - t0 < 3);
+  // coordinates too large for the tiles: left as it was
+  string big= svg (gnuplot_pattern * "<path fill='url(#gpPat1)' "
+                   "d='M-3e10,0 L3e10,0 L0,10 Z'/>");
+  CHECK_EQ (mupdf (big), big);
+  // small units keep their precision
+  string tiny= svg ("<path fill='none' stroke='red' stroke-dasharray='0.001' "
+                    "d='M0,0 L0.0035,0.0035'/>");
+  CHECK_HAS (mupdf (tiny), "M0,0 L0.0007071067812,0.0007071067812 "
+                           "M0.001414213562,0.001414213562");
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -525,5 +559,6 @@ main () {
   RUN (test_rewritten_ids);
   RUN (test_deep);
   RUN (test_text_space_inherited);
+  RUN (test_mupdf_bounds);
   return test_report ();
 }

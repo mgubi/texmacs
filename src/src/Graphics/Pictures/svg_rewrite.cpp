@@ -1141,7 +1141,9 @@ dashed_data (array<svg_subpath> a, array<double> dash, double offset,
     // the place in the pattern of the start, which each subpath restarts
     double o= offset - total * floor (offset / total);
     int idx= 0;
-    while (o >= dash[idx]) { o -= dash[idx]; idx= (idx + 1) % nd; }
+    // (a dash of length zero at the very start is drawn: a dot with round
+    // caps)
+    while (o > 0 && o >= dash[idx]) { o -= dash[idx]; idx= (idx + 1) % nd; }
     double rem= dash[idx] - o;
     bool on= (idx % 2 == 0);
     if (on) r << (N(r) > 0? " M": "M") << as_svg_number (p[0]) << ","
@@ -1209,7 +1211,11 @@ dashes (tree& t, svg_paint_state s, int& budget, bool& changed) {
     if (s.dashoffset != "" && !read_length (s.dashoffset, off)) return;
     if (!shape_subpaths (t, a) || N(a) == 0) return;
     string d;
-    if (!dashed_data (a, dash, off, d, budget)) return;
+    // at most 100000 dashes per shape and 1000000 in all: a shape with
+    // more stays as it was, and the others are dashed
+    int mine= min (budget, 100000);
+    if (!dashed_data (a, dash, off, d, mine)) return;
+    budget -= min (budget, 100000) - mine;
     // the id goes to what replaces the shape, for the <use>s of it
     tree p= shape_copy_as_path (t, d);
     set_property (p, "fill", "none");
@@ -1407,10 +1413,17 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
       l= min (l, a[i].pts[k]); r= max (r, a[i].pts[k]);
       b= min (b, a[i].pts[k+1]); u= max (u, a[i].pts[k+1]);
     }
-  int i0= (int) floor ((l - P.x) / P.w), i1= (int) floor ((r - P.x) / P.w);
-  int j0= (int) floor ((b - P.y) / P.h), j1= (int) floor ((u - P.y) / P.h);
-  double tiles= ((double) (i1 - i0 + 1)) * ((double) (j1 - j0 + 1));
-  if (tiles > 40000) return false;
+  // the work, counted in doubles before anything becomes an int: tiles,
+  // segments per tile, edges of the shape
+  double fi0= floor ((l - P.x) / P.w), fi1= floor ((r - P.x) / P.w);
+  double fj0= floor ((b - P.y) / P.h), fj1= floor ((u - P.y) / P.h);
+  double tiles= (fi1 - fi0 + 1) * (fj1 - fj0 + 1);
+  double segs= 0, edges= 0;
+  for (int h= 0; h < N(P.hatches); h++) segs += N(P.hatches[h].segs) / 4;
+  for (int i= 0; i < N(a); i++) edges += N(a[i].pts) / 2;
+  if (!(tiles <= 40000) || !(tiles * segs <= 100000) ||
+      !(tiles * segs * (edges + 1) <= 1.0e8)) return false;
+  int i0= (int) fi0, i1= (int) fi1, j0= (int) fj0, j1= (int) fj1;
   g= tree (TUPLE, tree ("g"), tree (TUPLE));
   if (has_attr (t, "transform"))
     set_attr (g, "transform", get_attr (t, "transform"));
@@ -1570,7 +1583,7 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
     patterns (doc, ps, ids, changed);
   }
   if (da) {
-    int budget= 200000;
+    int budget= 1000000;
     dashes (doc, ps, budget, changed);
   }
   if (!changed) return s;
