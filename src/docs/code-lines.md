@@ -169,6 +169,46 @@ once (a line of paragraphs inserted and removed, Lines of code switched)
 was 3 times slower per key in a block (45 ms), tree-sitter's colours of all
 the lines being copied at each key: #811 too (11 ms).
 
+A part is joined to the next ones when the lexer read one of its tokens
+beyond the first character of the next part (`read_past`: an unclosed
+comment or string, which may end in a later part, #814; tree-sitter keeps
+how far it looked after each token, and with each node the furthest of its
+tokens), and a part is cut only where no token before the cut was read
+beyond its first character. (The external scanner of JavaScript reads
+through a comment line after a function to the next line: the cut is then
+after the comment, a line further than before, in files made of such
+blocks.) The last token before a cut reads the newline, and the newlines of
+Python read the indentation of the next line: they stop there. At the end of
+a part, the check parses the part again incrementally with the next lines
+after it, up to the first one which is not blank, as in the whole text, and
+looks for a token read beyond the first character of that line which is not
+a space. It runs only when the edit added errors to the part, changed the
+syntax of its last line which is not blank or of the lines after it, or made
+a token which is not blank, in the lines whose syntax changed, read to the
+end of the part. Such keys cost a second parse of the part: in real files,
+1.2 to 1.7 ms instead of 1.1 to 1.3 in C++, 36 to 39 ms instead of 31 to 33
+in Python, about 27% more in JavaScript (the scanners of Python and
+JavaScript are in Scheme), and in a part where tree-sitter parses again up
+to its end at each key (a Lua file with an error of 4000 lines) 2.2 to 2.6
+times the time of before. The parts joined are twice as many at each step. A
+comment which does not end makes the lines after it one part: in a C file of
+100000 lines, typing `/*` near the start took about 0.5 s, and a key after
+it about 60 ms (55 to 67), while the comment was open (tree-sitter lexes the
+comment again to the end of the file at each edit after it); before, the
+colours were wrong.
+
+Not seen: what tree-sitter gives up when it recovers from an error. The
+lookahead of the tokens of an attempt which the parser abandons is lost, so
+an opening which is an error in its part (an unclosed `#=` of Julia,
+backticks of JavaScript, triple quotes of Python, often, even `x = """`
+before some statements) may leave the part not joined, and the closing typed
+later in another part is not related to it. Whether the old join after an
+error at the end of a part makes up for it depends on where the parts are
+cut, so that the base and this change are wrong in different cases of this
+kind (random typing in JavaScript and TypeScript: each of them wrong in some
+runs where the other is right). Seeing those needs the parse of the whole
+text (in the idle time, or a whole tree kept besides the parts).
+
 ## Known differences
 
 - **The paragraph after a block** (in a document, papyrus mode) is 262 units

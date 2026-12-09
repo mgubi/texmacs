@@ -24,6 +24,26 @@ have the details, and the problems go to the
   printed with them, in order, when the menu is really opened (or at
   once, when the menu is computed without failing). A scan prints only
   the line "an error was caught while a menu was computed".
+- **Colours of a comment across the parts of a long program file**
+  ([#814](https://github.com/mgubi/texmacs/issues/814)): tree-sitter parses
+  a file of more than 6000 lines by parts of about 2000 lines; a comment
+  (or a string) opened in one part and closed in a later one left the lines
+  in between coloured as code, until the file was opened again. A part is
+  now joined to the next ones while one of its tokens was read by the lexer
+  beyond the first character of the next part (tree-sitter keeps how far
+  it looked after each token), also when the comment ends in a part
+  without errors, and parts are cut only where no token was read beyond
+  the cut. This covers the comments of C, C++, JavaScript, Rust, OCaml...;
+  not yet the cases where tree-sitter recovers from the error of the
+  opening by giving up what it read (an unclosed `#=` of Julia, backticks
+  of JavaScript, often the triple quotes of Python), which stay wrong until
+  the file is opened again (as before this change, though not always in
+  the same cases). Files are cut at the same places as before, or a line
+  further when a scanner reads through a comment after a definition
+  (JavaScript); a key which adds an error, or changes the syntax of the end
+  of a part, parses that part a second time (a fraction of a millisecond
+  in C, a few in Python and JavaScript); while a comment does not end, the
+  lines after it are one part, slower to edit (as a file without parts).
 - **Navigation panel: the numbers of equations and theorems**
   ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
   the numbered rows of `eqnarray`, `align`... and the theorems and other
