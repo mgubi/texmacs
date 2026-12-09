@@ -425,6 +425,50 @@ test_costly () {
                      "color=\"red\"/>");
 }
 
+// what costs bytes rather than elements (fourth audit): left as it was,
+// at once, without gigabytes
+static void
+test_costly_bytes () {
+  string big;
+  for (int i= 0; i < 100000; i++) big << 'x';
+  string s= "<svg xmlns=\"http://www.w3.org/2000/svg\" "
+            "xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs><g id=\"m\">"
+            "<!--" * big * "--><circle r=\"2\" fill=\"currentColor\"/></g>"
+            "</defs>";
+  for (int i= 0; i < 20000; i++)
+    s << "<use xlink:href=\"#m\" color=\"#" << as_hexadecimal (i, 6) << "\"/>";
+  s << "</svg>";
+  time_t t0= time (NULL);
+  CHECK_EQ (cc (s), s);
+  string t= "<svg xmlns=\"http://www.w3.org/2000/svg\"><text x=\"10\" "
+            "y=\"100\" font-size=\"20\" aria-label=\"" * big * "\">";
+  for (int i= 0; i < 20000; i++)
+    t << "<tspan dy=\"" << (i % 2 == 0? "1": "-1") << "\">x</tspan>";
+  t << "</text></svg>";
+  CHECK_EQ (runs (t), t);
+  CHECK (time (NULL) - t0 < 3);
+}
+
+// currentColor set by CSS is not read: the file is left as it is
+static void
+test_current_color_css () {
+  string s= svg ("<style>.r { color: red }</style><g class='r'>"
+                 "<rect fill='currentColor' width='1' height='1'/></g>");
+  CHECK_EQ (cc (s), s);
+}
+
+// a target in a coloured group, used after it in other colours
+static void
+test_current_color_order () {
+  string s= svg ("<g color='red'><defs><rect id='m' fill='currentColor' "
+                 "width='1' height='1'/></defs></g>"
+                 "<use href='#m' color='blue'/><use href='#m' color='green'/>");
+  string r= cc (s);
+  CHECK_HAS (r, "<rect fill=\"blue\" width=\"1\" height=\"1\" id=\"tm-cc-0\"/>");
+  CHECK_HAS (r, "<rect fill=\"green\" width=\"1\" height=\"1\" id=\"tm-cc-1\"/>");
+  CHECK_HAS (r, "<rect id=\"m\" fill=\"red\"");
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -443,5 +487,8 @@ main () {
   RUN (test_deep);
   RUN (test_text_space_inherited);
   RUN (test_costly);
+  RUN (test_costly_bytes);
+  RUN (test_current_color_css);
+  RUN (test_current_color_order);
   return test_report ();
 }
