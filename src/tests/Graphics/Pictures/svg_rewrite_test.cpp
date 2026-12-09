@@ -545,18 +545,24 @@ test_mupdf_bounds () {
   t0= time (NULL);
   CHECK_EQ (mupdf (sms), sms);
   CHECK (time (NULL) - t0 < 3);
-  // a hatched zigzag of many edges: linear in its edges
-  string zz= "<pattern id='z' patternUnits='userSpaceOnUse' width='80000' "
-             "height='2'><path fill='none' stroke='red' d='M0,1 H80000'/>"
-             "</pattern><path fill='url(#z)' d='M0,0";
-  for (int i= 0; i < 40000; i++)
-    zz << " L" << as_string (2 * i + 1) << ",2 L" << as_string (2 * i + 2)
-       << ",0";
-  zz << " Z'/>";
-  t0= time (NULL);
-  string rzz= mupdf (svg (zz));
-  CHECK (time (NULL) - t0 < 3);
-  CHECK_HAS (rzz, "M0.5,1 L1.5,1 M2.5,1 L3.5,1");
+  // a hatched zigzag: hatched when it has hundreds of edges, left as it
+  // was, quickly, when it has 80000 in one tile (the work is metered)
+  for (int n= 400; n <= 40000; n *= 100) {
+    string zz= "<pattern id='z' patternUnits='userSpaceOnUse' width='"
+               * as_string (2 * n) * "' height='2'><path fill='none' "
+               "stroke='red' d='M0,1 H" * as_string (2 * n) * "'/>"
+               "</pattern><path fill='url(#z)' d='M0,0";
+    for (int i= 0; i < n; i++)
+      zz << " L" << as_string (2 * i + 1) << ",2 L" << as_string (2 * i + 2)
+         << ",0";
+    zz << " Z'/>";
+    string szz= svg (zz);
+    t0= time (NULL);
+    string rzz= mupdf (szz);
+    CHECK (time (NULL) - t0 < 3);
+    if (n == 400) CHECK_HAS (rzz, "M0.5,1 L1.5,1 M2.5,1 L3.5,1");
+    else CHECK_EQ (rzz, szz);
+  }
   // gnuplot's patterns 0 (empty: no fill) and 3 (solid: a background)
   string p0= svg ("<pattern id='e' patternUnits='userSpaceOnUse' width='8' "
                   "height='8'></pattern><rect width='8' height='8' "
@@ -686,6 +692,43 @@ test_current_color_order () {
   CHECK_HAS (r, "<rect id=\"m\" fill=\"red\"");
 }
 
+// vertices on the hatch lines, rows of tiles and crossings paid for
+// (fourth audit of #1070)
+static void
+test_hatching_exact () {
+  // gnuplot's box: its corners are on the diagonals of the tiles, nothing
+  // outside it
+  string box= svg (gnuplot_pattern *
+                   "<polygon fill='url(#gpPat1)' "
+                   "points='16,48 88,48 88,104 16,104'/>");
+  string rb= mupdf (box);
+  CHECK_HAS_NOT (rb, "M88,48 L");
+  CHECK_HAS_NOT (rb, "L96,");
+  // a triangle whose vertex touches a hatch line without crossing it
+  string tri= svg (gnuplot_pattern *
+                   "<polygon fill='url(#gpPat1)' points='12,4 12,10 6,4'/>");
+  string rt= mupdf (tri);
+  CHECK_HAS_NOT (rt, "M12,4 L16,8");
+  // a tall shape with an empty pattern, a comb: paid before they are made
+  string tall= svg ("<pattern id='p' patternUnits='userSpaceOnUse' "
+                    "width='1' height='1'></pattern><rect fill='url(#p)' "
+                    "width='1' height='50000000'/>");
+  time_t t0= time (NULL);
+  CHECK_HAS (mupdf (tall), "<g><rect fill=\"none\" width=\"1\" "
+                           "height=\"50000000\"/></g>");
+  string comb= "<pattern id='c' patternUnits='userSpaceOnUse' width='50000' "
+               "height='450'><path fill='none' stroke='red' d='";
+  for (int i= 0; i < 450; i++) comb << "M0," << as_string (i) << " H50000 ";
+  comb << "'/></pattern><path fill='url(#c)' d='M0,0";
+  for (int i= 0; i < 25000; i++)
+    comb << " L" << as_string (2 * i + 1) << ",449 L" << as_string (2 * i + 2)
+         << ",0";
+  comb << " Z'/>";
+  string sc= svg (comb);
+  CHECK_EQ (mupdf (sc), sc);
+  CHECK (time (NULL) - t0 < 3);
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -708,6 +751,7 @@ main () {
   RUN (test_deep);
   RUN (test_text_space_inherited);
   RUN (test_mupdf_bounds);
+  RUN (test_hatching_exact);
   RUN (test_costly);
   RUN (test_costly_bytes);
   RUN (test_current_color_css);

@@ -16,7 +16,6 @@
 #include "iterator.hpp"
 #include "math_util.hpp"
 #include <algorithm>
-#include <utility>
 #include <vector>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1311,7 +1310,10 @@ dashes (tree& t, svg_paint_state s, bool& changed) {
     }
     string d;
     int budget= (int) pieces + 16;
-    if (!dashed_data (a, dash, off, d, budget)) return;
+    if (!dashed_data (a, dash, off, d, budget)) {
+      svg_work_left= -1; // more dashes than counted: all or nothing
+      return;
+    }
     svg_bytes_left -= N(d);
     // the id goes to what replaces the shape, for the <use>s of it
     tree p= shape_copy_as_path (t, d);
@@ -1455,8 +1457,8 @@ clip_to_rect (double& x0, double& y0, double& x1, double& y1,
 
 // The shape as its edges: ax, ay, bx, by for each edge of each subpath
 // (closed). For the hatching, the edges are sorted into the rows of tiles
-// whose band of y they meet: a segment in a row, and the horizontal ray
-// from its start, meet no other edge.
+// whose band of y they meet: a segment in a row, and a horizontal ray from
+// a point of it, meet no other edge.
 
 // the winding number around (x, y) of the edges e, and the number of them
 // which a ray from (x, y) towards +x crosses
@@ -1474,50 +1476,67 @@ winding (array<double>& e, double x, double y, int& cross) {
   return wind;
 }
 
-// the parts of the segment inside the shape, as path data: the winding
-// number at its start, then changed at each crossing of an edge, in the
-// order of the crossings (linear in the edges, n log n in the crossings)
+// the parts of the segment inside the shape, as path data: the segment is
+// cut where it meets the edges, and each piece is inside or outside (the
+// work is charged to the meter as it is done)
 static void
 clip_to_shape (array<double>& e, bool evenodd, double x0, double y0,
                double x1, double y1, string& r) {
   double dx= x1 - x0, dy= y1 - y0;
-  std::vector<std::pair<double,int> > ev;
+  // the places where the segment meets an edge: there it may go in or out
+  std::vector<double> ev;
   for (int k= 0; k+3 < N(e); k += 4) {
-    double ax= e[k], ay= e[k+1];
-    double ex= e[k+2] - ax, ey= e[k+3] - ay;
+    double ax= e[k], ay= e[k+1], bx= e[k+2], by= e[k+3];
+    double sa= dx * (ay - y0) - dy * (ax - x0);
+    double sb= dx * (by - y0) - dy * (bx - x0);
+    if ((sa > 0 && sb > 0) || (sa < 0 && sb < 0)) continue;
+    double ex= bx - ax, ey= by - ay;
     double den= dx * ey - dy * ex;
     if (den == 0) continue;
     double t= ((ax - x0) * ey - (ay - y0) * ex) / den;
-    double u= ((ax - x0) * dy - (ay - y0) * dx) / den;
-    // crossing the edge to its left lowers the winding number
-    if (t > 0 && t < 1 && u >= 0 && u < 1)
-      ev.push_back (std::make_pair (t, den > 0? -1: 1));
+    if (t > 0 && t < 1) ev.push_back (t);
   }
-  svg_charge (N(e) / 2 + 4 * ev.size ());
+  if (!svg_charge (N(e) / 2 + 4 * ev.size ()) ||
+      !svg_take_bytes (40 * ev.size ())) return;
   std::sort (ev.begin (), ev.end ());
-  // the winding number in the first interval, taken at its middle (the
-  // start is often on the border of a tile, where vertices may be too)
-  int cross;
-  double tm= (ev.size () > 0? ev[0].first: 1.0) / 2.0;
-  int w= winding (e, x0 + tm * dx, y0 + tm * dy, cross);
-  bool in= evenodd? (cross & 1) != 0: w != 0;
-  double start= 0;
+  // each piece between two crossings is inside or outside: its winding
+  // number is taken at a point of it at a height where no vertex is (the
+  // ends are often on the border of a tile, a vertex may touch the segment,
+  // and the segment may run along an edge: one count from the start,
+  // changed at each crossing, went wrong there)
+  static const double fr[]= { 0.5, 0.381966, 0.618034, 0.276393, 0.723607,
+                              0.145898, 0.854102, 0.5 };
+  bool in= false;
+  double start= 0, prev= 0;
   for (size_t k= 0; k <= ev.size (); k++) {
-    double t= (k < ev.size ()? ev[k].first: 1.0);
-    bool now= in;
-    if (k < ev.size ()) {
-      w += ev[k].second;
-      cross++;
-      now= evenodd? (cross & 1) != 0: w != 0;
+    double t= (k < ev.size ()? ev[k]: 1.0);
+    if (t <= prev) continue;
+    double tm= prev;
+    for (int f= 0; f < 8; f++) {
+      tm= prev + (t - prev) * fr[f];
+      double ys= y0 + tm * dy;
+      bool clear= true;
+      for (int i= 1; i < N(e) && clear; i += 2)
+        if (fabs (e[i] - ys) <= 1.0e-9 * (1.0 + fabs (ys))) clear= false;
+      if (clear) break;
     }
-    if (in && (!now || k == ev.size ()) && t > start) {
+    if (!svg_charge (N(e) / 2)) return;
+    int cross;
+    int w= winding (e, x0 + tm * dx, y0 + tm * dy, cross);
+    bool now= evenodd? (cross & 1) != 0: w != 0;
+    if (now && !in) start= prev;
+    if (!now && in)
       r << (N(r) > 0? " M": "M") << as_svg_number (x0 + start * dx) << ","
         << as_svg_number (y0 + start * dy) << " L"
-        << as_svg_number (x0 + t * dx) << "," << as_svg_number (y0 + t * dy);
-    }
-    if (!in && now) start= t;
+        << as_svg_number (x0 + prev * dx) << ","
+        << as_svg_number (y0 + prev * dy);
     in= now;
+    prev= t;
   }
+  if (in)
+    r << (N(r) > 0? " M": "M") << as_svg_number (x0 + start * dx) << ","
+      << as_svg_number (y0 + start * dy) << " L"
+      << as_svg_number (x1) << "," << as_svg_number (y1);
 }
 
 // the shape t filled with the pattern P, as a group; false when it is not
@@ -1539,15 +1558,30 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
   double tiles= (fi1 - fi0 + 1) * (fj1 - fj0 + 1);
   double segs= 0;
   for (int h= 0; h < N(P.hatches); h++) segs += N(P.hatches[h].segs) / 4;
-  // the edges in the rows of tiles which they meet
-  if (!(tiles <= svg_work_left) || !(tiles * segs * 40 <= svg_bytes_left)) {
+  // the edges in the rows of tiles which they meet: their number, and the
+  // rows, paid for before they are made (no rows without hatching)
+  double regs= 0, nrows= (segs > 0? fj1 - fj0 + 1: 0);
+  if (segs > 0)
+    for (int i= 0; i < N(a); i++) {
+      array<double>& p= a[i].pts;
+      int m= N(p) / 2;
+      for (int k= 0; k < m; k++) {
+        double ay= p[2*k+1], by= p[(2*k+3) % (2*m)];
+        double ja= max (floor ((min (ay, by) - P.y) / P.h), fj0);
+        double jb= min (floor ((max (ay, by) - P.y) / P.h), fj1);
+        if (jb >= ja) regs += jb - ja + 1;
+      }
+    }
+  if (!svg_charge (N(a) + regs + nrows + (segs > 0? tiles: 0)) ||
+      !svg_take_bytes (16 * nrows + 32 * regs + 40 * tiles * segs)) {
     svg_work_left= -1;
     return false;
   }
-  int i0= (int) fi0, i1= (int) fi1, j0= (int) fj0, j1= (int) fj1;
+  int i0= 0, i1= -1, j0= 0, j1= -1;
+  if (segs > 0) { i0= (int) fi0; i1= (int) fi1; j0= (int) fj0; j1= (int) fj1; }
   array<array<double> > rows (j1 - j0 + 1);
-  double work= tiles;
-  for (int i= 0; i < N(a); i++) {
+  double work= 0;
+  for (int i= 0; i < N(a) && segs > 0; i++) {
     array<double>& p= a[i].pts;
     int m= N(p) / 2;
     for (int k= 0; k < m; k++) {
@@ -1561,7 +1595,6 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
         work += 1;
       }
     }
-    if (!svg_charge (m)) return false;
   }
   // the work of the clipping, known before it is done: more than the
   // meter can pay for, and the file is left as it was
@@ -1578,7 +1611,9 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
   if (op != "") set_attr (g, "opacity", op);
   if (P.bg != "") {
     tree bg (TUPLE, tree ("path"), tree (TUPLE));
-    set_attr (bg, "d", subpaths_data (a));
+    string bd= subpaths_data (a);
+    if (!svg_take_bytes (N(bd))) return false;
+    set_attr (bg, "d", bd);
     set_attr (bg, "fill", P.bg);
     if (s.fill_opacity != "") set_attr (bg, "fill-opacity", s.fill_opacity);
     if (evenodd) set_attr (bg, "fill-rule", "evenodd");
@@ -1591,7 +1626,7 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
     for (int i= i0; i <= i1; i++)
       for (int j= j0; j <= j1; j++) {
         double ox= P.x + i * P.w, oy= P.y + j * P.h;
-        svg_charge (1);
+        if (svg_out ()) return false;
         for (int k= 0; k+3 < N(H.segs); k += 4) {
           double x0= ox + H.segs[k], y0= oy + H.segs[k+1];
           double x1= ox + H.segs[k+2], y1= oy + H.segs[k+3];
