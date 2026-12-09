@@ -211,9 +211,7 @@ bridge_compound_rep::my_typeset (int desired_status) {
   macro_work_scope work (is_applicable (f)? (const void*) inside (key): nullptr,
                          MACRO_WORK_BLOCK, rec);
   if (work.over)
-    f= tree (_ERROR, "macro expansion too large");
-  else if (work.deep)
-    f= tree (_ERROR, "macro nesting too deep");
+    f= tree (_ERROR, work.error ());
 
   if (is_applicable (f)) {
     int i, n=N(f)-1, m=N(st)-d;

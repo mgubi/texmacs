@@ -3650,11 +3650,11 @@
 
 ;; The evaluator and the typesetter expand a macro by recursion: one which
 ;; calls itself used to overflow the stack of the process (a crash, with a
-;; stack_guard.hpp check now: an error when less than 1 MB is left, or when
-;; its recursive applications nest deeper than MACRO_NESTING_MAX). That limit
-;; is below the budget of the macros which call themselves several times, so
-;; that the error is the same on every system: on Linux and Windows the
-;; evaluator went past 20000 levels, and gave "macro expansion too large".
+;; stack_guard.hpp check now: an error when less than 1 MB is left). Where
+;; the stack lets it go deeper, it spends the budget of the macros which
+;; call themselves several times (see below), with the same error, as all
+;; its applications are under way: on Linux and Windows the evaluator went
+;; past 20000 levels, and gave "macro expansion too large".
 
 (define (test-runaway-macro-recursion)
   (check-group "macro that calls itself")
@@ -3673,8 +3673,10 @@
                `(document ,def (concat "before " (loopm "a") " after")
                           (loopm "b") "end"))
        (check-true (> (get-page-count) 0))))
-    ;; the box of the error is not empty
+    ;; the box of the error is not empty, and is the error alone
     (check-true (> (car (box `(concat ,def (loopm "a")) "w")) 0))
+    (check= (box `(concat ,def (loopm "a")) "w")
+            (box "[macro nesting too deep]" "w"))
     ;; a deep recursion which ends is not cut: 100 levels
     (check= (tree->stree
              (texmacs-expand
