@@ -100,6 +100,10 @@ svg_starts (string s, int i, const char* what) {
   return true;
 }
 
+// the most attributes an element of a file rewritten may have (the passes
+// look at them often; files with more are left as they are)
+#define SVG_MAX_ATTRS 1000
+
 // the deepest nesting of elements rewritten (the passes recurse; MuPDF
 // itself refuses more than 4096 levels)
 #define SVG_MAX_DEPTH 1000
@@ -183,6 +187,7 @@ svg_parse (string s, tree& doc) {
       int e= k + 1;
       while (e < n && s[e] != q) e++;
       if (e >= n) return false;
+      if (N(el[1]) >= 2 * SVG_MAX_ATTRS) return false;
       el[1] << tree (key) << tree (s (k + 1, e));
       j= e + 1;
     }
@@ -329,8 +334,8 @@ collect_ids (tree t, hashmap<string,tree>& ids) {
 // the size of t once printed (about), charged as work
 static double
 tree_bytes (tree t) {
-  svg_charge (1);
-  if (!is_element (t)) return N(t->label);
+  if (!is_element (t)) { svg_charge (1); return N(t->label); }
+  svg_charge (1 + N(t[1]) / 2);
   double r= 2 * N(t[0]->label) + 5;
   tree a= t[1];
   for (int i= 0; i+1 < N(a); i += 2) r += N(a[i]->label) + N(a[i+1]->label) + 4;
@@ -538,7 +543,8 @@ resolve_current_color (tree t, string col, svg_cc& C, int hops, int frames) {
       }
       else if (tn != "svg" && tn != "symbol" &&
                id_uses_current_color (id, C.ids, C.memo, frames) &&
-               svg_take_bytes (tree_bytes (target)) && !svg_out ()) {
+               !svg_out () && svg_take_bytes (tree_bytes (target)) &&
+               !svg_out ()) {
         tree cl= copy (target);
         strip_ids (cl);
         string nid;
