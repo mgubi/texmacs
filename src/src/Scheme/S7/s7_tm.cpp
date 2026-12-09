@@ -38,8 +38,13 @@ scheme_caught_errors () {
 
 static s7_pointer
 count_caught_error (s7_scheme* sc, s7_pointer args) {
-  (void) args;
+  // counts the error, and writes its line ("Error: ...") to the error port
+  // through quiet_errput: kept with the reports of the throws in a quiet
+  // scope (a menu which macOS computes without opening it, #792)
   caught_errors++;
+  s7_pointer line= s7_car (args);
+  if (s7_is_string (line))
+    quiet_errput (string (s7_string (line), s7_string_length (line)));
   return s7_unspecified (sc);
 }
 
@@ -92,18 +97,19 @@ start_scheme (int argc, char** argv, void (*call_back) (int, char**)) {
   // arguments: they have unlikely names)
   s7_define (tm_s7, user_env, s7_make_symbol (tm_s7, "catch-call-count-error"),
              s7_make_function (tm_s7, "catch-call-count-error",
-                               count_caught_error, 0, 0, false,
-                               "counts an error caught by catch-call"));
+                               count_caught_error, 1, 0, false,
+                               "counts and reports an error caught by "
+                               "catch-call"));
   catch_call= s7_eval_c_string_with_environment (tm_s7,
     "(lambda (catch-call-fun catch-call-args)"
     "  (#_catch #t"
     "    (lambda () (#_apply catch-call-fun catch-call-args))"
     "    (lambda (type info)"
-    "      (catch-call-count-error)"
-    "      (#_format *stderr* \"Error: ~A~%\""
-    "        (#_catch #t"
-    "          (lambda () (#_apply #_format #f info))"
-    "          (lambda _ (#_list type info))))"
+    "      (catch-call-count-error"
+    "        (#_format #f \"Error: ~A~%\""
+    "          (#_catch #t"
+    "            (lambda () (#_apply #_format #f info))"
+    "            (lambda _ (#_list type info)))))"
     "      (#_cons type info))))", user_env);
   s7_gc_protect (tm_s7, catch_call);
 
