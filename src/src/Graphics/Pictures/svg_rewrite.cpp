@@ -18,6 +18,35 @@
 #include <string.h>
 
 /******************************************************************************
+* The cost of a rewriting
+*
+* Every pass charges the work it does (elements visited, pieces made) and
+* the text it makes to one meter, whose capacity grows with the size of the
+* file. When the meter runs out, the passes stop and the file is left
+* exactly as it was: what would cost more than its size warrants is drawn
+* as the renderer drew it before. The recursions are bounded by the depth
+* of the file (SVG_MAX_DEPTH) and by svg_frames.
+******************************************************************************/
+
+static double svg_work_left= 0;    // units of work (an element, a piece...)
+static double svg_bytes_left= 0;   // bytes of text which may still be made
+
+static inline bool
+svg_charge (double work) {
+  svg_work_left -= work;
+  return svg_work_left >= 0;
+}
+
+static inline bool
+svg_out () {
+  return svg_work_left < 0 || svg_bytes_left < 0;
+}
+
+// the deepest recursion of a pass through <use>s (each hop goes on with the
+// elements of what it refers to)
+#define SVG_MAX_FRAMES 2000
+
+/******************************************************************************
 * A light tree of the XML of an SVG file
 *
 * An element is (tuple name (tuple key1 val1 ...) child1 ...), everything
@@ -256,8 +285,8 @@ get_property (tree t, string p) {
 
 static string
 href_of (tree t) {
-  string h= get_attr (t, "xlink:href");
-  if (h == "") h= get_attr (t, "href");
+  string h= get_attr (t, "href"); // SVG 2: href wins over xlink:href
+  if (h == "") h= get_attr (t, "xlink:href");
   return trim_spaces (h);
 }
 
@@ -271,6 +300,7 @@ collect_ids (tree t, hashmap<string,tree>& ids) {
 
 static int
 node_count (tree t) {
+  svg_charge (1);
   if (!is_element (t)) return 1;
   int r= 1;
   for (int k= 2; k < N(t); k++) r += node_count (t[k]);
@@ -376,25 +406,37 @@ replace_current_color (string v, string col) {
 // computed), so that each is looked at once
 static bool
 uses_current_color (tree t, hashmap<string,tree>& ids,
-                    hashmap<string,int>& memo) {
-  if (!is_element (t)) return false;
+                    hashmap<string,int>& memo, int frames= 0);
+
+// the same for the element of id (remembered)
+static bool
+id_uses_current_color (string id, hashmap<string,tree>& ids,
+                       hashmap<string,int>& memo, int frames) {
+  if (!ids->contains (id)) return false;
+  if (!memo->contains (id)) {
+    memo (id)= 0;
+    memo (id)= uses_current_color (ids[id], ids, memo, frames + 1)? 1: 0;
+  }
+  return memo[id] == 1;
+}
+
+static bool
+uses_current_color (tree t, hashmap<string,tree>& ids,
+                    hashmap<string,int>& memo, int frames) {
+  // too deep (a chain of <use>s): counted as no, the <use> stays as it is
+  if (!is_element (t) || frames > SVG_MAX_FRAMES || !svg_charge (1))
+    return false;
   tree a= t[1];
   for (int i= 0; i+1 < N(a); i += 2)
     if (is_paint_attr (a[i]->label) && has_current_color (a[i+1]->label))
       return true;
   if (el_name (t) == "use") {
     string h= href_of (t);
-    if (N(h) > 1 && h[0] == '#' && ids->contains (h (1, N(h)))) {
-      string id= h (1, N(h));
-      if (!memo->contains (id)) {
-        memo (id)= 0;
-        memo (id)= uses_current_color (ids[id], ids, memo)? 1: 0;
-      }
-      if (memo[id] == 1) return true;
-    }
+    if (N(h) > 1 && h[0] == '#' &&
+        id_uses_current_color (h (1, N(h)), ids, memo, frames)) return true;
   }
   for (int k= 2; k < N(t); k++)
-    if (uses_current_color (t[k], ids, memo)) return true;
+    if (uses_current_color (t[k], ids, memo, frames + 1)) return true;
   return false;
 }
 
@@ -416,14 +458,21 @@ struct svg_cc {
   hashmap<string,int> memo;        // see uses_current_color
   hashmap<string,string> clones;   // "id|colour" -> id of the clone
   tree defs;                       // the clones
-  int budget;                      // nodes which may still be cloned
   int serial;
   bool changed;
 };
 
+// t refers to the element of id nid instead
 static void
-resolve_current_color (tree t, string col, svg_cc& C, int depth) {
-  if (!is_element (t)) return;
+retarget (tree t, string nid) {
+  if (has_attr (t, "href")) set_attr (t, "href", "#" * nid);
+  if (has_attr (t, "xlink:href")) set_attr (t, "xlink:href", "#" * nid);
+}
+
+// hops: the clones being made around t; frames: the depth of the recursion
+static void
+resolve_current_color (tree t, string col, svg_cc& C, int hops, int frames) {
+  if (!is_element (t) || frames > SVG_MAX_FRAMES || !svg_charge (1)) return;
   string c= get_property (t, "color");
   if (c != "" && c != "inherit" && !has_current_color (c)) col= c;
   if (col != "") {
@@ -434,7 +483,7 @@ resolve_current_color (tree t, string col, svg_cc& C, int depth) {
         C.changed= true;
       }
   }
-  if (el_name (t) == "use" && col != "" && depth < 16) {
+  if (el_name (t) == "use" && col != "" && hops < 16) {
     string h= href_of (t);
     if (N(h) > 1 && h[0] == '#' && C.ids->contains (h (1, N(h)))) {
       string id= h (1, N(h));
@@ -442,32 +491,28 @@ resolve_current_color (tree t, string col, svg_cc& C, int depth) {
       string tn= el_name (target);
       string key= id * "|" * col;
       if (C.clones->contains (key)) {
-        set_attr (t, has_attr (t, "xlink:href")? "xlink:href": "href",
-                  "#" * C.clones[key]);
+        retarget (t, C.clones[key]);
         C.changed= true;
       }
       else if (tn != "svg" && tn != "symbol" &&
-               uses_current_color (target, C.ids, C.memo)) {
-        int n= node_count (target);
-        if (n <= C.budget) {
-          C.budget -= n;
-          tree cl= copy (target);
-          strip_ids (cl);
-          string nid;
-          do nid= "tm-cc-" * as_string (C.serial++);
-          while (C.ids->contains (nid));
-          set_attr (cl, "id", nid);
-          C.clones (key)= nid; // before the clone itself: cycles end here
-          resolve_current_color (cl, col, C, depth + 1);
-          C.defs << cl;
-          set_attr (t, has_attr (t, "xlink:href")? "xlink:href": "href",
-                    "#" * nid);
-          C.changed= true;
-        }
+               id_uses_current_color (id, C.ids, C.memo, frames) &&
+               svg_charge (node_count (target))) {
+        tree cl= copy (target);
+        strip_ids (cl);
+        string nid;
+        do nid= "tm-cc-" * as_string (C.serial++);
+        while (C.ids->contains (nid));
+        set_attr (cl, "id", nid);
+        C.clones (key)= nid; // before the clone itself: cycles end here
+        resolve_current_color (cl, col, C, hops + 1, frames + 1);
+        C.defs << cl;
+        retarget (t, nid);
+        C.changed= true;
       }
     }
   }
-  for (int k= 2; k < N(t); k++) resolve_current_color (t[k], col, C, depth);
+  for (int k= 2; k < N(t); k++)
+    resolve_current_color (t[k], col, C, hops, frames + 1);
 }
 
 static void
@@ -482,12 +527,9 @@ current_color (tree doc, bool& changed) {
   C.memo= hashmap<string,int> (0);
   collect_ids (doc, C.ids);
   C.defs= tree (TUPLE, tree ("defs"), tree (TUPLE));
-  // linear in the size of the file: one clone per marker and colour, a
-  // colour per point (lc palette) included, in all but deep <use> chains
-  C.budget= 200000 + 8 * node_count (doc);
   C.serial= 0;
   C.changed= false;
-  resolve_current_color (doc, "", C, 0);
+  resolve_current_color (doc, "", C, 0, 0);
   if (N(C.defs) > 2) {
     tree r (TUPLE, root[0], root[1]);
     r << C.defs;
@@ -705,7 +747,8 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
   if (position_attr (t, "y", f.size, v, L.ok)) L.y= v;
   if (position_attr (t, "dx", f.size, v, L.ok)) L.x += v;
   if (position_attr (t, "dy", f.size, v, L.ok)) L.y += v;
-  if (has_attr (t, "rotate") || has_attr (t, "textLength") || f.unknown)
+  if (has_attr (t, "rotate") || has_attr (t, "textLength") || f.unknown ||
+      get_property (t, "display") == "none" || !svg_charge (10))
     L.ok= false;
   if (!L.ok) return;
   for (int k= 2; k < N(t); k++) {
@@ -842,7 +885,7 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve) {
 static void
 text_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve,
            bool& changed) {
-  if (!is_element (t)) return;
+  if (!is_element (t) || !svg_charge (1)) return;
   string n= el_name (t);
   // xml:space is inherited (Illustrator puts it on the root)
   string xs= trim_spaces (get_attr (t, "xml:space"));
@@ -915,6 +958,10 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
            search_forwards ("<tspan", 0, s) >= 0 &&
            search_forwards ("<style", 0, s) < 0;
   if (!cc && !tr) return s;
+  // the capacity of the meter: a second or so of work at most, and a file
+  // of at most a few times the size of the original
+  svg_work_left= 1.0e8 + 100.0 * N(s);
+  svg_bytes_left= 8.0e6 + 4.0 * N(s);
   tree doc;
   if (!svg_parse (s, doc)) return s;
   bool changed= false;
@@ -929,9 +976,10 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
     f.unknown= false;
     text_runs (doc, f, measure, false, changed);
   }
-  if (!changed) return s;
+  if (!changed || svg_out ()) return s;
   if (base != "") absolute_images (doc, xml_escape (base));
   string r;
   svg_print (doc, r);
+  if (N(r) > 8.0e6 + 4.0 * N(s)) return s;
   return r;
 }

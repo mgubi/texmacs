@@ -376,6 +376,55 @@ test_text_space_inherited () {
   CHECK_HAS (runs (s), ">a   b</text>");
 }
 
+// chains of <use>s and files which cost more than their size warrants:
+// left as they are, quickly, without running out of stack (third audit)
+static void
+test_costly () {
+  string s= "<svg xmlns=\"http://www.w3.org/2000/svg\" "
+            "xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs>";
+  int n= 100000;
+  for (int i= 0; i < n; i++)
+    s << "<use id=\"u" << as_string (i) << "\" href=\"#u"
+      << as_string (i + 1) << "\"/>";
+  s << "<rect id=\"u" << as_string (n) << "\" fill=\"currentColor\"/>"
+    << "</defs><use href=\"#u0\" color=\"red\"/></svg>";
+  time_t t0= time (NULL);
+  string r= cc (s);
+  CHECK (time (NULL) - t0 < 3);
+  CHECK (N(r) >= N(s));
+  // the same through nested groups
+  string g= "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs>";
+  for (int i= 0; i < 1200; i++) {
+    g << "<g id=\"a" << as_string (i) << "\">";
+    for (int k= 0; k < 100; k++) g << "<g>";
+    g << "<use href=\"#a" << as_string (i + 1) << "\"/>";
+    for (int k= 0; k < 100; k++) g << "</g>";
+    g << "</g>";
+  }
+  g << "<rect id=\"a1200\" fill=\"currentColor\"/></defs>"
+    << "<use href=\"#a0\" color=\"red\"/></svg>";
+  t0= time (NULL);
+  string rg= cc (g);
+  CHECK (time (NULL) - t0 < 3);
+  CHECK (N(rg) >= N(g));
+  // a big element used many times in colour, with no currentColor itself:
+  // each <use> does not look at it again
+  string q= "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs><g id=\"big\">";
+  for (int i= 0; i < 20000; i++) q << "<rect width=\"1\" height=\"1\"/>";
+  q << "</g>";
+  for (int i= 0; i < 20000; i++) q << "<use href=\"#big\" color=\"red\"/>";
+  q << "</defs><path fill=\"currentColor\"/></svg>";
+  t0= time (NULL);
+  string rq= cc (q);
+  CHECK (time (NULL) - t0 < 3);
+  CHECK_EQ (rq, q);
+  // href wins over xlink:href (SVG 2)
+  string h= svg (gnuplot_defs * "<use href='#gpPt4' xlink:href='#gpPt5' "
+                 "color='red'/>");
+  CHECK_HAS (cc (h), "<use href=\"#tm-cc-0\" xlink:href=\"#tm-cc-0\" "
+                     "color=\"red\"/>");
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -393,5 +442,6 @@ main () {
   RUN (test_image_base);
   RUN (test_deep);
   RUN (test_text_space_inherited);
+  RUN (test_costly);
   return test_report ();
 }
