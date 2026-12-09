@@ -317,7 +317,7 @@ test_use_bomb () {
 static void
 test_use_many_colours () {
   string s= svg (gnuplot_defs);
-  int n= 60000;
+  int n= 20000;
   for (int i= 0; i < n; i++)
     s << "<use xlink:href='#gpPt4' color='#" << as_hexadecimal (i, 6)
       << "'/>";

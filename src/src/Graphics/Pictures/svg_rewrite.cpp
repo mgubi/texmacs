@@ -15,6 +15,7 @@
 #include "tree.hpp"
 #include "iterator.hpp"
 #include "math_util.hpp"
+#include "tm_timer.hpp"
 #include <algorithm>
 #include <vector>
 #include <stdio.h>
@@ -28,16 +29,23 @@
 * the text it makes to one meter, whose capacity grows with the size of the
 * file. When the meter runs out, the passes stop and the file is left
 * exactly as it was: what would cost more than its size warrants is drawn
-* as the renderer drew it before. The recursions are bounded by the depth
+* as the renderer drew it before. The meter also stops after a second
+* (SVG_MAX_TIME), whatever was charged. The recursions are bounded by the depth
 * of the file (SVG_MAX_DEPTH) and by svg_frames.
 ******************************************************************************/
 
 static double svg_work_left= 0;    // units of work (an element, a piece...)
 static double svg_bytes_left= 0;   // bytes of text which may still be made
+static time_t svg_deadline= 0;     // and a time limit, whatever was charged
+static int svg_calls= 0;
 
 static inline bool
 svg_charge (double work) {
   svg_work_left -= work;
+  // the charges estimate the work; the clock bounds it, so that work which
+  // an estimate misses cannot run away (every loop charges something)
+  if ((++svg_calls & 1023) == 0 && texmacs_time () > svg_deadline)
+    svg_work_left= -1;
   return svg_work_left >= 0;
 }
 
@@ -45,6 +53,9 @@ static inline bool
 svg_out () {
   return svg_work_left < 0 || svg_bytes_left < 0;
 }
+
+// the time a rewriting may take at most, in milliseconds
+#define SVG_MAX_TIME 1000
 
 // the deepest recursion of a pass through <use>s (each hop goes on with the
 // elements of what it refers to)
@@ -443,8 +454,10 @@ uses_current_color (tree t, hashmap<string,tree>& ids,
     return false;
   tree a= t[1];
   for (int i= 0; i+1 < N(a); i += 2)
-    if (is_paint_attr (a[i]->label) && has_current_color (a[i+1]->label))
-      return true;
+    if (is_paint_attr (a[i]->label)) {
+      if (!svg_charge (1 + N(a[i+1]->label) / 32)) return false;
+      if (has_current_color (a[i+1]->label)) return true;
+    }
   if (el_name (t) == "use") {
     string h= href_of (t);
     if (N(h) > 1 && h[0] == '#' &&
@@ -716,6 +729,11 @@ is_group_property (string k) {
 
 static tree
 merge_attrs (tree base, tree t, tree* group= NULL) {
+  // (put_attr is linear: the merging is charged by the product, and not
+  // done when the meter cannot pay)
+  double n= N(base) + N(t[1]);
+  if (!svg_charge (n * (1 + n / 4) + N(get_attr (t, "style")) / 4))
+    return base;
   tree r= copy (base);
   tree a= t[1];
   for (int i= 0; i+1 < N(a); i += 2) {
@@ -1748,10 +1766,12 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   bool pa= (what & SVG_PATTERNS) && search_forwards ("<pattern", 0, s) >= 0;
   bool da= (what & SVG_DASHES) && search_forwards ("dasharray", 0, s) >= 0;
   if (!cc && !tr && !pa && !da) return s;
-  // the capacity of the meter: a second or so of work at most, and a file
-  // of at most a few times the size of the original
+  // the capacity of the meter, in work, bytes (the result is at most 8 MB
+  // larger than 4 times the original) and time
   svg_work_left= 1.0e8 + 100.0 * N(s);
   svg_bytes_left= 8.0e6 + 4.0 * N(s);
+  svg_deadline= texmacs_time () + SVG_MAX_TIME;
+  svg_calls= 0;
   tree doc;
   if (!svg_parse (s, doc)) return s;
   bool changed= false;
