@@ -534,6 +534,20 @@ test_text_family_entities () {
   }
 }
 
+// an element with too many attributes: the file is left as it is, at once
+// (audit 9)
+static void
+test_many_attributes () {
+  string g= "<g color=\"red\"";
+  for (int i= 0; i < 1001; i++) g << " a" << as_string (i) << "=\"\"";
+  string s= svg (g * "><path fill=\"currentColor\"/></g>");
+  CHECK_EQ (cc (s), s);
+  string ok= "<g color=\"red\"";
+  for (int i= 0; i < 999; i++) ok << " a" << as_string (i) << "=\"\"";
+  string t= svg (ok * "><path fill=\"currentColor\"/></g>");
+  CHECK_HAS (cc (t), "<path fill=\"red\"/>");
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -556,6 +570,7 @@ main () {
   RUN (test_costly_colour);
   RUN (test_costly_style);
   RUN (test_text_family_entities);
+  RUN (test_many_attributes);
   RUN (test_current_color_css);
   RUN (test_current_color_order);
   return test_report ();
