@@ -129,10 +129,15 @@ struct pdf_font_item {
   hashmap<int,int> cmap;
   array<int> cmap_gids;
   bool cmap_changed;
+  // a simple or Type 3 font: the characters the typesetter said its codes
+  // stand for (renderer_rep::begin_glyph_source), the first ones said, in
+  // the UTF-16 of a CMap: what its map gives, the other occurrences
+  // saying theirs with an /ActualText (#950)
+  hashmap<int,string> said;
   pdf_font_item ()
     : font (NULL), obj (NULL), num (0), simple (false), t3 (false), chunk (0),
       lig (""), drawn (0), named (0), used (false), cmap_read (false),
-      cmap (0), cmap_changed (false) {}
+      cmap (0), cmap_changed (false), said ("") {}
 };
 
 static bool compatibility_char (int u);
@@ -145,6 +150,14 @@ utf16_hex (int u) {
   int v= u - 0x10000;
   return as_hexadecimal (0xd800 + (v >> 10), 4) *
          as_hexadecimal (0xdc00 + (v & 0x3ff), 4);
+}
+
+// ... and of the characters u
+static string
+utf16_hex (array<int> u) {
+  string r;
+  for (int i=0; i<N(u); i++) r << utf16_hex (u[i]);
+  return r;
 }
 
 // The letters of a ligature, from the name of its glyph, or "" when the
@@ -1147,6 +1160,7 @@ mupdf_pdf_renderer_rep::draw_invisible (int c, font_glyphs fn, SI x, SI y,
 void
 mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   if (contents == NULL) return;
+  string src= take_glyph_source ();
   glyph gl= fn->get (ch);
   if (is_nil (gl)) return;
   tag_mark (0);
@@ -1177,6 +1191,23 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   if (!font_list[k].t3) {
     int key= font_list[k].simple ? (ch & 255) : (int) gl->index;
     lig= ligature_of (font_list[k], key, (int) gl->index);
+  }
+  // The characters the typesetter says the glyph of a simple or Type 3
+  // font stands for (a TeX font: x of cmmib is x in bold math and <b-x> in
+  // math, the sizes share the program): the first ones said are what the
+  // map gives for the code, and another occurrence which stands for others
+  // says them (#950). They replace those of the name of a ligature.
+  string said;
+  if (N(src) > 0 && ch < 0xc000000 &&
+      (font_list[k].simple || font_list[k].t3)) {
+    array<int> u= glyph_source_unicode (src);
+    if (N(u) > 0) {
+      string hex= utf16_hex (u);
+      hashmap<int,string>& m= font_list[k].said;
+      if (!m->contains (ch & 255)) m (ch & 255)= hex;
+      lig= "";
+      if (m [ch & 255] != hex && actual_depth == 0) said= hex;
+    }
   }
   // A glyph drawn by its number stands for the character the font recorded
   // for it (a larger variant of a symbol), or for none: the pieces of an
@@ -1210,7 +1241,11 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
       if (u > 0) font_list[k].named ((int) gl->index)= u;
     }
   }
-  if (N(lig) > 0) {
+  if (N(said) > 0) {
+    c_string cs (said);
+    app ("/Span << /ActualText <FEFF%s> >> BDC\n", (const char*) cs);
+  }
+  else if (N(lig) > 0) {
     c_string cl (lig);
     app ("/Span << /ActualText (%s) >> BDC\n",
                       (const char*) cl);
@@ -1230,7 +1265,7 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   }
   else
     app ("<%04x> Tj\n", ((int) gl->index) & 0xffff);
-  if (N(lig) > 0 || blank || actual > 0) put ("EMC\n");
+  if (N(said) > 0 || N(lig) > 0 || blank || actual > 0) put ("EMC\n");
 }
 
 // The name of the glyph a font draws for key -- the code in a simple
@@ -1589,7 +1624,11 @@ mupdf_pdf_renderer_rep::write_tex_to_unicode (pdf_font_item& it, int first,
     // (a copy: the table is cached, and is changed below)
     tex= copy (tex_encoding_table (joined, metric, false));
   }
-  if (N(tex) == 0 && tagger != NULL) {
+  // (the codes of what the typesetter said, #950, are in the map; a reader
+  // then reads the others of a font of no table after the names of their
+  // glyphs, as without a map)
+  bool said= N(it.said) > 0;
+  if (N(tex) == 0 && (tagger != NULL || said)) {
     // a tagged PDF maps every code used (PDF/UA): those of a font of no
     // table after the names of their glyphs, which a reader would read,
     // also uniXXXX, which veraPDF does not
@@ -1639,9 +1678,17 @@ mupdf_pdf_renderer_rep::write_tex_to_unicode (pdf_font_item& it, int first,
         if (u >= 0xe000 && u <= 0xf8ff) u= 0xfffd;
         tex[c]= (u >= 0x20 && u != 0xfffd)? u: 0xfffd;
       }
+  // the characters of each code: what the typesetter said first, else
+  // those of the table
+  array<string> val (256);
+  for (int c=first; c<=last && c<256; c++)
+    if (it.gid[c] >= 0) {
+      if (it.said->contains (c)) val[c]= it.said[c];
+      else if (c < N(tex) && tex[c] >= 0) val[c]= utf16_hex (tex[c]);
+    }
   int nused= 0;
   for (int c=first; c<=last; c++)
-    if (it.gid[c] >= 0 && c < N(tex) && tex[c] >= 0) nused++;
+    if (N(val[c]) > 0) nused++;
   if (nused == 0) return;
   string cmap;
   cmap << "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
@@ -1651,11 +1698,10 @@ mupdf_pdf_renderer_rep::write_tex_to_unicode (pdf_font_item& it, int first,
        << "1 begincodespacerange <00> <FF> endcodespacerange\n";
   int done= 0;
   for (int c=first; c<=last; c++) {
-    if (it.gid[c] < 0 || c >= N(tex) || tex[c] < 0) continue;
+    if (N(val[c]) == 0) continue;
     if (done % 100 == 0)
       cmap << as_string (min (100, nused - done)) << " beginbfchar\n";
-    cmap << "<" << as_hexadecimal (c, 2) << "> <" << utf16_hex (tex[c])
-         << ">\n";
+    cmap << "<" << as_hexadecimal (c, 2) << "> <" << val[c] << ">\n";
     done++;
     if (done % 100 == 0 || done == nused) cmap << "endbfchar\n";
   }
@@ -1829,11 +1875,12 @@ mupdf_pdf_renderer_rep::write_type3 (pdf_font_item& it) {
       if (tagger != NULL)
         u= tex_encoding_char (it.fn->get_encoding (), it.fn->get_metric (), u);
       else if (u >= 0 && u < N(tex) && tex[u] >= 0) u= tex[u];
+      // (what the typesetter said first, #950)
+      string hex= (it.said->contains (c)? it.said[c]: utf16_hex (u));
       // (at most 100 entries in a block)
       if (done % 100 == 0)
         cmap << as_string (min (100, nused - done)) << " beginbfchar\n";
-      cmap << "<" << as_hexadecimal (c, 2) << "> <"
-           << utf16_hex (u) << ">\n";
+      cmap << "<" << as_hexadecimal (c, 2) << "> <" << hex << ">\n";
       done++;
       if (done % 100 == 0 || done == nused) cmap << "endbfchar\n";
     }

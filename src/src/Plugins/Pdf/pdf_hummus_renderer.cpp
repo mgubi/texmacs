@@ -166,6 +166,12 @@ class pdf_hummus_renderer_rep : public renderer_rep {
   // objects which the catalog names
   pdf_tags tags;
   int      actual_depth; // the open begin_actual_text
+  // the characters given to the map of a native font for a glyph, by the
+  // font and the glyph (PDFHummus keeps the first ones it is given): those
+  // the typesetter said the glyph stands for (begin_glyph_source), or those
+  // of its code; an occurrence which stands for others says them with an
+  // /ActualText (#950)
+  hashmap<string,array<int> > said_glyphs;
   array<ObjectIDType> tag_annot_ids;
   ObjectIDType struct_tree_id, xmp_id;
 
@@ -208,6 +214,8 @@ class pdf_hummus_renderer_rep : public renderer_rep {
   void begin_text ();
   void end_text ();
   void begin_actual_text (string s);
+  array<int> native_code_unicode (int ch, font_glyphs fn, int gl_index);
+  void write_actual_text (array<int> u);
   void end_actual_text ();
   void draw_invisible (int c, font_glyphs fn, SI x, SI y, double hscale);
   
@@ -1402,6 +1410,9 @@ public:
   ObjectIDType fontId;
   ObjectsContext &objectsContext;
   hashmap<int, int> used_chars;
+  // the characters the typesetter said the codes stand for, the first
+  // ones said (#950; see pdf_hummus_renderer_rep::draw)
+  hashmap<int,array<int> > said;
   int firstchar;
   int lastchar;
   int b0,b1,b2,b3; // glyph bounding box
@@ -1598,7 +1609,7 @@ t3font_rep::write_definition (int& registry_id) {
        << "> <" << as_hexadecimal (lastchar, 2)
        << "> endcodespacerange\r\n";
 #if 1
-  if (hummus_tagged_type3) {
+  if (hummus_tagged_type3 || N(said) > 0) {
     // a tagged PDF: the character of each code, not the code of the TeX
     // font (through its table, or as OT1), none a control (PDF/UA)
     // (at most 100 entries in a block; a character beyond U+FFFF as
@@ -1609,14 +1620,23 @@ t3font_rep::write_definition (int& registry_id) {
       if (k % 100 == 0)
         cmap << as_string (min (100, nall - k)) << " beginbfchar\r\n";
       int g= t3font_get_global_glyph (lch, font_chunk, fn->res_name);
-      int u= tex_encoding_char (fn->get_encoding (), fn->get_metric (), g);
+      // (what the typesetter said first, #950; untagged, the code of the
+      // font otherwise, as the range below)
+      array<int> us;
+      if (said->contains (lch)) us= said [lch];
+      else if (hummus_tagged_type3)
+        us << tex_encoding_char (fn->get_encoding (), fn->get_metric (), g);
+      else us << g;
       string hex;
-      if (u > 0xffff) {
-        int v= u - 0x10000;
-        hex= as_hexadecimal (0xd800 + (v >> 10), 4) *
-             as_hexadecimal (0xdc00 + (v & 0x3ff), 4);
+      for (int i=0; i<N(us); i++) {
+        int u= us[i];
+        if (u > 0xffff) {
+          int v= u - 0x10000;
+          hex << as_hexadecimal (0xd800 + (v >> 10), 4) *
+                 as_hexadecimal (0xdc00 + (v & 0x3ff), 4);
+        }
+        else hex << as_hexadecimal (u, 4);
       }
-      else hex= as_hexadecimal (u, 4);
       cmap << "\t<" << as_hexadecimal (lch, 2) << "> <" << hex << ">\r\n";
       if ((k + 1) % 100 == 0 || k + 1 == nall) cmap << "endbfchar\r\n";
     }
@@ -1834,6 +1854,56 @@ requires_hack_notdef_for_tex_font (string fontname) {
   return r;
 }
      
+// The characters the map of the native font cfn gives for the code ch of
+// a TeX font, drawn as the glyph gl_index, when the typesetter did not say
+// which (#950)
+array<int>
+pdf_hummus_renderer_rep::native_code_unicode (int ch, font_glyphs fn,
+                                              int gl_index) {
+  array<int> r;
+  // the Cork SS: two letters, as TeXmacs converts it
+  if (cork_fonts->contains (cfn) && ch == 0xdf) { r << 0x53 << 0x53; return r; }
+  int uc= ch;
+  if (cork_fonts->contains (cfn))
+    uc= tex_glyph_unicode (ch, false);
+  else {
+    // (the table of the encoding the fonts which draw it gave it:
+    // a math font, T2A; a text font goes by the names of its glyphs)
+    array<int> table=
+      tex_encoding_table (fn->get_encoding (), fn->get_metric (), false);
+    if (ch >= 0 && ch < N(table) && table[ch] >= 0) uc= table[ch];
+    // a tagged PDF: a code of no character in the table (a font of
+    // none: stmary, wasy), the character of its glyph, as a reader
+    // reads it (a code below U+0020 is a control otherwise)
+    else if (tagger != NULL) {
+      // (code 161 of a TeX math font, of a table, is the glyph of
+      // code 0, requires_hack_notdef; in a Cork font it is a letter)
+      bool hack= (ch == 161 && N(table) > 0);
+      int g= hummus_glyph_unicode (cfid, hack? 0: gl_index);
+      if (g != 0xfffd) uc= g;
+      // (a font of a table: its code is no character, which a
+      // reader would take for one, as MuPDF does)
+      else if (N(table) > 0) uc= 0xfffd;
+    }
+  }
+  // (PDF/UA forbids 0, U+FEFF and U+FFFE in the map, and the
+  // controls are no characters)
+  if (tagger != NULL && (uc < 0x20 || uc == 0xfeff || uc == 0xfffe))
+    uc= 0xfffd;
+  r << uc;
+  return r;
+}
+
+// An /ActualText of the characters u, around the glyph drawn next
+void
+pdf_hummus_renderer_rep::write_actual_text (array<int> u) {
+  string txt;
+  for (int i=0; i<N(u); i++) txt << "<#" << as_hexadecimal (u[i]) << ">";
+  c_string hex (utf8_to_pdf_hex_string (txt));
+  contentContext->WriteFreeCode ("/Span << /ActualText " +
+                                 std::string ((char*) hex) + " >> BDC ");
+}
+
 void
 pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   //debug_convert << "draw \"" << (char)ch << "\" " << ch << " "
@@ -1849,6 +1919,7 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     draw (161, fn, x, y);
     return;
   }
+  string src= take_glyph_source ();
   string char_name (fontname * "-" * as_string (ch));
   pdf_raw_image glyph;
   
@@ -1917,6 +1988,52 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   static const std::string ligature_fl= "/Span << /ActualText (fl) >> BDC ";
   static const std::string ligature_ffi= "/Span << /ActualText (ffi) >> BDC ";
   static const std::string ligature_ffl= "/Span << /ActualText (ffl) >> BDC ";
+  // The characters the typesetter says a glyph of a TeX font stands for
+  // (x of cmmib is x in bold math and <b-x> in math; the sizes share the
+  // program; ffi): the first ones given for a glyph are what the map
+  // gives, and an occurrence which stands for others says them (#950)
+  array<int> su;
+  if (N(src) > 0 && !by_number) su= glyph_source_unicode (src);
+  if (cfid == NULL && N(su) > 0) {
+    // (a Type 3 font: by the code, see t3font_rep::write_definition)
+    t3font f= t3font_list (cfn);
+    if (!f->said->contains (gl_index)) f->said (gl_index)= su;
+    bool say= f->said [gl_index] != su && actual_depth == 0;
+    if (say) write_actual_text (su);
+    std::string buf; buf.push_back (gl_index);
+    contentContext->TjLow (buf);
+    if (say) contentContext->WriteFreeCode (" EMC\r\n");
+    return;
+  }
+  if (cfid != NULL && !by_number) {
+    // (what the map would give for the code: a ligature of the Cork fonts
+    // its presentation form, which an /ActualText then spells)
+    array<int> mine, spelled;
+    bool lig= (ch >= 0xfb00 && ch <= 0xfb04);
+    if (lig) {
+      mine << ch;
+      if (ePDFVersion >= ePDFVersion15) {
+        static const char* letters[5]= { "ff", "fi", "fl", "ffi", "ffl" };
+        for (const char* p= letters[ch - 0xfb00]; *p != 0; p++)
+          spelled << (int) *p;
+      }
+    }
+    else mine= native_code_unicode (ch, fn, gl_index);
+    string key= as_string ((long) (size_t) cfid) * "#" * as_string (gl_index);
+    if (!said_glyphs->contains (key))
+      said_glyphs (key)= (N(su) > 0? su: mine);
+    array<int> m= said_glyphs [key];
+    array<int> say;
+    if (N(su) > 0) { if (su != m && actual_depth == 0) say= su; }
+    else if (N(spelled) > 0 && spelled != m) say= spelled;
+    if (N(say) > 0) write_actual_text (say);
+    ULongVector uv;
+    for (int i=0; i<N(m); i++) uv.push_back ((unsigned long) m[i]);
+    glyphs.push_back (GlyphUnicodeMapping (gl_index, uv));
+    contentContext->Tj (glyphs);
+    if (N(say) > 0) contentContext->WriteFreeCode (" EMC\r\n");
+    return;
+  }
   if (ch >= 0xfb00 && ch <= 0xfb04 && ePDFVersion >= ePDFVersion15) {
     if (ch == 0xfb00) contentContext->WriteFreeCode (ligature_ff);
     if (ch == 0xfb01) contentContext->WriteFreeCode (ligature_fi);
@@ -1974,36 +2091,10 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
         else
           glyphs.push_back (GlyphUnicodeMapping (gl_index, ULongVector ()));
       }
-      else if (cork_fonts->contains (cfn) && ch == 0xdf) {
-        // the Cork SS: two letters, as TeXmacs converts it
-        ULongVector ss;
-        ss.push_back (0x53); ss.push_back (0x53);
-        glyphs.push_back (GlyphUnicodeMapping (gl_index, ss));
-      }
       else {
+        // (a glyph drawn by its number of which the font recorded a
+        // character; the codes are native_code_unicode's, above)
         int uc= code;
-        if (cork_fonts->contains (cfn))
-          uc= tex_glyph_unicode (ch, false);
-        else if (!by_number) {
-          // (the table of the encoding the fonts which draw it gave it:
-          // a math font, T2A; a text font goes by the names of its glyphs)
-          array<int> table=
-            tex_encoding_table (fn->get_encoding (), fn->get_metric (), false);
-          if (ch >= 0 && ch < N(table) && table[ch] >= 0) uc= table[ch];
-          // a tagged PDF: a code of no character in the table (a font of
-          // none: stmary, wasy), the character of its glyph, as a reader
-          // reads it (a code below U+0020 is a control otherwise)
-          else if (tagger != NULL) {
-            // (code 161 of a TeX math font, of a table, is the glyph of
-            // code 0, requires_hack_notdef; in a Cork font it is a letter)
-            bool hack= (ch == 161 && N(table) > 0);
-            int g= hummus_glyph_unicode (cfid, hack? 0: gl_index);
-            if (g != 0xfffd) uc= g;
-            // (a font of a table: its code is no character, which a
-            // reader would take for one, as MuPDF does)
-            else if (N(table) > 0) uc= 0xfffd;
-          }
-        }
         // (PDF/UA forbids 0, U+FEFF and U+FFFE in the map, and the
         // controls are no characters)
         if (tagger != NULL && (uc < 0x20 || uc == 0xfeff || uc == 0xfffe))

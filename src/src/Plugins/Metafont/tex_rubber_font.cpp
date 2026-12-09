@@ -267,8 +267,20 @@ tex_rubber_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
   if ((pre_c<tfm->bc) || (pre_c>tfm->ec)) return;
   N8 c = tfm->nth_in_list (pre_c, n);
 
-  if (tfm->tag (c) != 3) ren->draw (c, pk, x, y);
+  // the character the delimiter stands for, for the text of a PDF (#950):
+  // a size is a glyph of its own, which says it; an assembly of pieces,
+  // which are shared by several delimiters (and read as hooks and
+  // extenders), says it as a whole
+  int code= ren->is_printer ()? rubber_name_unicode (s): 0;
+  string txt= (code > 0? "<#" * as_hexadecimal (code) * ">": string (""));
+  if (tfm->tag (c) != 3) {
+    if (code > 0) ren->begin_glyph_source (txt);
+    ren->draw (c, pk, x, y);
+    if (code > 0) ren->end_glyph_source ();
+  }
   else {
+    // (no piece takes what a font which drew the delimiter may have said)
+    if (code > 0) { (void) ren->take_glyph_source (); ren->begin_actual_text (txt); }
     int i, nr_rep= n - tfm->list_len (pre_c);
     if (tfm->top (c) == 0 && tfm->mid (c) == 0 && tfm->bot (c) == 0)
       nr_rep += tfm->list_len (pre_c) + 1;
@@ -290,6 +302,7 @@ tex_rubber_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
 	draw_raw (ren, tfm->rep (c), x, y, real_y);
       }
     if (tfm->bot (c)!=0) draw_raw (ren, tfm->bot (c), x, y, real_y);
+    if (code > 0) ren->end_actual_text ();
   }
 }
 

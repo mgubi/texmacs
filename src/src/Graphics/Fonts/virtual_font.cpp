@@ -1983,6 +1983,9 @@ virtual_font_rep::is_sliced (scheme_tree t) {
 
 void
 virtual_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
+  // (the symbol stands for itself in the text of a PDF, #950, unless a
+  // font which drew it for another one said that one)
+  bool sym= ren->is_printer () && N(s) > 2 && s[0] == '<' && s[N(s)-1] == '>';
   if (extend && base_fn->supports (s))
     base_fn->draw_fixed (ren, s, x, y);
   else if (ren->is_screen || !supported (s, true) ||
@@ -1990,11 +1993,21 @@ virtual_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
     font_metric cfnm;
     font_glyphs cfng;
     int c= get_char (s, cfnm, cfng);
+    if (sym) ren->begin_glyph_source (s);
     if (c != -1) ren->draw (c, cfng, x, y);
+    if (sym) ren->end_glyph_source ();
   }
   else {
     tree t= get_tree (s);
-    if (t != "") draw_tree (ren, t, x, y);
+    if (t == "") return;
+    // several glyphs (= and / for a negation) say what they stand for
+    // together, and none of them takes it for itself
+    string src= ren->is_printer ()? ren->take_glyph_source (): string ("");
+    if (N(src) == 0 && sym) src= s;
+    bool say= N(src) > 0 && N(glyph_source_unicode (src)) > 0;
+    if (say) ren->begin_actual_text (src);
+    draw_tree (ren, t, x, y);
+    if (say) ren->end_actual_text ();
   }
 }
 

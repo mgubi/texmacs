@@ -224,18 +224,39 @@ math_font_rep::get_xpositions (string s, SI* xpos) {
   }
 }
 
+// A symbol or a letter drawn with a character of another font stands for
+// itself, for the text of a PDF: x of cmmib is x in the bold math font and
+// <b-x> in the math font (#950; see renderer_rep::begin_glyph_source). (A
+// sign is not what it is in a text: - is a minus, ' a prime; the map of
+// the font which draws it says that.)
+static bool
+says_symbol (renderer ren, string orig, string s, font fn, font base_fn) {
+  if (N(s) != 1 || (s == orig && fn.rep == base_fn.rep)) return false;
+  bool sym= N(orig) > 2 && orig[0] == '<' && orig[N(orig)-1] == '>';
+  bool alnum= N(orig) == 1 && (is_alpha (orig[0]) || is_digit (orig[0]));
+  return (sym || alnum) && ren->is_printer ();
+}
+
 void
 math_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
   font fn;
+  string orig= s;
   search_font (s, fn);
+  bool say= says_symbol (ren, orig, s, fn, base_fn);
+  if (say) ren->begin_glyph_source (orig);
   fn->draw_fixed (ren, s, x, y);
+  if (say) ren->end_glyph_source ();
 }
 
 void
 math_font_rep::draw_fixed (renderer ren, string s, SI x, SI y, SI xk) {
   font fn;
+  string orig= s;
   search_font (s, fn);
+  bool say= says_symbol (ren, orig, s, fn, base_fn);
+  if (say) ren->begin_glyph_source (orig);
   fn->draw_fixed (ren, s, x, y, xk);
+  if (say) ren->end_glyph_source ();
 }
 
 font

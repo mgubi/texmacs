@@ -1,0 +1,29 @@
+pages: 1
+--- page 1
+1
+
+The text of a PDF says the characters the typesetter drew a glyph for (#950), also when one glyph
+is drawn for several of them.
+
+Letters of a style and symbols, which a TeX font draws with the same glyph: bold af, then the
+math symbol 𝒇; 𝜶α and 𝜶.
+
+The sizes of a TeX font, which share one program: fa 𝒙fa.
+
+A TeX font used as a text font: ABC, ℝand Rx.
+
+Ligatures: office, fluffy, affine, Donaudampfschifffahrt; signs: – and —.
+
+A negation drawn with two glyphs: x ≠y, and a delimiter drawn with pieces:
+
+(
+
+1
+2
+3
+
+)
+
+.
+
+
