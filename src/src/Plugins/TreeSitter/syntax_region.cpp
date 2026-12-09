@@ -247,12 +247,20 @@ line_offsets (array<string> lines) {
 }
 
 static const char newline[]= "\n";
+// (read after the last line: a newline and the next line, read_past)
+static string* read_after= NULL;
 
 static const char*
 region_read (void* payload, uint32_t byte, TSPoint p, uint32_t* bytes_read) {
   (void) p;
   syntax_region_rep* r= (syntax_region_rep*) payload;
   int n= N(r->lines);
+  if (read_after != NULL && n > 0 && (int) byte >= r->offsets[n] - 1) {
+    int k= (int) byte - (r->offsets[n] - 1);
+    if (k >= N(*read_after)) { *bytes_read= 0; return ""; }
+    *bytes_read= (uint32_t) (N(*read_after) - k);
+    return &((*read_after)[k]);
+  }
   if (n == 0 || (int) byte >= r->offsets[n] - 1) { *bytes_read= 0; return ""; }
   // the line of the byte
   int lo= 0, hi= n - 1;
@@ -593,10 +601,11 @@ new_region (tree root, int language, array<string> lines, int first) {
    reparses its part only (the cost of an incremental parse of tree-sitter
    grows with the nodes at the top level: 13 ms for 100000 lines of C).
    A part is joined to the next when an edit leaves an error in its last
-   node at the top level, or a token whose lexer read up to the end of the
-   part (an unclosed comment: the next part may be in it, read_past), and
-   split when it is too long (where no error comes before the cut, and no
-   token before it was read beyond it). The
+   node at the top level, or a token whose lexer read beyond the first
+   character of the next part (an unclosed comment: the next part may be in
+   it, read_past), and split when it is too long (where no error comes
+   before the cut, and no token before it was read beyond the first
+   character after it). The
    requests go to the part of their line, their lines made local to it and
    those of their answers global again (row_base); those about the whole
    region gather the answers of all the parts. */
@@ -622,35 +631,85 @@ slice_lines (tree root, int first, int count) {
   return r;
 }
 
-extern "C" uint32_t ts_tree_read_past (const TSTree* t, uint32_t x, uint32_t l,
+extern "C" uint32_t ts_tree_read_past (const TSTree* t, uint32_t c, uint32_t b,
                                        const char* text, uint32_t n);
+static int count_errors (TSNode n);
 
 static int
 read_past (syntax_region_rep* r, int row) {
   // how far the lexer read (one past the last byte, 0 if not there) for
-  // the tokens of r before the lines from row on (local rows) which it
-  // read beyond the end of the line before row. Such a token, e.g. a
-  // comment or a string which does not end in the lines before row,
-  // depends on the lines from row on: a part which ends there would be
+  // the tokens of r before the line row (local), if it read beyond the
+  // first character of that line (see ts_tree_read_past, tree_sitter_lib.c).
+  // Such a token, e.g. a comment or a string which does not end before
+  // row, depends on the lines from row on: a part which ends there would be
   // parsed without them, so that a comment opened in it and closed in a
   // later part, even in a part without errors (the end of another comment),
-  // would be code (#814). The tokens at the end of the text are left out
-  // (from its last character which is not a space): the last one reads
-  // what follows it, the end of the part or the next line (see also
-  // ts_tree_read_past, tree_sitter_lib.c, for the blank tokens).
-  if (row <= 0 || row > N(r->lines)) return 0;
-  int x= -1;
-  for (int i= row - 1; i >= 0 && x < 0; i--) {
-    string& s= r->lines[i];
-    for (int j= N(s) - 1; j >= 0; j--)
-      if (s[j] != ' ' && s[j] != '\t' && s[j] != '\r') {
-        x= r->offsets[i] + j + 1; break; }
+  // would be code (#814). For row = the number of lines (the end of a part),
+  // the tree is that of the lines followed by a newline and the next line
+  // of the root, as in the whole text, parsed again incrementally from the
+  // tree of the part: at the end of the text, the last token, or a newline
+  // of Python which reads the indentation of the next line, could not be
+  // told apart from a comment which reads to the end of the text.
+  int n= N(r->lines);
+  if (row <= 0 || row > n) return 0;
+  if (row < n) {
+    uint32_t c= (uint32_t) r->offsets[row];
+    return (int) ts_tree_read_past (r->ts_tree, c, c + 1, NULL, 0);
   }
-  if (x <= 0) return 0;
+  tree root= r->root;
+  if (!is_document (root) || r->first + n >= N(root)) return 0;
+  string after= "\n" * line_string (root[r->first + n]);
+  int end= r->offsets[n] - 1;
+  TSTree* t= ts_tree_copy (r->ts_tree);
+  TSInputEdit e;
+  e.start_byte= e.old_end_byte= (uint32_t) end;
+  e.new_end_byte= (uint32_t) (end + N(after));
+  e.start_point= e.old_end_point= point_of (r->offsets, end);
+  e.new_end_point= TSPoint { (uint32_t) n, (uint32_t) (N(after) - 1) };
+  ts_tree_edit (t, &e);
+  TSInput input= { r, region_read, TSInputEncodingCustom, texmacs_decode };
+  read_after= &after;
+  TSTree* u= ts_parser_parse (r->parser, t, input);
+  read_after= NULL;
+  ts_tree_delete (t);
+  if (u == NULL) return 0;
+  int v= (int) ts_tree_read_past (u, (uint32_t) (end + 1), (uint32_t) (end + 2),
+                                  NULL, 0);
+  ts_tree_delete (u);
+  return v;
+}
+
+static bool
+is_blank_line (string& s) {
+  for (int i= 0; i < N(s); i++)
+    if (s[i] != ' ' && s[i] != '\t' && s[i] != '\r') return false;
+  return true;
+}
+
+static bool
+end_may_read_past (syntax_region_rep* r, int e0, int al, int bl) {
+  // after an edit of the lines al..N-bl-1 of r (local), which had e0
+  // errors before: may a token of r read beyond its end (read_past, which
+  // parses r again)? Without an error, the lookahead of the tokens is that
+  // of the edited tree: only the last line which is not blank may have
+  // read to the end without telling it (the last token there, the
+  // newlines of Python after it, read the end of the text), so read_past
+  // runs when a token before it, which is not blank, read to the end (the
+  // newlines of Python before a comment at the end read to the end too),
+  // or when the edit was there; a change of the errors may change how
+  // tree-sitter recovered from them, and which tokens keep what it read
+  // (it runs then too).
+  int n= N(r->lines);
+  if (n == 0) return false;
+  if (count_errors (ts_tree_root_node (r->ts_tree)) != e0) return true;
+  int lb= n - 1;
+  while (lb > 0 && is_blank_line (r->lines[lb])) lb--;
+  if (n - 1 - bl >= lb) return true;
+  int end= r->offsets[n] - 1;
   const std::string& text= region_text (r);
-  return (int) ts_tree_read_past (r->ts_tree, (uint32_t) x,
-                                  (uint32_t) (r->offsets[row] - 1),
-                                  text.data (), (uint32_t) text.size ());
+  return ts_tree_read_past (r->ts_tree, (uint32_t) r->offsets[lb],
+                            (uint32_t) end, text.data (),
+                            (uint32_t) text.size ()) > 0;
 }
 
 static bool
@@ -667,9 +726,9 @@ static array<int>
 cut_rows (syntax_region_rep* r, int target) {
   // the lines (local) where r may be cut into parts of some target lines:
   // the starts of nodes at the top level, after a node without error, and
-  // where no token before was read beyond the line before (read_past: a
-  // row before the end of what was read is not asked again, so that a
-  // comment which does not end is asked about once)
+  // where no token before was read beyond the first character of the
+  // line (read_past: a row before the end of what was read is not asked
+  // again, so that a comment which does not end is asked about once)
   array<int> cuts;
   TSNode top= ts_tree_root_node (r->ts_tree);
   TSTreeCursor c= ts_tree_cursor_new (top);
@@ -681,7 +740,7 @@ cut_rows (syntax_region_rep* r, int target) {
       int row= (int) ts_node_start_point (ch).row;
       if (!error && row >= last + target && row <= n - target / 2 &&
           ts_node_start_point (ch).column == 0 &&
-          read < r->offsets[row] && (read= read_past (r, row)) == 0) {
+          read <= r->offsets[row] + 1 && (read= read_past (r, row)) == 0) {
         cuts << row;
         last= row;
       }
@@ -778,17 +837,20 @@ group_update (syntax_group_rep* g) {
   int delta= n1 - n0;
   syntax_region_rep* pa= g->parts[ka];
   bool tail_error= tail_has_error (g->parts[kb]);
+  bool check_end= true;
   if (ka == kb) {
     int al= a - pa->first;
     int bl= max (0, pa->first + N(pa->lines) - (n0 - b));
     int count= N(pa->lines) + delta;
+    int e0= ka + 1 < np? count_errors (ts_tree_root_node (pa->ts_tree)): 0;
     update_lines (pa, al, bl,
                   slice_lines (root, pa->first + al, count - al - bl));
+    check_end= ka + 1 < np && end_may_read_past (pa, e0, al, bl);
   }
   else group_join (g, ka, kb, delta);
   for (int k= ka + 1; k < N(g->parts); k++) g->parts[k]->first += delta;
   // an error which an edit left at the end of the part, or a token whose
-  // lexer read to its end (a comment which does not end in it): the next
+  // lexer read into the next one (a comment which does not end in it): the next
   // one goes with it (it may be in a comment which does not end any more),
   // until the comment ends in the joined parts. (The parts joined are
   // twice as many at each step: a comment which does not end, typed in a
@@ -797,9 +859,10 @@ group_update (syntax_group_rep* g) {
   int more= 1;
   while (ka + 1 < N(g->parts) &&
          ((!tail_error && tail_has_error (g->parts[ka])) ||
-          read_past (g->parts[ka], N(g->parts[ka]->lines)) > 0)) {
+          (check_end && read_past (g->parts[ka], N(g->parts[ka]->lines)) > 0))) {
     group_join (g, ka, min (ka + more, N(g->parts) - 1), 0);
     more *= 2;
+    check_end= true;
   }
   // a part which is too long is cut again (when it is no longer in error,
   // and when its tree has a place to cut at: cut_rows reads the tree which

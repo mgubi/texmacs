@@ -168,17 +168,31 @@ work, the same with and without the block: #811. A file which had been typeset a
 once (a line of paragraphs inserted and removed, Lines of code switched)
 was 3 times slower per key in a block (45 ms), tree-sitter's colours of all
 the lines being copied at each key: #811 too (11 ms).
-A part is joined to the next ones when the lexer read one of its tokens up
-to its end (`read_past`: an unclosed comment or string, which may end in a
-later part, #814; tree-sitter keeps how far it looked after each token), and
-a part is cut only where no token before the cut was read beyond it; the
-tokens at the end of the part (the last one, and the newlines of Python,
-which read the indentation of the next line) are left out. The parts
-joined are twice as many at each step. A comment which does not end makes
-the lines after it one part: in a C file of 100000 lines, typing `/*` near
-the start took about 0.4 s, and a key after it 60 to 100 ms, while the
-comment was open (tree-sitter lexes the comment again to the end of the
-file at each edit after it); before, the colours were wrong.
+A part is joined to the next ones when the lexer read one of its tokens
+beyond the first character of the next part (`read_past`: an unclosed
+comment or string, which may end in a later part, #814; tree-sitter keeps
+how far it looked after each token, and with each node the furthest of its
+tokens), and a part is cut only where no token before the cut was read
+beyond its first character. The last token before a cut reads the newline,
+and the newlines of Python read the indentation of the next line: they
+stop there. At the end of a part, the check parses the part again
+incrementally with a newline and the next line after it, as in the whole
+text; it runs only when the edit changed the errors of the part, was in
+its last line which is not blank, or a token before that line which is
+not blank read to the end. The parts joined are twice as many at each
+step. A comment which does not end makes the lines after it one part: in
+a C file of 100000 lines, typing `/*` near the start took about 0.5 s, and
+a key after it about 60 ms, while the comment was open (tree-sitter lexes
+the comment again to the end of the file at each edit after it); before,
+the colours were wrong.
+
+Not seen: what tree-sitter gives up when it recovers from an error. The
+lookahead of the tokens of an attempt which the parser abandons is lost,
+so an opening which is an error in its part (an unclosed `#=` of Julia, a
+backtick of JavaScript, triple quotes of Python which pair differently
+further on) may leave the part not joined, and the closing typed later in
+another part is not related to it. Seeing those needs the parse of the
+whole text (in the idle time, or a whole tree kept besides the parts).
 
 ## Known differences
 

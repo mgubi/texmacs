@@ -19,13 +19,19 @@ have the details, and the problems go to the
   a file of more than 6000 lines by parts of about 2000 lines; a comment
   (or a string) opened in one part and closed in a later one left the lines
   in between coloured as code, until the file was opened again. A part is
-  now joined to the next ones while the lexer read one of its tokens up to
-  its end (tree-sitter keeps how far it looked after each token), also when
-  the comment ends in a part without errors, and the parts are cut again
-  only where no token before the cut was read beyond it. Files without such
-  comments are cut as before, at the same cost per key; while a comment
-  does not end, the lines after it are one part, slower to edit (as a file
-  without parts).
+  now joined to the next ones while one of its tokens was read by the lexer
+  beyond the first character of the next part (tree-sitter keeps how far
+  it looked after each token), also when the comment ends in a part
+  without errors, and parts are cut only where no token was read beyond
+  the cut. This covers the comments of C, C++, JavaScript, Rust, OCaml...
+  and the strings of Python opened after code (`x = """`); not yet the
+  cases where tree-sitter recovers from the error of the opening by giving
+  up what it read (an unclosed `#=` of Julia, a backtick of JavaScript or
+  triple quotes of Python which pair differently further on), which stay
+  wrong until the file is opened again. Files without such comments are
+  cut as before, at the same cost per key; while a comment does not end,
+  the lines after it are one part, slower to edit (as a file without
+  parts).
 - **Navigation panel: the numbers of equations and theorems**
   ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
   the numbered rows of `eqnarray`, `align`... and the theorems and other
