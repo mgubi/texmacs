@@ -3653,7 +3653,7 @@
 ;; stack_guard.hpp check now: an error when less than 1 MB is left). Where
 ;; the stack lets it go past the budget of the macros which call themselves
 ;; several times (see below), the error is the same, as no application has
-;; ended (on Linux and Windows the evaluator went past the 20000
+;; ended (on Linux under s7 and on Windows the evaluator went past the 20000
 ;; applications of the budget, and gave "macro expansion too large").
 
 (define (test-runaway-macro-recursion)
