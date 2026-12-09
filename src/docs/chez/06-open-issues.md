@@ -21,7 +21,10 @@
     loaded from source until it is added, where its private definitions are
     global and a `tm-define` of the same name elsewhere replaces them (the
     navigation panel, #1039); the `tm-define` suite fails for a module of
-    `progs` which has no compiled file;
+    `progs` which has no compiled file. The modules of the plug-ins
+    (`plugins/*/progs`) are always loaded from source, with the same
+    problem: `standard-indent?` of `r-edit.scm` replaces that of
+    `mmx-indent.scm`;
   - the private helpers that macros of other modules call
     (`chez-promoted-names`): a missing one fails when the macro is used;
   - the private names reached by the tests (`chez-global-names`);
