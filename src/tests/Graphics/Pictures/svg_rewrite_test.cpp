@@ -70,22 +70,38 @@ test_marker_colour () {
     "</g>\n");
   string r= cc (s);
   CHECK (r != s);
-  // pt 7: a <use> of a <use> of a circle, all in the colour of the place
-  CHECK_HAS (r, "<g transform=\"translate(20,20) scale(8.00)\" "
-                "color=\"rgb(148,   0, 211)\"><g fill=\"rgb(148,   0, 211)\" "
-                "stroke=\"none\"><circle stroke-width=\"0.222\" "
-                "stroke=\"rgb(148,   0, 211)\"");
-  // x and y of the <use> as a translation, the copy without its id
-  CHECK_HAS (r, "<g color=\"#00ff00\" transform=\"translate(5,6)\"><rect "
-                "stroke-width=\"0.222\" stroke=\"#00ff00\" fill=\"#00ff00\" "
-                "x=\"-1\"");
+  // pt 7: a <use> of a <use> of a circle: both cloned in the colour of
+  // the place, at the start of the file, and the <use> refers to its clone
+  CHECK_HAS (r, "height=\"100\"><defs><circle stroke-width=\"0.222\" "
+                "stroke=\"rgb(148,   0, 211)\" cx=\"0\" cy=\"0\" r=\"1\" "
+                "id=\"tm-cc-1\"/><use xlink:href=\"#tm-cc-1\" "
+                "fill=\"rgb(148,   0, 211)\" stroke=\"none\" id=\"tm-cc-0\"/>"
+                "<rect stroke-width=\"0.222\" stroke=\"#00ff00\" "
+                "fill=\"#00ff00\" x=\"-1\" y=\"-1\" width=\"2\" "
+                "height=\"2\" id=\"tm-cc-2\"/></defs>");
+  CHECK_HAS (r, "<use xlink:href=\"#tm-cc-0\" transform=\"translate(20,20) "
+                "scale(8.00)\" color=\"rgb(148,   0, 211)\"/>");
+  CHECK_HAS (r, "<use xlink:href=\"#tm-cc-2\" x=\"5\" y=\"6px\" "
+                "color=\"#00ff00\"/>");
   CHECK_HAS (r, "<g color=\"black\" stroke=\"black\">");
   // the definitions stay, with their ids, and the rest of the file
   CHECK_HAS (r, "id=\"gpPt5\"");
   CHECK_HAS (r, "id=\"gpPt4\"");
   CHECK_HAS (r, "<?xml version=\"1.0\"?>\n<!-- a comment -->\n");
   CHECK_HAS (r, "xmlns:xlink=\"http://www.w3.org/1999/xlink\"");
-  CHECK_HAS_NOT (r, "xlink:href=\"#gpPt6\"");
+  CHECK_HAS_NOT (r, "xlink:href=\"#gpPt6\" transform");
+  // one clone per element and colour
+  string twice= svg (gnuplot_defs * "<use xlink:href='#gpPt4' color='red'/>"
+                     "<use xlink:href='#gpPt4' color='red'/>"
+                     "<use xlink:href='#gpPt4' color='blue'/>");
+  string rt= cc (twice);
+  CHECK_HAS (rt, "<use xlink:href=\"#tm-cc-0\" color=\"red\"/>"
+                 "<use xlink:href=\"#tm-cc-0\" color=\"red\"/>"
+                 "<use xlink:href=\"#tm-cc-1\" color=\"blue\"/>");
+  CHECK_HAS_NOT (rt, "tm-cc-2");
+  // a clone does not take an id of the file
+  string taken= replace (twice, "<defs>", "<defs><g id='tm-cc-0'/>");
+  CHECK_HAS (cc (taken), "<use xlink:href=\"#tm-cc-1\" color=\"red\"/>");
 }
 
 static void
@@ -297,16 +313,19 @@ test_use_bomb () {
   CHECK_EQ (r, s);
 }
 
-// when there are too many copies to make, those made are kept
+// a colour per point (lc palette): one clone each, all of them
 static void
-test_use_budget () {
+test_use_many_colours () {
   string s= svg (gnuplot_defs);
-  for (int i= 0; i < 120000; i++)
-    s << "<use xlink:href='#gpPt4' color='red'/>";
+  int n= 60000;
+  for (int i= 0; i < n; i++)
+    s << "<use xlink:href='#gpPt4' color='#" << as_hexadecimal (i, 6)
+      << "'/>";
   string r= cc (s);
-  CHECK_HAS (r, "<g color=\"red\"><rect stroke-width=\"0.222\" "
-                "stroke=\"red\" fill=\"red\"");
-  CHECK_HAS (r, "<use xlink:href=\"#gpPt4\" color=\"red\"/>");
+  CHECK_HAS (r, "<use xlink:href=\"#tm-cc-0\" color=\"#000000\"/>");
+  CHECK_HAS (r, "<use xlink:href=\"#tm-cc-" * as_string (n - 1) *
+                "\" color=\"#" * as_hexadecimal (n - 1, 6) * "\"/>");
+  CHECK_HAS_NOT (r, "<use xlink:href=\"#gpPt4\"");
 }
 
 // the images of a rewritten file are found where the file is
@@ -329,6 +348,34 @@ test_image_base () {
   CHECK_EQ (svg_rewrite (n, SVG_CURRENT_COLOR, NULL, "/d"), n);
 }
 
+// too deep a file is left to the renderer (the passes recurse)
+static void
+test_deep () {
+  string s= "<svg xmlns=\"http://www.w3.org/2000/svg\">";
+  for (int i= 0; i < 40000; i++) s << "<g color=\"red\">";
+  s << "<path fill=\"currentColor\" d=\"M0,0\"/>";
+  for (int i= 0; i < 40000; i++) s << "</g>";
+  s << "</svg>";
+  time_t t0= time (NULL);
+  CHECK_EQ (cc (s), s);
+  CHECK (time (NULL) - t0 < 3);
+  string ok= "<svg xmlns=\"http://www.w3.org/2000/svg\">";
+  for (int i= 0; i < 900; i++) ok << "<g color=\"red\">";
+  ok << "<path fill=\"currentColor\" d=\"M0,0\"/>";
+  for (int i= 0; i < 900; i++) ok << "</g>";
+  ok << "</svg>";
+  CHECK_HAS (cc (ok), "<path fill=\"red\" d=\"M0,0\"/>");
+}
+
+// xml:space is inherited (Illustrator writes it on the root)
+static void
+test_text_space_inherited () {
+  string s= "<svg xmlns=\"http://www.w3.org/2000/svg\" xml:space=\"preserve\">"
+            "<g><text font-size=\"10\">a   b<tspan dy=\"1\">c</tspan></text>"
+            "</g></svg>";
+  CHECK_HAS (runs (s), ">a   b</text>");
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -342,7 +389,9 @@ main () {
   RUN (test_text_untouched);
   RUN (test_robustness);
   RUN (test_use_bomb);
-  RUN (test_use_budget);
+  RUN (test_use_many_colours);
   RUN (test_image_base);
+  RUN (test_deep);
+  RUN (test_text_space_inherited);
   return test_report ();
 }

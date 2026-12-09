@@ -555,12 +555,13 @@ qt_svg_text_width (string family, double size, bool bold, bool italic,
     if (fam != "") fams << utf8_to_qstring (fam);
   }
   if (!fams.isEmpty ()) f.setFamilies (fams);
-  // measured at a large size, the hinting of small sizes does not matter
-  f.setPixelSize (1000);
+  // at the size QSvgRenderer draws with: a whole number of pixels (the
+  // font-size truncated), with the advances of that size
+  f.setPixelSize (max (1, (int) size));
   f.setBold (bold);
   f.setItalic (italic);
   QFontMetricsF fm (f);
-  return fm.horizontalAdvance (utf8_to_qstring (text)) * size / 1000.0;
+  return fm.horizontalAdvance (utf8_to_qstring (text));
 }
 
 // loads image into r, rewritten when it has to be; false when r is not valid
