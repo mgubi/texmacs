@@ -1994,11 +1994,18 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   // gives, and an occurrence which stands for others says them (#950)
   array<int> su;
   if (N(src) > 0 && !by_number) su= glyph_source_unicode (src);
-  if (cfid == NULL && N(su) > 0) {
-    // (a Type 3 font: by the code, see t3font_rep::write_definition)
+  if (cfid == NULL && (N(su) > 0 ||
+                       t3font_list (cfn)->said->contains (gl_index))) {
+    // (a Type 3 font: by the code, see t3font_rep::write_definition; an
+    // occurrence without a source after one which said another character
+    // says the character of its table)
     t3font f= t3font_list (cfn);
-    if (!f->said->contains (gl_index)) f->said (gl_index)= su;
-    bool say= f->said [gl_index] != su && actual_depth == 0;
+    if (N(su) == 0) {
+      int u= tex_encoding_char (fn->get_encoding (), fn->get_metric (), ch);
+      if (u >= 0x20 && u != 0xfffd) su << u;
+    }
+    if (N(su) > 0 && !f->said->contains (gl_index)) f->said (gl_index)= su;
+    bool say= N(su) > 0 && f->said [gl_index] != su && actual_depth == 0;
     if (say) write_actual_text (su);
     std::string buf; buf.push_back (gl_index);
     contentContext->TjLow (buf);
@@ -2025,7 +2032,12 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     array<int> m= said_glyphs [key];
     array<int> say;
     if (N(su) > 0) { if (su != m && actual_depth == 0) say= su; }
-    else if (N(spelled) > 0 && spelled != m) say= spelled;
+    else if (N(spelled) > 0) { if (spelled != m) say= spelled; }
+    // (an occurrence without a source after one which said another
+    // character, \ after <setminus>: the character of its code)
+    else if (mine != m && actual_depth == 0 && N(mine) > 0 &&
+             mine[0] != 0xfffd)
+      say= mine;
     if (N(say) > 0) write_actual_text (say);
     ULongVector uv;
     for (int i=0; i<N(m); i++) uv.push_back ((unsigned long) m[i]);

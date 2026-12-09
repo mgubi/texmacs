@@ -1210,6 +1210,12 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     if (N(src) > 0) u= glyph_source_unicode (src);
     if (N(u) == 0) {
       if (!it.said->contains (c)) it.unsaid->insert (c);
+      else if (actual_depth == 0) {
+        // (an occurrence without a source after one which said another
+        // character, \ after <setminus>: the character of its table)
+        string now= code_map_now (it, c);
+        if (N(now) > 0 && now != it.said [c]) { said= now; lig= ""; }
+      }
     }
     else {
       string hex= utf16_hex (u);

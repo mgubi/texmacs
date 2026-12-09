@@ -20,7 +20,8 @@
 
   Signs of a symbol font, which are letters there: <math|\|x\| \{y\}
   <around|\||z|\|>>, <error|oops>, and big operators: <math|<big|cup>
-  <big|oplus> <big|sum>>.
+  <big|oplus> <big|sum>>; one glyph for a symbol, then for a sign:
+  <math|a\<setminus\>b>, <math|a\\b>.
 
   Ligatures: office, fluffy, affine, Donaudampfschifffahrt; signs: --
   and ---.

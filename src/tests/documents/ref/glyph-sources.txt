@@ -12,7 +12,8 @@ The sizes of a TeX font, which share one program: fa 𝒙fa.
 
 A symbol and the letters of a style drawn with the same font: ℝand Rx.
 
-Signs of a symbol font, which are letters there: |x|{y}|z|, ⟨error|oops⟩, and big operators: ⋃⨁∑.
+Signs of a symbol font, which are letters there: |x|{y}|z|, ⟨error|oops⟩, and big operators: ⋃⨁∑;
+one glyph for a symbol, then for a sign: a ∖b, a\b.
 
 Ligatures: office, fluffy, affine, Donaudampfschifffahrt; signs: – and —.
 

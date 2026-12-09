@@ -186,12 +186,16 @@ and `/`, as a whole). The first use of a code of a simple or Type 3 font
 PDFHummus, which keeps the first characters it is given) decides what
 its `/ToUnicode` map gives: the characters said, or those of the table
 when it was drawn first without a source. An occurrence which stands for
-other ones says them with an `/ActualText`: bold `a f` with a `b-f`
+other ones says them with an `/ActualText`, and so does an occurrence
+without a source after one which said another character (a `\` after a
+`setminus`, the same glyph of cmsy): bold `a f` with a `b-f`
 reads `af 𝒇` (`af f` in a reader of the maps only), and a size of a TeX
 font no longer takes the characters of another one. The encoding tables
 remain for the glyphs drawn without a source (an accent drawn over a
 letter of an OT1 font, the markup of the symbol fonts, the pictures).
-*Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
+A symbol drawn with several glyphs says its text on the box of its first
+glyph only, so MuPDF's text extraction may start a line or drop a space
+after it (`x ≠y`, `↦` then a line). *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
 `(tex fam ...)`) says nothing, and reads after its table, which a symbol
 of the same font drawn elsewhere gives it (`Bbb*` ABC reads 𝔸𝔹ℂ when the
 document has a `bbb-R`, else ABC). A family not found is drawn with the glyphs of
