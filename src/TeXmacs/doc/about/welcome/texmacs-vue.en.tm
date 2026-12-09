@@ -308,6 +308,7 @@
     opened in one place and closed thousands of lines further is coloured
     as such right away in most cases, not as code until the file is opened
     again.
+
     <item>In the SVG pictures made by gnuplot, the point markers have the
     colour of their curve, the dashed lines are dashed and the hatched
     areas (<verbatim|fs pattern>) are hatched, not black, on screen and in
