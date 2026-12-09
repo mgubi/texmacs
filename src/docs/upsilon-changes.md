@@ -25,7 +25,7 @@ have the details, and the problems go to the
   ligatures ff, fi and fl of the TeX fonts read as `ﬀ` in the readers of
   the character maps only (Preview, Ghostscript), and
   `Donaudampfschiff ahrt` with a space; and a big parenthesis built from
-  pieces three parentheses. The fonts say what each glyph stands for, the
+  pieces read as three parentheses in Acrobat and MuPDF. The fonts say what each glyph stands for, the
   first use of a glyph is what the character map of the font gives, and the
   other uses say theirs with an `/ActualText` (Acrobat, MuPDF and the screen
   readers read it, Preview only when it is one character of the BMP;
