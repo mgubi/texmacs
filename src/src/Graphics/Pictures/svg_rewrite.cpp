@@ -34,15 +34,20 @@
 static double svg_work_left= 0;    // units of work (an element, a piece...)
 static double svg_bytes_left= 0;   // bytes of text which may still be made
 static time_t svg_deadline= 0;     // and a time limit, whatever was charged
-static int svg_calls= 0;
+static double svg_since= 0;        // work charged since the clock was read
 
 static inline bool
 svg_charge (double work) {
+  if (svg_work_left < 0) return false;
   svg_work_left -= work;
   // the charges estimate the work; the clock bounds it, so that work which
-  // an estimate misses cannot run away (every loop charges something)
-  if ((++svg_calls & 63) == 0 && texmacs_time () > svg_deadline)
-    svg_work_left= -1;
+  // an estimate misses cannot run away (every loop charges something). It
+  // is read after so much work, a big charge reading it at once
+  svg_since += work + 1;
+  if (svg_since >= 50000) {
+    svg_since= 0;
+    if (texmacs_time () > svg_deadline) svg_work_left= -1;
+  }
   return svg_work_left >= 0;
 }
 
@@ -53,6 +58,10 @@ svg_out () {
 
 // the time a rewriting may take at most, in milliseconds
 #define SVG_MAX_TIME 1000
+
+// the biggest file rewritten, in bytes: the parse alone of a bigger one
+// takes much of the time and of the memory (the tree is not metered)
+#define SVG_MAX_SIZE 16000000
 
 // the deepest recursion of a pass through <use>s (each hop goes on with the
 // elements of what it refers to)
@@ -250,9 +259,10 @@ remove_attr (tree t, string k) {
 // neither in quotes nor the end of an entity (&quot;)
 static array<string>
 style_split (string style) {
-  // (every look at a style goes through here: charged by its size)
-  svg_charge (1 + N(style) / 16);
+  // (every look at a style goes through here: charged by its size, and
+  // not split when the meter cannot pay)
   array<string> r;
+  if (!svg_charge (1 + N(style) / 16)) return r;
   int i= 0, b= 0, n= N(style), amp= -1;
   char q= 0;
   for (i= 0; i < n; i++) {
@@ -662,7 +672,8 @@ struct svg_font_state {
 static svg_font_state
 font_state (tree t, svg_font_state f) {
   string v= get_property (t, "font-family");
-  if (v != "" && v != "inherit") f.family= v;
+  // decoded, as the renderer reads it (font-family="&quot;Courier&quot;")
+  if (v != "" && v != "inherit") f.family= xml_decode (v);
   v= get_property (t, "font-weight");
   if (v != "" && v != "inherit") f.weight= v;
   v= get_property (t, "font-style");
@@ -1007,6 +1018,7 @@ xml_escape (string s) {
 
 string
 svg_rewrite (string s, int what, svg_text_measure measure, string base) {
+  if (N(s) > SVG_MAX_SIZE) return s;
   string l= locase_all (s);
   // (CSS may set the colour, which is not read here: such a file is left
   // as it is)
@@ -1024,7 +1036,7 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   svg_work_left= 1.0e8 + 100.0 * N(s);
   svg_bytes_left= 8.0e6 + 4.0 * N(s);
   svg_deadline= texmacs_time () + SVG_MAX_TIME;
-  svg_calls= 0;
+  svg_since= 0;
   tree doc;
   if (!svg_parse (s, doc)) return s;
   bool changed= false;

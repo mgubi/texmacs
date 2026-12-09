@@ -35,8 +35,9 @@
 typedef double (*svg_text_measure) (string family, double size,
                                     bool bold, bool italic, string text);
 
-// s rewritten; s itself when it needs nothing, cannot be parsed, or would
-// cost more than its size warrants (work and output are metered). The
+// s rewritten; s itself when it needs nothing, cannot be parsed, is bigger
+// than 16 MB, or would cost more than its size warrants (work, output and
+// time, about a second, are metered). The
 // relative references of its images are made absolute with respect to the
 // folder base, when it is given (the result is read from memory).
 string svg_rewrite (string s, int what, svg_text_measure measure= NULL,
