@@ -17,7 +17,7 @@ one glyph for a symbol, then for a sign: a ∖b, a\b.
 
 Ligatures: office, fluffy, affine, Donaudampfschifffahrt; signs: – and —.
 
-A negation drawn with two glyphs: x ≠y, and a delimiter drawn with pieces:
+A negation drawn with two glyphs: x =/ y, and a delimiter drawn with pieces:
 
 (
 

@@ -178,9 +178,8 @@ program, `tfm->execute`, took each glyph; a code of a Cork font is the
 character its map gives, `--` the dash; a math or symbol font says none
 itself, j of cmsy being |), a TeX font of the symbols inside a text
 (`special_draw`), a big delimiter of a TeX font its character
-(`rubber_name_unicode`, an assembly of pieces as a whole; not a big operator, whose name gives the binary
-one), and a virtual font its symbol (several glyphs, the negations `=`
-and `/`, as a whole). The first use of a code of a simple or Type 3 font
+(`rubber_name_unicode`; not a big operator, whose name gives the
+binary one), and a virtual font its symbol drawn with one glyph. The first use of a code of a simple or Type 3 font
 (MuPDF; of a glyph of a native font and a code of a Type 3 font in
 PDFHummus, which keeps the first characters it is given) decides what
 its `/ToUnicode` map gives: the characters said, or those of the table
@@ -195,13 +194,15 @@ and spelled by the `/ActualText`, and a size of a TeX
 font no longer takes the characters of another one. The encoding tables
 remain for the glyphs drawn without a source (an accent drawn over a
 letter of an OT1 font, the markup of the symbol fonts, the pictures).
-A symbol drawn with several glyphs (a negation, a delimiter of pieces)
-gives its text to its first glyph and nothing to the others, each with
-an `/ActualText` of its own (`begin_glyph_text`): Preview reads the text
-of a span around them as that of the first glyph and the others from
-their maps (`≠ /`), which an empty `/ActualText` does not prevent either,
-so the dots (…, ⋯), which their glyphs say well enough, say nothing. *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
-`(tex fam ...)`) says nothing, and reads after its table, which a symbol
+A delimiter of pieces gives its character to its first piece and nothing
+to the others, each with an `/ActualText` of its own (`begin_glyph_text`).
+A symbol of a virtual font drawn with several glyphs side by side (a
+negation, `=` and `/`; a long arrow) says nothing: Preview reads an
+`/ActualText` around them, or on each of them, as the text of the first
+glyph and reads the others too (`≠ /`, `…..`), and MuPDF breaks the line
+after an empty one. *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
+`(tex fam ...)`, and the capitals of the math fonts Bbb and cal, which
+the smart font draws with the text font) says nothing, and reads after its table, which a symbol
 of the same font drawn elsewhere gives it (`Bbb*` ABC reads 𝔸𝔹ℂ when the
 document has a `bbb-R`, else ABC). A family not found is drawn with the glyphs of
 ecrm, which are Cork; Dingbats (rpzdr) has no encoding.

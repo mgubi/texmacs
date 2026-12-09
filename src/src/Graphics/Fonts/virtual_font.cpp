@@ -1999,19 +1999,12 @@ virtual_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
   }
   else {
     tree t= get_tree (s);
-    if (t == "") return;
-    // several glyphs (= and / for a negation) say what they stand for
-    // together, and none of them takes it for itself; not the dots (…, ⋯),
-    // which their glyphs say well enough: Preview takes the text for the
-    // first glyph and reads the others too (#950)
-    string src= ren->is_printer ()? ren->take_glyph_source (): string ("");
-    if (N(src) == 0 && sym) src= s;
-    array<int> u= (N(src) > 0? glyph_source_unicode (src): array<int> ());
-    bool dots= N(u) == 1 && (u[0] == 0x2026 || (u[0] >= 0x22ee && u[0] <= 0x22f1));
-    bool say= N(u) > 0 && !dots;
-    if (say) ren->begin_glyph_text (src);
-    draw_tree (ren, t, x, y);
-    if (say) ren->end_glyph_text ();
+    // (several glyphs, = and / for a negation, say nothing together: the
+    // readers take an /ActualText around them, or on each of them, as the
+    // text of the first glyph and read the others too, or break the line
+    // after them, #950; a glyph of the symbol takes no source of its own)
+    if (ren->is_printer ()) (void) ren->take_glyph_source ();
+    if (t != "") draw_tree (ren, t, x, y);
   }
 }
 

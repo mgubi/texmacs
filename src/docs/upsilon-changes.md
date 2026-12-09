@@ -24,7 +24,7 @@ have the details, and the problems go to the
   `fa 𝒙fa`); the
   ligatures ff, fi and fl of the TeX fonts read as `ﬀ` in the readers of
   the character maps only (Preview, Ghostscript), and
-  `Donaudampfschiff ahrt` with a space; a negation (`≠`) read `=/`, and a big parenthesis built from
+  `Donaudampfschiff ahrt` with a space; and a big parenthesis built from
   pieces three parentheses. The fonts say what each glyph stands for, the
   first use of a glyph is what the character map of the font gives, and the
   other uses say theirs with an `/ActualText` (Acrobat, MuPDF and the screen

@@ -28,7 +28,7 @@ Theorem 1. A theorem stated in the included file.
 The numbering continues after the included file: this is Section 3, and the next equation follows
 Equation (2):
 
-xn + yn ≠zn
+xn + yn =/ zn
 (3)
 
 Theorem 2. A theorem after the inclusion, numbered after Theorem 1.
