@@ -21,6 +21,13 @@
 # the text draws or disagree with the widths of the font, or which draws
 # .notdef more often than ref/<sample>.notdef says (pdf-fonts.js).
 #
+# A sample with a ref/<sample>.map.txt is also compared without the
+# /ActualText of the PDF (mutool -O ignore-actualtext): the text a reader
+# which reads the /ToUnicode maps only (Preview, Ghostscript, pypdf) finds.
+#
+# TM_TEST_HEADLESS=1 runs TeXmacs with -headless (the Vue build, which
+# would open a window otherwise).
+#
 # The documents are typeset with TEXMACS_PATH set to the source tree and a
 # scratch TEXMACS_HOME_PATH under tests/build/documents, so the user's own
 # settings and fonts do not leak in. Requires mutool (mupdf), and
@@ -55,15 +62,21 @@ if [ $# -eq 0 ]; then
   set -- $(cd "$here/samples" && ls *.tm | sed 's/\.tm$//')
 fi
 
-# the pages and the text of a PDF, in the form of the references
+headless=""
+[ "${TM_TEST_HEADLESS:-}" = "1" ] && headless="-headless"
+
+# the pages and the text of a PDF, in the form of the references (with a
+# second argument, the options of the text device of mutool)
 extract () {
   pdf=$1
+  opts=${2:+-O $2}
   pages=$(mutool info "$pdf" 2>/dev/null | sed -n 's/^Pages: //p')
   echo "pages: $pages"
   p=1
   while [ "$p" -le "$pages" ]; do
     echo "--- page $p"
-    mutool draw -q -F txt -o - "$pdf" "$p" 2>/dev/null | sed 's/[[:space:]]*$//'
+    mutool draw -q -F txt $opts -o - "$pdf" "$p" 2>/dev/null |
+      sed 's/[[:space:]]*$//'
     p=$((p + 1))
   done
 }
@@ -74,7 +87,7 @@ for name in "$@"; do
   [ -f "$tm" ] || { echo "$name: no such sample"; status=1; continue; }
   pdf="$out/$name.pdf"
   rm -f "$pdf"
-  "$bin" -x "(load \"$here/export.scm\")" \
+  "$bin" $headless -x "(load \"$here/export.scm\")" \
          -x "(test-export \"$tm\" \"$pdf\")" -q > "$out/$name.log" 2>&1
   if [ ! -f "$pdf" ]; then
     echo "$name: FAILED, no PDF (see $out/$name.log)"; status=1; continue
@@ -106,6 +119,17 @@ for name in "$@"; do
     status=1
   else
     echo "$name: ok ($(head -1 "$ref"))"
+  fi
+  mapref="$here/ref/$name.map.txt"
+  if [ -f "$mapref" ]; then
+    extract "$pdf" ignore-actualtext > "$out/$name.map.txt"
+    if [ -n "$update" ]; then
+      cp "$out/$name.map.txt" "$mapref"
+    elif ! diff -u "$mapref" "$out/$name.map.txt" > "$out/$name.map.diff"; then
+      echo "$name: FAILED, the text of the maps differs (see $out/$name.map.diff)"
+      head -20 "$out/$name.map.diff" | sed 's/^/    /'
+      status=1
+    fi
   fi
   if [ -n "$pixels" ]; then
     mkdir -p "$pixref"

@@ -67,6 +67,23 @@ have the details, and the problems go to the
   and in the browser too, as in the Qt builds: 132 icons, each now closer
   to what `rsvg-convert` draws.
 
+- **The text of a PDF: one glyph of a TeX font for several characters**
+  ([#950](https://github.com/mgubi/texmacs/issues/950)): the exported PDF
+  (both writers, tagged or not) now reads as what the document holds where
+  TeX fonts draw one glyph for different characters. Bold math `a f` read
+  as `𝒂𝒇` as soon as the document had a `b-f` somewhere, and now reads
+  `af`, with `𝒇` for the `b-f`; a bold `b-alpha` read α; the sizes of a TeX
+  font took the characters of the first size drawn (`𝒇𝒂𝒙𝒇𝒂` for
+  `fa 𝒙fa`); the
+  ligatures ff, fi and fl of the TeX fonts read as `ﬀ` in the readers of
+  the character maps only (Preview, Ghostscript), and
+  `Donaudampfschiff ahrt` with a space; and a big parenthesis built from
+  pieces read as three parentheses in Acrobat and MuPDF. The fonts say what each glyph stands for, the
+  first use of a glyph is what the character map of the font gives, and the
+  other uses say theirs with an `/ActualText` (Acrobat, MuPDF and the screen
+  readers read it, Preview only when it is one character of the BMP;
+  Ghostscript reads the map, which keeps ﬃ and ﬄ, as it misreads three
+  letters).
 - **Navigation panel: the numbers of equations and theorems**
   ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
   the numbered rows of `eqnarray`, `align`... and the theorems and other

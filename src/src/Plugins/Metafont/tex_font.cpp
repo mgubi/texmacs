@@ -71,6 +71,7 @@ struct tex_font_rep: font_rep {
   bool             exec;             // execute ligature and kerning program?
   bool             found;            // family found (else ecrm took its place)
   bool             cork;             // glyphs in the Cork encoding
+  int              kind;             // the status the font was made with
 
   tex_font_rep (string name, int status,
 		string family, int size, int dpi, int dsize);
@@ -82,6 +83,7 @@ struct tex_font_rep: font_rep {
   void  get_xpositions (string s, SI* xpos, bool ligf);
   void  get_xpositions (string s, SI* xpos);
   void  draw_fixed (renderer ren, string s, SI x, SI y);
+  string glyph_source (string s, int i, int j);
   font  magnify (double zoomx, double zoomy);
   SI    get_left_correction  (string s);
   SI    get_right_correction (string s);
@@ -137,6 +139,7 @@ tex_font_rep::tex_font_rep (string name, int status2,
   mspc         = spc;
   sep          = ((((dpi*PIXEL)/72)*design_size) >> 8) / 10;
   exec         = !ends (family, "tt");
+  kind         = status;
 
   // the encoding of the codes drawn (the text of a PDF): that of the kind
   // of the font; a font of any kind is given its own by the compound or
@@ -385,7 +388,11 @@ tex_font_rep::special_draw (renderer ren, string s, SI x, SI y) {
   pencil pen= ren->get_pencil ();
   if (N(rr) != 0) r= rr;
   else ren->set_pencil (red);
+  // (the glyph drawn for the symbol stands for it)
+  bool say= N(rr) == 1 && ren->is_printer ();
+  if (say) ren->begin_glyph_source (s (i, j));
   draw_fixed (ren, r, x, y);
+  if (say) ren->end_glyph_source ();
   ren->set_pencil (pen);
   get_extents (r, ex);
   x += ex->x2;
@@ -844,16 +851,20 @@ tex_font_rep::draw_fixed (renderer ren, string s, SI ox, SI y) {
   STACK_NEW_ARRAY (str, Z32, n);
   STACK_NEW_ARRAY (buf, Z32, m);
   STACK_NEW_ARRAY (ker, Z32, m);
+  STACK_NEW_ARRAY (org, int, m);
+  // the characters each glyph stands for, for the text of a PDF (#950)
+  bool sources= ren->is_printer ();
 
   if (exec) {
     for (i=0; i<n; i++) str[i]= ((N8) s[i]);
-    tfm->execute (str, n, buf, ker, m);
+    tfm->execute (str, n, buf, ker, m, org);
   }
   else {
     m = n;
     for (i=0; i<m; ++i) {
       buf[i]= s[i] & 255;
       ker[i]= 0;
+      org[i]= i;
     }
   }
 
@@ -863,12 +874,39 @@ tex_font_rep::draw_fixed (renderer ren, string s, SI ox, SI y) {
     if (is_nil (gl)) continue;
     // (the Cork word joiner draws nothing, and its glyph is .notdef in
     // the Type 1 fonts: the EC fonts, the Adobe ec-fonts)
-    if (!cork || c != 0x17) ren->draw (c, pk, x, y);
+    if (!cork || c != 0x17) {
+      string src;
+      if (sources) src= glyph_source (s, org[i], i+1 < m? org[i+1]: n);
+      if (N(src) > 0) ren->begin_glyph_source (src);
+      ren->draw (c, pk, x, y);
+      if (N(src) > 0) ren->end_glyph_source ();
+    }
     x += conv (tfm->w(c)+ ker[i]);
   }
   STACK_DELETE_ARRAY (str);
   STACK_DELETE_ARRAY (buf);
   STACK_DELETE_ARRAY (ker);
+  STACK_DELETE_ARRAY (org);
+}
+
+// The characters of s from i to j which a glyph drawn for them stands for,
+// "" when they do not say it. A code of a Cork font is one character,
+// which its map gives, but a ligature of letters stands for them (ffi),
+// not one of signs (-- is the dash it draws, `` the quote). The letters
+// and digits of the other text fonts (OT1, T2A, Adobe) are themselves;
+// those of a font of any kind (a math or symbol font: j of cmsy is |) are
+// said by the fonts which draw through it (math_font, special_draw).
+string
+tex_font_rep::glyph_source (string s, int i, int j) {
+  if (i < 0 || j > N(s) || i >= j) return "";
+  string r= s (i, j);
+  if (cork && N(r) == 1) return "";
+  if (!cork && kind != TEX_CM && kind != TEX_LA &&
+      !(kind == TEX_ADOBE && !starts (family, "rpzd"))) return "";
+  for (int k=0; k<N(r); k++)
+    if (cork? !is_alpha (r[k]): !(is_alpha (r[k]) || is_digit (r[k])))
+      return "";
+  return r;
 }
 
 font
