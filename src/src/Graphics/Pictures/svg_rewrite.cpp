@@ -860,7 +860,10 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
     double bytes= N(r) + 60;
     for (int k= 0; k+1 < N(attrs); k += 2)
       bytes += N(attrs[k]->label) + N(attrs[k+1]->label) + 4;
-    if (!svg_take_bytes (bytes) || !svg_charge (N(attrs))) {
+    // and measured: charged by its length (a run of more than 64 KB of
+    // text is left to the renderer)
+    if (N(r) > 65536 || !svg_take_bytes (bytes) ||
+        !svg_charge (N(attrs) + 10 * N(r))) {
       L.ok= false;
       return;
     }
