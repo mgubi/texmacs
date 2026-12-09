@@ -27,11 +27,13 @@ have the details, and the problems go to the
   not yet the cases where tree-sitter recovers from the error of the
   opening by giving up what it read (an unclosed `#=` of Julia, backticks
   of JavaScript, often the triple quotes of Python), which stay wrong until
-  the file is opened again. Files without such comments are cut as before;
-  a key which adds an error, or changes the syntax of the end of a part,
-  parses that part a second time (a fraction of a millisecond in C, a few
-  in Python); while a comment does not end, the lines after it are one
-  part, slower to edit (as a file without parts).
+  the file is opened again (as before this change, though not always in
+  the same cases). Files are cut at the same places as before, or a line
+  further when a scanner reads through a comment after a definition
+  (JavaScript); a key which adds an error, or changes the syntax of the end
+  of a part, parses that part a second time (a fraction of a millisecond
+  in C, a few in Python and JavaScript); while a comment does not end, the
+  lines after it are one part, slower to edit (as a file without parts).
 - **Navigation panel: the numbers of equations and theorems**
   ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
   the numbered rows of `eqnarray`, `align`... and the theorems and other
