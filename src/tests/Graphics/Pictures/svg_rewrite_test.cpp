@@ -835,6 +835,11 @@ test_many_attributes () {
   for (int i= 0; i < 1001; i++) g << " a" << as_string (i) << "=\"\"";
   string s= svg (g * "><path fill=\"currentColor\"/></g>");
   CHECK_EQ (cc (s), s);
+  // a run of more than 64 KB of text is not measured (audit 10)
+  string txt;
+  for (int i= 0; i < 70000; i++) txt << 'x';
+  string lt= svg ("<text>a<tspan dy=\"1\">" * txt * "</tspan></text>");
+  CHECK_EQ (runs (lt), lt);
   string ok= "<g color=\"red\"";
   for (int i= 0; i < 999; i++) ok << " a" << as_string (i) << "=\"\"";
   string t= svg (ok * "><path fill=\"currentColor\"/></g>");
