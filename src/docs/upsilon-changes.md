@@ -14,7 +14,8 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
-- **SVG pictures of gnuplot drawn as gnuplot made them**
+- **SVG pictures of gnuplot: markers in colour, dashes, hatching,
+  superscripts**
   ([#878](https://github.com/mgubi/texmacs/issues/878)): in the Qt and
   Vue builds and in the browser, the point markers of a plot (a `<use>` of
   a marker painted in `currentColor`) have the colour of their curve, not
@@ -26,8 +27,11 @@ have the details, and the problems go to the
   pattern fill (`fs pattern`, a `<pattern>` of lines) is drawn instead of
   a black area, on screen and in the exported PDF. The SVG file is
   rewritten for the renderer before it is drawn (`svg_rewrite.cpp`); what
-  it does not handle (CSS, for one), or a file which would cost more to
-  rewrite than its size warrants, is drawn as before.
+  it does not handle (CSS, dashed circles and ellipses, arcs, matplotlib's
+  hatches), or a file which would cost more to rewrite than its size
+  warrants, is drawn as before. MuPDF has no clipping, so the hatch lines
+  overhang the edge of a shape by half their width (gnuplot's border
+  covers it).
   The icons with dotted lines (copy, cut, paste, the borders of tables
   and cells, the decorations...) are therefore dotted in the Vue builds
   and in the browser too, as in the Qt builds: 132 icons, each now closer

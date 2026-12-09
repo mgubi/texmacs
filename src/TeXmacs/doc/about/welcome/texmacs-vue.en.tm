@@ -304,10 +304,10 @@
   <paragraph|8 December 2026>
 
   <\itemize>
-    <item>The SVG pictures made by gnuplot are drawn as gnuplot made them:
-    the point markers have the colour of their curve, the dashed lines are
-    dashed and the hatched areas (<verbatim|fs pattern>) are hatched, not
-    black. The icons with dotted lines (copy, cut, paste, the borders of
+    <item>In the SVG pictures made by gnuplot, the point markers have the
+    colour of their curve, the dashed lines are dashed and the hatched
+    areas (<verbatim|fs pattern>) are hatched, not black, on screen and in
+    the exported PDF. The icons with dotted lines (copy, cut, paste, the borders of
     tables) are dotted.
 
     <item>The navigation panel (<menu|View|Navigation panel>) shows the
