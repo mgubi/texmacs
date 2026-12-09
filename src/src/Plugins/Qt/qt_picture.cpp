@@ -257,7 +257,8 @@ get_image_for_real (url u, int w, int h, tree eff, SI pixel) {
   }
 #endif
   if (pm == NULL && suffix (u) == "svg") {
-    QSvgRenderer renderer (utf8_to_qstring (materialize (u)));
+    QSvgRenderer renderer;
+    qt_load_svg (renderer, u);
     if (renderer.isValid ()) {
       if (w <= 0 || h <= 0) {
         QSize def = renderer.defaultSize ();
