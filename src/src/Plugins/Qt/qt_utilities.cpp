@@ -554,16 +554,13 @@ qt_svg_text_width (string family, double size, bool bold, bool italic,
                    string text) {
   // no fonts without an application (a negative width: left as it is)
   if (QGuiApplication::instance () == NULL) return -1.0;
+  // the family as QSvgRenderer reads it: the whole attribute as one name
+  // (it does not split a list), surrounding quotes removed
   QFont f;
-  QStringList fams;
-  array<string> l= tokenize (family, ",");
-  for (int i= 0; i < N(l); i++) {
-    string fam= trim_spaces (l[i]);
-    if (N(fam) >= 2 && (fam[0] == '"' || fam[0] == '\'') &&
-        fam[N(fam)-1] == fam[0]) fam= fam (1, N(fam) - 1);
-    if (fam != "") fams << utf8_to_qstring (fam);
-  }
-  if (!fams.isEmpty ()) f.setFamilies (fams);
+  string fam= trim_spaces (family);
+  if (N(fam) >= 2 && (fam[0] == '"' || fam[0] == '\''))
+    fam= fam (1, N(fam) - 1);
+  if (fam != "") f.setFamily (utf8_to_qstring (fam));
   // at the size QSvgRenderer draws with: a whole number of pixels (the
   // font-size truncated), with the advances of that size
   f.setPixelSize (max (1, (int) size));
@@ -587,7 +584,8 @@ qt_load_svg (QSvgRenderer& r, url image) {
                            qt_svg_text_width, dir);
     if (t != s) {
       c_string cs (t);
-      return r.load (QByteArray ((char*) cs, N(t)));
+      if (r.load (QByteArray ((char*) cs, N(t)))) return true;
+      // (a rewritten file which QSvgRenderer refuses: the file as it was)
     }
   }
   return r.load (utf8_to_qstring (materialize (image)));

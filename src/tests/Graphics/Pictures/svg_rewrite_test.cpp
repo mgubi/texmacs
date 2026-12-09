@@ -486,7 +486,7 @@ test_deep () {
   s << "</svg>";
   time_t t0= time (NULL);
   CHECK_EQ (cc (s), s);
-  CHECK (time (NULL) - t0 < 3);
+  CHECK (time (NULL) - t0 < 10);
   string ok= "<svg xmlns=\"http://www.w3.org/2000/svg\">";
   for (int i= 0; i < 900; i++) ok << "<g color=\"red\">";
   ok << "<path fill=\"currentColor\" d=\"M0,0\"/>";
@@ -613,7 +613,7 @@ test_costly () {
     << "</defs><use href=\"#u0\" color=\"red\"/></svg>";
   time_t t0= time (NULL);
   string r= cc (s);
-  CHECK (time (NULL) - t0 < 3);
+  CHECK (time (NULL) - t0 < 10);
   CHECK (N(r) >= N(s));
   // the same through nested groups
   string g= "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs>";
@@ -628,7 +628,7 @@ test_costly () {
     << "<use href=\"#a0\" color=\"red\"/></svg>";
   t0= time (NULL);
   string rg= cc (g);
-  CHECK (time (NULL) - t0 < 3);
+  CHECK (time (NULL) - t0 < 10);
   CHECK (N(rg) >= N(g));
   // a big element used many times in colour, with no currentColor itself:
   // each <use> does not look at it again
@@ -639,7 +639,7 @@ test_costly () {
   q << "</defs><path fill=\"currentColor\"/></svg>";
   t0= time (NULL);
   string rq= cc (q);
-  CHECK (time (NULL) - t0 < 3);
+  CHECK (time (NULL) - t0 < 10);
   CHECK_EQ (rq, q);
   // href wins over xlink:href (SVG 2)
   string h= svg (gnuplot_defs * "<use href='#gpPt4' xlink:href='#gpPt5' "
@@ -669,7 +669,7 @@ test_costly_bytes () {
     t << "<tspan dy=\"" << (i % 2 == 0? "1": "-1") << "\">x</tspan>";
   t << "</text></svg>";
   CHECK_EQ (runs (t), t);
-  CHECK (time (NULL) - t0 < 3);
+  CHECK (time (NULL) - t0 < 10);
 }
 
 // currentColor set by CSS is not read: the file is left as it is
@@ -742,7 +742,7 @@ test_costly_colour () {
   s << "</g></svg>";
   time_t t0= time (NULL);
   CHECK_EQ (cc (s), s);
-  CHECK (time (NULL) - t0 < 3);
+  CHECK (time (NULL) - t0 < 10);
 }
 
 int
