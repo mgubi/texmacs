@@ -1390,6 +1390,8 @@ read_pattern (tree p, svg_pattern& P) {
   P.bg= "";
   for (int k= 2; k < N(p); k++) {
     tree c= p[k];
+    if (!svg_charge (1 + (is_element (c)? N(get_attr (c, "d")) / 8: 0)))
+      return false;
     if (!is_element (c)) {
       string txt= c->label;
       if (N(txt) > 0 && txt[0] == '<' && !svg_starts (txt, 0, "<!--"))
@@ -1596,7 +1598,16 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
     return false;
   }
   int i0= 0, i1= -1, j0= 0, j1= -1;
-  if (segs > 0) { i0= (int) fi0; i1= (int) fi1; j0= (int) fj0; j1= (int) fj1; }
+  if (segs > 0) {
+    // tile indices which do not fit an int: the file is left as it was
+    double lim= 1.0e9;
+    if (!(fabs (fi0) < lim && fabs (fi1) < lim && fabs (fj0) < lim &&
+          fabs (fj1) < lim)) {
+      svg_work_left= -1;
+      return false;
+    }
+    i0= (int) fi0; i1= (int) fi1; j0= (int) fj0; j1= (int) fj1;
+  }
   array<array<double> > rows (j1 - j0 + 1);
   double work= 0;
   for (int i= 0; i < N(a) && segs > 0; i++) {
@@ -1673,7 +1684,7 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
 
 static void
 patterns (tree& t, svg_paint_state s, hashmap<string,tree>& ids,
-          bool& changed) {
+          hashmap<string,int>& refused, bool& changed) {
   if (!is_element (t) || !svg_charge (1)) return;
   string n= el_name (t);
   if (not_drawn_here (n)) return;
@@ -1688,10 +1699,12 @@ patterns (tree& t, svg_paint_state s, hashmap<string,tree>& ids,
     if (N(id) > 1 && (id[0] == '"' || id[0] == '\'')) id= id (1, N(id) - 1);
     if (N(id) < 2 || id[0] != '#' || !ids->contains (id (1, N(id)))) return;
     tree p= ids[id (1, N(id))];
-    if (el_name (p) != "pattern") return;
+    if (el_name (p) != "pattern" || refused->contains (id)) return;
     svg_pattern P;
     tree g;
-    if (!read_pattern (p, P) || !hatched (t, s, P, g)) return;
+    // (a pattern which is not handled is read once)
+    if (!read_pattern (p, P)) { refused (id)= 1; return; }
+    if (!hatched (t, s, P, g)) return;
     // the outline, which may be dashed, after the hatching
     tree o= copy (t);
     set_property (o, "fill", "none");
@@ -1708,7 +1721,7 @@ patterns (tree& t, svg_paint_state s, hashmap<string,tree>& ids,
     changed= true;
     return;
   }
-  for (int k= 2; k < N(t); k++) patterns (t[k], s, ids, changed);
+  for (int k= 2; k < N(t); k++) patterns (t[k], s, ids, refused, changed);
 }
 
 /******************************************************************************
@@ -1792,7 +1805,8 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   if (pa) {
     hashmap<string,tree> ids;
     collect_ids (doc, ids);
-    patterns (doc, ps, ids, changed);
+    hashmap<string,int> refused (0);
+    patterns (doc, ps, ids, refused, changed);
   }
   if (da) dashes (doc, ps, changed);
   if (!changed || svg_out ()) return s;

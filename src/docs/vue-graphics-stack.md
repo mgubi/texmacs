@@ -593,10 +593,10 @@ clone, so the point markers of gnuplot have the colour of their `<use>`;
 MuPDF read `currentColor` as black), `stroke-dasharray` becomes the
 dashes themselves, and a fill by a `<pattern>` of lines in user space (the
 hatching of gnuplot) becomes those lines clipped to the shape. All the passes
-charge one meter, whose capacity grows with the size of the file (a
-fraction of a second of work, a result a few times the size): a file
-which would cost more is left exactly as it was, drawn as MuPDF drew it
-before. The number of dashes and the work of the hatching are known
+charge one meter of work and bytes, whose capacity grows with the size of
+the file (the result is at most 8 MB more than 4 times the original), and
+which also stops after one second whatever was charged: a file which
+would cost more is left exactly as it was, drawn as MuPDF drew it before. The number of dashes and the work of the hatching are known
 before they are done; the hatching clips each segment with the edges of
 its row of tiles only, by winding number. Gradients
 are flattened to a colour (`svg_flatten_gradients`), and the text of TeX

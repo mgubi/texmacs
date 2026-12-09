@@ -2204,8 +2204,6 @@ mupdf_image_to_pdf (url image, url pdf) {
   string data;
   if (load_string (image, data, false) || N(data) == 0) return false;
   fz_context* ctx= mupdf_context ();
-  // what MuPDF does not draw, rewritten as for the screen (#878)
-  data= svg_rewrite (data, SVG_CURRENT_COLOR | SVG_DASHES | SVG_PATTERNS);
   // made before fz_try: a throw is a longjmp, which skips destructors
   c_string out (concretize (pdf));
   const unsigned char* bytes= (const unsigned char*) &(data[0]);
