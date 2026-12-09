@@ -1395,7 +1395,7 @@ struct svg_pattern {
 };
 
 static bool
-read_pattern (tree p, svg_pattern& P) {
+read_pattern (tree p, svg_pattern& P, string iwidth, string icap) {
   if (trim_spaces (get_attr (p, "patternUnits")) != "userSpaceOnUse")
     return false;
   if (has_attr (p, "patternTransform") || has_attr (p, "viewBox") ||
@@ -1467,9 +1467,13 @@ read_pattern (tree p, svg_pattern& P) {
         search_forwards ("url(", 0, H.stroke) >= 0) return false;
     H.width= get_property (c, "stroke-width");
     if (H.width == "") H.width= get_property (p, "stroke-width");
+    // else inherited from the ancestors of the pattern (gnuplot puts its
+    // patterns in a group with the line width)
+    if (H.width == "" || H.width == "inherit") H.width= iwidth;
     H.opacity= get_property (c, "stroke-opacity");
     H.linecap= get_property (c, "stroke-linecap");
     if (H.linecap == "") H.linecap= get_property (p, "stroke-linecap");
+    if (H.linecap == "" || H.linecap == "inherit") H.linecap= icap;
     array<svg_subpath> a;
     if (!shape_subpaths (c, a)) return false;
     for (int i= 0; i < N(a); i++) {
@@ -1712,6 +1716,26 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
   return true;
 }
 
+// the stroke width and caps which the content of each pattern inherits
+// from the ancestors of the pattern (by id)
+static hashmap<string,string> pattern_width ("");
+static hashmap<string,string> pattern_cap ("");
+
+static void
+pattern_strokes (tree t, string w, string cap) {
+  if (!is_element (t) || !svg_charge (1)) return;
+  string v= get_property (t, "stroke-width");
+  if (v != "" && v != "inherit") w= v;
+  v= get_property (t, "stroke-linecap");
+  if (v != "" && v != "inherit") cap= v;
+  if (el_name (t) == "pattern" && has_attr (t, "id")) {
+    pattern_width (get_attr (t, "id"))= w;
+    pattern_cap (get_attr (t, "id"))= cap;
+    return;
+  }
+  for (int k= 2; k < N(t); k++) pattern_strokes (t[k], w, cap);
+}
+
 static void
 patterns (tree& t, svg_paint_state s, hashmap<string,tree>& ids,
           hashmap<string,int>& refused, bool& changed) {
@@ -1733,7 +1757,11 @@ patterns (tree& t, svg_paint_state s, hashmap<string,tree>& ids,
     svg_pattern P;
     tree g;
     // (a pattern which is not handled is read once)
-    if (!read_pattern (p, P)) { refused (id)= 1; return; }
+    string pid= id (1, N(id));
+    if (!read_pattern (p, P, pattern_width[pid], pattern_cap[pid])) {
+      refused (id)= 1;
+      return;
+    }
     if (!hatched (t, s, P, g)) return;
     // the outline, which may be dashed, after the hatching
     tree o= copy (t);
@@ -1837,6 +1865,9 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
     hashmap<string,tree> ids;
     collect_ids (doc, ids);
     hashmap<string,int> refused (0);
+    pattern_width= hashmap<string,string> ("");
+    pattern_cap= hashmap<string,string> ("");
+    pattern_strokes (doc, "1", "butt");
     patterns (doc, ps, ids, refused, changed);
   }
   if (da) dashes (doc, ps, changed);

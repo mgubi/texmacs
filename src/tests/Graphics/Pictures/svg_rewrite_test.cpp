@@ -815,6 +815,16 @@ test_hatch_stroke () {
                     "y='10' width='100' height='60' fill='url(#h)' "
                     "stroke='black'/>");
   CHECK_EQ (mupdf (grid), grid);
+  // the stroke of the ancestors of the pattern (gnuplot's lw 3), not of
+  // the place of the shape (audit 9)
+  string lw= svg ("<g stroke-width='3.00' stroke-linecap='square'><defs>"
+                  "<pattern id='h' patternUnits='userSpaceOnUse' width='10' "
+                  "height='10'><path d='M0,10 L10,0' stroke='red' "
+                  "fill='none'/></pattern></defs></g><g stroke-width='4' "
+                  "stroke-linecap='round'><rect x='10' y='10' width='100' "
+                  "height='60' fill='url(#h)' stroke='black'/></g>");
+  CHECK_HAS (mupdf (lw), "stroke=\"red\" stroke-width=\"3.00\" "
+                         "stroke-linecap=\"square\"");
 }
 
 // an element with too many attributes: the file is left as it is, at once
