@@ -490,6 +490,145 @@
     (buffer-close u)
     (check-restore-buffer old)))
 
+;; a comment opened in a part of a long region and closed in a later one
+;; (#814): tree-sitter-c reads an unclosed "/*" as "/ *" in an error near
+;; it, and the rest of the part has no error, so that the part was not
+;; joined to the next ones and the lines in the comment were coloured as
+;; code. The part is joined to the next ones while one of its tokens was
+;; read by the lexer up to its end (syntax_region.cpp, read_past): also
+;; when the comment ends in a part without errors, at the end of another
+;; comment, or does not end at all.
+(define (test-long-region-comments)
+  (check-group "long regions, comments across parts")
+  (let* ((u (string->url "tmfs://aux/treesit-long-comments"))
+         (v (string->url "tmfs://aux/treesit-long-comments-copy"))
+         (old (current-buffer))
+         (lan (tree-sitter-program-language "c"))
+         (colors (lambda (d rows)
+                   (map (lambda (i) (tree-sitter-line-colors "c" (tree-ref d i)))
+                        rows)))
+         (fresh (lambda (d rows)
+                  (buffer-set-body v (stree->tree (tree->stree d)))
+                  (switch-to-buffer v)
+                  (let ((r (colors (buffer-get-body v) rows)))
+                    (switch-to-buffer u)
+                    (buffer-close v)
+                    r)))
+         (start (lambda ()
+                  (buffer-set-body u (stree->tree `(document ,@(long-c-lines 3000))))
+                  (switch-to-buffer u)
+                  (with d (buffer-get-body u)
+                    (tree-sitter-line-colors "c" (tree-ref d 0))
+                    d))))
+    ;; closed in a later part, by a stray "*/" (an error of that part)
+    (with d (start)
+      (tree-insert! d 3000 '("*/"))
+      (tree-sitter-line-colors "c" (tree-ref d 3000))
+      (tree-insert! d 1000 '("/*"))
+      (tree-sitter-line-colors "c" (tree-ref d 1000))
+      (check= (car (colors d '(1000))) '((0 2 "comment")))
+      (check= (car (colors d '(1500))) '((0 1 "comment")))
+      (with rows '(999 1000 1001 1500 2000 2500 2999 3000 3001 3002 6000)
+        (check= (colors d rows) (fresh d rows)))
+      ;; the comment opened again: code again
+      (tree-remove! d 1000 1)
+      (tree-sitter-line-colors "c" (tree-ref d 1000))
+      (with rows '(999 1000 1001 1500 2999 3000 3001 6000)
+        (check= (colors d rows) (fresh d rows))))
+    ;; closed by the end of another comment, in a part without errors
+    (with d (start)
+      (tree-insert! d 7000 '("/* x */"))
+      (tree-sitter-line-colors "c" (tree-ref d 7000))
+      (tree-insert! d 1000 '("/*"))
+      (tree-sitter-line-colors "c" (tree-ref d 1000))
+      (check= (car (colors d '(5000))) '((0 18 "comment")))
+      (with rows '(999 1000 1500 3000 5000 6999 7000 7001 7002 8000)
+        (check= (colors d rows) (fresh d rows))))
+    ;; not closed, then closed, then closed earlier
+    (with d (start)
+      (tree-insert! d 1000 '("/*"))
+      (tree-sitter-line-colors "c" (tree-ref d 1000))
+      (with rows '(999 1000 1500 3000 5000 8000 9000)
+        (check= (colors d rows) (fresh d rows)))
+      (tree-insert! d 5000 '("*/"))
+      (tree-sitter-line-colors "c" (tree-ref d 5000))
+      (with rows '(999 1000 1500 3000 4999 5000 5001 8000)
+        (check= (colors d rows) (fresh d rows)))
+      (tree-insert! d 2000 '("*/"))
+      (tree-sitter-line-colors "c" (tree-ref d 2000))
+      (with rows '(999 1000 1999 2000 2001 3000 5001 5002 8000)
+        (check= (colors d rows) (fresh d rows))))
+    ;; other languages: the comment of OCaml, which its scanner accepts at
+    ;; the end of the text (no error in the part), and the strings in
+    ;; triple quotes of Python, read by its scanner
+    (let ((other
+           (lambda (lan lines edits rows)
+             (buffer-set-body u (stree->tree `(document ,@lines)))
+             (switch-to-buffer u)
+             (let ((d (buffer-get-body u))
+                   (cols (lambda (d)
+                           (map (lambda (i)
+                                  (tree-sitter-line-colors lan (tree-ref d i)))
+                                rows))))
+               (tree-sitter-line-colors lan (tree-ref d 0))
+               (for (e edits)
+                 ;; (row . line) inserts a line, (row set line) replaces one
+                 (if (string? (cdr e))
+                     (tree-insert! d (car e) (list (cdr e)))
+                     (tree-assign (tree-ref d (car e)) (caddr e)))
+                 (tree-sitter-line-colors lan (tree-ref d (car e))))
+               (let ((a (cols d)))
+                 (buffer-set-body v (stree->tree (tree->stree d)))
+                 (switch-to-buffer v)
+                 (let ((b (cols (buffer-get-body v))))
+                   (switch-to-buffer u)
+                   (buffer-close v)
+                   (check= a b)))))))
+      (with ml (append-map (lambda (i)
+                             (let ((f (string-append "f" (number->string i))))
+                               (list (string-append "(* " f " *)")
+                                     (string-append "let " f " x =")
+                                     "  x + 1" "")))
+                           (iota 2500))
+        (other "ocaml" ml '((1000 . "(*")) '(999 1000 1001 2500 4000 6000 9000))
+        (other "ocaml" ml '((5000 . "*)") (1000 . "(*"))
+               '(999 1000 1001 2500 4000 4999 5000 5001 6000 9000))
+        ;; a comment opened in the last line of a part by a string which
+        ;; an edit above opens and that line closes
+        (other "ocaml" ml '((1998 set "  x ^ \"(*\"") (1994 set "  x + 2")
+                            (1994 set "  x ^ \""))
+               '(1993 1994 1998 1999 2001 2500 4000 9000)))
+      ;; the next part starts with an empty line (Return at the end of a
+      ;; part): the check reads the next lines up to one which is not blank
+      (other "c" (long-c-lines 3000) '((2001 . "") (3000 . "*/") (1000 . "/*"))
+             '(999 1000 1001 1500 2000 2001 2002 2999 3000 3001 6000))
+      (with py (append-map (lambda (i)
+                             (list (string-append "def f" (number->string i) "(x):")
+                                   "    return x" ""))
+                           (iota 3000))
+        (other "python" py '((5000 . "\"\"\"") (1000 . "x = \"\"\""))
+               '(999 1000 1001 3000 4999 5000 5001 7000))
+        (other "python" py '((1000 . "x = \"\"\""))
+               '(999 1000 1001 3000 5000 7000))))
+    ;; (the places to cut at are those of before: a file of functions with
+    ;; comments, blank lines and comments at the end of each, is cut in
+    ;; parts)
+    (buffer-set-body u (stree->tree
+                        `(document
+                          ,@(append-map
+                             (lambda (i)
+                               (let ((f (string-append "f" (number->string i))))
+                                 (list (string-append "/* " f " */")
+                                       (string-append "int " f " (int x) {")
+                                       "  return x; /* c */" "}" "// tail" "")))
+                             (iota 2000)))))
+    (with d (buffer-get-body u)
+      (tree-sitter-line-colors "c" (tree-ref d 0))
+      (with st (syntax-region-statistics d lan)
+        (check-true (and (== (length st) 3) (>= (caddr st) 5)))))
+    (buffer-close u)
+    (check-restore-buffer old)))
+
 ;; a long region which has no place to be cut at (indented statements at the
 ;; top level of a C file: no node of the top level starts a line) is one
 ;; part; it is parsed once when it is first coloured, and an edit parses it
@@ -1810,6 +1949,7 @@
   (test-highlight)
   (test-highlight-edits)
   (test-long-regions)
+  (test-long-region-comments)
   (test-long-uncut-region)
   (test-scan)
   (test-edit)

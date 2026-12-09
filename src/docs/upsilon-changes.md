@@ -14,6 +14,36 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **No error lines on the terminal at a scan of the menus by macOS**
+  ([#792](https://github.com/mgubi/texmacs/issues/792), Cocoa build,
+  s7): when Spotlight computes the menus without opening them, the error
+  of a menu still printed two lines of Scheme on the terminal
+  (`TeXmacs] Guile error: ...` and `Error: ...`) before the one line which
+  says that the error was caught. What Scheme writes to the error port
+  while a menu is computed is now kept with the reports of the errors and
+  printed with them, in order, when the menu is really opened (or at
+  once, when the menu is computed without failing). A scan prints only
+  the line "an error was caught while a menu was computed".
+- **Colours of a comment across the parts of a long program file**
+  ([#814](https://github.com/mgubi/texmacs/issues/814)): tree-sitter parses
+  a file of more than 6000 lines by parts of about 2000 lines; a comment
+  (or a string) opened in one part and closed in a later one left the lines
+  in between coloured as code, until the file was opened again. A part is
+  now joined to the next ones while one of its tokens was read by the lexer
+  beyond the first character of the next part (tree-sitter keeps how far
+  it looked after each token), also when the comment ends in a part
+  without errors, and parts are cut only where no token was read beyond
+  the cut. This covers the comments of C, C++, JavaScript, Rust, OCaml...;
+  not yet the cases where tree-sitter recovers from the error of the
+  opening by giving up what it read (an unclosed `#=` of Julia, backticks
+  of JavaScript, often the triple quotes of Python), which stay wrong until
+  the file is opened again (as before this change, though not always in
+  the same cases). Files are cut at the same places as before, or a line
+  further when a scanner reads through a comment after a definition
+  (JavaScript); a key which adds an error, or changes the syntax of the end
+  of a part, parses that part a second time (a fraction of a millisecond
+  in C, a few in Python and JavaScript); while a comment does not end, the
+  lines after it are one part, slower to edit (as a file without parts).
 - **SVG pictures of gnuplot: markers in colour, dashes, hatching,
   superscripts**
   ([#878](https://github.com/mgubi/texmacs/issues/878)): in the Qt and
@@ -466,8 +496,9 @@ have the details, and the problems go to the
   them, an error of a menu (Debug > Miscellaneous > Provoke menu error)
   printed its whole report on the terminal, some 40 lines with the
   backtrace, before the one line which says that it was caught. That
-  report is no longer printed at a scan (the one-line message of Scheme,
-  `Guile error: ...` or s7's `Error: ...`, still is); the reports are
+  report is no longer printed at a scan (the one-line messages of Scheme,
+  `Guile error: ...` and s7's `Error: ...`, still were, until the change
+  of 8 December 2026); the reports are
   printed when the menu is really opened (that
   of the error and those of the errors which led to it, in order), with
   the error shown in the Error messages window as before.
