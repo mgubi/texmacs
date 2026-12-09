@@ -14,9 +14,41 @@
 #include "hashmap.hpp"
 #include "tree.hpp"
 #include "math_util.hpp"
+#include <algorithm>
+#include <utility>
+#include <vector>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/******************************************************************************
+* The cost of a rewriting
+*
+* Every pass charges the work it does (elements visited, pieces made) and
+* the text it makes to one meter, whose capacity grows with the size of the
+* file. When the meter runs out, the passes stop and the file is left
+* exactly as it was: what would cost more than its size warrants is drawn
+* as the renderer drew it before. The recursions are bounded by the depth
+* of the file (SVG_MAX_DEPTH) and by svg_frames.
+******************************************************************************/
+
+static double svg_work_left= 0;    // units of work (an element, a piece...)
+static double svg_bytes_left= 0;   // bytes of text which may still be made
+
+static inline bool
+svg_charge (double work) {
+  svg_work_left -= work;
+  return svg_work_left >= 0;
+}
+
+static inline bool
+svg_out () {
+  return svg_work_left < 0 || svg_bytes_left < 0;
+}
+
+// the deepest recursion of a pass through <use>s (each hop goes on with the
+// elements of what it refers to)
+#define SVG_MAX_FRAMES 2000
 
 /******************************************************************************
 * A light tree of the XML of an SVG file
@@ -257,8 +289,8 @@ get_property (tree t, string p) {
 
 static string
 href_of (tree t) {
-  string h= get_attr (t, "xlink:href");
-  if (h == "") h= get_attr (t, "href");
+  string h= get_attr (t, "href"); // SVG 2: href wins over xlink:href
+  if (h == "") h= get_attr (t, "xlink:href");
   return trim_spaces (h);
 }
 
@@ -272,6 +304,7 @@ collect_ids (tree t, hashmap<string,tree>& ids) {
 
 static int
 node_count (tree t) {
+  svg_charge (1);
   if (!is_element (t)) return 1;
   int r= 1;
   for (int k= 2; k < N(t); k++) r += node_count (t[k]);
@@ -377,25 +410,37 @@ replace_current_color (string v, string col) {
 // computed), so that each is looked at once
 static bool
 uses_current_color (tree t, hashmap<string,tree>& ids,
-                    hashmap<string,int>& memo) {
-  if (!is_element (t)) return false;
+                    hashmap<string,int>& memo, int frames= 0);
+
+// the same for the element of id (remembered)
+static bool
+id_uses_current_color (string id, hashmap<string,tree>& ids,
+                       hashmap<string,int>& memo, int frames) {
+  if (!ids->contains (id)) return false;
+  if (!memo->contains (id)) {
+    memo (id)= 0;
+    memo (id)= uses_current_color (ids[id], ids, memo, frames + 1)? 1: 0;
+  }
+  return memo[id] == 1;
+}
+
+static bool
+uses_current_color (tree t, hashmap<string,tree>& ids,
+                    hashmap<string,int>& memo, int frames) {
+  // too deep (a chain of <use>s): counted as no, the <use> stays as it is
+  if (!is_element (t) || frames > SVG_MAX_FRAMES || !svg_charge (1))
+    return false;
   tree a= t[1];
   for (int i= 0; i+1 < N(a); i += 2)
     if (is_paint_attr (a[i]->label) && has_current_color (a[i+1]->label))
       return true;
   if (el_name (t) == "use") {
     string h= href_of (t);
-    if (N(h) > 1 && h[0] == '#' && ids->contains (h (1, N(h)))) {
-      string id= h (1, N(h));
-      if (!memo->contains (id)) {
-        memo (id)= 0;
-        memo (id)= uses_current_color (ids[id], ids, memo)? 1: 0;
-      }
-      if (memo[id] == 1) return true;
-    }
+    if (N(h) > 1 && h[0] == '#' &&
+        id_uses_current_color (h (1, N(h)), ids, memo, frames)) return true;
   }
   for (int k= 2; k < N(t); k++)
-    if (uses_current_color (t[k], ids, memo)) return true;
+    if (uses_current_color (t[k], ids, memo, frames + 1)) return true;
   return false;
 }
 
@@ -417,14 +462,21 @@ struct svg_cc {
   hashmap<string,int> memo;        // see uses_current_color
   hashmap<string,string> clones;   // "id|colour" -> id of the clone
   tree defs;                       // the clones
-  int budget;                      // nodes which may still be cloned
   int serial;
   bool changed;
 };
 
+// t refers to the element of id nid instead
 static void
-resolve_current_color (tree t, string col, svg_cc& C, int depth) {
-  if (!is_element (t)) return;
+retarget (tree t, string nid) {
+  if (has_attr (t, "href")) set_attr (t, "href", "#" * nid);
+  if (has_attr (t, "xlink:href")) set_attr (t, "xlink:href", "#" * nid);
+}
+
+// hops: the clones being made around t; frames: the depth of the recursion
+static void
+resolve_current_color (tree t, string col, svg_cc& C, int hops, int frames) {
+  if (!is_element (t) || frames > SVG_MAX_FRAMES || !svg_charge (1)) return;
   string c= get_property (t, "color");
   if (c != "" && c != "inherit" && !has_current_color (c)) col= c;
   if (col != "") {
@@ -435,7 +487,7 @@ resolve_current_color (tree t, string col, svg_cc& C, int depth) {
         C.changed= true;
       }
   }
-  if (el_name (t) == "use" && col != "" && depth < 16) {
+  if (el_name (t) == "use" && col != "" && hops < 16) {
     string h= href_of (t);
     if (N(h) > 1 && h[0] == '#' && C.ids->contains (h (1, N(h)))) {
       string id= h (1, N(h));
@@ -443,32 +495,28 @@ resolve_current_color (tree t, string col, svg_cc& C, int depth) {
       string tn= el_name (target);
       string key= id * "|" * col;
       if (C.clones->contains (key)) {
-        set_attr (t, has_attr (t, "xlink:href")? "xlink:href": "href",
-                  "#" * C.clones[key]);
+        retarget (t, C.clones[key]);
         C.changed= true;
       }
       else if (tn != "svg" && tn != "symbol" &&
-               uses_current_color (target, C.ids, C.memo)) {
-        int n= node_count (target);
-        if (n <= C.budget) {
-          C.budget -= n;
-          tree cl= copy (target);
-          strip_ids (cl);
-          string nid;
-          do nid= "tm-cc-" * as_string (C.serial++);
-          while (C.ids->contains (nid));
-          set_attr (cl, "id", nid);
-          C.clones (key)= nid; // before the clone itself: cycles end here
-          resolve_current_color (cl, col, C, depth + 1);
-          C.defs << cl;
-          set_attr (t, has_attr (t, "xlink:href")? "xlink:href": "href",
-                    "#" * nid);
-          C.changed= true;
-        }
+               id_uses_current_color (id, C.ids, C.memo, frames) &&
+               svg_charge (node_count (target))) {
+        tree cl= copy (target);
+        strip_ids (cl);
+        string nid;
+        do nid= "tm-cc-" * as_string (C.serial++);
+        while (C.ids->contains (nid));
+        set_attr (cl, "id", nid);
+        C.clones (key)= nid; // before the clone itself: cycles end here
+        resolve_current_color (cl, col, C, hops + 1, frames + 1);
+        C.defs << cl;
+        retarget (t, nid);
+        C.changed= true;
       }
     }
   }
-  for (int k= 2; k < N(t); k++) resolve_current_color (t[k], col, C, depth);
+  for (int k= 2; k < N(t); k++)
+    resolve_current_color (t[k], col, C, hops, frames + 1);
 }
 
 static void
@@ -483,12 +531,9 @@ current_color (tree doc, bool& changed) {
   C.memo= hashmap<string,int> (0);
   collect_ids (doc, C.ids);
   C.defs= tree (TUPLE, tree ("defs"), tree (TUPLE));
-  // linear in the size of the file: one clone per marker and colour, a
-  // colour per point (lc palette) included, in all but deep <use> chains
-  C.budget= 200000 + 8 * node_count (doc);
   C.serial= 0;
   C.changed= false;
-  resolve_current_color (doc, "", C, 0);
+  resolve_current_color (doc, "", C, 0, 0);
   if (N(C.defs) > 2) {
     tree r (TUPLE, root[0], root[1]);
     r << C.defs;
@@ -706,7 +751,8 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
   if (position_attr (t, "y", f.size, v, L.ok)) L.y= v;
   if (position_attr (t, "dx", f.size, v, L.ok)) L.x += v;
   if (position_attr (t, "dy", f.size, v, L.ok)) L.y += v;
-  if (has_attr (t, "rotate") || has_attr (t, "textLength") || f.unknown)
+  if (has_attr (t, "rotate") || has_attr (t, "textLength") || f.unknown ||
+      get_property (t, "display") == "none" || !svg_charge (10))
     L.ok= false;
   if (!L.ok) return;
   for (int k= 2; k < N(t); k++) {
@@ -843,7 +889,7 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve) {
 static void
 text_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve,
            bool& changed) {
-  if (!is_element (t)) return;
+  if (!is_element (t) || !svg_charge (1)) return;
   string n= el_name (t);
   // xml:space is inherited (Illustrator puts it on the root)
   string xs= trim_spaces (get_attr (t, "xml:space"));
@@ -877,7 +923,7 @@ struct svg_subpath {
 
 static void
 flush_subpath (array<svg_subpath>& r, svg_subpath& cur) {
-  if (N(cur.pts) >= 2) r << cur;
+  if (N(cur.pts) >= 4) r << cur; // a lone point (as after Z) draws nothing
   cur.pts= array<double> ();
   cur.closed= false;
 }
@@ -1079,7 +1125,7 @@ set_property (tree t, string k, string v) {
 
 // the inherited properties the dashes and the patterns need
 struct svg_paint_state {
-  string fill, fill_rule, fill_opacity, dasharray, dashoffset;
+  string fill, fill_rule, fill_opacity, stroke, dasharray, dashoffset;
 };
 
 static svg_paint_state
@@ -1088,6 +1134,7 @@ paint_state (tree t, svg_paint_state s) {
   if ((v= get_property (t, "fill")) != "" && v != "inherit") s.fill= v;
   if ((v= get_property (t, "fill-rule")) != "" && v != "inherit")
     s.fill_rule= v;
+  if ((v= get_property (t, "stroke")) != "" && v != "inherit") s.stroke= v;
   if ((v= get_property (t, "fill-opacity")) != "" && v != "inherit")
     s.fill_opacity= v;
   if ((v= get_property (t, "stroke-dasharray")) != "" && v != "inherit")
@@ -1198,8 +1245,8 @@ dash_array (string s, array<double>& dash) {
 }
 
 static void
-dashes (tree& t, svg_paint_state s, int& budget, bool& changed) {
-  if (!is_element (t)) return;
+dashes (tree& t, svg_paint_state s, bool& changed) {
+  if (!is_element (t) || !svg_charge (1)) return;
   string n= el_name (t);
   if (not_drawn_here (n)) return;
   s= paint_state (t, s);
@@ -1207,15 +1254,29 @@ dashes (tree& t, svg_paint_state s, int& budget, bool& changed) {
     array<double> dash;
     array<svg_subpath> a;
     double off= 0;
+    if (s.stroke == "none" || s.stroke == "") return; // no stroke to dash
     if (!dash_array (s.dasharray, dash)) return;
     if (s.dashoffset != "" && !read_length (s.dashoffset, off)) return;
     if (!shape_subpaths (t, a) || N(a) == 0) return;
+    // the number of dashes, known before they are made
+    double len= 0, period= 0;
+    for (int k= 0; k < N(dash); k++) period += dash[k];
+    for (int i= 0; i < N(a); i++) {
+      array<double> q= closed_points (a[i]);
+      for (int k= 0; k+3 < N(q); k += 2)
+        len += sqrt ((q[k+2] - q[k]) * (q[k+2] - q[k]) +
+                     (q[k+3] - q[k+1]) * (q[k+3] - q[k+1]));
+    }
+    double pieces= (len / period + 1) * N(dash) + 2 * N(a);
+    // more than the meter can pay for: the file is left as it was
+    if (!svg_charge (pieces) || !(30 * pieces <= svg_bytes_left)) {
+      svg_work_left= -1;
+      return;
+    }
     string d;
-    // at most 100000 dashes per shape and 1000000 in all: a shape with
-    // more stays as it was, and the others are dashed
-    int mine= min (budget, 100000);
-    if (!dashed_data (a, dash, off, d, mine)) return;
-    budget -= min (budget, 100000) - mine;
+    int budget= (int) pieces + 16;
+    if (!dashed_data (a, dash, off, d, budget)) return;
+    svg_bytes_left -= N(d);
     // the id goes to what replaces the shape, for the <use>s of it
     tree p= shape_copy_as_path (t, d);
     set_property (p, "fill", "none");
@@ -1238,7 +1299,7 @@ dashes (tree& t, svg_paint_state s, int& budget, bool& changed) {
     changed= true;
     return;
   }
-  for (int k= 2; k < N(t); k++) dashes (t[k], s, budget, changed);
+  for (int k= 2; k < N(t); k++) dashes (t[k], s, changed);
 }
 
 /******************************************************************************
@@ -1283,13 +1344,33 @@ read_pattern (tree p, svg_pattern& P) {
     string n= el_name (c);
     string fill= get_property (c, "fill");
     if (fill == "") fill= get_property (p, "fill");
-    if (n == "rect") {
+    if (n == "rect" || (n == "path" && fill != "none")) {
+      // a fill covering the tile (gnuplot's solid pattern 3, or the
+      // background of the others), without stroke: the background
       array<svg_subpath> a;
-      if (!shape_subpaths (c, a)) return false;
-      array<double> q= a[0].pts;
+      if (!shape_subpaths (c, a) || N(a) == 0) return false;
       if (fill == "none") continue;
-      if (q[0] > 0 || q[1] > 0 || q[4] < P.w || q[5] < P.h) return false;
-      if (fill == "" || search_forwards ("url(", 0, fill) >= 0) return false;
+      string st= get_property (c, "stroke");
+      if (st != "" && st != "none") return false;
+      double l= a[0].pts[0], b= a[0].pts[1], r= l, u= b;
+      for (int i= 0; i < N(a); i++)
+        for (int k= 0; k+1 < N(a[i].pts); k += 2) {
+          l= min (l, a[i].pts[k]); r= max (r, a[i].pts[k]);
+          b= min (b, a[i].pts[k+1]); u= max (u, a[i].pts[k+1]);
+        }
+      // a rectangle along the axes (gnuplot draws it back to its start,
+      // without Z)
+      if (N(a) != 1) return false;
+      array<double>& q= a[0].pts;
+      int nq= N(q);
+      if (nq == 10 && q[8] == q[0] && q[9] == q[1]) nq= 8;
+      if (nq != 8) return false;
+      for (int k= 0; k+1 < 8; k += 2)
+        if ((q[k] != l && q[k] != r) || (q[k+1] != b && q[k+1] != u))
+          return false;
+      if (l > 0 || b > 0 || r < P.w || u < P.h) return false;
+      if (fill == "" || search_forwards ("url(", 0, fill) >= 0) fill= "black";
+      if (search_forwards ("url(", 0, fill) >= 0) return false;
       P.bg= fill;
       continue;
     }
@@ -1313,7 +1394,8 @@ read_pattern (tree p, svg_pattern& P) {
     }
     P.hatches << H;
   }
-  return N(P.hatches) > 0 || P.bg != "";
+  // an empty pattern (gnuplot's pattern 0) paints nothing
+  return true;
 }
 
 // the part of the segment in the rectangle (Liang-Barsky); false if none
@@ -1335,68 +1417,70 @@ clip_to_rect (double& x0, double& y0, double& x1, double& y1,
   return u1 > u0;
 }
 
-// is (x, y) inside the shape (the subpaths, closed)?
-static bool
-inside (array<svg_subpath>& a, double x, double y, bool evenodd) {
-  int wind= 0, cross= 0;
-  for (int i= 0; i < N(a); i++) {
-    array<double>& p= a[i].pts;
-    int m= N(p) / 2;
-    for (int k= 0; k < m; k++) {
-      double ax= p[2*k], ay= p[2*k+1];
-      double bx= p[(2*k+2) % (2*m)], by= p[(2*k+3) % (2*m)];
-      if ((ay <= y) != (by <= y)) {
-        double xc= ax + (y - ay) * (bx - ax) / (by - ay);
-        if (xc > x) { cross++; wind += (by > ay? 1: -1); }
-      }
+// The shape as its edges: ax, ay, bx, by for each edge of each subpath
+// (closed). For the hatching, the edges are sorted into the rows of tiles
+// whose band of y they meet: a segment in a row, and the horizontal ray
+// from its start, meet no other edge.
+
+// the winding number around (x, y) of the edges e, and the number of them
+// which a ray from (x, y) towards +x crosses
+static int
+winding (array<double>& e, double x, double y, int& cross) {
+  int wind= 0;
+  cross= 0;
+  for (int k= 0; k+3 < N(e); k += 4) {
+    double ax= e[k], ay= e[k+1], bx= e[k+2], by= e[k+3];
+    if ((ay <= y) != (by <= y)) {
+      double xc= ax + (y - ay) * (bx - ax) / (by - ay);
+      if (xc > x) { cross++; wind += (by > ay? 1: -1); }
     }
   }
-  return evenodd? (cross & 1) != 0: wind != 0;
+  return wind;
 }
 
-// the parts of the segment inside the shape, as path data
+// the parts of the segment inside the shape, as path data: the winding
+// number at its start, then changed at each crossing of an edge, in the
+// order of the crossings (linear in the edges, n log n in the crossings)
 static void
-clip_to_shape (array<svg_subpath>& a, bool evenodd, double x0, double y0,
+clip_to_shape (array<double>& e, bool evenodd, double x0, double y0,
                double x1, double y1, string& r) {
-  array<double> ts;
-  ts << 0.0 << 1.0;
   double dx= x1 - x0, dy= y1 - y0;
-  for (int i= 0; i < N(a); i++) {
-    array<double>& p= a[i].pts;
-    int m= N(p) / 2;
-    for (int k= 0; k < m; k++) {
-      double ax= p[2*k], ay= p[2*k+1];
-      double ex= p[(2*k+2) % (2*m)] - ax, ey= p[(2*k+3) % (2*m)] - ay;
-      double den= dx * ey - dy * ex;
-      if (den == 0) continue;
-      double t= ((ax - x0) * ey - (ay - y0) * ex) / den;
-      double u= ((ax - x0) * dy - (ay - y0) * dx) / den;
-      if (t > 0 && t < 1 && u >= 0 && u <= 1) ts << t;
-    }
+  std::vector<std::pair<double,int> > ev;
+  for (int k= 0; k+3 < N(e); k += 4) {
+    double ax= e[k], ay= e[k+1];
+    double ex= e[k+2] - ax, ey= e[k+3] - ay;
+    double den= dx * ey - dy * ex;
+    if (den == 0) continue;
+    double t= ((ax - x0) * ey - (ay - y0) * ex) / den;
+    double u= ((ax - x0) * dy - (ay - y0) * dx) / den;
+    // crossing the edge to its left lowers the winding number
+    if (t > 0 && t < 1 && u >= 0 && u < 1)
+      ev.push_back (std::make_pair (t, den > 0? -1: 1));
   }
-  // sort (few values)
-  for (int i= 1; i < N(ts); i++)
-    for (int j= i; j > 0 && ts[j-1] > ts[j]; j--) {
-      double z= ts[j]; ts[j]= ts[j-1]; ts[j-1]= z;
+  svg_charge (N(e) / 2 + 4 * ev.size ());
+  std::sort (ev.begin (), ev.end ());
+  // the winding number in the first interval, taken at its middle (the
+  // start is often on the border of a tile, where vertices may be too)
+  int cross;
+  double tm= (ev.size () > 0? ev[0].first: 1.0) / 2.0;
+  int w= winding (e, x0 + tm * dx, y0 + tm * dy, cross);
+  bool in= evenodd? (cross & 1) != 0: w != 0;
+  double start= 0;
+  for (size_t k= 0; k <= ev.size (); k++) {
+    double t= (k < ev.size ()? ev[k].first: 1.0);
+    bool now= in;
+    if (k < ev.size ()) {
+      w += ev[k].second;
+      cross++;
+      now= evenodd? (cross & 1) != 0: w != 0;
     }
-  int i= 0;
-  while (i+1 < N(ts)) {
-    double tm= (ts[i] + ts[i+1]) / 2;
-    if (ts[i+1] > ts[i] && inside (a, x0 + tm * dx, y0 + tm * dy, evenodd)) {
-      int j= i + 1;
-      while (j+1 < N(ts)) {
-        double tn= (ts[j] + ts[j+1]) / 2;
-        if (ts[j+1] > ts[j] && !inside (a, x0 + tn * dx, y0 + tn * dy, evenodd))
-          break;
-        j++;
-      }
-      r << (N(r) > 0? " M": "M") << as_svg_number (x0 + ts[i] * dx) << ","
-        << as_svg_number (y0 + ts[i] * dy) << " L"
-        << as_svg_number (x0 + ts[j] * dx) << ","
-        << as_svg_number (y0 + ts[j] * dy);
-      i= j;
+    if (in && (!now || k == ev.size ()) && t > start) {
+      r << (N(r) > 0? " M": "M") << as_svg_number (x0 + start * dx) << ","
+        << as_svg_number (y0 + start * dy) << " L"
+        << as_svg_number (x0 + t * dx) << "," << as_svg_number (y0 + t * dy);
     }
-    else i++;
+    if (!in && now) start= t;
+    in= now;
   }
 }
 
@@ -1413,17 +1497,44 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
       l= min (l, a[i].pts[k]); r= max (r, a[i].pts[k]);
       b= min (b, a[i].pts[k+1]); u= max (u, a[i].pts[k+1]);
     }
-  // the work, counted in doubles before anything becomes an int: tiles,
-  // segments per tile, edges of the shape
+  // the work, counted in doubles before anything becomes an int
   double fi0= floor ((l - P.x) / P.w), fi1= floor ((r - P.x) / P.w);
   double fj0= floor ((b - P.y) / P.h), fj1= floor ((u - P.y) / P.h);
   double tiles= (fi1 - fi0 + 1) * (fj1 - fj0 + 1);
-  double segs= 0, edges= 0;
+  double segs= 0;
   for (int h= 0; h < N(P.hatches); h++) segs += N(P.hatches[h].segs) / 4;
-  for (int i= 0; i < N(a); i++) edges += N(a[i].pts) / 2;
-  if (!(tiles <= 40000) || !(tiles * segs <= 100000) ||
-      !(tiles * segs * (edges + 1) <= 1.0e8)) return false;
+  // the edges in the rows of tiles which they meet
+  if (!(tiles <= svg_work_left) || !(tiles * segs * 40 <= svg_bytes_left)) {
+    svg_work_left= -1;
+    return false;
+  }
   int i0= (int) fi0, i1= (int) fi1, j0= (int) fj0, j1= (int) fj1;
+  array<array<double> > rows (j1 - j0 + 1);
+  double work= tiles;
+  for (int i= 0; i < N(a); i++) {
+    array<double>& p= a[i].pts;
+    int m= N(p) / 2;
+    for (int k= 0; k < m; k++) {
+      double ax= p[2*k], ay= p[2*k+1];
+      double bx= p[(2*k+2) % (2*m)], by= p[(2*k+3) % (2*m)];
+      int ja= (int) floor ((min (ay, by) - P.y) / P.h);
+      int jb= (int) floor ((max (ay, by) - P.y) / P.h);
+      ja= max (ja, j0); jb= min (jb, j1);
+      for (int j= ja; j <= jb; j++) {
+        rows[j-j0] << ax << ay << bx << by;
+        work += 1;
+      }
+    }
+    if (!svg_charge (m)) return false;
+  }
+  // the work of the clipping, known before it is done: more than the
+  // meter can pay for, and the file is left as it was
+  for (int j= 0; j < N(rows); j++)
+    work += (fi1 - fi0 + 1) * segs * (N(rows[j]) / 2 + 8);
+  if (!svg_charge (work)) {
+    svg_work_left= -1;
+    return false;
+  }
   g= tree (TUPLE, tree ("g"), tree (TUPLE));
   if (has_attr (t, "transform"))
     set_attr (g, "transform", get_attr (t, "transform"));
@@ -1444,14 +1555,16 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
     for (int i= i0; i <= i1; i++)
       for (int j= j0; j <= j1; j++) {
         double ox= P.x + i * P.w, oy= P.y + j * P.h;
+        svg_charge (1);
         for (int k= 0; k+3 < N(H.segs); k += 4) {
           double x0= ox + H.segs[k], y0= oy + H.segs[k+1];
           double x1= ox + H.segs[k+2], y1= oy + H.segs[k+3];
           if (!clip_to_rect (x0, y0, x1, y1, ox, oy, ox + P.w, oy + P.h))
             continue;
-          clip_to_shape (a, evenodd, x0, y0, x1, y1, d);
+          clip_to_shape (rows[j-j0], evenodd, x0, y0, x1, y1, d);
         }
       }
+    svg_bytes_left -= N(d);
     if (d == "") continue;
     tree p (TUPLE, tree ("path"), tree (TUPLE));
     set_attr (p, "d", d);
@@ -1472,7 +1585,7 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
 static void
 patterns (tree& t, svg_paint_state s, hashmap<string,tree>& ids,
           bool& changed) {
-  if (!is_element (t)) return;
+  if (!is_element (t) || !svg_charge (1)) return;
   string n= el_name (t);
   if (not_drawn_here (n)) return;
   s= paint_state (t, s);
@@ -1561,6 +1674,10 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   bool pa= (what & SVG_PATTERNS) && search_forwards ("<pattern", 0, s) >= 0;
   bool da= (what & SVG_DASHES) && search_forwards ("dasharray", 0, s) >= 0;
   if (!cc && !tr && !pa && !da) return s;
+  // the capacity of the meter: a second or so of work at most, and a file
+  // of at most a few times the size of the original
+  svg_work_left= 1.0e8 + 100.0 * N(s);
+  svg_bytes_left= 8.0e6 + 4.0 * N(s);
   tree doc;
   if (!svg_parse (s, doc)) return s;
   bool changed= false;
@@ -1577,18 +1694,17 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   }
   svg_paint_state ps;
   ps.fill= "black";
+  ps.stroke= "none";
   if (pa) {
     hashmap<string,tree> ids;
     collect_ids (doc, ids);
     patterns (doc, ps, ids, changed);
   }
-  if (da) {
-    int budget= 1000000;
-    dashes (doc, ps, budget, changed);
-  }
-  if (!changed) return s;
+  if (da) dashes (doc, ps, changed);
+  if (!changed || svg_out ()) return s;
   if (base != "") absolute_images (doc, xml_escape (base));
   string r;
   svg_print (doc, r);
+  if (N(r) > 8.0e6 + 4.0 * N(s)) return s;
   return r;
 }

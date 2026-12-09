@@ -507,13 +507,20 @@ test_text_space_inherited () {
 // the bounds of the dashes and of the hatching (second audit of #1070)
 static void
 test_mupdf_bounds () {
-  // a shape with too many dashes stays solid, the others are dashed
-  string d= svg ("<path fill='none' stroke='red' stroke-dasharray='1e-9' "
-                 "d='M0,0 L100,0'/><path fill='none' stroke='red' "
-                 "stroke-dasharray='5' d='M0,0 L20,0'/>");
-  string rd= mupdf (d);
-  CHECK_HAS (rd, "stroke-dasharray=\"1e-9\" d=\"M0,0 L100,0\"/>");
-  CHECK_HAS (rd, "d=\"M0,0 L5,0 M10,0 L15,0\"");
+  // too many dashes: the file is left as it was, at once
+  string d= svg ("<path fill='none' stroke='red' stroke-dasharray='5' "
+                 "d='M0,0 L20,0'/><path fill='none' stroke='red' "
+                 "stroke-dasharray='1e-9' d='M0,0 L100,0'/>");
+  time_t t1= time (NULL);
+  CHECK_EQ (mupdf (d), d);
+  string many_lines= svg ("");
+  for (int i= 0; i < 300; i++)
+    many_lines << "<line x2='200001' stroke='red' stroke-dasharray='1'/>";
+  CHECK_EQ (mupdf (many_lines), many_lines);
+  CHECK (time (NULL) - t1 < 3);
+  // no stroke, nothing to dash
+  string ns= svg ("<path fill='none' stroke-dasharray='5' d='M0,0 L20,0'/>");
+  CHECK_EQ (mupdf (ns), ns);
   // a dash of length zero at the start is a dot
   string z= svg ("<path fill='none' stroke='red' stroke-linecap='round' "
                  "stroke-dasharray='0 6' d='M0,0 L13,0'/>");
@@ -527,6 +534,54 @@ test_mupdf_bounds () {
   time_t t0= time (NULL);
   CHECK_EQ (mupdf (sm), sm);
   CHECK (time (NULL) - t0 < 3);
+  // many shapes, each within bounds, all together too costly: left as it
+  // was, at once (300 squares of 40000 tiles)
+  string ms= "<pattern id='p' patternUnits='userSpaceOnUse' width='1' "
+             "height='1'><path fill='none' stroke='red' d='M0,0 L1,1 M0,1 "
+             "L1,0'/></pattern>";
+  for (int i= 0; i < 300; i++)
+    ms << "<rect width='199' height='199' fill='url(#p)'/>";
+  string sms= svg (ms);
+  t0= time (NULL);
+  CHECK_EQ (mupdf (sms), sms);
+  CHECK (time (NULL) - t0 < 3);
+  // a hatched zigzag of many edges: linear in its edges
+  string zz= "<pattern id='z' patternUnits='userSpaceOnUse' width='80000' "
+             "height='2'><path fill='none' stroke='red' d='M0,1 H80000'/>"
+             "</pattern><path fill='url(#z)' d='M0,0";
+  for (int i= 0; i < 40000; i++)
+    zz << " L" << as_string (2 * i + 1) << ",2 L" << as_string (2 * i + 2)
+       << ",0";
+  zz << " Z'/>";
+  t0= time (NULL);
+  string rzz= mupdf (svg (zz));
+  CHECK (time (NULL) - t0 < 3);
+  CHECK_HAS (rzz, "M0.5,1 L1.5,1 M2.5,1 L3.5,1");
+  // gnuplot's patterns 0 (empty: no fill) and 3 (solid: a background)
+  string p0= svg ("<pattern id='e' patternUnits='userSpaceOnUse' width='8' "
+                  "height='8'></pattern><rect width='8' height='8' "
+                  "stroke='red' fill='url(#e)'/>");
+  CHECK_HAS (mupdf (p0), "<g><rect width=\"8\" height=\"8\" stroke=\"red\" "
+                         "fill=\"none\"/></g>");
+  string p3= svg ("<pattern id='f' patternUnits='userSpaceOnUse' width='8' "
+                  "height='8'><path style='fill:rgb(0,0,255); stroke:none' "
+                  "d='M0,0 L8,0 L8,8 L0,8 Z'/></pattern>"
+                  "<rect width='16' height='8' fill='url(#f)'/>");
+  CHECK_HAS (mupdf (p3), "<path d=\"M0,0 L16,0 L16,8 L0,8 Z\" "
+                         "fill=\"rgb(0,0,255)\" stroke=\"none\"/>");
+  string diamond= replace (p3, "M0,0 L8,0 L8,8 L0,8 Z", "M4,0 L8,4 L4,8 L0,4 Z");
+  // as gnuplot writes it: back to the start, without Z
+  string p3g= replace (p3, "M0,0 L8,0 L8,8 L0,8 Z", "M0,0 L0,8 L8,8 L8,0 L0,0");
+  CHECK_HAS (mupdf (p3g), "fill=\"rgb(0,0,255)\" stroke=\"none\"/>");
+  // the hatching of a shape whose vertices are on the borders of the tiles
+  // (the winding number is taken inside the pieces): nothing outside it
+  string v= svg ("<pattern id='h' patternUnits='userSpaceOnUse' width='8' "
+                 "height='8'><path fill='none' stroke='red' d='M0,0 L8,8'/>"
+                 "</pattern><path fill='url(#h)' d='M0,16 L8,0 L16,16 Z'/>");
+  string rv= mupdf (v);
+  CHECK_HAS (rv, "<path d=\"M5.333333333,5.333333333 L8,8 "
+                 "M2.666666667,10.66666667 L8,16 M8,8 L16,16\"");
+  CHECK_EQ (mupdf (diamond), diamond);
   // coordinates too large for the tiles: left as it was
   string big= svg (gnuplot_pattern * "<path fill='url(#gpPat1)' "
                    "d='M-3e10,0 L3e10,0 L0,10 Z'/>");
@@ -536,6 +591,55 @@ test_mupdf_bounds () {
                     "d='M0,0 L0.0035,0.0035'/>");
   CHECK_HAS (mupdf (tiny), "M0,0 L0.0007071067812,0.0007071067812 "
                            "M0.001414213562,0.001414213562");
+}
+
+// chains of <use>s and files which cost more than their size warrants:
+// left as they are, quickly, without running out of stack (third audit)
+static void
+test_costly () {
+  string s= "<svg xmlns=\"http://www.w3.org/2000/svg\" "
+            "xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs>";
+  int n= 100000;
+  for (int i= 0; i < n; i++)
+    s << "<use id=\"u" << as_string (i) << "\" href=\"#u"
+      << as_string (i + 1) << "\"/>";
+  s << "<rect id=\"u" << as_string (n) << "\" fill=\"currentColor\"/>"
+    << "</defs><use href=\"#u0\" color=\"red\"/></svg>";
+  time_t t0= time (NULL);
+  string r= cc (s);
+  CHECK (time (NULL) - t0 < 3);
+  CHECK (N(r) >= N(s));
+  // the same through nested groups
+  string g= "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs>";
+  for (int i= 0; i < 1200; i++) {
+    g << "<g id=\"a" << as_string (i) << "\">";
+    for (int k= 0; k < 100; k++) g << "<g>";
+    g << "<use href=\"#a" << as_string (i + 1) << "\"/>";
+    for (int k= 0; k < 100; k++) g << "</g>";
+    g << "</g>";
+  }
+  g << "<rect id=\"a1200\" fill=\"currentColor\"/></defs>"
+    << "<use href=\"#a0\" color=\"red\"/></svg>";
+  t0= time (NULL);
+  string rg= cc (g);
+  CHECK (time (NULL) - t0 < 3);
+  CHECK (N(rg) >= N(g));
+  // a big element used many times in colour, with no currentColor itself:
+  // each <use> does not look at it again
+  string q= "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs><g id=\"big\">";
+  for (int i= 0; i < 20000; i++) q << "<rect width=\"1\" height=\"1\"/>";
+  q << "</g>";
+  for (int i= 0; i < 20000; i++) q << "<use href=\"#big\" color=\"red\"/>";
+  q << "</defs><path fill=\"currentColor\"/></svg>";
+  t0= time (NULL);
+  string rq= cc (q);
+  CHECK (time (NULL) - t0 < 3);
+  CHECK_EQ (rq, q);
+  // href wins over xlink:href (SVG 2)
+  string h= svg (gnuplot_defs * "<use href='#gpPt4' xlink:href='#gpPt5' "
+                 "color='red'/>");
+  CHECK_HAS (cc (h), "<use href=\"#tm-cc-0\" xlink:href=\"#tm-cc-0\" "
+                     "color=\"red\"/>");
 }
 
 int
@@ -560,5 +664,6 @@ main () {
   RUN (test_deep);
   RUN (test_text_space_inherited);
   RUN (test_mupdf_bounds);
+  RUN (test_costly);
   return test_report ();
 }
