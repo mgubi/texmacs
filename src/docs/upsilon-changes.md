@@ -12,6 +12,18 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 9 December 2026
+
+- **A macro which calls itself: the same error on every system**: a
+  macro which calls itself once, as `<assign|m|<macro|x|<m|<arg|x>>>>`, gave
+  "macro nesting too deep" on macOS but "macro expansion too large" on
+  Linux and Windows, where the stack let the evaluator go past the 20000
+  applications of the budget of the runaway macros (7 December). The
+  recursive applications under way are now limited to 10000 levels (fewer
+  as blocks), below the budget: the error is "macro nesting too deep"
+  everywhere, and a macro which calls itself several times still gives
+  "macro expansion too large".
+
 ## 8 December 2026
 
 - **No error lines on the terminal at a scan of the menus by macOS**
