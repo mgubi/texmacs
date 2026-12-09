@@ -23,15 +23,15 @@ have the details, and the problems go to the
   beyond the first character of the next part (tree-sitter keeps how far
   it looked after each token), also when the comment ends in a part
   without errors, and parts are cut only where no token was read beyond
-  the cut. This covers the comments of C, C++, JavaScript, Rust, OCaml...
-  and the strings of Python opened after code (`x = """`); not yet the
-  cases where tree-sitter recovers from the error of the opening by giving
-  up what it read (an unclosed `#=` of Julia, a backtick of JavaScript or
-  triple quotes of Python which pair differently further on), which stay
-  wrong until the file is opened again. Files without such comments are
-  cut as before, at the same cost per key; while a comment does not end,
-  the lines after it are one part, slower to edit (as a file without
-  parts).
+  the cut. This covers the comments of C, C++, JavaScript, Rust, OCaml...;
+  not yet the cases where tree-sitter recovers from the error of the
+  opening by giving up what it read (an unclosed `#=` of Julia, backticks
+  of JavaScript, often the triple quotes of Python), which stay wrong until
+  the file is opened again. Files without such comments are cut as before;
+  a key which adds an error, or changes the syntax of the end of a part,
+  parses that part a second time (a fraction of a millisecond in C, a few
+  in Python); while a comment does not end, the lines after it are one
+  part, slower to edit (as a file without parts).
 - **Navigation panel: the numbers of equations and theorems**
   ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
   the numbered rows of `eqnarray`, `align`... and the theorems and other

@@ -41,19 +41,22 @@ ts__blank (const char* text, uint32_t n, uint32_t s, uint32_t e) {
 }
 
 static uint32_t
-ts_subtree__read_past (Subtree t, uint32_t start, uint32_t c, uint32_t b,
-                       const char* text, uint32_t n) {
+ts_subtree__read_past (Subtree t, uint32_t start, uint32_t a, uint32_t c,
+                       uint32_t b, const char* text, uint32_t n) {
   // (start: the byte where the padding of t starts)
   uint32_t s= start + ts_subtree_padding (t).bytes;
   uint32_t e= s + ts_subtree_size (t).bytes;
   uint32_t end= e + ts_subtree_lookahead_bytes (t);
-  if (s >= c || end <= b) return 0;
+  if (s >= c || end <= b || (e < a && a > 0)) return 0;
   uint32_t k= ts_subtree_child_count (t);
-  if (k == 0) return (text != NULL && ts__blank (text, n, s, e))? 0: end;
+  if (k == 0) {
+    if (s < a || (text != NULL && ts__blank (text, n, s, e))) return 0;
+    return end;
+  }
   uint32_t r= 0, off= start;
   for (uint32_t i= 0; i < k && off < c; i++) {
     Subtree ch= ts_subtree_children (t)[i];
-    uint32_t v= ts_subtree__read_past (ch, off, c, b, text, n);
+    uint32_t v= ts_subtree__read_past (ch, off, a, c, b, text, n);
     if (v > r) r= v;
     off += ts_subtree_total_bytes (ch);
   }
@@ -61,11 +64,12 @@ ts_subtree__read_past (Subtree t, uint32_t start, uint32_t c, uint32_t b,
 }
 
 uint32_t
-ts_tree_read_past (const TSTree* t, uint32_t c, uint32_t b,
+ts_tree_read_past (const TSTree* t, uint32_t a, uint32_t c, uint32_t b,
                    const char* text, uint32_t n) {
   // how far the lexer read (one past the last byte) for the tokens which
-  // start before c and whose lexer read the byte b or beyond (b = c + 1:
-  // beyond the first character of the line at c); 0 when there are none.
-  // With a text, the blank tokens (spaces, newlines, empty) are left out.
-  return ts_subtree__read_past (t->root, 0, c, b, text, n);
+  // start from a and before c and whose lexer read the byte b or beyond
+  // (b = c + 1: beyond the first character of the line at c); 0 when there
+  // are none. With a text, the blank tokens (spaces, newlines, empty) are
+  // left out.
+  return ts_subtree__read_past (t->root, 0, a, c, b, text, n);
 }

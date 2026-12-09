@@ -572,7 +572,10 @@
                                 rows))))
                (tree-sitter-line-colors lan (tree-ref d 0))
                (for (e edits)
-                 (tree-insert! d (car e) (list (cdr e)))
+                 ;; (row . line) inserts a line, (row set line) replaces one
+                 (if (string? (cdr e))
+                     (tree-insert! d (car e) (list (cdr e)))
+                     (tree-assign (tree-ref d (car e)) (caddr e)))
                  (tree-sitter-line-colors lan (tree-ref d (car e))))
                (let ((a (cols d)))
                  (buffer-set-body v (stree->tree (tree->stree d)))
@@ -589,7 +592,16 @@
                            (iota 2500))
         (other "ocaml" ml '((1000 . "(*")) '(999 1000 1001 2500 4000 6000 9000))
         (other "ocaml" ml '((5000 . "*)") (1000 . "(*"))
-               '(999 1000 1001 2500 4000 4999 5000 5001 6000 9000)))
+               '(999 1000 1001 2500 4000 4999 5000 5001 6000 9000))
+        ;; a comment opened in the last line of a part by a string which
+        ;; an edit above opens and that line closes
+        (other "ocaml" ml '((1998 set "  x ^ \"(*\"") (1994 set "  x + 2")
+                            (1994 set "  x ^ \""))
+               '(1993 1994 1998 1999 2001 2500 4000 9000)))
+      ;; the next part starts with an empty line (Return at the end of a
+      ;; part): the check reads the next lines up to one which is not blank
+      (other "c" (long-c-lines 3000) '((2001 . "") (3000 . "*/") (1000 . "/*"))
+             '(999 1000 1001 1500 2000 2001 2002 2999 3000 3001 6000))
       (with py (append-map (lambda (i)
                              (list (string-append "def f" (number->string i) "(x):")
                                    "    return x" ""))

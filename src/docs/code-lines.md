@@ -176,11 +176,17 @@ tokens), and a part is cut only where no token before the cut was read
 beyond its first character. The last token before a cut reads the newline,
 and the newlines of Python read the indentation of the next line: they
 stop there. At the end of a part, the check parses the part again
-incrementally with a newline and the next line after it, as in the whole
-text; it runs only when the edit changed the errors of the part, was in
-its last line which is not blank, or a token before that line which is
-not blank read to the end. The parts joined are twice as many at each
-step. A comment which does not end makes the lines after it one part: in
+incrementally with the next lines after it, up to the first one which is
+not blank, as in the whole text, and looks for a token read beyond the
+first character of that line which is not a space. It runs only when the
+edit added errors to the part, changed the syntax of its last line which
+is not blank or of the lines after it, or made a token which is not blank,
+in the lines whose syntax changed, read to the end of the part. Such keys
+cost a second parse of the part: in real files, 1.2 to 1.5 ms instead of
+1.1 in C++, 36 to 39 ms instead of 31 to 33 in Python (whose scanner is in
+Scheme), and in a part where tree-sitter parses again up to its end at
+each key (a Lua file with an error of 4000 lines) about twice the time of
+before. The parts joined are twice as many at each step. A comment which does not end makes the lines after it one part: in
 a C file of 100000 lines, typing `/*` near the start took about 0.5 s, and
 a key after it about 60 ms, while the comment was open (tree-sitter lexes
 the comment again to the end of the file at each edit after it); before,
@@ -188,9 +194,9 @@ the colours were wrong.
 
 Not seen: what tree-sitter gives up when it recovers from an error. The
 lookahead of the tokens of an attempt which the parser abandons is lost,
-so an opening which is an error in its part (an unclosed `#=` of Julia, a
-backtick of JavaScript, triple quotes of Python which pair differently
-further on) may leave the part not joined, and the closing typed later in
+so an opening which is an error in its part (an unclosed `#=` of Julia,
+backticks of JavaScript, triple quotes of Python, often, even `x = """`
+before some statements) may leave the part not joined, and the closing typed later in
 another part is not related to it. Seeing those needs the parse of the
 whole text (in the idle time, or a whole tree kept besides the parts).
 
