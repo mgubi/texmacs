@@ -40,8 +40,11 @@
 #endif
 
 #include <QSvgRenderer>
+#include <QFontMetricsF>
 
 #include "colors.hpp"
+#include "svg_rewrite.hpp"
+#include "file.hpp"
 
 #include "dictionary.hpp"
 #include "converter.hpp"
@@ -535,13 +538,67 @@ qt_pretty_image_size (url image, string& w, string& h) {
   return r;
 }
 
+/******************************************************************************
+* SVG through QSvgRenderer
+*
+* QSvgRenderer reads SVG Tiny 1.2: it resolves currentColor where an element
+* is defined, not where a <use> draws it (the point markers of gnuplot come
+* out black), and it ignores the positions of <tspan> (the superscripts of
+* gnuplot's enhanced text are on the line). The file is rewritten for it
+* (svg_rewrite.cpp), the widths of the runs of text measured with the fonts
+* it draws them with.
+******************************************************************************/
+
+static double
+qt_svg_text_width (string family, double size, bool bold, bool italic,
+                   string text) {
+  // no fonts without an application (a negative width: left as it is)
+  if (QGuiApplication::instance () == NULL) return -1.0;
+  // the family as QSvgRenderer reads it: the whole attribute as one name
+  // (it does not split a list), surrounding quotes removed
+  QFont f;
+  string fam= trim_spaces (family);
+  if (N(fam) >= 2 && (fam[0] == '"' || fam[0] == '\''))
+    fam= fam (1, N(fam) - 1);
+  if (fam != "") f.setFamily (utf8_to_qstring (fam));
+  // at the size QSvgRenderer draws with: a whole number of pixels (the
+  // font-size truncated), with the advances of that size
+  f.setPixelSize (max (1, (int) size));
+  f.setBold (bold);
+  f.setItalic (italic);
+  QFontMetricsF fm (f);
+  return fm.horizontalAdvance (utf8_to_qstring (text));
+}
+
+// loads image into r, rewritten when it has to be; false when r is not valid
+bool
+qt_load_svg (QSvgRenderer& r, url image) {
+  string s;
+  if (!load_string (image, s, false)) {
+    // the folder of the file, against which its images are found
+    string path= concretize (image), dir;
+    int i= N(path) - 1;
+    while (i >= 0 && path[i] != '/' && path[i] != '\\') i--;
+    if (i > 0) dir= path (0, i);
+    string t= svg_rewrite (s, SVG_CURRENT_COLOR | SVG_TEXT_RUNS,
+                           qt_svg_text_width, dir);
+    if (t != s) {
+      c_string cs (t);
+      if (r.load (QByteArray ((char*) cs, N(t)))) return true;
+      // (a rewritten file which QSvgRenderer refuses: the file as it was)
+    }
+  }
+  return r.load (utf8_to_qstring (materialize (image)));
+}
+
 void
 qt_convert_image (url image, url dest, int w, int h) {// w, h in pixels
   if (DEBUG_CONVERT)
     debug_convert << "qt_convert_image, converting " << image
 		  << " into " << dest << LF;
   if (suffix (image) == "svg") {
-    QSvgRenderer renderer (utf8_to_qstring (materialize (image)));
+    QSvgRenderer renderer;
+    qt_load_svg (renderer, image);
     if (renderer.isValid ()) {
       if (w <= 0) w = (int) ceil (renderer.defaultSize ().width ());
       if (h <= 0) h = (int) ceil (renderer.defaultSize ().height ());
