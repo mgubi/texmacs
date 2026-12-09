@@ -80,22 +80,23 @@ extern char* (*scheme_stack_low) ();
 // application which passes the budget while none of the count has ended
 // (the recursive applications under way, counted in the same way, are all
 // those counted): an error "macro nesting too deep" in both cases, at that
-// application only, and the budget is not spent. Before, the error there
-// was "macro expansion too large", so that it depended on the stack and on
-// the frames of the compiler (in the evaluator, about 3500 levels on macOS,
-// where the guards count 8 MB, but more than 20000 in the CI on Linux and
-// Windows, with 16 MB and the frames of GCC). A macro which calls itself
-// several times stops in the same way in its first branch, then spends the
-// budget in the next ones: "macro expansion too large". The error may still
-// depend on the system for a count which holds several chains which never
-// end, together past the budget where the stack lets each go deep (as <l|a>,
-// with <assign|l|<macro|x|<if|<equal|<arg|x>|a>|<concat|<l|b>|<l|c>>|<l|<arg|x>>>>>),
-// or a chain which also ends applications at each level: it is then both
-// deep and wide. In the documents of the tests and all the documentation,
-// at most 47 applications of a macro are recursive. A macro which doubles
-// spends the budget in about 0.05 s and 50 MB. An application as a block (a
-// bridge, about 40 KB) counts as MACRO_WORK_BLOCK, for the budget and for
-// the depth.
+// application only (the applications around it keep what they made, as
+// when the guards stop them), and the budget is not spent. Before, the
+// error there was "macro expansion too large", so that it depended on the
+// stack and on the frames of the compiler (in the evaluator, about 3500
+// levels on macOS, where the guards count 8 MB, but more than 20000 in the
+// CI on Linux and Windows, with 16 MB and the frames of GCC). The error is
+// thus the same on every system for such a chain, and for a macro whose
+// work passes the budget even when each of its chains is stopped by the
+// guards, as one which doubles ("macro expansion too large"). Other macros
+// which call themselves several times may still give either, depending on
+// whether the guards or the budget stop them first: one with a chain which
+// never ends, before or after an application of the count which ends (as
+// <l|a>, with <assign|l|<macro|x|<if|<equal|<arg|x>|a>|<concat|<l|b>|<l|c>>|<l|<arg|x>>>>>).
+// In the documents of the tests and all the documentation, at most 47
+// applications of a macro are recursive. A macro which doubles spends the
+// budget in about 0.05 s and 50 MB. An application as a block (a bridge,
+// about 40 KB) counts as MACRO_WORK_BLOCK, for the budget and for the depth.
 #define MACRO_WORK_BUDGET 20000L
 #define MACRO_WORK_BLOCK 16
 
