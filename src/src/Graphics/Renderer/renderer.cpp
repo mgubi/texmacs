@@ -200,6 +200,16 @@ glyph_source_unicode (string s) {
   return r;
 }
 
+array<int>
+glyph_source_map (array<int> u) {
+  if (N(u) == 3 && u[0] == 'f' && u[1] == 'f' && (u[2] == 'i' || u[2] == 'l')) {
+    array<int> r;
+    r << (u[2] == 'i'? 0xfb03: 0xfb04);
+    return r;
+  }
+  return u;
+}
+
 void
 renderer_rep::draw_invisible (int c, font_glyphs fn, SI x, SI y,
                               double hscale) {

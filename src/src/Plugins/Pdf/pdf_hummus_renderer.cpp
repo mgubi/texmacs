@@ -1413,6 +1413,7 @@ public:
   // the characters the typesetter said the codes stand for, the first
   // ones said (#950; see pdf_hummus_renderer_rep::draw)
   hashmap<int,array<int> > said;
+  hashset<int> unsaid;  // ... the codes drawn before without a source
   int firstchar;
   int lastchar;
   int b0,b1,b2,b3; // glyph bounding box
@@ -1909,7 +1910,7 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   //debug_convert << "draw \"" << (char)ch << "\" " << ch << " "
   //		<< fn->res_name << "\n";
   glyph gl= fn->get(ch);
-  if (is_nil (gl)) return;
+  if (is_nil (gl)) { (void) take_glyph_source (); return; }
   tag_mark (0);
   string fontname = fn->res_name;
   int fontchunk= t3font_font_chunk (ch);
@@ -1994,17 +1995,25 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
   // gives, and an occurrence which stands for others says them (#950)
   array<int> su;
   if (N(src) > 0 && !by_number) su= glyph_source_unicode (src);
+  // (a Type 3 font: by the code, see t3font_rep::write_definition; a code
+  // drawn first without a source keeps the character of its table, and an
+  // occurrence without a source after one which said another character
+  // says that of its table)
+  if (cfid == NULL && N(su) == 0 &&
+      !t3font_list (cfn)->said->contains (gl_index))
+    t3font_list (cfn)->unsaid->insert (gl_index);
   if (cfid == NULL && (N(su) > 0 ||
                        t3font_list (cfn)->said->contains (gl_index))) {
-    // (a Type 3 font: by the code, see t3font_rep::write_definition; an
-    // occurrence without a source after one which said another character
-    // says the character of its table)
     t3font f= t3font_list (cfn);
-    if (N(su) == 0) {
-      int u= tex_encoding_char (fn->get_encoding (), fn->get_metric (), ch);
-      if (u >= 0x20 && u != 0xfffd) su << u;
+    int tu= tex_encoding_char (fn->get_encoding (), fn->get_metric (), ch);
+    bool known= tu >= 0x20 && tu != 0xfffd;
+    if (N(su) == 0 && known) su << tu;
+    if (N(su) > 0 && !f->said->contains (gl_index)) {
+      array<int> first= glyph_source_map (su);
+      if (f->unsaid->contains (gl_index) && known) {
+        first= array<int> (); first << tu; }
+      f->said (gl_index)= first;
     }
-    if (N(su) > 0 && !f->said->contains (gl_index)) f->said (gl_index)= su;
     bool say= N(su) > 0 && f->said [gl_index] != su && actual_depth == 0;
     if (say) write_actual_text (su);
     std::string buf; buf.push_back (gl_index);
@@ -2028,7 +2037,7 @@ pdf_hummus_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
     else mine= native_code_unicode (ch, fn, gl_index);
     string key= as_string ((long) (size_t) cfid) * "#" * as_string (gl_index);
     if (!said_glyphs->contains (key))
-      said_glyphs (key)= (N(su) > 0? su: mine);
+      said_glyphs (key)= (N(su) > 0? glyph_source_map (su): mine);
     array<int> m= said_glyphs [key];
     array<int> say;
     if (N(su) > 0) { if (su != m && actual_depth == 0) say= su; }

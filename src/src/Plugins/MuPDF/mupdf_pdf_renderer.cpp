@@ -1222,7 +1222,7 @@ mupdf_pdf_renderer_rep::draw (int ch, font_glyphs fn, SI x, SI y) {
       if (!it.said->contains (c)) {
         string now;
         if (it.unsaid->contains (c)) now= code_map_now (it, c);
-        it.said (c)= (N(now) > 0? now: hex);
+        it.said (c)= (N(now) > 0? now: utf16_hex (glyph_source_map (u)));
       }
       lig= "";
       if (it.said [c] != hex && actual_depth == 0) said= hex;

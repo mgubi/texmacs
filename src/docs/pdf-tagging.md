@@ -189,7 +189,10 @@ when it was drawn first without a source. An occurrence which stands for
 other ones says them with an `/ActualText`, and so does an occurrence
 without a source after one which said another character (a `\` after a
 `setminus`, the same glyph of cmsy): bold `a f` with a `b-f`
-reads `af 𝒇` (`af f` in a reader of the maps only), and a size of a TeX
+reads `af 𝒇` (`af f` in a reader of the maps only; Preview takes an
+`/ActualText` of one character of the BMP only), a ligature of three
+letters is ﬃ or ﬄ in the map (Ghostscript misreads three letters there)
+and spelled by the `/ActualText`, and a size of a TeX
 font no longer takes the characters of another one. The encoding tables
 remain for the glyphs drawn without a source (an accent drawn over a
 letter of an OT1 font, the markup of the symbol fonts, the pictures).

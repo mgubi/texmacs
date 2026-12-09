@@ -227,6 +227,11 @@ public:
 // when it says nothing a reader would understand: a symbol of no Unicode
 // character (<big-sum-2>), a control, a private use or no character
 array<int> glyph_source_unicode (string s);
+// ... as the map of a font gives them for a glyph: a ligature of three
+// letters as its presentation form (ffi as U+FB03), which a reader of the
+// maps reads, Ghostscript reading three letters wrongly, the /ActualText
+// spelling it
+array<int> glyph_source_map (array<int> u);
 
 /* native pictures and rendering on pictures */
 renderer picture_renderer (picture p, double zoom);
