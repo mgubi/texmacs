@@ -21,8 +21,8 @@ have the details, and the problems go to the
   a marker painted in `currentColor`) have the colour of their curve, not
   black; in the Qt builds, the superscripts and subscripts of gnuplot's
   enhanced text (`e^{n}`, `<tspan dy=...>`) are raised and lowered, the
-  pieces of such a text being placed one by one with the widths of their
-  fonts; in the Vue builds and in the browser, which draw SVG with MuPDF,
+  pieces of such a text being placed one by one with the widths of the
+  fonts QSvgRenderer draws them with; in the Vue builds and in the browser, which draw SVG with MuPDF,
   dashed lines (`stroke-dasharray`) are dashed and the hatching of a
   pattern fill (`fs pattern`, a `<pattern>` of lines) is drawn instead of
   a black area, on screen and in the exported PDF. The SVG file is

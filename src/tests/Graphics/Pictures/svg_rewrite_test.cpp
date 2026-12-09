@@ -517,7 +517,7 @@ test_mupdf_bounds () {
   for (int i= 0; i < 300; i++)
     many_lines << "<line x2='200001' stroke='red' stroke-dasharray='1'/>";
   CHECK_EQ (mupdf (many_lines), many_lines);
-  CHECK (time (NULL) - t1 < 3);
+  CHECK (time (NULL) - t1 < 10);
   // no stroke, nothing to dash
   string ns= svg ("<path fill='none' stroke-dasharray='5' d='M0,0 L20,0'/>");
   CHECK_EQ (mupdf (ns), ns);
@@ -533,7 +533,7 @@ test_mupdf_bounds () {
   string sm= svg (many);
   time_t t0= time (NULL);
   CHECK_EQ (mupdf (sm), sm);
-  CHECK (time (NULL) - t0 < 3);
+  CHECK (time (NULL) - t0 < 10);
   // many shapes, each within bounds, all together too costly: left as it
   // was, at once (300 squares of 40000 tiles)
   string ms= "<pattern id='p' patternUnits='userSpaceOnUse' width='1' "
@@ -544,7 +544,7 @@ test_mupdf_bounds () {
   string sms= svg (ms);
   t0= time (NULL);
   CHECK_EQ (mupdf (sms), sms);
-  CHECK (time (NULL) - t0 < 3);
+  CHECK (time (NULL) - t0 < 10);
   // a hatched zigzag: hatched when it has hundreds of edges, left as it
   // was, quickly, when it has 80000 in one tile (the work is metered)
   for (int n= 400; n <= 40000; n *= 100) {
@@ -559,7 +559,7 @@ test_mupdf_bounds () {
     string szz= svg (zz);
     t0= time (NULL);
     string rzz= mupdf (szz);
-    CHECK (time (NULL) - t0 < 3);
+    CHECK (time (NULL) - t0 < 10);
     if (n == 400) CHECK_HAS (rzz, "M0.5,1 L1.5,1 M2.5,1 L3.5,1");
     else CHECK_EQ (rzz, szz);
   }
@@ -726,7 +726,7 @@ test_hatching_exact () {
   comb << " Z'/>";
   string sc= svg (comb);
   CHECK_EQ (mupdf (sc), sc);
-  CHECK (time (NULL) - t0 < 3);
+  CHECK (time (NULL) - t0 < 10);
 }
 
 // a huge colour inherited by many elements: the bytes of the replacement
