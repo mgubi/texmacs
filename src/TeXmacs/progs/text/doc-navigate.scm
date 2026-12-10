@@ -863,6 +863,12 @@
 
 (define (buffer-key u) (url->string u))
 
+(define (key->buffer name)
+  ;; the open buffer of the key @name, or #f: not string->url, which reads
+  ;; the names in the syntax of Unix, where : and * are lists and patterns
+  ;; (a key on Windows, C:\a\b.tm, would become the list C and \a\b.tm)
+  (list-find (buffer-list) (lambda (b) (== (buffer-key b) name))))
+
 (define doc-cost (make-ahash-table))    ; buffer name -> ms of the last lists
 
 (define (idle-delay name)
@@ -1040,8 +1046,9 @@
 (tm-define (notify-buffer-changed name)
   (former name)
   (when (and (ahash-ref doc-lists name) (not (ahash-ref doc-pending name)))
-    (if (not (list-or (map navigation-panel-shown?
-                           (buffer->windows (string->url name)))))
+    (if (not (with u (key->buffer name)
+               (and u (list-or (map navigation-panel-shown?
+                                    (buffer->windows u))))))
         ;; (made again when the panel is shown)
         (drop-lists name)
         (begin
@@ -1394,7 +1401,7 @@
   ;; buffer; the buffer and the window by their names among the open
   ;; ones: string->url would read a name with : or * as a list or a
   ;; pattern)
-  (let ((u (list-find (buffer-list) (lambda (b) (== (url->string b) buffer))))
+  (let ((u (key->buffer buffer))
         (w (list-find (window-list) (lambda (x) (== (url->string x) win)))))
     (when u
       (if (and w (== (window->buffer w) u))
