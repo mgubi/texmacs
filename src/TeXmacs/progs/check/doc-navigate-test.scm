@@ -924,6 +924,52 @@
       (toggle-navigation-panel)
       (check-false (navigation-panel-shown?)))))
 
+;; The same in a buffer whose name string->url would read as a list: a
+;; name with a colon (a semicolon on Windows, where the drive of every name
+;; was already one), whose windows were then not found, and the lists were
+;; dropped at each change.
+(define (test-refresh-odd-name)
+  (check-group "the lists made again with the panel, in a file a:b.tm")
+  (let* ((dir (url-append (url-temp-dir) "doc-navigate"))
+         (u (url-append dir (system-literal->url
+                              (if (or (os-mingw?) (os-win32?))
+                                  "odd;name.tm" "odd:name.tm"))))
+         (old (current-buffer)))
+    (when (url-exists? u) (system-remove u))
+    (when (not (url-exists? dir)) (system-mkdir dir))
+    (with r (check-run
+              (lambda ()
+                (let ((b (new-buffer)))
+                  (switch-to-buffer* b)
+                  (buffer-set-body b (stree->tree sample))
+                  (save-buffer-as u :overwrite)
+                  (buffer-close u))
+                (load-buffer u)
+                (switch-to-buffer* u)
+                (check= (url->string (current-buffer)) (url->string u))
+                (update-forced)
+                (toggle-navigation-panel)
+                (check-true (navigation-panel-shown?))
+                (doc-navigate-update)
+                (tree-insert! (buffer-tree) 0 '((section "First")))
+                (update-forced)
+                (notify-buffer-changed (url->string (current-buffer)))
+                (check-true (doc-navigate-cached?))
+                ;; (the former lists until idle time)
+                (check= (length (cDr (doc-navigate-panel-lines 'section))) 4)
+                (doc-navigate-refresh (url->string (current-buffer)))
+                (check= (length (entries 'section)) 5)
+                (toggle-navigation-panel)
+                (doc-navigate-forget u)
+                (buffer-close u)))
+      (when (and (pair? r) (== (car r) 'error))
+        (check-report #f "the group" (object->string r))))
+    (for (b (buffer-list))
+      (when (== b u) (buffer-close b)))
+    (check-restore-buffer old)
+    (when (url-exists? u) (system-remove u))
+    (system-rmdir dir)))
+
 ;; A file loaded again after it was closed has new trees: its lists are
 ;; made again, and closing forgets them.
 (define (test-reopen)
@@ -1150,6 +1196,7 @@
   (test-section-labels)
   (test-long)
   (test-refresh)
+  (test-refresh-odd-name)
   (test-reopen)
   (test-current)
   (test-jumps)

@@ -12,6 +12,18 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 10 December 2026
+
+- **Windows: the navigation panel keeps its lists while one types**
+  (desktop applications on Windows): with the panel shown (View >
+  Navigation panel), each change of the document dropped the lists of the
+  panel, which were then made again at once, without the pause which
+  lets one type in a long document, and the panel was empty meanwhile.
+  The panel looked for the windows of the buffer from its name read again
+  as a URL in the syntax of Unix, where the drive of a Windows name
+  (`C:\...`) is the separator of a list, and found none. It now finds the
+  buffer among the open ones by its name.
+
 ## 9 December 2026
 
 - **Chez Scheme: the navigation panel once the remote client is loaded**
