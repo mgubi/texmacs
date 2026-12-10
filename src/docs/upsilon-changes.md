@@ -51,8 +51,9 @@ have the details, and the problems go to the
   ([#957](https://github.com/mgubi/texmacs/issues/957)): in the propose
   mode, the host now knows each difference of a proposal by its identity
   (a note on it, which the copies kept by the history have), not by its
-  content. A block of a resolved proposal edited in place (a word typed in
-  it) still stands for it: undoing that edit and then the resolution makes
+  content. A block of a resolved proposal edited in place (a word typed or
+  deleted in it, a paste; not a selection made bold or italic) still
+  stands for it: undoing that edit and then the resolution makes
   the proposal pending again (its markup stayed plain version markup). A
   difference corrected by hand is followed however often it is edited,
   and a Keep of a version made of a tag (which makes the paragraph again)

@@ -435,9 +435,12 @@ process hosts, or only headless ones), the agent edits directly, as before.
   paragraph again while it is still pending (not when that Keep resolves
   it, below), and on the first block kept when a whole block of markup is resolved (Tools >
   Agents, a Keep of the block); never on another block. The note stays
-  with the node through edits made in place (typing, deleting, pasting
-  inside the block), also on the block of a resolved proposal; only a
-  replacement, a removal, a split or a join of the block drops it. **The
+  with the node through edits made in place (typing, deleting characters,
+  pasting inside the block), also on the block of a resolved proposal;
+  a replacement, a removal, a split or a join of the block drops it, and
+  so do the editor's edits of a selection that replace the block (a cut
+  across its strings, a selection made bold or italic; see the limits).
+  **The
   differences of a proposal are known by their identity, not by their
   content**: when the proposal is made, each difference (each version node
   of its block) gets a note, `agent-diff <id> <k>` (for a block of markup
@@ -573,6 +576,18 @@ process hosts, or only headless ones), the agent edits directly, as before.
     difference from another copy needs the copy itself to carry the
     identity (a cut and paste, or a wrap, that would keep the note of the
     node it copies), a change of the C++ editor for its own PR.
+  - **A selection formatted in a resolved block.** After a Keep, the block
+    of a resolved proposal is a `concat` of strings (or one string). A
+    selection cut across its strings, or made bold or italic, replaces the
+    block and drops its note (C++ editor). The undo of a cut brings the
+    note back. The undo of a tag applied to a selection in a `concat` of
+    strings does not: the undo of the Keep then leaves the proposal
+    `accepted` with its markup back as plain version markup, as base did
+    for any edit of a resolved block. Typing, deleting characters,
+    pasting, or a tag typed at the cursor keep the note. In a block that
+    still holds a difference (a pending proposal), these edits keep every
+    note. Fixing it needs the editor's undo of that edit to put back the
+    node with its note, a C++ change for its own PR.
   - **An undo made by a participant** (another person, marked so) reaches
     the host as an ordinary patch of new trees, without notes: the host's
     history and its notes are its own. The markup it puts back is then
