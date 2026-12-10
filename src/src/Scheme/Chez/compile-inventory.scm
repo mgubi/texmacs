@@ -258,6 +258,7 @@
       "table/table-tools.scm"
       "table/table-doc.scm"
       "text/text-structure.scm"
+      "text/doc-navigate.scm"
       "text/text-natbib.scm"
       "math/math-symbol-tools.scm"
      ))
@@ -695,6 +696,7 @@
       "check/structures-test.scm"
       "check/table-test.scm"
       "check/text-structure-test.scm"
+      "check/doc-navigate-test.scm"
       "check/trees-test.scm"
       "check/typeset-test.scm"
       "check/version-test.scm"

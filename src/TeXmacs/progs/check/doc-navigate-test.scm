@@ -160,6 +160,19 @@
       (go-to (at 12 2 1))
       (check= (doc-entry-title (doc-navigate-current 'label)) "nowhere"))))
 
+(define (test-private-helpers)
+  (check-group "the helpers of the module")
+  ;; sort-entries, which makes the list of the labels, is a private helper;
+  ;; client-tmfs, loaded after it, tm-defines another sort-entries (of five
+  ;; arguments), which must not replace it (Chez loaded doc-navigate.scm
+  ;; from its source, in the environment of the tm-defined names, until it
+  ;; was in src/Scheme/Chez/compile-inventory.scm)
+  (module-provide '(client client-tmfs))
+  (with-doc sample
+    (lambda ()
+      (check= (column doc-entry-title 'label)
+              '("eq-a" "thm-1" "fig-1" "nowhere" "unused")))))
+
 (define (test-unchanged)
   (check-group "the document is not changed")
   (with-doc sample
@@ -1119,6 +1132,7 @@
   (test-equations)
   (test-environments)
   (test-labels)
+  (test-private-helpers)
   (test-unchanged)
   (test-empty)
   (test-odd)

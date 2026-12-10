@@ -12,6 +12,17 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 9 December 2026
+
+- **Chez Scheme: the navigation panel once the remote client is loaded**
+  (builds with Chez): the navigation panel (View > Navigation panel) was
+  not among the modules which the Chez build compiles, and was loaded from
+  its source, where its own helpers are global: the file browser of the
+  remote client, loaded after it, replaced one of them, and the lists of
+  the panel then failed (and the other way round). The panel is now
+  compiled with the other modules, and the regression suites fail when a
+  module of `progs` is not.
+
 ## 8 December 2026
 
 - **No error lines on the terminal at a scan of the menus by macOS**
