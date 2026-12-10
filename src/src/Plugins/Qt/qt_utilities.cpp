@@ -644,8 +644,11 @@ qt_svg_text_width (string family, double size, string weight, string style,
   string key= family * "\n" * sz * "\n" * weight * "\n" * style * "\n" * text;
   if (qt_svg_widths->contains (key)) return qt_svg_widths[key];
   double w= qt_svg_text_width_bis (family, size, weight, style, text);
-  if (N(qt_svg_widths) > 10000) qt_svg_widths= hashmap<string,double> (-2.0);
-  qt_svg_widths (key)= w;
+  // (short texts only, at most so many: the cache stays small)
+  if (N(text) <= 256) {
+    if (N(qt_svg_widths) > 10000) qt_svg_widths= hashmap<string,double> (-2.0);
+    qt_svg_widths (key)= w;
+  }
   return w;
 }
 

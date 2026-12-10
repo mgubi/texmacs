@@ -679,11 +679,21 @@ struct svg_font_state {
 };
 
 // a font-weight as a number (normal 400, bold 700), as QtSvg keeps it
+// a number as QtSvg reads a weight (an optional +, digits); -1 if none
+static int
+weight_digits (string w) {
+  int i= (N(w) > 0 && w[0] == '+'? 1: 0);
+  if (i >= N(w) || N(w) - i > 6) return -1;
+  for (int k= i; k < N(w); k++)
+    if (!is_digit (w[k])) return -1;
+  return as_int (w (i, N(w)));
+}
+
 static int
 weight_number (string w) {
   if (w == "bold") return 700;
-  if (is_int (w)) return as_int (w);
-  return 400;
+  int d= weight_digits (w);
+  return d >= 0? d: 400;
 }
 
 static svg_font_state
@@ -699,7 +709,8 @@ font_state (tree t, svg_font_state f) {
     int w= weight_number (f.weight);
     if (v == "bolder") w= min (w + 100, 900);
     else if (v == "lighter") w= max (w - 100, 100);
-    else if (v == "normal" || v == "bold" || is_int (v)) w= weight_number (v);
+    else if (v == "normal" || v == "bold" || weight_digits (v) >= 0)
+      w= weight_number (v);
     f.weight= as_string (w);
   }
   v= get_property (t, "font-style");
@@ -922,7 +933,8 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve) {
   L.space= false;
   L.ok= true;
   L.group= tree (TUPLE);
-  f= font_state (t, f);
+  // (f is that of the parent: layout_text takes the font of the <text>,
+  // once: a relative weight or size applied twice was off by a step)
   layout_text (t, tree (TUPLE), f, preserve, L);
   if (!L.ok) return false;
   // a trailing space is not drawn

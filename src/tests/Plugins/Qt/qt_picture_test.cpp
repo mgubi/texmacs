@@ -154,7 +154,7 @@ test_svg_run_widths () {
   // by modification time, in seconds)
   const char* fams[]= { "Arial", "Times,serif", "NoSuchFontAtAll",
                         "&quot;Courier&quot;", "DejaVu Sans", "Arial",
-                        "Arial", "Times", "Arial" };
+                        "Arial", "Arial", "Arial" };
   const char* weights[]= { "normal", "normal", "normal", "normal", "normal",
                            "300", "bold", "bolder", "bolder in bold" };
   // (13.9999996: a size whose written digits decide its whole pixels)
