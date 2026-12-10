@@ -474,6 +474,58 @@
       (check= (eval '(define-test-mod-f) c) 42))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The compiled modules of Chez
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Chez compiles the modules listed in src/Scheme/Chez/compile-inventory.scm;
+;; it loads another module from its source, in the one environment of the
+;; tm-defined names, so that the private definitions of the module are
+;; replaced by a tm-define of the same name in a module loaded after it (the
+;; sort-entries of text/doc-navigate.scm by that of client/client-tmfs.scm)
+(define chez-uncompiled-allowed
+  ;; (the modules of the other Schemes)
+  '("kernel/boot/boot-s7-test.scm" "kernel/boot/compat-femtolisp.scm"
+    "kernel/boot/compat-s7-test.scm" "kernel/boot/compat-s7.scm"))
+
+(define (module-header? s)
+  ;; does a line of @s start with (texmacs-module and a space or a newline?
+  (let loop ((i 0))
+    (with j (string-search-forwards "(texmacs-module" i s)
+      (and (>= j 0)
+           (or (and (or (== j 0) (== (string-ref s (- j 1)) #\newline))
+                    (< (+ j 15) (string-length s))
+                    (char-whitespace? (string-ref s (+ j 15))))
+               (loop (+ j 1)))))))
+
+(define (progs-module-files dir rel)
+  ;; the files of @dir (with the name @rel under progs) which are modules
+  (append-map
+    (lambda (u)
+      (let* ((name (url->string (url-tail u)))
+             (r (if (== rel "") name (string-append rel "/" name))))
+        (cond ((url-directory? u)
+               (if (in? name '("." "..")) '() (progs-module-files u r)))
+              ((and (string-ends? name ".scm") (module-header? (string-load u)))
+               (list r))
+              (else '()))))
+    (url-read-directory dir "*")))
+
+(define (chez-compiled? rel)
+  ;; the compiled file of the module of @rel (progs/a/b.scm: (a b))
+  (with which (map string->symbol
+                   (string-tokenize-by-char (string-drop-right rel 4) #\/))
+    ((eval 'module-so-file) which)))
+
+(define (test-chez-compiled)
+  (check-group "the compiled modules of Chez")
+  (check= (list-filter (progs-module-files (url-unix "$TEXMACS_PATH" "progs")
+                                           "")
+                       (lambda (rel)
+                         (and (nin? rel chez-uncompiled-allowed)
+                              (not (chez-compiled? rel)))))
+          '()))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -558,6 +610,7 @@
   (test-modes)
   (test-lazy)
   (test-modules)
+  (when (chez-scheme?) (test-chez-compiled))
   (test-delayed)
   (test-lazy-initialize)
   (test-remote-control-mode)

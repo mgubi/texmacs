@@ -14,6 +14,14 @@ have the details, and the problems go to the
 
 ## 9 December 2026
 
+- **Chez Scheme: the navigation panel once the remote client is loaded**
+  (builds with Chez): the navigation panel (View > Navigation panel) was
+  not among the modules which the Chez build compiles, and was loaded from
+  its source, where its own helpers are global: the file browser of the
+  remote client, loaded after it, replaced one of them, and the lists of
+  the panel then failed (and the other way round). The panel is now
+  compiled with the other modules, and the regression suites fail when a
+  module of `progs` is not.
 - **A macro which calls itself: the same error on every system**: a
   macro which calls itself once, as `<assign|m|<macro|x|<m|<arg|x>>>>`, gave
   "macro nesting too deep" on macOS but "macro expansion too large" on
