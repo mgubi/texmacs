@@ -150,11 +150,11 @@ test_svg_run_widths () {
   // by modification time, in seconds)
   const char* fams[]= { "Arial", "Times,serif", "NoSuchFontAtAll",
                         "&quot;Courier&quot;", "DejaVu Sans", "Arial",
-                        "Arial", "Times" };
+                        "Arial", "Times", "Arial" };
   const char* weights[]= { "normal", "normal", "normal", "normal", "normal",
-                           "300", "bold", "bolder" };
+                           "300", "bold", "bolder", "bolder in bold" };
   const char* sizes[]= { "9.6", "10.5", "14.4" };
-  for (int k= 0; k < 8; k++)
+  for (int k= 0; k < 9; k++)
     for (int z= 0; z < 3; z++) {
       string n= as_string (3 * k + z);
       u1= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_w1_" * n * ".svg");
@@ -164,9 +164,23 @@ test_svg_run_widths () {
                    "<text x='2' y='15' font-family=\"" * string (fams[k]) *
                    "\" font-weight='" * string (weights[k]) *
                    "' font-size='" * string (sizes[z]) * "'>";
-      save_text (u1, head * "Wwww ww<tspan dx='0.001'>mm mm</tspan>"
-                     "</text></g></svg>");
-      save_text (u2, head * "Wwww wwmm mm</text></g></svg>");
+      // the last case: a run which ends with a space, in a bold group
+      // with a bolder run
+      if (k == 8) {
+        head= "<svg xmlns='http://www.w3.org/2000/svg' width='200' "
+              "height='20' viewBox='0 0 200 20'><g fill='black' "
+              "font-weight='bold'><text x='2' y='15' font-family='Arial' "
+              "font-size='" * string (sizes[z]) * "'>";
+        save_text (u1, head * "Wwww <tspan font-weight='bolder'>ww <tspan "
+                       "dx='0.001'>mm</tspan></tspan></text></g></svg>");
+        save_text (u2, head * "Wwww <tspan font-weight='bolder'>ww mm"
+                       "</tspan></text></g></svg>");
+      }
+      else {
+        save_text (u1, head * "Wwww ww<tspan dx='0.001'>mm mm</tspan>"
+                       "</text></g></svg>");
+        save_text (u2, head * "Wwww wwmm mm</text></g></svg>");
+      }
       picture p1= load_picture (u1, 400, 40, "", 1);
       picture p2= load_picture (u2, 400, 40, "", 1);
       int e1= right_end (p1), e2= right_end (p2);

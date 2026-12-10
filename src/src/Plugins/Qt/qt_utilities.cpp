@@ -540,6 +540,7 @@ qt_pretty_image_size (url image, string& w, string& h) {
 * it draws them with.
 ******************************************************************************/
 
+#if QT_VERSION >= QT_VERSION_CHECK(6,2,0)
 // the characters which XML needs as entities in text and attributes
 static string
 qt_svg_escape (string s) {
@@ -552,6 +553,7 @@ qt_svg_escape (string s) {
     else r << s[i];
   return r;
 }
+#endif
 
 // the width of text in a <text> of the given font, as QSvgRenderer lays it
 // out. QtSvg 6.2 and later: measured by QSvgRenderer itself, since the way
@@ -580,17 +582,24 @@ qt_svg_layout_width (string family, double size, string weight, string style,
   if (!r.isValid ()) return -1.0;
   return r.boundsOnElement ("t").width ();
 #else
-  // the family as QSvgRenderer reads it: one name, a leading quote and the
-  // last character removed
+  // the family as QSvgRenderer reads it: one name (not split at commas,
+  // as setFamilies keeps it), a leading quote and the last character
+  // removed
   QFont f;
   string fam= trim_spaces (family);
   if (N(fam) >= 2 && (fam[0] == '"' || fam[0] == '\''))
     fam= fam (1, N(fam) - 1);
-  if (fam != "") f.setFamily (utf8_to_qstring (fam));
+  if (fam != "") f.setFamilies (QStringList (utf8_to_qstring (fam)));
   f.setPixelSize (100);
-  f.setBold (weight == "bold" || weight == "bolder" ||
-             (is_int (weight) && as_int (weight) >= 600));
-  f.setItalic (style == "italic" || style == "oblique");
+  // the weights as QtSvg 5 maps them (SVGToQtWeight)
+  int w= (weight == "bold"? 700: (is_int (weight)? as_int (weight): 400));
+  if (w == 100 || w == 200) f.setWeight (QFont::Light);
+  else if (w == 500 || w == 600) f.setWeight (QFont::DemiBold);
+  else if (w == 700 || w == 800) f.setWeight (QFont::Bold);
+  else if (w == 900) f.setWeight (QFont::Black);
+  else f.setWeight (QFont::Normal);
+  if (style == "italic") f.setStyle (QFont::StyleItalic);
+  else if (style == "oblique") f.setStyle (QFont::StyleOblique);
   QFontMetricsF fm (f);
   return fm.horizontalAdvance (utf8_to_qstring (text)) * size / 100.0;
 #endif
