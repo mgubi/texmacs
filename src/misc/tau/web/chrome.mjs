@@ -104,7 +104,11 @@ export function handle(m) {
 	case "close": removeDialog(m.id); return true;
 	case "refresh": {
 		const e = document.querySelector(`[data-refresh="${m.number}"]`);
-		if (e) e.replaceChildren(...renderItems(m.items, e.tauContext));
+		if (e) {
+			const kept = keptField(e);
+			e.replaceChildren(...renderItems(m.items, e.tauContext));
+			if (kept) restoreField(e, kept);
+		}
 		// (a menu which changed size stays in the window)
 		const popup = e && e.closest(".tau-popup");
 		if (popup) keepInWindow(popup);
@@ -117,6 +121,30 @@ export function handle(m) {
 	}
 	}
 	return false;
+}
+
+// A field being typed in, in a part described again (a dialog refreshed
+// when the answer of a server comes: the list of a directory beside the
+// field of a name), keeps what was typed and the keyboard: the field which
+// replaces it (the same field, the same rank among those of the part) is
+// given the text, and the core is told it again when the field tells each
+// key (its text was set again from the proposals of the field)
+function keptField(part) {
+	const a = document.activeElement;
+	if (!a || !a.tauEdited || a.tagName !== "INPUT" || !part.contains(a)) return null;
+	const same = [...part.querySelectorAll("input.tau-input")].filter(i => i.dataset.field === a.dataset.field);
+	return { field: a.dataset.field, rank: same.indexOf(a), value: a.value, start: a.selectionStart, end: a.selectionEnd };
+}
+
+function restoreField(part, kept) {
+	const same = [...part.querySelectorAll("input.tau-input")].filter(i => i.dataset.field === kept.field);
+	const f = same[kept.rank];
+	if (!f || f.disabled) return;
+	f.value = kept.value;
+	f.tauEdited = true;
+	f.focus();
+	try { f.setSelectionRange(kept.start, kept.end); } catch (error) {}
+	if (f.tauRetell) f.tauRetell();
 }
 
 function mime(path) {
@@ -808,6 +836,8 @@ function renderInput(node) {
 	input.disabled = !node.enabled;
 	input.spellcheck = false;
 	input.autocomplete = "off";
+	input.dataset.field = String(node.type || "");
+	input.addEventListener("input", () => { input.tauEdited = true; }); // (see keptField)
 	const w = cssSize(node.width);
 	if (w) { wrap.style.width = w; if (w.endsWith("%")) wrap.style.flex = "1"; }
 	// the value goes when it is validated or left, as in the other
@@ -816,6 +846,7 @@ function renderInput(node) {
 		// the text and the key at each key (the search bar): the keys which
 		// do not change the text are told by themselves
 		input.addEventListener("input", () => answer(node, [input.value, ""]));
+		input.tauRetell = () => answer(node, [input.value, ""]); // (see restoreField)
 		input.addEventListener("keydown", event => {
 			// (not while an input method composes: its Enter chooses a
 			// candidate. And the keys which edit the text of the field are

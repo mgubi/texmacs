@@ -2044,6 +2044,33 @@ test("a field not left before Ok", async p => {
 	await p.until("the command got the text", async () => (await p.got("footer")).some(m => m.text === "GOT[Hello]"));
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
+// A field being typed in, whose part of the dialog is described again (as
+// when the list of a directory comes from a server), keeps the text, the
+// keyboard, and the value the core has of it
+test("a field typed in while its dialog is refreshed", async p => {
+	await p.open();
+	await p.newDocument();
+	await p.scheme('(begin (tm-widget (tau-refreshed-widget cmd) (form "tau-rf" (refreshable "tau-rf" ' +
+		'(input (form-named-set "tau-rf" "name" answer) "name#form-tau-rf-1:string" (form-proposals "tau-rf" "name" (list "old")) "20em")) ' +
+		'(bottom-buttons >>> ("Ok" (cmd (form-named-ref "tau-rf" "name")))))) ' +
+		'(dialogue-window tau-refreshed-widget (lambda (x) (set-message (string-append "GOT[" x "]") "")) "Refreshed"))');
+	await p.until("the dialog", async () => (await p.count(".tau-dialog input.tau-input")) === 1);
+	const input = await p.page.$(".tau-dialog input.tau-input");
+	await input.evaluate(e => { e.focus(); e.select(); });
+	await input.type("new");
+	await sleep(500);
+	await p.scheme('(refresh-now "tau-rf")');
+	await p.until("the field is made again", async () => p.page.evaluate(e => !e.isConnected, input));
+	check("the text stays", (await p.page.$eval(".tau-dialog input.tau-input", e => e.value)) === "new");
+	check("the field keeps the keyboard", await p.page.$eval(".tau-dialog input.tau-input", e => document.activeElement === e));
+	await p.page.keyboard.type("er");
+	await sleep(500);
+	await p.forget();
+	await p.page.evaluate(() => [...document.querySelectorAll(".tau-dialog .tau-button")].find(b => b.textContent.trim() === "Ok").click());
+	await p.until("the command got the text", async () => (await p.got("footer")).some(m => m.text === "GOT[newer]"));
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 // The dialogs of the Remote menu which need no server: they open as dialogs
 // of the page from the menu, have their fields (a password is hidden, a
 // choice of the protocol), and close (a login to a port where nobody listens makes Firefox report a
@@ -2163,6 +2190,8 @@ test("the dialogs of the Remote menu against a server", async p => {
 	};
 
 	// the login dialog: the fields, the password hidden, a wrong password
+	// (the modules of the client, which the Remote menu loads)
+	await p.scheme('(use-modules (client client-widgets) (client client-tmfs))');
 	await p.scheme('(open-remote-login "" "6561" "" (quote ()))');
 	await p.dialog("Remote login");
 	await p.page.select(".tau-dialog select", "Password via TLS");
@@ -2240,13 +2269,20 @@ test("the dialogs of the Remote menu against a server", async p => {
 	await gone("of the message");
 	await p.scheme(`(remote-rename-interactive ${S} (current-buffer))`);
 	await p.dialog("Rename file");
+	// (the list of the directory comes from the server and the dialog is
+	// made again: the test types in the field which is there then)
+	await p.until("the files of the directory", async () => (await p.page.$$eval(".tau-dialog .tau-choice option", l => l.length)) > 0, 15000);
+	await sleep(300);
 	await fill(0, name + "-renamed.tm");
 	await press("Ok");
 	await gone("of the rename");
+	// (the tab has the new name: the text typed while the list of the
+	// directory came was once lost, and the file kept its name)
+	await p.until("the tab under the new name", async () => (await tabs()).some(t => t === name + "-renamed.tm"), 20000);
+	check("the old name is gone", (await tabs()).every(t => t !== name + ".tm"), await tabs());
+	// (the buffer asks the server the title of its new name: a file removed
+	// before the answer makes the answer an error)
 	await sleep(2500);
-	// (the tab keeps its name: the new one is on the server)
-	await p.scheme(`(load-document "tmfs://remote-file/localhost/~admin/${name}-renamed.tm")`);
-	await p.until("the file under its new name", async () => (await tabs()).some(t => t === name + "-renamed.tm"), 20000);
 	await p.scheme(`(remote-remove-interactive ${S} (current-buffer))`);
 	await p.dialog("Question");
 	await press("yes");
