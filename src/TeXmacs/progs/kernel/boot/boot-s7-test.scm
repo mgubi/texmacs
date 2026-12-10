@@ -412,9 +412,14 @@
    (test "define-public with a curried head publishes the function"
          ((((rootlet) 'boot-test-public-adder) 1) 2) 3)
    (test "plain define is unchanged" (let () (define x 5) x) 5)
-   ;; 0005
-   (test "caching of macro expansions is on"
-         (*s7* 'cache-macro-expansions?) #t)
+   ;; 0005 (off in TeXmacs since 2026-12-10, s7_tm.cpp: the checks turn
+   ;; it on, then off again)
+   (test "caching of macro expansions is off"
+         (*s7* 'cache-macro-expansions?) #f)
+   (test "caching of macro expansions can be turned on"
+         (begin (set! (*s7* 'cache-macro-expansions?) #t)
+                (*s7* 'cache-macro-expansions?))
+         #t)
    (test "a macro call is expanded at most twice in 100 calls"
          (<= (boot-test-count-expansions 100) 2) #t)
    (test "the cached expansion gives the right values"
@@ -436,6 +441,10 @@
              (boot-test-redefine-counted #f)
              (list before after (boot-test-counted-call 3))))
          '(2 20 4))
+   (test "caching of macro expansions is turned off again"
+         (begin (set! (*s7* 'cache-macro-expansions?) #f)
+                (*s7* 'cache-macro-expansions?))
+         #f)
    ;; 0006
    (test "a public definition is not bound in its module"
          (list (defined? 'boot-test-shared (boot-test-this-module) #t)

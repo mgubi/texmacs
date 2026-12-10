@@ -67,9 +67,11 @@ start_scheme (int argc, char** argv, void (*call_back) (int, char**)) {
   // and a heap never shrinks (16M cells, 400 MB more than 8M)
   s7_eval_c_string (tm_s7, "(set! (*s7* 'gc-resize-heap-by-4-fraction) 0.5)");
 
-  // expand each macro call once and keep its expansion, as Guile does,
-  // instead of expanding it at each evaluation (local patch 0005)
-  s7_eval_c_string (tm_s7, "(set! (*s7* 'cache-macro-expansions?) #t)");
+  // (local patch 0005 can expand each macro call once and keep its
+  // expansion, as Guile does: (set! (*s7* 'cache-macro-expansions?) #t).
+  // Off since 2026-12-10: measured in Tau under node, it made the LaTeX
+  // export 2-6% faster and nothing else measurably, and the full test
+  // suites took 0.4-0.8 GB more memory, 2.9 GB at their peak)
 
   // write and display lists and vectors in full, as Guile does: s7 prints
   // only their first 40 elements and then "..." (#840), which truncated

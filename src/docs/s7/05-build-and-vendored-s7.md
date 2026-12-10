@@ -88,8 +88,9 @@ and a `README.md`; the changed code is marked `TeXmacs:` in `s7.c`.
   defaults: `WITH_GMP 0`, `WITH_PURE_S7 0`, `WITH_SYSTEM_EXTRAS 1`,
   `WITH_HISTORY 0`, `WITH_WARNINGS 0`, `WITH_MAIN 0`.
 - **Runtime settings,** made in `start_scheme` (§1.3):
-  `(*s7* 'symbol-quote?)` is `#t`, `(*s7* 'cache-macro-expansions?)` is `#t`
-  (patch 0005), and the initial heap is 1 M cells.
+  `(*s7* 'symbol-quote?)` is `#t`, and the initial heap is 1 M cells.
+  `(*s7* 'cache-macro-expansions?)` (patch 0005) is left `#f` since
+  2026-12-10 (below).
 
 **s7 11 behaviors that TeXmacs adapts to** (see §2.1–2.3 and
 [03](03-compat-layer.md)):
@@ -144,7 +145,7 @@ so the patch goes with the next upgrade.
 it is evaluated; Guile 1.8 expands it once and keeps the expansion, and the
 TeXmacs code was written for that. The patch adds an `*s7*` field,
 `cache-macro-expansions?` (`#f` by default, so stock behavior is
-unchanged), which `start_scheme` sets to `#t`.
+unchanged), which `start_scheme` set to `#t` until 2026-12-10.
 - A call evaluated again reuses its expansion if its macro is still the
   same one. The key is the argument list of the call, which is the same
   list each time the same code runs, in a weak `eq?` hash table.
@@ -163,6 +164,17 @@ unchanged), which `start_scheme` sets to `#t`.
   editing suites gain about 5%, within the noise of a loaded machine. Less
   than the time the macros took (§6.2) because the copied pairs are still
   optimized again at each use.
+- **Off since 2026-12-10** (`wip_tau`). Measured again in Tau, the core
+  under node with the cache on and off, interleaved runs: the start and a
+  document typeset to PDF, the exports to LaTeX, HTML and PDF of whole
+  files, and the CPU time of all the suites were the same within the
+  noise; a LaTeX export timed inside a warm core was 2-6% faster with the
+  cache. The full suites took 0.4-0.8 GB more memory with it (a peak of
+  2.9 GB, against 1.8-2.2 GB). That larger heap is what crossed 2 GB in
+  WebAssembly, where an error of s7 in finding the cells of such a heap
+  block (patch 0009) freed code of global functions. The patch stays, and
+  the field can be set again in `start_scheme`; `boot-s7-test` turns it on
+  for its checks and off again.
 
 **Patch 0006, unbinding public definitions from their module.** s7 caches,
 for each symbol, the let of its latest local binding, and a lookup scans the
