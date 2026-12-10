@@ -16,6 +16,7 @@
 #include "frame.hpp"
 #include "file.hpp"
 #include "sys_utils.hpp"
+#include "converter.hpp"
 
 int    std_shrinkf  = 5;
 
@@ -64,7 +65,9 @@ renderer_rep::renderer_rep (bool screen_flag, double pixel_ratio2):
   zoomf (pixel_ratio2 * std_shrinkf), shrinkf (1),
   pixel (PIXEL), retina_pixel (pixel_ratio2 * PIXEL),
   brushpx (-1), thicken (0),
-  master (NULL), cur_page (0), tagger (NULL) {}
+  master (NULL), cur_page (0), tagger (NULL),
+  glyph_src_depth (0), glyph_src_taken (false),
+  glyph_txt_depth (0), glyph_txt_taken (false), glyph_txt_busy (false) {}
 
 renderer_rep::~renderer_rep () {}
 
@@ -151,6 +154,79 @@ renderer_rep::begin_actual_text (string s) {
 
 void
 renderer_rep::end_actual_text () {
+}
+
+void
+renderer_rep::begin_glyph_source (string s) {
+  if (glyph_src_depth++ == 0) { glyph_src= s; glyph_src_taken= false; }
+}
+
+void
+renderer_rep::end_glyph_source () {
+  if (glyph_src_depth > 0 && --glyph_src_depth == 0) glyph_src= "";
+}
+
+string
+renderer_rep::take_glyph_source () {
+  if (glyph_src_depth == 0 || glyph_src_taken) return "";
+  glyph_src_taken= true;
+  return glyph_src;
+}
+
+void
+renderer_rep::begin_glyph_text (string s) {
+  if (glyph_txt_depth++ == 0) { glyph_txt= s; glyph_txt_taken= false; }
+}
+
+void
+renderer_rep::end_glyph_text () {
+  if (glyph_txt_depth > 0 && --glyph_txt_depth == 0) glyph_txt= "";
+}
+
+bool
+renderer_rep::take_glyph_text (string& s) {
+  if (glyph_txt_depth == 0 || glyph_txt_busy) return false;
+  s= (glyph_txt_taken? string (""): glyph_txt);
+  glyph_txt_taken= true;
+  return true;
+}
+
+array<int>
+glyph_source_unicode (string s) {
+  array<int> r;
+  int i= 0, n= N(s);
+  while (i < n) {
+    int start= i;
+    if (s[i] == '<') {
+      while (i < n && s[i] != '>') i++;
+      if (i == n) return array<int> ();
+    }
+    i++;
+    string tok= s (start, i);
+    string u= cork_to_utf8 (tok);
+    // (a symbol the converter does not know comes back as it is)
+    if (N(tok) > 1 && u == tok) return array<int> ();
+    int j= 0;
+    while (j < N(u)) {
+      int c= (int) decode_from_utf8 (u, j);
+      if (c < 0x20 || (c >= 0x7f && c < 0xa0) || (c >= 0xd800 && c < 0xe000) ||
+          (c >= 0xe000 && c <= 0xf8ff) || c == 0xfeff || c == 0xfffe ||
+          c == 0xfffd || c == 0xffff || c > 0x10ffff || c >= 0xf0000)
+        return array<int> ();
+      r << c;
+    }
+  }
+  return r;
+}
+
+array<int>
+glyph_source_map (array<int> u) {
+  if (N(u) == 3 && u[0] == 'f' && u[1] == 'f' && (u[2] == 'i' || u[2] == 'l')) {
+    array<int> r;
+    r << (u[2] == 'i'? 0xfb03: 0xfb04);
+    return r;
+  }
+  return u;
 }
 
 void

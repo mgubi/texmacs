@@ -44,7 +44,9 @@ time, for the files loaded from source (plug-ins, user files).
 
 1. **Which modules, in which order:** `compile-inventory.scm`, seven tiers
    in dependency order, ending with the test modules. A module missing from
-   the inventory is not compiled (and is then loaded from source, slowly).
+   the inventory is not compiled: it is then loaded from source, slowly,
+   with its private definitions global, where a `tm-define` of the same
+   name replaces them; the `tm-define` suite fails for such a module.
 2. **Scan** (`compiler-scan.scm`, records in `compiler-db.scm`): each source
    is read with the reader above, then:
    - a curried `(define ((f a) b) ...)` becomes a `define` returning a lambda;

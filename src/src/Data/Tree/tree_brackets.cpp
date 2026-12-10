@@ -221,6 +221,11 @@ detect_probable (array<tree> a, array<int> tp_in) {
 static tree
 make_small (tree br) {
   if (is_atomic (br)) return br;
+  // a delimiter of a fixed size, such as (left "(" "2") for \Bigl(, keeps
+  // it: the typesetter of around* draws it at that size (#780)
+  if ((is_func (br, LEFT, 2) || is_func (br, RIGHT, 2)) &&
+      is_atomic (br[0]) && is_int (br[1]))
+    return br;
   if (is_func (br, LEFT) ||
       is_func (br, MID) ||
       is_func (br, RIGHT) ||
@@ -606,8 +611,10 @@ downgrade_brackets (tree t, bool delete_missing, bool big_dot) {
     r= concat (lb, r[1], rb);
   }
   if (is_func (r, VAR_AROUND, 3)) {
-    tree lb= tree (LEFT, downgrade_bracket (r[0], true));
-    tree rb= tree (RIGHT, downgrade_bracket (r[2], true));
+    tree lb= is_func (r[0], LEFT, 2)? r[0]:
+               tree (LEFT, downgrade_bracket (r[0], true));
+    tree rb= is_func (r[2], RIGHT, 2)? r[2]:
+               tree (RIGHT, downgrade_bracket (r[2], true));
     if (delete_missing) {
       if (lb == tree (LEFT, ".") && rb == tree (RIGHT, "."));
       else if (lb == tree (LEFT, ".")) lb= "";

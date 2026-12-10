@@ -44,6 +44,7 @@ struct tex_font_metric_rep: rep<tex_font_metric> {
   tex_font_metric_rep (string name);
   ~tex_font_metric_rep ();
 
+  bool    exists (N8 c);
   Z32     w (N8 c);
   Z32     h (N8 c);
   Z32     d (N8 c);
@@ -67,7 +68,11 @@ struct tex_font_metric_rep: rep<tex_font_metric> {
   Z32     spc_extra ();
   Z32     parameter (int i);
 
-  void    execute (Z32* s, int n, Z32* buf, Z32* ker, int& m);
+  // the ligature and kerning program on s: the glyphs in buf, the kerns
+  // in ker, and in org (when given) where in s each glyph comes from, the
+  // index of the first character of s it stands for
+  void    execute (Z32* s, int n, Z32* buf, Z32* ker, int& m,
+                   int* org= NULL);
   void    get_xpositions (int* s, int n, double unit, SI* xpos, bool ligf);
 };
 

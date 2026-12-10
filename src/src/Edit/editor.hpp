@@ -359,6 +359,8 @@ public:
   virtual tree     get_ref (string key) = 0;
   virtual tree     get_aux (string key) = 0;
   virtual tree     get_att (string key) = 0;
+  virtual tree     get_typeset_number (tree t) = 0;
+  virtual int      get_typeset_numbers_stamp () = 0;
   virtual void     set_ref (string key, tree im) = 0;
   virtual void     set_aux (string key, tree im) = 0;
   virtual void     set_att (string key, tree im) = 0;

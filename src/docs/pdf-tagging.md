@@ -162,18 +162,52 @@ Greek and a Latin letter of one shape at a code (math-bold-1: b-Alpha,
 b-up-A) the Latin one; a glyph only drawn as a letter of a style (R of
 the math font Bbb, a letter of msbm) is that letter.
 
-*Left limit: one glyph, several characters.* A map of a font gives one
+*One glyph, several characters* (#950). A map of a font gives one
 character per glyph, but TeXmacs draws one glyph for different
 characters: x of cmmib is x in the bold math font and 𝒙 (`b-x`) in the
-math font, α of cmmib α and 𝜶. Which one the map says depends on what
-the document draws, since a math font loads the font of a section (and
-gives its glyphs that encoding) when it first draws a character of it:
-bold `a f` alone gives `af`, with a `b-f` somewhere `𝒂𝒇`; an explicit
-`b-alpha` in bold math gives α. The PDFHummus writer also does not join
-the encodings of the sizes of a TeX font, which share one program: the
-first size drawn decides. The way out is to write the text TeXmacs drew
-(`/ActualText`, from the strings of the typesetter) for such glyphs,
-which is left to a later change. A family not found is drawn with the glyphs of
+math font, α of cmmib α and 𝜶; the sizes of a TeX font share one
+program; a ligature of a TeX font stands for several letters. The fonts
+which know what a glyph stands for say it to the renderer around its
+drawing (`renderer_rep::begin_glyph_source`, the outermost font
+deciding, and the writer taking it for that one glyph): a math font the
+symbol or the letter it draws with one glyph (`math_font_rep::draw_fixed`:
+`<b-x>`, `<bbb-R>`, `x`; not a sign, `-` being a minus, which the map of
+the font says), a TeX text font (Cork, OT1, T2A, Adobe) its letters and
+digits and its ligatures of letters (`ffi`, from where the ligature
+program, `tfm->execute`, took each glyph; a code of a Cork font is the
+character its map gives, `--` the dash; a math or symbol font says none
+itself, j of cmsy being |), a TeX font of the symbols inside a text
+(`special_draw`), a big delimiter of a TeX font its character
+(`rubber_name_unicode`; not a big operator, whose name gives the
+binary one), and a virtual font its symbol drawn as one glyph of its own
+(a bitmap; not one drawn through its tree, even of one glyph). The first use of a code of a simple or Type 3 font
+(MuPDF; of a glyph of a native font and a code of a Type 3 font in
+PDFHummus, which keeps the first characters it is given) decides what
+its `/ToUnicode` map gives: the characters said, or those of the table
+when it was drawn first without a source. An occurrence which stands for
+other ones says them with an `/ActualText`, and so does an occurrence
+without a source after one which said another character (a `\` after a
+`setminus`, the same glyph of cmsy): bold `a f` with a `b-f`
+reads `af 𝒇` (`af f` in a reader of the maps only; Preview takes an
+`/ActualText` of one character of the BMP only), a ligature of three
+letters is ﬃ or ﬄ in the map (Ghostscript misreads three letters there)
+and spelled by the `/ActualText`, and a size of a TeX
+font no longer takes the characters of another one. The encoding tables
+remain for the glyphs drawn without a source (an accent drawn over a
+letter of an OT1 font, the markup of the symbol fonts, the pictures).
+A delimiter of pieces gives its character to its first piece and nothing
+to the others, each with an `/ActualText` of its own (`begin_glyph_text`).
+A symbol of a virtual font drawn with several glyphs side by side (a
+negation, `=` and `/`; a long arrow) says nothing: Preview reads an
+`/ActualText` around them, or on each of them, as the text of the first
+glyph and reads the others too (`≠ /`, `…..`), and MuPDF breaks the line
+after an empty one. Preview also moves or drops a word space next to a
+glyph with an `/ActualText` (`thenf`), and reads only the first piece of a
+delimiter from its text. *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
+`(tex fam ...)`, and the capitals of the math fonts Bbb and cal, which
+the smart font draws with the text font) says nothing, and reads after its table, which a symbol
+of the same font drawn elsewhere gives it (`Bbb*` ABC reads 𝔸𝔹ℂ when the
+document has a `bbb-R`, else ABC). A family not found is drawn with the glyphs of
 ecrm, which are Cork; Dingbats (rpzdr) has no encoding.
 The Cyrillic fonts are T2A (not `larm.enc`, which has Є and є at the
 codes of Ѕ and ѕ); in the MuPDF writer the sizes of a TeX font, which

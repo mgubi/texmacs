@@ -304,9 +304,33 @@
   <paragraph|8 December 2026>
 
   <\itemize>
+    <item>In a program file of more than 6000 lines, a comment or a string
+    opened in one place and closed thousands of lines further is coloured
+    as such right away in most cases, not as code until the file is opened
+    again.
+
+    <item>In the SVG pictures made by gnuplot, the point markers have the
+    colour of their curve, the dashed lines are dashed and the hatched
+    areas (<verbatim|fs pattern>) are hatched, not black, on screen and in
+    the exported PDF. The icons with dotted lines (copy, cut, paste, the borders of
+    tables) are dotted.
+
+    <item>The navigation panel (<menu|View|Navigation panel>) shows the
+    numbers of the equations and the theorems, those which the document
+    shows.
+
+    <item>A text dragged from another page or program and dropped on a
+    document is inserted, with its links, emphasis and lists, as by a
+    paste; dropped texts were not inserted before.
+
     <item>A big parenthesis, bracket or brace which a mathematical font
     builds from pieces is copied from a PDF as one character, not as its
     pieces, in the readers which take the actual text of a PDF.
+
+    <item>A capital sharp s (SS) which a font does not have is drawn as two
+    letters S of the font, also in emulated small caps, and a dotless j as
+    a dotless j; the letters which the Adobe fonts of <TeXmacs> (Times,
+    Palatino...) lack are drawn with another font.
   </itemize>
 
   <paragraph|7 December 2026>

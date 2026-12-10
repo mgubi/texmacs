@@ -98,6 +98,8 @@
   (list-references list_refs (array_string))
   (list-references* list_refs (array_string bool))
   (get-auxiliary get_aux (tree string))
+  (get-typeset-number get_typeset_number (tree tree))
+  (get-typeset-numbers-stamp get_typeset_numbers_stamp (int))
   (set-auxiliary set_aux (void string content))
   (reset-auxiliary reset_aux (void string))
   (list-auxiliaries list_auxs (array_string))

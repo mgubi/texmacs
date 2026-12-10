@@ -20,6 +20,8 @@
 #include "vue_mac.hpp"
 #import <AppKit/AppKit.h>
 #include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
 
 void
 vue_mac_set_document (void* ns_window, const char* path, bool edited) {
@@ -57,6 +59,35 @@ vue_mac_document_state (void* ns_window) {
               p != NULL ? p : "(nil)", [win isDocumentEdited] ? "yes" : "no");
   }
   return buf;
+}
+
+/******************************************************************************
+* The pasteboard of a drag (#927)
+******************************************************************************/
+
+bool
+vue_mac_drag_text (const char* first_line, char** text, char** html) {
+  *text= NULL; *html= NULL;
+  if (first_line == NULL) return false;
+  @autoreleasepool {
+    NSPasteboard* pb= [NSPasteboard pasteboardWithName: NSPasteboardNameDrag];
+    NSString* s= [pb stringForType: NSPasteboardTypeString];
+    if (s == nil) return false;
+    const char* u= [[s description] UTF8String];
+    if (u == NULL) return false;
+    // (its first line as SDL cuts it: strtok on "\r\n", performDragOperation
+    // in SDL_cocoawindow.m)
+    const char* b= u;
+    while (*b == '\r' || *b == '\n') b++;
+    size_t n= strcspn (b, "\r\n");
+    if (strlen (first_line) != n || strncmp (b, first_line, n) != 0)
+      return false;
+    *text= strdup (u);
+    NSString* h= [pb stringForType: NSPasteboardTypeHTML];
+    const char* hu= (h != nil) ? [h UTF8String] : NULL;
+    if (hu != NULL && hu[0] != '\0') *html= strdup (hu);
+  }
+  return true;
 }
 
 /******************************************************************************

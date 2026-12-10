@@ -17,7 +17,8 @@
 ;; the labels with their references and the broken references; the item of
 ;; the cursor; the jump to an item and the history of the cursor; and that
 ;; the document is not changed. The numbers come from the last typesetting,
-;; which update-forced does here.
+;; which update-forced does here (those of the equations and environments
+;; from the record of the typesetter, get-typeset-number).
 
 (texmacs-module (check doc-navigate-test)
   (:use (check check-lib)
@@ -107,11 +108,13 @@
       ;; the equation*
       (check= (column doc-entry-title 'equation) '("a=b" "e=f" "u=v"))
       (check= (paths 'equation) '((2) (7) (11 0 0 0 1)))
-      ;; no numbers (see doc-navigate.scm): the kind, the label, the formula
-      (check= (column doc-entry-number 'equation) '(#f #f #f))
+      ;; the kind and the number given by the typesetter, the label, the
+      ;; formula
+      (check= (column doc-entry-number 'equation) '("1" "2" "3"))
       (check= (column doc-entry-label 'equation) '("eq-a" #f #f))
-      (check= (doc-entry-text (car (entries 'equation))) "Equation, eq-a: a=b")
-      (check= (doc-entry-text (cadr (entries 'equation))) "Equation: e=f"))))
+      (check= (doc-entry-text (car (entries 'equation)))
+              "Equation (1), eq-a: a=b")
+      (check= (doc-entry-text (cadr (entries 'equation))) "Equation (2): e=f"))))
 
 (define (test-environments)
   (check-group "environments and figures")
@@ -119,10 +122,10 @@
     (lambda ()
       (check= (column doc-entry-tag 'environment) '(theorem lemma))
       (check= (column doc-entry-title 'environment) '("Every x." "Hello."))
-      (check= (column doc-entry-number 'environment) '(#f #f))
+      (check= (column doc-entry-number 'environment) '("1" "2"))
       (check= (doc-entry-text (car (entries 'environment)))
-              "Theorem, thm-1: Every x.")
-      (check= (doc-entry-text (cadr (entries 'environment))) "Lemma: Hello.")
+              "Theorem 1, thm-1: Every x.")
+      (check= (doc-entry-text (cadr (entries 'environment))) "Lemma 2: Hello.")
       (check= (column doc-entry-tag 'figure) '(big-figure))
       (check= (column doc-entry-title 'figure) '("A caption."))
       (check= (column doc-entry-number 'figure) '("1"))
@@ -156,6 +159,19 @@
       (check= (doc-entry-title (doc-navigate-current 'label)) "unused")
       (go-to (at 12 2 1))
       (check= (doc-entry-title (doc-navigate-current 'label)) "nowhere"))))
+
+(define (test-private-helpers)
+  (check-group "the helpers of the module")
+  ;; sort-entries, which makes the list of the labels, is a private helper;
+  ;; client-tmfs, loaded after it, tm-defines another sort-entries (of five
+  ;; arguments), which must not replace it (Chez loaded doc-navigate.scm
+  ;; from its source, in the environment of the tm-defined names, until it
+  ;; was in src/Scheme/Chez/compile-inventory.scm)
+  (module-provide '(client client-tmfs))
+  (with-doc sample
+    (lambda ()
+      (check= (column doc-entry-title 'label)
+              '("eq-a" "thm-1" "fig-1" "nowhere" "unused")))))
 
 (define (test-unchanged)
   (check-group "the document is not changed")
@@ -206,8 +222,10 @@
       (check= (column doc-entry-number 'section) '("1" "1.1" #f "1.2"))
       (check= (column doc-entry-level 'section) '(0 1 4 1))
       (check= (column doc-entry-tag 'environment) '(theorem* claim))
-      (check= (column doc-entry-number 'environment) '(#f #f))
-      (check= (doc-entry-text (cadr (entries 'environment))) "Claim: My claim.")
+      ;; (theorem* has no number)
+      (check= (column doc-entry-number 'environment) '(#f "1.1"))
+      (check= (doc-entry-text (cadr (entries 'environment)))
+              "Claim 1.1: My claim.")
       (check= (column doc-entry-tag 'figure) '(big-table big-figure))
       (check= (column doc-entry-number 'figure) '("1.1" "1.1"))
       (check= (column doc-entry-text 'figure)
@@ -306,7 +324,7 @@
       (check= (column doc-entry-title 'section)
               '("Related [?] work" "On  one" "Plain" "Last"))
       (check= (column doc-entry-number 'figure) '("1" "2" "3" "4" "5"))
-      (check= (column doc-entry-number 'environment) '(#f #f #f #f))
+      (check= (column doc-entry-number 'environment) '("1" "2" "3" "4"))
       ;; (the items of the enumeration without their numbers)
       (check= (doc-entry-title (cadr (entries 'environment))) "Main. first")
       ;; the picture is not in the title
@@ -431,8 +449,8 @@
 ;; The rows of a multi-line equation are equations with eq-number only.
 ;; No equation or environment has a number, also with labels (which may
 ;; have the number of something else: a footnote, an item, a macro).
-(define (test-no-numbers)
-  (check-group "equations and theorems without numbers")
+(define (test-own-labels)
+  (check-group "the own labels of equations and theorems")
   (with-doc '(document
                (assign "fn" (macro (footnote "m")))
                (equation (document (concat "z" (label "z"))))
@@ -451,25 +469,23 @@
       (update-forced)
       (doc-navigate-update)
       (check= (column doc-entry-title 'equation) '("z" "yy=22"))
-      (check= (column doc-entry-number 'equation) '(#f #f))
-      (check= (column doc-entry-number 'environment) '(#f #f #f #f))
+      ;; (the numbers of the typesetter, which the labels of the items
+      ;; show; not that of the footnote of the macro fn, nor of the item)
+      (check= (column doc-entry-number 'equation) '("1" "2"))
+      (check= (column doc-entry-number 'environment) '("1" "2" "3" "4"))
+      (check= (map label-number '("z" "b" "t")) '("1" "2" "1"))
+      (check= (map label-number '("u" "i" "f")) '("1" "1" "2"))
       (check= (column doc-entry-text 'equation)
-              '("Equation, z: z" "Equation, b: yy=22"))
+              '("Equation (1), z: z" "Equation (2), b: yy=22"))
       ;; (the labels of an item of a list and of a footnote are not those
       ;; of the lemma, and a reference shows the name of its label)
       (check= (column doc-entry-text 'environment)
-              '("Theorem, t: T" "Theorem: S" "Lemma: x"
-                "Lemma: Text see z and t"))
+              '("Theorem 1, t: T" "Theorem 2: S" "Lemma 3: x"
+                "Lemma 4: Text see z and t"))
       (check= (map doc-entry-tag
                    (list-filter (entries 'label)
                                 (lambda (e) (in? (doc-entry-title e) '("i" "f")))))
               '(label label))
-      ;; (no digit anywhere in the lines of the environments)
-      (check-true
-        (list-and
-          (map (lambda (line)
-                 (not (list-or (map char-numeric? (string->list line)))))
-               (column doc-entry-text 'environment))))
       ;; labels after something which numbers something else in an item
       ;; (a footnote, an inner equation or environment, a row before its
       ;; eq-number) are not the item's; a label in the heading of a
@@ -506,6 +522,122 @@
       ;; a long formula is cut
       (with s (doc-entry-title (car (entries 'equation)))
         (check-true (<= (string-length s) 40))))))
+
+;; The numbers of the equations, rows and environments are those which the
+;; typesetter gave to their nodes (get-typeset-number), the numbers which
+;; the document shows: not those of a footnote, an item or a macro inside,
+;; none for a starred item, those of the style and its packages.
+
+(define (label-number name)
+  ;; the number which the references to @name show (a concat of strings
+  ;; with number-long-article)
+  (with t (get-reference name)
+    (and (tree-is? t 'tuple)
+         (let flat ((x (tree->stree (tree-ref t 0))))
+           (cond ((string? x) x)
+                 ((func? x 'concat) (apply string-append (map flat (cdr x))))
+                 (else "?"))))))
+
+(define (test-typeset-numbers)
+  (check-group "the numbers of the typesetter")
+  (with-doc '(document
+               (hide-preamble (document
+                 (assign "theorem*" (macro "body" (theorem (arg "body"))))
+                 (assign "myfn" (macro (footnote "n")))
+                 (new-theorem "conj" "Conjecture")))
+               (concat "a" (footnote "1") (footnote "2"))
+               ;; a footnote in an equation, a macro with a footnote
+               (equation (document (concat "x" (footnote (concat "f" (label "fa")))
+                                           "=y" (label "ea"))))
+               (equation (document (concat "u" (myfn) "=v" (label "eb"))))
+               (equation* (document "w"))
+               ;; theorem* made numbered by the document, and unnumbered
+               ;; items
+               (theorem (document (concat "T" (label "ta"))))
+               (theorem* (document (concat "S" (label "tb"))))
+               (lemma* (document "L"))
+               (conj (document (concat "C" (label "tc"))))
+               ;; the rows: numbered, unnumbered, numbered twice, on the
+               ;; left
+               (eqnarray* (document (tformat (table
+                 (row (cell "a") (cell "=") (cell (concat "b" (eq-number) (label "ra"))))
+                 (row (cell "c") (cell "=") (cell "d"))
+                 (row (cell "e") (cell "=") (cell (concat "f" (eq-number) (eq-number))))
+                 (row (cell (concat (leq-number) "g")) (cell "=") (cell (concat "h" (label "rb"))))))))
+               (equation (document (concat "k" (label "ec")))))
+    (lambda ()
+      (set-main-style "article")
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-title 'equation) '("x=y" "u=v" "a=b" "e=f" "g=h" "k"))
+      (check= (column doc-entry-number 'equation) '("1" "2" "3" #f "6" "7"))
+      ;; (a label after a footnote has its number: the document shows (1)
+      ;; at the first equation, and 3 at a reference to ea)
+      (check= (map label-number '("fa" "ea" "eb")) '("3" "3" "4"))
+      (check= (map label-number '("ra" "rb" "ec")) '("3" "6" "7"))
+      (check= (column doc-entry-tag 'environment) '(theorem theorem* lemma* conj))
+      (check= (column doc-entry-number 'environment) '("1" "2" #f "3"))
+      (check= (map label-number '("ta" "tb" "tc")) '("1" "2" "3"))
+      (check= (column doc-entry-text 'environment)
+              '("Theorem 1, ta: T" "Theorem 2, tb: S" "Lemma: L"
+                "Conjecture 3, tc: C"))))
+  ;; numbered by section by a style package
+  (with-doc '(document
+               (section "One")
+               (equation (document (concat "a" (label "e1"))))
+               (section "Two")
+               (theorem (document (concat "T" (label "t2"))))
+               (equation (document (concat "b" (label "e2")))))
+    (lambda ()
+      (set-main-style "article")
+      (add-style-package "number-long-article")
+      (update-forced) (apply-changes) (update-forced) (apply-changes)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'equation) '("1.1" "2.1"))
+      (check= (column doc-entry-number 'environment) '("2.1"))
+      (check= (map label-number '("e1" "e2" "t2")) '("1.1" "2.1" "2.1")))))
+
+(define (test-typeset-number-edits)
+  (check-group "the numbers of the typesetter after edits")
+  (with-doc '(document
+               (equation (document (concat "a" (label "a"))))
+               (theorem (document "T"))
+               (equation (document (concat "b" (label "b"))))
+               "end")
+    (lambda ()
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'equation) '("1" "2"))
+      ;; an equation inserted before them: the others are renumbered
+      (tree-insert! (buffer-tree) 0 (list (stree->tree '(equation (document "z")))))
+      ;; (not typeset yet: the new one has no number)
+      (check= (get-typeset-number (tree-ref (buffer-tree) 0)) (stree->tree ""))
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-title 'equation) '("z" "a" "b"))
+      (check= (column doc-entry-number 'equation) '("1" "2" "3"))
+      (check= (map label-number '("a" "b")) '("2" "3"))
+      ;; an edit after them: the bridges of the equations are used again,
+      ;; and their numbers are still there
+      (tree-insert! (tree-ref (buffer-tree) 4) 3 "!")
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-number 'equation) '("1" "2" "3"))
+      (check= (column doc-entry-number 'environment) '("1"))
+      ;; the first one removed, and one made starred
+      (tree-remove! (buffer-tree) 0 1)
+      (tree-assign-node! (tree-ref (buffer-tree) 0) 'equation*)
+      (update-forced)
+      (doc-navigate-update)
+      (check= (column doc-entry-title 'equation) '("b"))
+      (check= (column doc-entry-number 'equation) '("1"))
+      (check= (map label-number '("b")) '("1"))
+      ;; (the document is the one of the edits, not changed by the lists)
+      (check= (tree->stree (buffer-tree))
+              '(document (equation* (document (concat "a" (label "a"))))
+                         (theorem (document "T"))
+                         (equation (document (concat "b" (label "b"))))
+                         "end!")))))
 
 (define (test-update)
   (check-group "Document > Update")
@@ -561,12 +693,14 @@
       (update-forced)
       (doc-navigate-update)
       (check= (column doc-entry-tag 'environment) '(theorem proposition lemma))
-      (check= (column doc-entry-number 'environment) '(#f #f #f)))))
+      ;; (the proposition is the theorem of its macro, and shows its number)
+      (check= (column doc-entry-number 'environment) '("1" "2" "3")))))
 
 ;; The typeset previews of the equations and the environments: one small
 ;; document per list, typeset with the style and the preamble of the
-;; buffer: a header (the kind and the own label) which goes to the item,
-;; and the preview, without numbers; the item of the cursor marked.
+;; buffer: a header (the kind, the number and the own label) which goes to
+;; the item, and the preview, without numbers; the item of the cursor
+;; marked.
 (define (test-previews)
   (check-group "the typeset previews")
   (with-doc '(document
@@ -592,7 +726,7 @@
                 '((equation* (document (concat (R) "=y" "")))
                   (equation* (document (concat "a" " " "=" " " (concat "b" "") " ")))))
         (check= (map cadr (forms-of (body eq) 'action))
-                '((strong "Equation, e") (strong "Equation")))
+                '((strong "Equation (1), e") (strong "Equation (2)")))
         (check= (caddr (car (forms-of (body eq) 'action)))
                 (string-append "(doc-navigate-go-from "
                                (object->string (url->string (current-buffer)))
@@ -603,7 +737,7 @@
         ;; with the name of the label of a reference; the item of the
         ;; cursor marked
         (check= (cddr (body env))
-                `((marked (action (strong "Theorem, t")
+                `((marked (action (strong "Theorem 1, t")
                                   ,(string-append "(doc-navigate-go-from "
                                                   (object->string
                                                     (url->string (current-buffer)))
@@ -691,9 +825,11 @@
       (doc-navigate-update)
       (go-to (at 6 0 0 0))
       (doc-navigate-preview-document 'equation)
-      ;; the first equation removed: the second one is now the first
+      ;; the first equation removed: the second one is now the first (the
+      ;; numbers changed: the lists are made again, as at idle time)
       (tree-remove! (buffer-tree) 1 1)
       (update-forced)
+      (doc-navigate-update)
       (with body (cAr (car (doc-navigate-preview-document 'equation)))
         (check= (forms-of body 'equation*)
                 '((equation* (document "bb")) (equation* (document "cc")))))
@@ -705,7 +841,9 @@
         (check= (forms-of body 'show-preamble) '())
         (check-true (pair? (forms-of body 'hide-preamble)))
         (check= (map cadr (forms-of body 'action))
-                '((strong "Conjecture") (strong "Lemma")))
+                ;; (the conjecture of a preamble which is shown is not
+                ;; numbered, see test-typeset-numbers)
+                '((strong "Conjecture") (strong "Lemma 1")))
         ;; (an algorithm of the document inside, unnumbered)
         (check-true (pair? (forms-of body 'specified-proc*)))
         ;; (the attributes of a with whole, the second paragraph left out)
@@ -763,7 +901,7 @@
       (with r (doc-navigate-panel-lines 'equation)
         (check= (car (car (cDr r))) 50)
         (check= (map car (list-filter (cDr r) caddr)) '(430))
-        (check= (cadr (list-find (cDr r) caddr)) "Equation, e430: x")))))
+        (check= (cadr (list-find (cDr r) caddr)) "Equation (431), e430: x")))))
 
 ;; With the panel shown, a change makes the lists out of date, and they
 ;; are made again at idle time (doc-navigate-refresh, which the suite calls).
@@ -785,6 +923,52 @@
               '("First" "Intro" "Sub one" "Unnumbered" "Second"))
       (toggle-navigation-panel)
       (check-false (navigation-panel-shown?)))))
+
+;; The same in a buffer whose name string->url would read as a list: a
+;; name with a colon (a semicolon on Windows, where the drive of every name
+;; was already one), whose windows were then not found, and the lists were
+;; dropped at each change.
+(define (test-refresh-odd-name)
+  (check-group "the lists made again with the panel, in a file a:b.tm")
+  (let* ((dir (url-append (url-temp-dir) "doc-navigate"))
+         (u (url-append dir (system-literal->url
+                              (if (or (os-mingw?) (os-win32?))
+                                  "odd;name.tm" "odd:name.tm"))))
+         (old (current-buffer)))
+    (when (url-exists? u) (system-remove u))
+    (when (not (url-exists? dir)) (system-mkdir dir))
+    (with r (check-run
+              (lambda ()
+                (let ((b (new-buffer)))
+                  (switch-to-buffer* b)
+                  (buffer-set-body b (stree->tree sample))
+                  (save-buffer-as u :overwrite)
+                  (buffer-close u))
+                (load-buffer u)
+                (switch-to-buffer* u)
+                (check= (url->string (current-buffer)) (url->string u))
+                (update-forced)
+                (toggle-navigation-panel)
+                (check-true (navigation-panel-shown?))
+                (doc-navigate-update)
+                (tree-insert! (buffer-tree) 0 '((section "First")))
+                (update-forced)
+                (notify-buffer-changed (url->string (current-buffer)))
+                (check-true (doc-navigate-cached?))
+                ;; (the former lists until idle time)
+                (check= (length (cDr (doc-navigate-panel-lines 'section))) 4)
+                (doc-navigate-refresh (url->string (current-buffer)))
+                (check= (length (entries 'section)) 5)
+                (toggle-navigation-panel)
+                (doc-navigate-forget u)
+                (buffer-close u)))
+      (when (and (pair? r) (== (car r) 'error))
+        (check-report #f "the group" (object->string r))))
+    (for (b (buffer-list))
+      (when (== b u) (buffer-close b)))
+    (check-restore-buffer old)
+    (when (url-exists? u) (system-remove u))
+    (system-rmdir dir)))
 
 ;; A file loaded again after it was closed has new trees: its lists are
 ;; made again, and closing forgets them.
@@ -957,7 +1141,8 @@
           (check= (labels-of (bold-items x)) '("   1.1  Sub one"))
           (check-true (pair? (bold-items x))))
         (check= (map cadr (cDr (doc-navigate-panel-lines 'equation)))
-                '("Equation, eq-a: a=b" "Equation: e=f" "Equation: u=v"))
+                '("Equation (1), eq-a: a=b" "Equation (2): e=f"
+                  "Equation (3): u=v"))
         (check= (cAr (doc-navigate-panel-lines 'equation)) 0)
         ;; only the list shown is expanded
         (doc-navigate-set-tab win 'environment)
@@ -971,9 +1156,9 @@
                 (check-false (== x (expand))))
               (begin
                 (check= (labels-of x)
-                        '("Theorem, thm-1: Every x." "Lemma: Hello."))
+                        '("Theorem 1, thm-1: Every x." "Lemma 2: Hello."))
                 (check= (labels-of (bold-items x))
-                        '("Theorem, thm-1: Every x.")))))
+                        '("Theorem 1, thm-1: Every x.")))))
         ;; while the lists are made again: no lines, and no error
         (doc-navigate-forget)
         (doc-navigate-set-tab win 'section)
@@ -993,6 +1178,7 @@
   (test-equations)
   (test-environments)
   (test-labels)
+  (test-private-helpers)
   (test-unchanged)
   (test-empty)
   (test-odd)
@@ -1003,11 +1189,14 @@
   (test-toc-styles)
   (test-toc-gaps)
   (test-stale-entries)
-  (test-no-numbers)
+  (test-own-labels)
+  (test-typeset-numbers)
+  (test-typeset-number-edits)
   (test-update)
   (test-section-labels)
   (test-long)
   (test-refresh)
+  (test-refresh-odd-name)
   (test-reopen)
   (test-current)
   (test-jumps)

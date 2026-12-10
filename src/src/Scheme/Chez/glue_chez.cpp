@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1420 routines.
+* 1422 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -487,6 +487,8 @@ extern tmscm tmg_tree_child_env (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_descendant_env_dot (tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_descendant_env (tmscm, tmscm, tmscm, tmscm);
 extern tmscm tmg_tree_load_inclusion (tmscm);
+extern tmscm tmg_inclusion_files ();
+extern tmscm tmg_tree_includes (tmscm);
 extern tmscm tmg_tree_as_string (tmscm);
 extern tmscm tmg_tree_extents (tmscm);
 extern tmscm tmg_tree_emptyP (tmscm);
@@ -1233,6 +1235,8 @@ extern tmscm tmg_find_references (tmscm);
 extern tmscm tmg_list_references ();
 extern tmscm tmg_list_references_dot (tmscm);
 extern tmscm tmg_get_auxiliary (tmscm);
+extern tmscm tmg_get_typeset_number (tmscm);
+extern tmscm tmg_get_typeset_numbers_stamp ();
 extern tmscm tmg_set_auxiliary (tmscm, tmscm);
 extern tmscm tmg_reset_auxiliary (tmscm);
 extern tmscm tmg_list_auxiliaries ();
@@ -2013,6 +2017,8 @@ TMG_GUARDED_4 ("tree-child-env", tmg_tree_child_env)
 TMG_GUARDED_3 ("tree-descendant-env*", tmg_tree_descendant_env_dot)
 TMG_GUARDED_4 ("tree-descendant-env", tmg_tree_descendant_env)
 TMG_GUARDED_1 ("tree-load-inclusion", tmg_tree_load_inclusion)
+TMG_GUARDED_0 ("inclusion-files", tmg_inclusion_files)
+TMG_GUARDED_1 ("tree-includes", tmg_tree_includes)
 TMG_GUARDED_1 ("tree-as-string", tmg_tree_as_string)
 TMG_GUARDED_1 ("tree-extents", tmg_tree_extents)
 TMG_GUARDED_1 ("tree-empty?", tmg_tree_emptyP)
@@ -2759,6 +2765,8 @@ TMG_GUARDED_1 ("find-references", tmg_find_references)
 TMG_GUARDED_0 ("list-references", tmg_list_references)
 TMG_GUARDED_1 ("list-references*", tmg_list_references_dot)
 TMG_GUARDED_1 ("get-auxiliary", tmg_get_auxiliary)
+TMG_GUARDED_1 ("get-typeset-number", tmg_get_typeset_number)
+TMG_GUARDED_0 ("get-typeset-numbers-stamp", tmg_get_typeset_numbers_stamp)
 TMG_GUARDED_2 ("set-auxiliary", tmg_set_auxiliary)
 TMG_GUARDED_1 ("reset-auxiliary", tmg_reset_auxiliary)
 TMG_GUARDED_0 ("list-auxiliaries", tmg_list_auxiliaries)
@@ -3552,6 +3560,8 @@ static const tmg_entry tmg_entries[]= {
   { "tree-descendant-env*", 3, (void*) tmgc_tmg_tree_descendant_env_dot },
   { "tree-descendant-env", 4, (void*) tmgc_tmg_tree_descendant_env },
   { "tree-load-inclusion", 1, (void*) tmgc_tmg_tree_load_inclusion },
+  { "inclusion-files", 0, (void*) tmgc_tmg_inclusion_files },
+  { "tree-includes", 1, (void*) tmgc_tmg_tree_includes },
   { "tree-as-string", 1, (void*) tmgc_tmg_tree_as_string },
   { "tree-extents", 1, (void*) tmgc_tmg_tree_extents },
   { "tree-empty?", 1, (void*) tmgc_tmg_tree_emptyP },
@@ -4298,6 +4308,8 @@ static const tmg_entry tmg_entries[]= {
   { "list-references", 0, (void*) tmgc_tmg_list_references },
   { "list-references*", 1, (void*) tmgc_tmg_list_references_dot },
   { "get-auxiliary", 1, (void*) tmgc_tmg_get_auxiliary },
+  { "get-typeset-number", 1, (void*) tmgc_tmg_get_typeset_number },
+  { "get-typeset-numbers-stamp", 0, (void*) tmgc_tmg_get_typeset_numbers_stamp },
   { "set-auxiliary", 2, (void*) tmgc_tmg_set_auxiliary },
   { "reset-auxiliary", 1, (void*) tmgc_tmg_reset_auxiliary },
   { "list-auxiliaries", 0, (void*) tmgc_tmg_list_auxiliaries },

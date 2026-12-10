@@ -39,4 +39,12 @@ void vue_mac_wheel_monitor ();
 unsigned vue_mac_wheel_attach ();
 bool vue_mac_wheel_take (unsigned id, qt_wheel_record& r);
 
+// The pasteboard of the drag (#927): SDL gives a dropped text as its plain
+// text alone, cut at its line breaks (one SDL_EVENT_DROP_TEXT per line),
+// while the pasteboard of the drag keeps the whole text, and its HTML,
+// until the next drag. Its text and its HTML (UTF-8, malloc'ed, the HTML
+// NULL when there is none), when its first line is the line given by SDL
+// (first_line), so that a pasteboard of an older drag is not taken for it
+bool vue_mac_drag_text (const char* first_line, char** text, char** html);
+
 #endif // VUE_MAC_HPP

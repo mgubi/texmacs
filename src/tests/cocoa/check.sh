@@ -579,7 +579,14 @@ menus_ok () {
   fail="the scans printed the report of the error on the terminal: $scans times"
   [ "$scans" = 0 ] || return 1
   fail="the menu opened did not print the report of its error on the terminal"
-  sed -n '/^NSTEST step track:/,$p' "$out/menus.log" | grep -aq '^Throwing widget expected$'
+  sed -n '/^NSTEST step track:/,$p' "$out/menus.log" | grep -aq '^Throwing widget expected$' || return 1
+  # (nor the lines which Scheme writes to the error port for it, "Guile
+  # error: ..." and "Error: ...": kept with the report, #792)
+  scans=$(sed -n '/^NSTEST step track:/q;p' "$out/menus.log" | grep -ac 'invalid menu item')
+  fail="the scans printed the Scheme lines of the error on the terminal: $scans lines"
+  [ "$scans" = 0 ] || return 1
+  fail="the menu opened did not print the Scheme lines of its error on the terminal"
+  sed -n '/^NSTEST step track:/,$p' "$out/menus.log" | grep -aq 'Guile error: .*invalid menu item'
 }
 expected='Throwing |caught while a menu was computed|caught in a menu|widget expected'
 verdict menus "the errors of menus computed by macOS are not shown, those of menus opened are, as one error (#720, #792)" menus_ok

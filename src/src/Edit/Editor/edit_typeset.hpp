@@ -34,19 +34,45 @@ protected:
   bool                 recording_html;    // exec_html records the formulas
   edit_env env;                           // the environment for typesetting
   typesetter ttt;                         // the (not) yet typesetted document
+  // the numbers of the nodes of the buffer at the last typesetting (see
+  // edit_env_rep::record_number): the record of the root they were read
+  // from, its entries <hidden-binding|node|value>, the index of the entry
+  // of a node (-1: entries with other values) and a hash of the table
+  array<tree>          numbers_record;
+  int                  numbers_record_n;
+  array<tree>          numbers_entries;
+  hashmap<pointer,int> numbers_index;
+  int                  numbers_stamp;
+  void                 update_numbers ();
 
 public:
   // The environments of the formulas of the last expansion of the buffer for
   // the HTML export (exec_html). They have the numbers html_first, ... and
   // numbers are never given twice, in all editors: formula html_first + i is
-  // typeset in the prepared environment, patched with html_base and then
-  // with html_envs[i] (recorded by edit_env_rep::record_formula).
+  // typeset in the prepared environment, patched with html_base, with
+  // html_segs_full[html_seg_of[i]] (or html_segs[1], ...,
+  // html_segs[html_seg_of[i]]) and then with html_envs[i] (recorded by
+  // edit_env_rep::record_formula).
   static int html_count;                          // numbers given so far
   static array<edit_typeset_rep*> html_recorders; // editors with formulas
   int html_first;
   hashmap<string,tree> html_base;         // environment at the start
   array<hashmap<string,tree> > html_envs; // changes for each formula
+  array<hashmap<string,tree> > html_segs; // and those before them
+  array<hashmap<string,tree> > html_segs_full;
+  array<int> html_seg_of;                 // (see edit_env_rep::formula_envs)
   void forget_html_envs ();
+  // The prepared environment patched with html_base and with the segments
+  // up to html_made_seg, made once for the formulas, and changed in place
+  // from one segment to another (see html_prepare)
+  int html_made_version;                  // pre_version of html_made
+  int html_made_seg;                      // its segment
+  hashmap<string,tree> html_made;
+  array<string> html_active;              // its active variables
+  hashmap<string,tree> html_resolve (hashmap<string,tree> patch);
+  void html_prepare (int i);
+  void html_move (hashmap<string,tree> h);
+  void html_goto_segment (int seg);
   // The formulas typeset for the export, with what their typesetting read,
   // as a bridge records it (see bridge_rep::same_inputs): a formula whose
   // inputs have the same values, in whatever environment, is the same, and
@@ -159,6 +185,8 @@ public:
   tree     get_ref (string key);
   tree     get_aux (string key);
   tree     get_att (string key);
+  tree     get_typeset_number (tree t);
+  int      get_typeset_numbers_stamp ();
   void     set_ref (string key, tree im);
   void     set_aux (string key, tree im);
   void     set_att (string key, tree im);
@@ -175,6 +203,7 @@ public:
   void     set_pre (string var, tree val);
   void     typeset_preamble ();
   void     typeset_bind_project ();
+  void     typeset_prepare_buffer ();
   void     typeset_prepare ();
   void     typeset_invalidate_env ();
   void     typeset_exec_until (path p);

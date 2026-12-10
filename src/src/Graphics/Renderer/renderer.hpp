@@ -104,6 +104,13 @@ public:
   int cur_page;             // current page number
   tagger_rep* tagger;       // a tagging renderer: the structure, or NULL
   path tag_ip;              // ... and the inverse path of the box drawn
+  string glyph_src;         // the text of the next glyph (begin_glyph_source)
+  int    glyph_src_depth;   // ... how many fonts said it, the outermost first
+  bool   glyph_src_taken;   // ... and whether a glyph took it
+  string glyph_txt;         // the text of several glyphs (begin_glyph_text)
+  int    glyph_txt_depth;   // ... how many fonts said it, the outermost first
+  bool   glyph_txt_taken;   // ... whether the first glyph took it
+  bool   glyph_txt_busy;    // ... and whether a glyph is drawn with it
 
 public:
   renderer_rep (bool screen_flag, double pixel_ratio= 1);
@@ -200,6 +207,24 @@ public:
   // for, as the text of a PDF ("" for none: the layers of an emoji)
   virtual void begin_actual_text (string s);
   virtual void end_actual_text ();
+  // the characters (in Cork) which the glyph drawn next, until
+  // end_glyph_source, stands for, for the text of a PDF (#950): the fonts
+  // which know them say them around the drawing of a glyph, the outermost
+  // deciding (a math font says "<b-x>" around the x of cmmib it draws for
+  // it, where the TeX font would say "x"), and the writer takes them for
+  // that glyph only (take_glyph_source; "" when nothing is said, or when
+  // the glyph drawn is a second one)
+  void begin_glyph_source (string s);
+  void end_glyph_source ();
+  string take_glyph_source ();
+  // the characters (in Cork) which the glyphs drawn until end_glyph_text
+  // stand for together (a negation, = and /; a delimiter of pieces): the
+  // writer gives them to the first glyph and nothing to the others, each
+  // with an /ActualText of its own (a span around all of them is read by
+  // Preview as the text of the first, the others then read from the map)
+  void begin_glyph_text (string s);
+  void end_glyph_text ();
+  bool take_glyph_text (string& s);
   // a glyph as text only, invisible (the characters of an emoji drawn in
   // layers, for the text of a PDF), its width scaled by hscale: nothing on
   // a screen
@@ -209,6 +234,16 @@ public:
   // whether the renderer writes a tagged PDF when given a tagger
   virtual bool supports_tagging ();
 };
+
+// The characters which a source (begin_glyph_source) stands for, or none
+// when it says nothing a reader would understand: a symbol of no Unicode
+// character (<big-sum-2>), a control, a private use or no character
+array<int> glyph_source_unicode (string s);
+// ... as the map of a font gives them for a glyph: a ligature of three
+// letters as its presentation form (ffi as U+FB03), which a reader of the
+// maps reads, Ghostscript reading three letters wrongly, the /ActualText
+// spelling it
+array<int> glyph_source_map (array<int> u);
 
 /* native pictures and rendering on pictures */
 renderer picture_renderer (picture p, double zoom);

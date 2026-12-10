@@ -295,7 +295,8 @@
 ;; cursor, as the editor puts a drop at the cursor.)
 (tm-define (ai-dropped-files x)
   ;; the files of what is dropped, or #f
-  (let* ((l (cond ((string? x) (list x))
+  (let* ((x (dropped-plain x))
+         (l (cond ((string? x) (list x))
                   ((tm-func? x 'concat) (cdr x))
                   ((tm-func? x 'document) (cdr x))
                   (else (list x))))

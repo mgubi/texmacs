@@ -267,6 +267,11 @@ void
 concater_rep::typeset_set_binding (tree t, path ip) {
   tree keys= env->exec (t);
   if (L(keys) == HIDDEN_BINDING || L(keys) == HIDDEN) {
+    // (the number of the node which this binding numbers, for the panel of
+    // the navigation, #820: a binding of the counter form, whose key is
+    // the label which comes; not <set-binding|key|value>)
+    if (N(t) == 1 && L(keys) == HIDDEN_BINDING && N(keys) >= 2)
+      env->record_number (ip, keys[1]);
     keys= keys[0];
     flag ("set binding", ip, blue);
     if (N(keys) > 0) {

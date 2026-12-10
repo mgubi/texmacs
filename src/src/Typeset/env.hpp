@@ -157,6 +157,7 @@ int typeset_inputs_mode ();
 // in the values before writes and in the changes of a bridge (when the
 // inputs are used), a variable which was not there
 tree env_absent ();
+tree env_formula_base ();
 // a hash of a variable and its value, of 64 bits (see env_table::fp)
 unsigned long long env_entry_hash (string var, tree val);
 // the same for an input of a bridge (by env_var_id: see inputs_hash)
@@ -353,12 +354,27 @@ public:
   link_repository              link_env;    // current links
   // The formulas of the HTML export, typeset apart: exec_with records the
   // environment of each, as the variables changed since formula_base; the
-  // number of formula_envs[i] is formula_first + i
+  // number of formula_envs[i] is formula_first + i. These changes are
+  // those of a segment (another one is taken when many variables have
+  // changed since: those of a preamble), patched with formula_envs[i],
+  // where env_formula_base () is a variable which has the value of
+  // formula_base, so that each formula does not carry all of them (#779).
+  // The segment of formula i is formula_seg_of[i]; segment s is all the
+  // changes formula_segs_full[s], and segment s-1 patched with
+  // formula_segs[s]; formula_seg is the segment now (formula_cur_seg)
   bool                         record_formulas;
   int                          formula_depth;
   int                          formula_first;
   hashmap<string,tree>         formula_base;
   array<hashmap<string,tree> > formula_envs;
+  hashmap<string,tree>         formula_seg;
+  array<hashmap<string,tree> > formula_segs;
+  array<hashmap<string,tree> > formula_segs_full;
+  int                          formula_cur_seg;
+  unsigned long long           formula_seg_hash;   // the hash of formula_seg
+  array<unsigned long long>    formula_seg_hashes; // and of each segment
+  hashmap<int,int>             formula_seg_index;  // a segment by its hash
+  array<int>                   formula_seg_of;
   array<array<int> >           size_cache;  // math font size cache
   array<rectangle>             white_zones; // text exclusion zones for curves
 
@@ -709,6 +725,12 @@ public:
     if (rec_merged == NULL || N(a) == 0) return;
     (*rec_merged) (a.operator-> ())= true; (*rec_held) << a; }
   void write_binding (string key, tree value, string extra);
+  // The number which a set-binding without a key gives to the node of the
+  // buffer which it numbers (typeset_set_binding): in the record of the
+  // bindings, as <hidden-binding|node|value>, which a bridge used again
+  // writes again with the others, so that the record of the root holds
+  // those of the whole buffer (edit_typeset_rep::get_typeset_number)
+  void record_number (path ip, tree value);
   tree store_binding (string key, tree value, string extra);
   bool was_rewritten (string key, tree value);
   // An entry of an auxiliary table (<write|toc|...>: the table of contents,
@@ -741,6 +763,7 @@ public:
     for (int i=0; i<N(l); i++) {
       tree t= l[i];
       if (is_func (t, WRITE, 2)) { store_aux (t[0]->label, t[1]); continue; }
+      if (is_func (t, HIDDEN_BINDING, 2)) continue; // (record_number)
       tree stored= store_binding (t[0]->label, t[1], t[2]->label);
       if (stored.operator-> () != t[1].operator-> ()) t[1]= stored; } }
   // a record of the bindings written for the time of one typesetting,
@@ -926,6 +949,33 @@ public:
     env.h= t; env.follow= true; env.refingerprint (); }
   unsigned long long prep_fp, prep_sfp;
   int prep_sfp_version;
+  // A second table made by write_prepared_env from another one, set aside
+  // with the variables written since and its fingerprints, while the
+  // current one is used: going from one to the other writes back what was
+  // written in it, as for one table (the formulas of the HTML export, which
+  // are typeset one after the other in the environment of the document and
+  // in the one of the buffer: edit_typeset_rep::html_prepare)
+  struct kept_table {
+    hashmap<string,tree> h;
+    bool stale, follow;
+    unsigned long long fp, sfp;
+    int sfp_version;
+    array<string> dirty, touched;
+    hashmap<string,bool> dirty_set, touched_set;
+    hashmap<string,tree> pre, made;
+    unsigned long long pre_fp, pre_sfp;
+    int pre_sfp_version;
+    inline kept_table ():
+      h (UNINIT), stale (true), follow (false), fp (0), sfp (0),
+      sfp_version (-1), dirty_set (false), touched_set (false), pre (UNINIT),
+      made (UNINIT), pre_fp (0), pre_sfp (0), pre_sfp_version (-1) {}
+  };
+  kept_table kept;
+  void swap_kept_table ();
+  // the table made from 'pre' by write_prepared_env was changed, in the
+  // same way as 'pre' (edit_typeset_rep::html_goto_segment): its
+  // fingerprints are those of the table now, and nothing is written back
+  void prepared_moved (hashmap<string,tree> pre);
   void local_end (hashmap<string,tree>& prev_back);
 
   /* updating environment variables */
@@ -1055,6 +1105,8 @@ int  given_inclusions_count ();
 void given_inclusions_clear (int n);   // those after the first n
 bool is_given_inclusion (tree t);
 bool refresh_inclusions ();
+array<url> inclusion_files (); // the files of the cache of the inclusions
+array<string> tree_includes (tree t); // the names which t includes
 // (whether the typesetting looked up a picture, see edit_env_rep::picture_value)
 bool typeset_pictures_used ();
 // the included document of a file, as the cache of the inclusions has it

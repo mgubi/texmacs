@@ -27,13 +27,12 @@
 ;;           typesetting (nothing is typeset again): a section, a figure
 ;;           or a table has the number of its entry in the table of
 ;;           contents or the list of figures or tables, a label the number
-;;           which its references show. Equations and environments have
-;;           none: their numbers are not known without typesetting them
-;;           again, and a label in them may have the number of something
-;;           else (a footnote, an item, a macro which numbers something).
-;;           (A record of the numbers by the typesetter would give them:
-;;           in concater_rep::typeset_set_binding, concat_active.cpp, a
-;;           binding without keys, with its source node.)
+;;           which its references show. An equation, an environment or a
+;;           numbered row has the number which the typesetter gave to its
+;;           node (get-typeset-number: the record of the set-binding
+;;           which numbers it, concater_rep::typeset_set_binding), not one
+;;           read from a label in it, which may be that of something else
+;;           (a footnote, an item, a macro which numbers something).
 ;;   title   one line of text (the title, the caption, the formula, the
 ;;           first words of a theorem, the name of a label)
 ;;   tree    the tree of the item (it follows the edits until the lists
@@ -713,6 +712,53 @@
                 (entry-set-number! e n))))
           items labs)))))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The numbers of the equations and the environments
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The typesetter records the number which a set-binding gives (that of
+;; next-equation, next-theorem, the eq-number of a row...) with the node of
+;; the document which it numbers: the tag whose macro made it, an equation,
+;; a theorem, an eq-number (edit_env_rep::record_number). The number of an
+;; item is that of its node: a footnote or an item in it, or a macro which
+;; numbers something, are nodes of their own, and a starred item, which is
+;; not numbered, has none. Nothing is guessed: before the buffer is typeset
+;; there are no numbers, and after an edit they are those of the last
+;; typesetting, until the lists are made again at idle time.
+
+(define (node-number t)
+  ;; the number of the node @t at the last typesetting, as text, or #f
+  (with n (get-typeset-number t)
+    (and (tree? n)
+         (with s (if (tree-atomic? n) (tree->string n)
+                     (item-text (tree->stree n)))
+           (and (!= s "") s)))))
+
+(define (row-number-nodes t)
+  ;; the tags of the row @t which number it (eq-number...), outside of
+  ;; other items (a footnote, an equation in a cell)
+  (cond ((tree-atomic? t) '())
+        ((tree-in? t row-number-tags) (list t))
+        ((with kind (ahash-ref walk-kinds (tree-label t))
+           (or (in? kind '(skip footnote rows equation environment figure))))
+         '())
+        (else (append-map row-number-nodes (tree-children t)))))
+
+(define (item-number e)
+  ;; the number of the equation, environment or row of the entry @e
+  (let ((t (doc-entry-tree e)))
+    (and (tree? t)
+         (if (== (doc-entry-tag e) 'row)
+             ;; (a row numbered twice has no number)
+             (with l (row-number-nodes t)
+               (and (= (length l) 1) (node-number (car l))))
+             (node-number t)))))
+
+(define (number-by-typesetter! items)
+  (for (e items)
+    (and-with n (item-number e)
+      (entry-set-number! e n))))
+
 (define (path<? a b)
   (cond ((null? a) (pair? b))
         ((null? b) #f)
@@ -792,6 +838,7 @@
                     (list-filter items (lambda (e) (== (doc-entry-kind e) k)))))
          (figures (of-kind 'figure)))
     (number-by-labels! (append sections figures))
+    (number-by-typesetter! (append (of-kind 'equation) (of-kind 'environment)))
     (with result
         (list (cons 'section sections)
               (cons 'equation (of-kind 'equation))
@@ -815,6 +862,12 @@
 (define doc-pending (make-ahash-table))  ; buffer name -> #t when out of date
 
 (define (buffer-key u) (url->string u))
+
+(define (key->buffer name)
+  ;; the open buffer of the key @name, or #f: not string->url, which reads
+  ;; the names in the syntax of Unix, where : and * are lists and patterns
+  ;; (a key on Windows, C:\a\b.tm, would become the list C and \a\b.tm)
+  (list-find (buffer-list) (lambda (b) (== (buffer-key b) name))))
 
 (define doc-cost (make-ahash-table))    ; buffer name -> ms of the last lists
 
@@ -880,12 +933,15 @@
   ;; what numbers the items, but is not a change of the tree, which
   ;; notify-buffer-changed tells: the style, the initial environment, the
   ;; epochs of the labels (Document > Update numbers them again) and the
-  ;; lists of the document (which it writes again): (name tree copy)
+  ;; lists of the document (which it writes again): (name tree copy), and
+  ;; the numbers which the typesetter gave (get-typeset-number), which
+  ;; change when the buffer is typeset for the first time
   (list (tree-copy (get-style-tree)) (stamp-inits) (label-epochs)
         (map (lambda (name)
                (with t (get-auxiliary name)
                  (list name t (tree-copy t))))
-             (stamp-aux-names))))
+             (stamp-aux-names))
+        (get-typeset-numbers-stamp)))
 
 (define (same-aux? x)
   ;; the list of the stamp @x is the one of the document: the same tree
@@ -897,8 +953,9 @@
                (begin (set-car! (cdr x) now) #t))))))
 
 (define (same-stamp? stamp)
-  (with (style inits epochs aux) stamp
+  (with (style inits epochs aux numbers) stamp
     (and (== style (get-style-tree))
+         (== numbers (get-typeset-numbers-stamp))
          (== epochs (label-epochs))
          (== (map car aux) (stamp-aux-names))
          (list-and (map same-aux? aux))
@@ -989,8 +1046,9 @@
 (tm-define (notify-buffer-changed name)
   (former name)
   (when (and (ahash-ref doc-lists name) (not (ahash-ref doc-pending name)))
-    (if (not (list-or (map navigation-panel-shown?
-                           (buffer->windows (string->url name)))))
+    (if (not (with u (key->buffer name)
+               (and u (list-or (map navigation-panel-shown?
+                                    (buffer->windows u))))))
         ;; (made again when the panel is shown)
         (drop-lists name)
         (begin
@@ -1053,6 +1111,16 @@
 (define (with-number name n)
   (if n (string-append name " " n) name))
 
+(define (item-name e)
+  ;; the kind and the number of an equation ("Equation (3)", as the document
+  ;; shows it) or an environment ("Theorem 2")
+  (let ((n (doc-entry-number e))
+        (name (kind-name e)))
+    (cond ((not n) name)
+          ((== (doc-entry-kind e) 'equation)
+           (string-append name " (" n ")"))
+          (else (with-number name n)))))
+
 (tm-define (doc-entry-text e)
   (:synopsis "The line of the entry @e in the panel")
   (let ((n (doc-entry-number e))
@@ -1063,8 +1131,7 @@
                       (if n (string-append n "  ") "")
                       (if (== title "") (tag-name (doc-entry-tag e)) title)))
       ((equation environment)
-       ;; (no number: see the head of the file)
-       (string-append (kind-name e)
+       (string-append (item-name e)
                       (with l (doc-entry-label e)
                         (if l (string-append ", " l) ""))
                       (if (== title "") "" (string-append ": " title))))
@@ -1235,7 +1302,7 @@
              (if (or (cdr r) pruned-cut?) `(concat ,par " ...") par))))))
 
 (define (entry-header e)
-  (string-append (kind-name e)
+  (string-append (item-name e)
                  (with l (doc-entry-label e) (if l (string-append ", " l) ""))))
 
 (define (preview-item u win kind x)
@@ -1334,7 +1401,7 @@
   ;; buffer; the buffer and the window by their names among the open
   ;; ones: string->url would read a name with : or * as a list or a
   ;; pattern)
-  (let ((u (list-find (buffer-list) (lambda (b) (== (url->string b) buffer))))
+  (let ((u (key->buffer buffer))
         (w (list-find (window-list) (lambda (x) (== (url->string x) win)))))
     (when u
       (if (and w (== (window->buffer w) u))

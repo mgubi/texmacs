@@ -128,6 +128,26 @@
       (convert (dropped-html html "") "texmacs-tree" "verbatim-snippet"
                (cons "texmacs->verbatim:encoding" "utf-8"))))
 
+(tm-define (dropped-plain x)
+  (:synopsis "The stree @x of a drop, its plain text read when it has no HTML")
+  ;; (the Vue port gives a plain text as (dropped-html "" text), read when
+  ;; the editor takes the drop: the handlers of mouse-drop-event which look
+  ;; at the names of files, dropped-documents and ai-dropped-files, read it
+  ;; as the other ports give it, the tree of dropped-text)
+  ;; (only a text short enough to be names of files: absolute or relative,
+  ;; one or several lines; the handlers act only when all are files which
+  ;; exist, so that an ordinary text stays a text. A longer text is
+  ;; converted once, by dropped-object: in Vue, a list of names dragged as
+  ;; a text longer than this is inserted, where Qt opens them; files from
+  ;; a file manager come as files, not as a text)
+  (if (and (func? x 'dropped-html 2) (string? (cadr x)) (string? (caddr x))
+           (dropped-blank? (cadr x))
+           (<= (string-length (caddr x)) dropped-names-max))
+      (tm->stree (dropped-text (caddr x)))
+      x))
+
+(define dropped-names-max 16384)
+
 (tm-define (dropped-object obj)
   (:synopsis "The tree which the payload @obj of a drop inserts")
   ;; The interfaces give a drop with HTML as (dropped-html html text), the

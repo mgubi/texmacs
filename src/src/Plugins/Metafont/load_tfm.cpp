@@ -66,6 +66,10 @@ tex_font_metric_rep::~tex_font_metric_rep () {
 #define byte2x(i) (((i)>>10)&63)
 #define word1x(i) ((i)&32767)
 
+bool tex_font_metric_rep::exists (N8 c) {
+  // (a code of no character has the width index 0, TFM format)
+  if ((c<bc) || (c>ec)) return false;
+  return byte0 (char_info[c-bc]) != 0; }
 Z32 tex_font_metric_rep::w (N8 c) {
   if ((c<bc) || (c>ec)) return 0;
   return width [byte0 (char_info[c-bc])]; }
@@ -128,11 +132,15 @@ tex_font_metric_rep::slope () {
 ******************************************************************************/
 
 void
-tex_font_metric_rep::execute (Z32* s, int n, Z32* buf, Z32* ker, int& m) {
+tex_font_metric_rep::execute (Z32* s, int n, Z32* buf, Z32* ker, int& m,
+                              int* org) {
   STACK_NEW_ARRAY (stack, int, m);
+  // (where each character of the stack comes from, for org: a ligature
+  // stands for the characters it replaces, from the first of them)
+  STACK_NEW_ARRAY (from, int, m);
   int bp, sp=0, i;
 
-  for (i=0; i<n; i++) stack[sp++]= s[n-1-i];
+  for (i=0; i<n; i++) { from[sp]= n-1-i; stack[sp++]= s[n-1-i]; }
   sp--; bp= 0;
 
   while (sp>=0) {
@@ -163,6 +171,7 @@ tex_font_metric_rep::execute (Z32* s, int n, Z32* buf, Z32* ker, int& m) {
           if (skip_byte >= 128) { // current instruction is the final instruction
       	    // cout << "  Halt\n";
             ker [bp]  = 0;
+            if (org != NULL) org[bp]= from[sp];
             buf [bp++]= stack[sp--];
             break;
           }
@@ -182,12 +191,17 @@ tex_font_metric_rep::execute (Z32* s, int n, Z32* buf, Z32* ker, int& m) {
           int b   = code&1;        // keep next character
           int c   = (code>>1)&1;   // keep current character
             // cout << "(" << a << "," << b << "," << c << ")\n";
+          int from_cur= from[sp], from_next= from[sp-1];
           if (b==0) sp--;
+          // (the ligature stands for the current character too, unless it
+          // is kept)
+          from [sp]  = (c!=0? from_next: from_cur);
           stack [sp++]= byte3 (instr);
-          if (c!=0) stack[sp++]= cur_char;
+          if (c!=0) { from[sp]= from_cur; stack[sp++]= cur_char; }
           sp--;
           while (a>0) {
             ker [bp]  = 0;
+            if (org != NULL) org[bp]= from[sp];
             buf [bp++]= stack [sp--];
             a--;
           }
@@ -197,6 +211,7 @@ tex_font_metric_rep::execute (Z32* s, int n, Z32* buf, Z32* ker, int& m) {
         else { // kerning
           // cout << "Kerning (" << kern  [word1x (instr)] << ")\n";
           ker [bp]  = kern  [word1x (instr)];
+          if (org != NULL) org[bp]= from[sp];
           buf [bp++]= stack [sp--];
           break;
         }
@@ -204,6 +219,7 @@ tex_font_metric_rep::execute (Z32* s, int n, Z32* buf, Z32* ker, int& m) {
     }
     else {
       ker [bp]  = 0;
+      if (org != NULL) org[bp]= from[sp];
       buf [bp++]= stack [sp--];
     }
     /***************** end ligature-kerning program ******************/
@@ -218,6 +234,7 @@ tex_font_metric_rep::execute (Z32* s, int n, Z32* buf, Z32* ker, int& m) {
   
   m= bp;
   STACK_DELETE_ARRAY (stack);
+  STACK_DELETE_ARRAY (from);
 }
 
 /******************************************************************************

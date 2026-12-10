@@ -12,6 +12,39 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 10 December 2026
+
+- **Windows: the navigation panel keeps its lists while one types**
+  (desktop applications on Windows): with the panel shown (View >
+  Navigation panel), each change of the document dropped the lists of the
+  panel, which were then made again at once, without the pause which
+  lets one type in a long document, and the panel was empty meanwhile.
+  The panel looked for the windows of the buffer from its name read again
+  as a URL in the syntax of Unix, where the drive of a Windows name
+  (`C:\...`) is the separator of a list, and found none. It now finds the
+  buffer among the open ones by its name.
+
+## 9 December 2026
+
+- **Chez Scheme: the navigation panel once the remote client is loaded**
+  (builds with Chez): the navigation panel (View > Navigation panel) was
+  not among the modules which the Chez build compiles, and was loaded from
+  its source, where its own helpers are global: the file browser of the
+  remote client, loaded after it, replaced one of them, and the lists of
+  the panel then failed (and the other way round). The panel is now
+  compiled with the other modules, and the regression suites fail when a
+  module of `progs` is not.
+- **A macro which calls itself: the same error on every system**: a
+  macro which calls itself once, as `<assign|m|<macro|x|<m|<arg|x>>>>`, gave
+  "macro nesting too deep" on macOS but "macro expansion too large" on
+  Linux and Windows, where the stack let the evaluator go past the 20000
+  applications of the budget of the runaway macros (7 December), and also
+  on macOS as a block. A chain of applications nested in one another
+  which reaches the budget now gives "macro nesting too deep" in place of
+  its innermost application, as the guard of the stack does: the error is
+  the same everywhere, and a macro which doubles still gives "macro
+  expansion too large". The budget stops recursions where it did.
+
 ## 8 December 2026
 
 - **Undo of the proposals of an agent, more cases followed**
@@ -33,6 +66,147 @@ have the details, and the problems go to the
   copy, no longer the proposal's: the undo of its resolution leaves the
   proposal accepted with the markup back as plain version markup, where
   it was pending again before.
+- **No error lines on the terminal at a scan of the menus by macOS**
+  ([#792](https://github.com/mgubi/texmacs/issues/792), Cocoa build,
+  s7): when Spotlight computes the menus without opening them, the error
+  of a menu still printed two lines of Scheme on the terminal
+  (`TeXmacs] Guile error: ...` and `Error: ...`) before the one line which
+  says that the error was caught. What Scheme writes to the error port
+  while a menu is computed is now kept with the reports of the errors and
+  printed with them, in order, when the menu is really opened (or at
+  once, when the menu is computed without failing). A scan prints only
+  the line "an error was caught while a menu was computed".
+- **Colours of a comment across the parts of a long program file**
+  ([#814](https://github.com/mgubi/texmacs/issues/814)): tree-sitter parses
+  a file of more than 6000 lines by parts of about 2000 lines; a comment
+  (or a string) opened in one part and closed in a later one left the lines
+  in between coloured as code, until the file was opened again. A part is
+  now joined to the next ones while one of its tokens was read by the lexer
+  beyond the first character of the next part (tree-sitter keeps how far
+  it looked after each token), also when the comment ends in a part
+  without errors, and parts are cut only where no token was read beyond
+  the cut. This covers the comments of C, C++, JavaScript, Rust, OCaml...;
+  not yet the cases where tree-sitter recovers from the error of the
+  opening by giving up what it read (an unclosed `#=` of Julia, backticks
+  of JavaScript, often the triple quotes of Python), which stay wrong until
+  the file is opened again (as before this change, though not always in
+  the same cases). Files are cut at the same places as before, or a line
+  further when a scanner reads through a comment after a definition
+  (JavaScript); a key which adds an error, or changes the syntax of the end
+  of a part, parses that part a second time (a fraction of a millisecond
+  in C, a few in Python and JavaScript); while a comment does not end, the
+  lines after it are one part, slower to edit (as a file without parts).
+- **SVG pictures of gnuplot: markers in colour, dashes, hatching,
+  superscripts**
+  ([#878](https://github.com/mgubi/texmacs/issues/878)): in the Qt and
+  Vue builds and in the browser, the point markers of a plot (a `<use>` of
+  a marker painted in `currentColor`) have the colour of their curve, not
+  black; in the Qt builds, the superscripts and subscripts of gnuplot's
+  enhanced text (`e^{n}`, `<tspan dy=...>`) are raised and lowered, the
+  pieces of such a text being placed one by one with the widths of the
+  fonts QSvgRenderer draws them with; in the Vue builds and in the browser, which draw SVG with MuPDF,
+  dashed lines (`stroke-dasharray`) are dashed and the hatching of a
+  pattern fill (`fs pattern`, a `<pattern>` of lines) is drawn instead of
+  a black area, on screen and in the exported PDF. The SVG file is
+  rewritten for the renderer before it is drawn (`svg_rewrite.cpp`); what
+  it does not handle (CSS, dashed circles and ellipses, arcs, matplotlib's
+  hatches), or a file which would cost more to rewrite than its size
+  warrants, is drawn as before. MuPDF has no clipping, so the hatch lines
+  overhang the edge of a shape by half their width (gnuplot's border
+  covers it).
+  The icons with dotted lines (copy, cut, paste, the borders of tables
+  and cells, the decorations...) are therefore dotted in the Vue builds
+  and in the browser too, as in the Qt builds: 132 icons, each now closer
+  to what `rsvg-convert` draws.
+
+- **The text of a PDF: one glyph of a TeX font for several characters**
+  ([#950](https://github.com/mgubi/texmacs/issues/950)): the exported PDF
+  (both writers, tagged or not) now reads as what the document holds where
+  TeX fonts draw one glyph for different characters. Bold math `a f` read
+  as `𝒂𝒇` as soon as the document had a `b-f` somewhere, and now reads
+  `af`, with `𝒇` for the `b-f`; a bold `b-alpha` read α; the sizes of a TeX
+  font took the characters of the first size drawn (`𝒇𝒂𝒙𝒇𝒂` for
+  `fa 𝒙fa`); the
+  ligatures ff, fi and fl of the TeX fonts read as `ﬀ` in the readers of
+  the character maps only (Preview, Ghostscript), and
+  `Donaudampfschiff ahrt` with a space; and a big parenthesis built from
+  pieces read as three parentheses in Acrobat and MuPDF. The fonts say what each glyph stands for, the
+  first use of a glyph is what the character map of the font gives, and the
+  other uses say theirs with an `/ActualText` (Acrobat, MuPDF and the screen
+  readers read it, Preview only when it is one character of the BMP;
+  Ghostscript reads the map, which keeps ﬃ and ﬄ, as it misreads three
+  letters).
+- **Navigation panel: the numbers of equations and theorems**
+  ([#820](https://github.com/mgubi/texmacs/issues/820)): the equations,
+  the numbered rows of `eqnarray`, `align`... and the theorems and other
+  environments now show their numbers in the panel, in their lines and in
+  the headers of the typeset previews ("Equation (3), eq-a", "Lemma 2").
+  They are the numbers which the references to them show, which is what
+  the standard styles display at the item: the typesetter records
+  the number which each counter gives (`set-binding`) with the tag of the
+  document which it numbers, and a new primitive, `get-typeset-number`,
+  reads the number of a tag. A footnote, an item or a macro which numbers
+  something inside an equation is a tag of its own and does not give it
+  its number (a label after it may have that number, not the equation);
+  starred items have none, a theorem* or a macro which the document makes
+  numbered has its number, and the numbers follow the style and its
+  packages (`number-long-article`: "1.2"). They are those of the last
+  typesetting, and are read again when the lists are made, after a pause
+  in the typing.
+- **Text and missing letters of the Adobe fonts in a PDF** (the PDF text:
+  desktop application, Qt and Cocoa builds; the letters drawn: all builds,
+  [#1052](https://github.com/mgubi/texmacs/issues/1052),
+  [#948](https://github.com/mgubi/texmacs/issues/948)):
+  the text of the exported PDF (copy, search) now has the right letters
+  in the Times, Palatino, Helvetica... fonts of TeXmacs also without
+  tagging, and their ligatures read as `fi`, `ffi`... The letters which
+  these fonts do not have are no longer drawn as blanks: the capital
+  sharp s (`SS`) is drawn as two letters S, in every font, and `Ĳ`, `ĳ`
+  with another font in Palatino, Avant Garde, Bookman and New Century
+  Schoolbook; a dotless j is no longer drawn as a j. A TrueType font of
+  the system which writes `¾` or `³` is no longer marked as a symbol font,
+  whose encoding and `cmap` PDF/UA rejected.
+- **Files changed on disk: part views and included files**
+  ([#818](https://github.com/mgubi/texmacs/issues/818), phase 5): a part
+  view of a document (a chapter of a master) is told as changed on disk
+  when its own file, a file which it includes or the style of its master
+  changes. The footer and File > Changed on disk then offer Reload, which
+  makes the view again from the files, keeping the changes of the view in
+  the recovered folder, and Keep mine. Compare is not offered for a part
+  view. The included documents (`include`) are watched too: when one
+  changes, it is read again and the document which includes it is
+  typeset again, with a short message and nothing asked. These files are
+  watched by the system (kqueue, inotify, ReadDirectoryChangesW) like the
+  files of the documents, or polled where it cannot watch them.
+- **Malformed tables and graphics, the rest** ([#817](https://github.com/mgubi/texmacs/issues/817)):
+  in a table whose rows have different lengths, as a file can hold,
+  Delete at the end of a shorter row aborted TeXmacs, and the commands of
+  the Table menu crashed it; the editor now counts the columns of the
+  narrowest row, as they are shown. A `tformat`, `datoms`, `dlines` or
+  `dpages` whose last child is removed, or a `with`, `locus`, `mark` or
+  `surround` without its body, is shown as its markup instead of
+  aborting. Cells copied from a malformed table and pasted outside a
+  table are shown as an error and can be removed with Backspace and
+  Delete (they were invisible and stuck). A `gr-effect` whose effect
+  names an argument that the tag does not have is shown as an error, and
+  a light of a 3D object with points of fewer than three coordinates is
+  ignored.
+- **Drag and drop of HTML in the browser and in the Vue application**
+  ([#927](https://github.com/mgubi/texmacs/issues/927)): a selection
+  dragged from a web page or a word processor and dropped on a document is
+  now read as a paste of its HTML, with its links, emphasis and lists, as
+  in the Qt and Cocoa applications (#1033, #1034). In code, sessions and
+  verbatim, its plain text is inserted, with its lines. In the browser,
+  the page reads the HTML and the text of the drop. Dropped texts were
+  not inserted at all there before: the editor did not take a drop unless
+  the pointer had been left on it, because no pointer motion comes while
+  something is dragged. In the Vue application on macOS, the pasteboard of
+  the drag gives the HTML and the whole text: SDL gives only the plain
+  text, cut into lines, so a dropped text of several lines had lost its
+  line breaks. On Linux and Windows, SDL gives only the plain text, still
+  cut into lines; they are now put together again (the empty lines are
+  lost there). A dropped text whose lines are each the full name of a
+  document opens them (one line did before), in every interface.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New
@@ -56,6 +230,20 @@ have the details, and the problems go to the
   a column of `((((((` for the TeX Gyre fonts: the whole of it says which
   character it is, also when other delimiters share its pieces (`[` and
   `⌈`).
+- **LaTeX import of articles and of the formulas of MathJax**: a macro
+  whose name begins with `\path`, `\url`, `\verb` or `\href`
+  (`\pathaction`) no longer swallows the rest of the document; theorems
+  keep their title (`[Ba\l{}aban]`) and `\begin{proof}[Title]` its title;
+  `\notag` removes a number, `multline` has one number, `\tag{x}` and
+  `\tag*{x}` number an equation, and the labels refer to them;
+  `\newtheorem{x}{X}[section]`, `\numberwithin` and `\@addtoreset`
+  number within sections, `\ifnum...\else...\fi` becomes a condition;
+  each `p{}` column gets its width; `longtable` is a table with one head
+  and its caption; `\DeclareMathOperator` defines an upright operator,
+  spaced as `\sin`; `\big`...`\Bigg` keep their size; and `\sideset`,
+  `\varGamma`, `\unicode`, `\brace`, `\brack`, `\mkern`, `\rlap`,
+  `\llap`, `\bmatrix{...\cr...}`, `Vmatrix`, `subarray`, `gathered`
+  and others are no longer undefined (#869, #780).
 
 ## 7 December 2026
 
@@ -123,6 +311,14 @@ have the details, and the problems go to the
   build now starts also when `TEXMACS_BOOT_PATH` is set (it skipped the
   last file of its start-up).
 
+- **HTML export with static formulas: faster for documents with many
+  macros** ([#779](https://github.com/mgubi/texmacs/issues/779)): each
+  formula was typeset after writing again all the macros of the preamble,
+  so that the export took the number of formulas times the size of the
+  preamble (3000 macros and 3000 formulas: 12 s, now 3.5 s, as without
+  the macros). The environment of the formulas is now made once and
+  kept, and the expansion of the document no longer records the whole
+  preamble with each formula. The pages are the same as before.
 - **Malformed tables no longer crash TeXmacs**
   ([#817](https://github.com/mgubi/texmacs/issues/817)): a table whose
   children are not all rows with cells (`<table|X>`, a row followed by
@@ -369,8 +565,9 @@ have the details, and the problems go to the
   them, an error of a menu (Debug > Miscellaneous > Provoke menu error)
   printed its whole report on the terminal, some 40 lines with the
   backtrace, before the one line which says that it was caught. That
-  report is no longer printed at a scan (the one-line message of Scheme,
-  `Guile error: ...` or s7's `Error: ...`, still is); the reports are
+  report is no longer printed at a scan (the one-line messages of Scheme,
+  `Guile error: ...` and s7's `Error: ...`, still were, until the change
+  of 8 December 2026); the reports are
   printed when the menu is really opened (that
   of the error and those of the errors which led to it, in order), with
   the error shown in the Error messages window as before.

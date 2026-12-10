@@ -75,6 +75,30 @@
     (and-with save-t (buffer-last-save u)
       (!= mod-t save-t))))
 
+;; The files on disk of which a buffer is made (phase 5 of #818): the file of
+;; an ordinary buffer; a part view of a master (part/part-tmfs.scm) is made
+;; of its own file, of the master (its style) and of the files which it
+;; includes, and says itself whether one of them changed since it read or
+;; wrote it (buffer-dependencies-changed?). Other buffers of the TeXmacs
+;; file system have no file.
+(tm-define (buffer-dependencies u)
+  (:synopsis "The files on disk of which the buffer @u is made")
+  (if (url-rooted-tmfs? u) (list) (list u)))
+
+(tm-define (buffer-dependencies-changed? u)
+  (:synopsis "Did a file of the buffer @u of the TeXmacs file system change?")
+  #f)
+
+(tm-define (buffer-dependencies-removed? u)
+  (:synopsis "Was a main file of the buffer @u of the TeXmacs file system removed?")
+  #f)
+
+(define (file-state u)
+  ;; what the file @u is now: (date . size), or removed
+  (if (url-exists? u)
+      (cons (url-last-modified u) (url-size u))
+      'removed))
+
 (tm-define (buffer-changed-on-disk? u)
   (:synopsis "Was the file of the buffer @u changed on disk since it was read?")
   ;; the same test as the save (save-buffer-check-permissions): the date of
@@ -129,16 +153,23 @@
 (define (disk-state u)
   ;; what the file of @u is now: (date . size), or (removed . date of the
   ;; last save of the buffer), so that a removal after a later save is a
-  ;; new one
-  (if (url-exists? u)
-      (cons (url-last-modified u) (url-size u))
-      (cons 'removed (buffer-last-save u))))
+  ;; new one; for a part view, the states of its files
+  (cond ((url-rooted-tmfs? u) (map file-state (buffer-dependencies u)))
+        ((url-exists? u) (cons (url-last-modified u) (url-size u)))
+        (else (cons 'removed (buffer-last-save u)))))
 
 (tm-define (buffer-disk-change u)
   (:synopsis "'changed or 'removed when the file of @u changed on disk, else #f")
   ;; and the person did not choose to keep the version of the buffer
   (let ((kept (ahash-ref disk-kept (url->string u))))
-    (cond ((buffer-changed-on-disk? u)
+    (cond ((url-rooted-tmfs? u)
+           ;; (a part view: its own file or its master removed, or one of
+           ;; its files changed, #818)
+           (and (!= kept (disk-state u))
+                (cond ((buffer-dependencies-removed? u) 'removed)
+                      ((buffer-dependencies-changed? u) 'changed)
+                      (else #f))))
+          ((buffer-changed-on-disk? u)
            (and (!= kept (disk-state u)) 'changed))
           ((buffer-removed-on-disk? u)
            (and (!= kept (disk-state u)) 'removed))
@@ -241,8 +272,12 @@
       (else
         (let ((p (and (== u (current-buffer)) (cursor-path))))
           ;; (not shown if it was not: the watch reloads any buffer)
-          (revert-buffer-from-file u)
-          (if (or (not (url-test? u "fr")) (buffer-changed-on-disk? u))
+          (if (if (url-rooted-tmfs? u)
+                  ;; (a part view is read from several files)
+                  (not (revert-buffer-from-file u))
+                  (begin
+                    (revert-buffer-from-file u)
+                    (or (not (url-test? u "fr")) (buffer-changed-on-disk? u))))
               ;; the file could not be read (revert-buffer-from-file said why):
               ;; the buffer keeps its changes, the copy is not needed
               (begin
@@ -278,18 +313,27 @@
   (with u (if (null? l) (current-buffer) (car l))
     (when (not (buffer-modified? u))
       (buffer-pretend-modified u))
-    (if (buffer-modified? u)
-        (save-buffer u)
-        (set-message "The document cannot be saved" "Changed on disk"))))
+    (cond ((and (url-rooted-tmfs? u)
+                (with l (buffer-dependencies u)
+                  ;; (the first is its own file, which the save writes)
+                  (and (pair? l) (not (list-and (map url-exists? (cdr l)))))))
+           ;; (a part view whose master or an included file is gone)
+           (set-message "A file of this part of a document was removed: it cannot be saved"
+                        "Changed on disk"))
+          ((buffer-modified? u) (save-buffer u))
+          (else (set-message "The document cannot be saved" "Changed on disk")))))
 
 (tm-define (disk-change-compare . l)
   (:synopsis "Compare the buffer with its file, which changed on disk")
   ;; the differences are marked in the buffer and reviewed with the version
   ;; tool, as Version > Compare does (version-compare.scm)
   (with u (if (null? l) (current-buffer) (car l))
-    (if (buffer-encrypted? u)
-        (set-message "An encrypted document is not compared" "Changed on disk")
-        (compare-with-file-on-disk u))))
+    (cond ((buffer-encrypted? u)
+           (set-message "An encrypted document is not compared" "Changed on disk"))
+          ((url-rooted-tmfs? u)
+           ;; (a part view is made of several files)
+           (set-message "A part of a document is not compared" "Changed on disk"))
+          (else (compare-with-file-on-disk u)))))
 
 ;; The watch of the files of the open buffers. The system tells when one
 ;; of them, or its folder, changes (file-watch, System/Files/file_watch.hpp:
@@ -367,42 +411,89 @@
   ;; one look at the file of the current buffer
   (disk-look (current-buffer)))
 
-;; the buffers whose file is watched: name -> 'system (told by the system)
-;; or 'poll (looked at by the timer)
+;; the files which are watched: name -> 'system (told by the system) or
+;; 'poll (looked at by the timer): those of the open buffers (for a part
+;; view, the files of which it is made, buffer-dependencies) and the files
+;; which the documents include (the cache of the inclusions)
 (define disk-watched (make-ahash-table))
 ;; name -> the url given to file-watch, which file-unwatch is given back:
 ;; the name read again as an url may give another name of the system (on
 ;; Windows, it did: the file stayed watched after its buffer was closed)
 (define disk-watched-url (make-ahash-table))
-(define disk-notified (make-ahash-table)) ; name -> time of the last notice
+(define disk-notified (make-ahash-table)) ; buffer name -> time of the last notice
 
 (define (disk-watchable? u)
   (and (url? u)
        (not (url-scratch? u))
-       (not (url-rooted-tmfs? u))
        (not (url-rooted-web? u))
-       (buffer-exists? u)))
+       (buffer-exists? u)
+       (or (not (url-rooted-tmfs? u))
+           (nnull? (buffer-dependencies u)))))
+
+(define (disk-files u)
+  ;; the files of the buffer @u which are watched
+  (list-filter (buffer-dependencies u)
+               (lambda (f) (not (or (url-rooted-tmfs? f) (url-rooted-web? f))))))
+
+(define (disk-inclusions)
+  ;; the files which the open documents include (their tags include, and
+  ;; those of the included files which the cache of the inclusions holds),
+  ;; on disk; not the other files of the cache, which keeps those of the
+  ;; documents closed since
+  (let* ((cached (map url->string (inclusion-files)))
+         (seen (make-ahash-table))
+         (r (list)))
+    (define (add! base name)
+      (let* ((f (url-relative base name))
+             (key (url->string f)))
+        (when (and (not (ahash-ref seen key))
+                   (not (url-rooted-tmfs? f)) (not (url-rooted-web? f)))
+          (ahash-set! seen key #t)
+          (set! r (cons f r))
+          (when (in? key cached)
+            ;; (the includes of an included document are relative to the
+            ;; document which is typeset, as the typesetter reads them:
+            ;; base_file_name, the master of the buffer)
+            (for (n (tree-includes (tree-load-inclusion f)))
+              (add! base n))))))
+    (for (u (buffer-list))
+      (when (and (disk-watchable? u) (not (url-rooted-tmfs? u)))
+        (with base (or (buffer-get-master u) u)
+          (for (n (tree-includes (buffer-get-body u)))
+            (add! base n)))))
+    (reverse r)))
+
+(define (disk-watch-file f)
+  (with key (url->string f)
+    (when (not (ahash-ref disk-watched key))
+      (ahash-set! disk-watched-url key f)
+      (ahash-set! disk-watched key
+                  (if (and (file-watch-available?) (file-watch f))
+                      'system 'poll)))))
+
+(define (disk-unwatch-file key)
+  (when (== (ahash-ref disk-watched key) 'system)
+    (file-unwatch (ahash-ref disk-watched-url key)))
+  (ahash-remove! disk-watched key)
+  (ahash-remove! disk-watched-url key)
+  (ahash-remove! incl-prev key)
+  (ahash-remove! incl-done key))
 
 (tm-define (disk-watch-sync)
-  (:synopsis "Watch the files of the open buffers, and only those")
+  (:synopsis "Watch the files of the open buffers and their inclusions, and only those")
   (let* ((l (filter disk-watchable? (buffer-list)))
-         (keys (map url->string l)))
-    (for (u l)
-      (with key (url->string u)
-        (when (not (ahash-ref disk-watched key))
-          (ahash-set! disk-watched-url key u)
-          (ahash-set! disk-watched key
-                      (if (and (file-watch-available?) (file-watch u))
-                          'system 'poll)))))
+         (names (map url->string l))
+         (files (append (append-map disk-files l) (disk-inclusions)))
+         (keys (map url->string files)))
+    (for (f files) (disk-watch-file f))
     (for (key (map car (ahash-table->list disk-watched)))
       (when (nin? key keys)
-        (when (== (ahash-ref disk-watched key) 'system)
-          (file-unwatch (ahash-ref disk-watched-url key)))
-        (ahash-remove! disk-watched key)
-        (ahash-remove! disk-watched-url key)
-        (ahash-remove! disk-prev key)
-        (ahash-remove! disk-told key)
-        (ahash-remove! disk-kept key)))))
+        (disk-unwatch-file key)))
+    ;; (what was said of the buffers which were closed)
+    (for (t (list disk-prev disk-told disk-kept))
+      (for (key (map car (ahash-table->list t)))
+        (when (nin? key names)
+          (ahash-remove! t key))))))
 
 (define disk-relook (make-ahash-table)) ; name -> #t while a look is due
 
@@ -421,6 +512,64 @@
           (when (and (not disk-watch-paused?) (buffer-exists? u))
             (disk-look-until-stable u (- n 1))))))))
 
+;; An included file which changed on disk: the inclusions are read again
+;; (inclusions-gc: only the files which changed, whose includes are typeset
+;; again), when the file has been the same for two looks, as for the
+;; buffers; a short message says it. Nothing is asked: an included file is
+;; not edited in the document which includes it.
+(define incl-prev (make-ahash-table))  ; name -> state at the last look
+(define incl-done (make-ahash-table))  ; name -> state read last
+
+(tm-define (disk-inclusion-look f)
+  (:synopsis "Look at the included file @f; 'updated when it was read again")
+  (if (nin? (url->string f) (map url->string (inclusion-files)))
+      ;; (not read by the cache yet: nothing to read again)
+      #f
+      (disk-inclusion-look* f)))
+
+(define (disk-inclusion-look* f)
+  (let* ((key (url->string f))
+         (now (file-state f))
+         (prev (ahash-ref incl-prev key))
+         (done (ahash-ref incl-done key))
+         (stable? (or (== now prev)
+                      (and (pair? now) (number? (car now))
+                           (<= (car now) (- (current-time) 2))))))
+    (ahash-set! incl-prev key now)
+    ;; (at the first look, the date of the reading by the cache is not
+    ;; known here: the cache is asked, which reads only a file which changed
+    ;; since, and costs a stat of each of its files otherwise)
+    (cond ((or (== now done) (not stable?)) #f)
+          (else
+           (ahash-set! incl-done key now)
+           (let ((before (tree-load-inclusion f)))
+             (inclusions-gc)
+             (if (and (in? (url->string f) (map url->string (inclusion-files)))
+                      (tree-eq? before (tree-load-inclusion f)))
+                 #f
+                 (let ((say set-message))
+                   (say `(concat ,(if (== now 'removed)
+                                      "Included document removed: "
+                                      "Included document read again: ")
+                                 (verbatim ,(url->system f)))
+                        "Changed on disk")
+                   'updated)))))))
+
+(define (disk-inclusion-look-until-stable f n)
+  (with r (disk-inclusion-look f)
+    (let* ((key (url->string f))
+           ;; (a file may be a buffer too, with a look of its own)
+           (rkey (string-append "include:" key)))
+      (when (and (not r) (> n 0)
+                 (!= (ahash-ref incl-prev key) (ahash-ref incl-done key))
+                 (not (ahash-ref disk-relook rkey)))
+        (ahash-set! disk-relook rkey #t)
+        (delayed
+          (:pause 700)
+          (ahash-remove! disk-relook rkey)
+          (when (and (not disk-watch-paused?) (ahash-ref disk-watched key))
+            (disk-inclusion-look-until-stable f (- n 1))))))))
+
 (tm-define (file-watch-notify)
   ;; the system told that watched files changed (file_watch_dispatch); the
   ;; names are always taken (else no other notice would come), and dropped
@@ -428,10 +577,16 @@
   (with l (file-watch-drain)
     (when (not disk-watch-paused?)
       (for (u (filter disk-watchable? (buffer-list)))
-        (when (in? (url->system u) l)
+        (when (list-or (map (lambda (f) (in? (url->system f) l)) (disk-files u)))
           (ahash-set! disk-notified (url->string u) (texmacs-time))
           (catch #t
             (lambda () (disk-look-until-stable u 10))
+            (lambda args (noop)))))
+      (for (f (disk-inclusions))
+        (when (and (in? (url->system f) l)
+                   (ahash-ref disk-watched (url->string f)))
+          (catch #t
+            (lambda () (disk-inclusion-look-until-stable f 10))
             (lambda args (noop))))))))
 
 (tm-define (disk-watch-reset)
@@ -440,7 +595,9 @@
     (when (== (ahash-ref disk-watched key) 'system)
       (file-unwatch (ahash-ref disk-watched-url key))))
   (set! disk-watched (make-ahash-table))
-  (set! disk-watched-url (make-ahash-table)))
+  (set! disk-watched-url (make-ahash-table))
+  (set! incl-prev (make-ahash-table))
+  (set! incl-done (make-ahash-table)))
 
 (tm-define (disk-watch-pause . l)
   ;; the watch acts no more (the test suites, check-lib.scm: they call
@@ -451,11 +608,23 @@
 (define disk-watch-started? #f)
 (define disk-watch-count 0)
 
+(define (disk-system? f)
+  (== (ahash-ref disk-watched (url->string f)) 'system))
+
+(define (disk-rewatch f)
+  ;; (a file whose watch was lost: watched again, or polled)
+  (with key (url->string f)
+    (file-unwatch (or (ahash-ref disk-watched-url key) f))
+    (ahash-set! disk-watched-url key f)
+    (when (not (file-watch f))
+      (ahash-set! disk-watched key 'poll))))
+
 (define (disk-safety-look u)
-  ;; a look by the timer at a file which the system watches: a change it
-  ;; did not tell (a network file system, whose changes by other machines
-  ;; the system does not see; a folder removed and made again, which loses
-  ;; its watch) is found all the same, and the file is watched again
+  ;; a look by the timer at a buffer whose files the system watches: a
+  ;; change it did not tell (a network file system, whose changes by other
+  ;; machines the system does not see; a folder removed and made again,
+  ;; which loses its watch) is found all the same, and the files are
+  ;; watched again
   (let* ((key (url->string u))
          (before (ahash-ref disk-prev key))
          (r (disk-look u))
@@ -463,22 +632,28 @@
          (heard (ahash-ref disk-notified key)))
     (when (and (or r (and after (!= after before)))
                (or (not heard) (> (- (texmacs-time) heard) 3000)))
-      (file-unwatch (or (ahash-ref disk-watched-url key) u))
-      (ahash-set! disk-watched-url key u)
-      (when (not (file-watch u))
-        (ahash-set! disk-watched key 'poll)))))
+      (for (f (disk-files u))
+        (when (ahash-ref disk-watched (url->string f))
+          (disk-rewatch f))))))
+
+(define (disk-inclusion-safety-look f)
+  (let* ((key (url->string f))
+         (before (ahash-ref incl-prev key))
+         (r (disk-inclusion-look f)))
+    (when (or r (and before (!= (ahash-ref incl-prev key) before)))
+      (disk-rewatch f))))
 
 (define (disk-watch-timer)
-  ;; every 1.5 s: the current buffer if the system does not watch its file;
-  ;; every 3 s: the files of the buffers opened or closed meanwhile, the
-  ;; other buffers whose files the system does not watch, and the current
-  ;; buffer if it does; every 6 s, the other buffers whose files the system
-  ;; watches (a look costs a few stats: what the system does not tell is
-  ;; found all the same, later)
+  ;; every 1.5 s: the current buffer if the system does not watch its
+  ;; files; every 3 s: the files of the buffers opened or closed meanwhile,
+  ;; the other buffers and the included files which the system does not
+  ;; watch, and the current buffer if it does; every 6 s, the other buffers
+  ;; and included files which the system watches (a look costs a few stats:
+  ;; what the system does not tell is found all the same, later)
   (set! disk-watch-count (+ disk-watch-count 1))
   (with cur (current-buffer)
-    (with sys? (lambda (u) (== (ahash-ref disk-watched (url->string u)) 'system))
-      (when cur
+    (with sys? (lambda (u) (list-and (map disk-system? (disk-files u))))
+      (when (and cur (disk-watchable? cur))
         (cond ((not (sys? cur)) (disk-look cur))
               ((even? disk-watch-count) (disk-safety-look cur))))
       (when (even? disk-watch-count)
@@ -487,7 +662,12 @@
           (when (!= u cur)
             (cond ((not (sys? u)) (disk-look u))
                   ((== (modulo disk-watch-count 4) 0)
-                   (disk-safety-look u)))))))))
+                   (disk-safety-look u)))))
+        (for (f (disk-inclusions))
+          (when (ahash-ref disk-watched (url->string f))
+            (cond ((not (disk-system? f)) (disk-inclusion-look f))
+                  ((== (modulo disk-watch-count 4) 0)
+                   (disk-inclusion-safety-look f)))))))))
 
 (tm-define (disk-watch-start)
   ;; at the start of a TeXmacs with windows (init-texmacs.scm)
@@ -1492,8 +1672,8 @@
 ;; give the files by their full names (TMView, QTMWidget), and a text which
 ;; is dropped as a plain string: only full names of local files count, so
 ;; that a dropped word is never taken for a file next to the document, and
-;; no web address is fetched (a dropped text which is the full name of a
-;; document opens it, as its file would).
+;; no web address is fetched (a dropped text whose lines are each the full
+;; name of a document opens them, as their files would).
 
 (define (dropped-file-name? s)
   ;; a full local name: /a/b, or c:/a, c:\a (Windows)
@@ -1505,8 +1685,11 @@
 
 (tm-define (dropped-documents x)
   (:synopsis "The files of the drop @x when all are documents, or #f")
-  (let* ((l (cond ((string? x) (list x))
+  (let* ((x (dropped-plain x))
+         (l (cond ((string? x) (list x))
                   ((tm-func? x 'concat) (cdr x))
+                  ;; (a dropped text of several lines: one name a line)
+                  ((tm-func? x 'document) (cdr x))
                   (else (list x))))
          ;; (several files are separated by spaces; the names are in the
          ;; Cork encoding, as strings of the document)
@@ -1599,7 +1782,8 @@
                   (say (if (url-exists? name)
                            (replace "Could not load %1" (url->system name))
                            "Error: file not found")
-                       "Revert buffer"))
+                       "Revert buffer")
+                  #f)
                 (begin
                   (typeset-failure-forget name)
                   (buffer-set name t)
@@ -1611,7 +1795,9 @@
                   ;; in the host of a shared file, the participants get the
                   ;; date of the file, as after a save (docs/shared-files.md)
                   (when (shared-files-in-use?)
-                    (shared-file-reverted name))))))))
+                    (shared-file-reverted name))
+                  ;; (#t: read again)
+                  #t))))))
 
 (tm-define (revert-buffer . l)
   (with name (if (null? l) (current-buffer) (car l))
