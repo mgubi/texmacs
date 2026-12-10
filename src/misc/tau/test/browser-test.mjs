@@ -2315,6 +2315,34 @@ test("the dialogs of the Remote menu against a server", async p => {
 	}
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
+// A view of a dialog which only shows a document takes the pointer, as the
+// boxes of the other ports: a button of the new-gui style in it (as the keys
+// of the keyboard on the screen) is clicked, and its command, which waits
+// for the editor to be idle with the keyboard, runs (in Chrome the dialog
+// had the keyboard: keyboard-focus-on "canvas" gives it back)
+test("a click in a document which is only shown", async p => {
+	await p.open();
+	await p.newDocument();
+	await p.scheme('(dialogue-window (lambda (cmd) (list (quote vertical) ' +
+		'(list (quote texmacs-output) (lambda () (quote (document (action-button* "Click here" "(tau-passive-ran)")))) (lambda () (quote (style "new-gui")))))) ' +
+		'noop "Shown")');
+	await p.scheme('(tm-define (tau-passive-ran) (:secure #t) (tau-post "dbg" "" (list (cons (quote text) "RAN"))))');
+	await p.until("the view of the dialog", async () => (await p.count(".tau-dialog canvas.tau-embedded")) === 1);
+	await sleep(1500);
+	const c = await p.box(".tau-dialog canvas.tau-embedded");
+	await p.forget();
+	// (the button is in the middle of the document)
+	let clicked = false;
+	for (const [fx, fy] of [[0.5, 0.5], [0.3, 0.5], [0.7, 0.5], [0.5, 0.3], [0.5, 0.7]]) {
+		await p.page.mouse.click(c.x + c.w * fx, c.y + c.h * fy);
+		await sleep(700);
+		if ((await p.got("dbg")).some(m => m.text === "RAN")) { clicked = true; break; }
+	}
+	check("the action was clicked", clicked);
+	check("the view did not take the keyboard", (await p.sent()).every(m => m.t !== "focus" || m.view !== undefined));
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;

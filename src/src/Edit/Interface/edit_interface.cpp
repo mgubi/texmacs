@@ -146,8 +146,10 @@ edit_interface_rep::resume () {
 
 void
 edit_interface_rep::keyboard_focus_on (string field) {
-  // (the fields are of the page)
-  (void) field;
+  // (the fields are of the page, which is asked to give the keyboard back
+  // to the view: a dialog in Chrome took it, and what waits for the editor
+  // to be idle with the keyboard, (delayed (:idle ...)), waited for ever)
+  if (field == "canvas") call ("tau-keyboard-to-view");
 }
 
 void

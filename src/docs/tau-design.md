@@ -642,7 +642,8 @@ Not done then (the JavaScript plugin, TikZ, Asymptote and R: done
 later, see "The other plugins" below; the browser tests run a session of
 JavaScript, Asymptote and TikZ, 2026-12-08):
 `tree-view`, `color-input` and `ink`; tooltips other than titles (done
-2026-12-09, below); the pointer of a view which only shows a document;
+2026-12-09, below); the pointer of a view which only shows a document (done
+2026-12-10, below);
 the dialogs of the Remote menu were not gone through (done 2026-12-09,
 below).
 
@@ -2341,6 +2342,22 @@ and the shell:
   `tau-serial-test.scm` (the help of a symbol, no tip where the page has
   no pictures) and the browser test "the balloon of a symbol is its
   picture".
+- **The pointer of a view which only shows a document** (2026-12-10). A
+  `texmacs-output` of a dialog or a tool is a box of the core
+  (`box_widget`), which the other ports give the pointer: what is under it
+  is entered and left (the hover of a button) and clicked, as the buttons
+  of the `new-gui` style (`relay` to `gui-on-select`), with which the
+  keyboard on the screen (preference "keyboard tool") is drawn. The page
+  gave such a view nothing; it now gives it the pointer (moves, presses,
+  releases, a finger which taps), not the keyboard and not the wheel (which
+  scrolls the dialog around it). The command of such a button waits for
+  the editor to be idle with the keyboard (`delayed :idle`, `idle_time`
+  needs `got_focus`) after `keyboard-focus-on "canvas"`, which did
+  nothing in Tau: in Chrome, where the dialog has the keyboard, the
+  command never ran. It now asks the page to give the keyboard back to
+  the view (message `keyboard`), unless a field has it (the search bar
+  says it when it opens). Test "a click in a document which is only
+  shown".
 - **The dialogs of the Remote menu** were gone through (2026-12-09) in the
   page, against the test server of `misc/wasm/remote/server.scm` (the
   desktop build of `wip_pdf_tagging` with a scratch home, admin/secret123

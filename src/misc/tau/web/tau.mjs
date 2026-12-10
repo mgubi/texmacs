@@ -267,8 +267,11 @@ function attachView(target, pane) {
 	};
 	target.observer = new ResizeObserver(target.sendPlace);
 	target.observer.observe(canvas);
-	if (target.passive) return;
-	canvas.classList.add("tau-editable");
+	// (a view which only shows a document takes the pointer, as the boxes
+	// of the other ports do: what is under it is entered, left, clicked,
+	// an action or a link; not the keyboard, and the wheel scrolls what is
+	// around it)
+	if (!target.passive) canvas.classList.add("tau-editable");
 
 	const sendMouse = (kind, event) => {
 		if (!target.view) return;
@@ -298,7 +301,7 @@ function attachView(target, pane) {
 	};
 	canvas.addEventListener("pointerdown", event => {
 		if (!event.isPrimary) return;
-		focusView(target);
+		if (!target.passive) focusView(target);
 		canvas.setPointerCapture(event.pointerId);
 		event.preventDefault();
 		if (event.pointerType === "touch") { touch = { x: event.clientX, y: event.clientY, moved: false }; return; }
@@ -328,7 +331,7 @@ function attachView(target, pane) {
 		if (!touch) { sendMouse("move", event); return; }
 		if (!touch.moved && Math.hypot(event.clientX - touch.x, event.clientY - touch.y) < TAP) return;
 		touch.moved = true;
-		if (!target.view) return;
+		if (!target.view || target.passive) return;
 		// (the document follows the finger: it goes up when the finger does)
 		const density = window.devicePixelRatio || 1;
 		const dx = Math.round((touch.x - event.clientX) * density), dy = Math.round((touch.y - event.clientY) * density);
@@ -341,6 +344,7 @@ function attachView(target, pane) {
 
 	// The wheel scrolls the view; send adds up the steps which come while
 	// the core works
+	if (target.passive) return;
 	let wheelX = 0, wheelY = 0; // (the fractions of a pixel which were not sent)
 	canvas.addEventListener("wheel", event => {
 		event.preventDefault();
@@ -1377,6 +1381,15 @@ worker.onmessage = event => {
 			setStatus(`view ${m.view} · ${m.width}×${m.height} · document ${m.extents.width}×${m.extents.height}` +
 				` · scroll ${m.scroll.x},${m.scroll.y} · ${state.paints} paints`);
 		else if (statusLine.textContent) setStatus("");
+		break;
+	}
+	// (keyboard-focus-on "canvas": the view takes the keyboard back, from
+	// a dialog which took it, not from a field being typed in, as that of
+	// the search bar, which says so when the bar opens)
+	case "keyboard": {
+		const a = document.activeElement;
+		const field = a && a !== area && a.matches("input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]");
+		if (active && !field) focusView(active);
 		break;
 	}
 	case "clipboard": copy(m.text, m.html); break;

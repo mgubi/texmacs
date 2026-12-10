@@ -241,6 +241,12 @@
 
 (define last-state "")
 
+(tm-define (tau-keyboard-to-view)
+  (:synopsis "Ask the page to give the keyboard back to the view")
+  ;; (keyboard-focus-on "canvas": a button of a dialog done, the canvas
+  ;; takes the keyboard, as in the other ports)
+  (tau-post "keyboard" "" '()))
+
 (tm-define (tau-state-changed)
   (:synopsis "Tell the page the state of the buffers when it changed")
   (with st (tau-state)
