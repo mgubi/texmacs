@@ -678,13 +678,29 @@ struct svg_font_state {
   bool unknown;    // a font given in a way which is not read (shorthand)
 };
 
+// a font-weight as a number (normal 400, bold 700), as QtSvg keeps it
+static int
+weight_number (string w) {
+  if (w == "bold") return 700;
+  if (is_int (w)) return as_int (w);
+  return 400;
+}
+
 static svg_font_state
 font_state (tree t, svg_font_state f) {
   string v= get_property (t, "font-family");
   // decoded, as the renderer reads it (font-family="&quot;Courier&quot;")
   if (v != "" && v != "inherit") f.family= xml_decode (v);
   v= get_property (t, "font-weight");
-  if (v != "" && v != "inherit") f.weight= v;
+  if (v != "" && v != "inherit") {
+    // bolder and lighter are relative to the inherited weight (QtSvg adds
+    // or takes 100, between 100 and 900): resolved here, as a number
+    int w= weight_number (f.weight);
+    if (v == "bolder") w= min (w + 100, 900);
+    else if (v == "lighter") w= max (w - 100, 100);
+    else w= weight_number (v);
+    f.weight= as_string (w);
+  }
   v= get_property (t, "font-style");
   if (v != "" && v != "inherit") f.style= v;
   v= get_property (t, "text-anchor");
@@ -946,6 +962,9 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve) {
     set_attr (r, "text-anchor", "start");
     // the size as measured (a relative one would be relative to the group)
     set_attr (r, "font-size", as_svg_number (L.runs[i].f.size));
+    // and the weight as measured (a relative one would be relative to the
+    // group)
+    set_attr (r, "font-weight", L.runs[i].f.weight);
     // the spaces were collapsed already, those left are measured
     set_attr (r, "xml:space", "preserve");
     r << tree (L.runs[i].text);
@@ -1846,7 +1865,7 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   if (tr) {
     svg_font_state f;
     f.family= "";
-    f.weight= "normal";
+    f.weight= "400";
     f.style= "normal";
     f.anchor= "start";
     f.size= 16.0;

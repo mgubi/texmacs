@@ -164,11 +164,11 @@ test_text_runs () {
                  "<tspan font-size=\"16.0\" dy=\"6.00\"></tspan>e</text></g>");
   string r= runs (s);
   CHECK_HAS (r, "<g><text x=\"10\" y=\"50\" text-anchor=\"start\" "
-                "font-size=\"16\" xml:space=\"preserve\">ab</text>"
+                "font-size=\"16\" font-weight=\"400\" xml:space=\"preserve\">ab</text>"
                 "<text font-size=\"8\" x=\"26\" y=\"44\" "
-                "text-anchor=\"start\" xml:space=\"preserve\">cd</text>"
+                "text-anchor=\"start\" font-weight=\"400\" xml:space=\"preserve\">cd</text>"
                 "<text x=\"34\" y=\"50\" text-anchor=\"start\" "
-                "font-size=\"16\" xml:space=\"preserve\">e</text>"
+                "font-size=\"16\" font-weight=\"400\" xml:space=\"preserve\">e</text>"
                 "</g>");
 }
 
@@ -186,12 +186,12 @@ test_text_anchor () {
   // "a & b" is 5 characters (25 wide), "2" one (5)
   CHECK_HAS (r, "<g transform=\"translate(100,0)\" id=\"t\"><text x=\"-30\" "
                 "y=\"0\" text-anchor=\"start\" font-size=\"10\" "
-                "xml:space=\"preserve\">a &amp; b</text>"
+                "font-weight=\"400\" xml:space=\"preserve\">a &amp; b</text>"
                 "<text x=\"-5\" y=\"-4\" text-anchor=\"start\" "
-                "font-size=\"10\" xml:space=\"preserve\">2</text></g>");
+                "font-size=\"10\" font-weight=\"400\" xml:space=\"preserve\">2</text></g>");
   CHECK_HAS (r, "<text font-size=\"10\" fill=\"red\" x=\"39\" "
-                "y=\"0\" text-anchor=\"start\" xml:space=\"preserve\">ab</text>");
-  CHECK_HAS (r, "x=\"51\" y=\"0\" text-anchor=\"start\" xml:space=\"preserve\">cd</text>");
+                "y=\"0\" text-anchor=\"start\" font-weight=\"400\" xml:space=\"preserve\">ab</text>");
+  CHECK_HAS (r, "x=\"51\" y=\"0\" text-anchor=\"start\" font-weight=\"400\" xml:space=\"preserve\">cd</text>");
 }
 
 // the styles of the <text> and of its <tspan>s are merged, a style winning
@@ -205,13 +205,13 @@ test_text_styles () {
   string r= runs (s);
   CHECK_HAS (r, "<text xml:space=\"preserve\" font-size=\"10\" "
                 "font-family='\"A B\", C' fill=\"blue\" x=\"40\" "
-                "y=\"22\" text-anchor=\"start\">a  b</text>");
+                "y=\"22\" text-anchor=\"start\" font-weight=\"400\">a  b</text>");
   // collapsed spaces, and none at the ends
   string d= svg ("<text font-size=\"10\"> a \t <tspan dy=\"1\"> b </tspan>"
                  " </text>");
   string rd= runs (d);
-  CHECK_HAS (rd, "x=\"0\" y=\"0\" text-anchor=\"start\" xml:space=\"preserve\">a </text>");
-  CHECK_HAS (rd, "x=\"10\" y=\"1\" text-anchor=\"start\" xml:space=\"preserve\">b</text>");
+  CHECK_HAS (rd, "x=\"0\" y=\"0\" text-anchor=\"start\" font-weight=\"400\" xml:space=\"preserve\">a </text>");
+  CHECK_HAS (rd, "x=\"10\" y=\"1\" text-anchor=\"start\" font-weight=\"400\" xml:space=\"preserve\">b</text>");
 }
 
 // a new absolute x begins a chunk, anchored apart
@@ -222,9 +222,9 @@ test_text_chunks () {
                  "abcd</tspan></text>");
   string r= runs (s);
   CHECK_HAS (r, "<text font-size=\"10\" x=\"90\" y=\"5\" "
-                "text-anchor=\"start\" xml:space=\"preserve\">ab</text>");
+                "text-anchor=\"start\" font-weight=\"400\" xml:space=\"preserve\">ab</text>");
   CHECK_HAS (r, "<text font-size=\"10\" x=\"80\" y=\"17\" "
-                "text-anchor=\"start\" xml:space=\"preserve\">abcd</text>");
+                "text-anchor=\"start\" font-weight=\"400\" xml:space=\"preserve\">abcd</text>");
 }
 
 // what cannot be laid out is left to the renderer
@@ -792,7 +792,7 @@ test_text_family_entities () {
                    string (fams[k]) * "\">ab<tspan dy=\"1\">c</tspan></text>");
     string r= svg_rewrite (s, SVG_TEXT_RUNS, family_width);
     CHECK_HAS (r, "x=\"10\" y=\"1\" text-anchor=\"start\" "
-                  "xml:space=\"preserve\">c</text></g><g>");
+                  "font-weight=\"400\" xml:space=\"preserve\">c</text></g><g>");
     CHECK_HAS_NOT (r, "x=\"18\"");
   }
 }
@@ -847,6 +847,18 @@ test_many_attributes () {
   CHECK_HAS (cc (t), "<path fill=\"red\"/>");
 }
 
+// relative weights resolved against the inherited one, as QtSvg does
+static void
+test_text_weights () {
+  string s= svg ("<g font-weight=\"bold\"><text font-size=\"10\">a<tspan "
+                 "font-weight=\"bolder\">b<tspan dy=\"1\" "
+                 "font-weight=\"lighter\">c</tspan></tspan></text></g>");
+  string r= runs (s);
+  CHECK_HAS (r, "font-weight=\"700\" xml:space=\"preserve\">a</text>");
+  CHECK_HAS (r, "<text font-size=\"10\" font-weight=\"800\" x=\"5\"");
+  CHECK_HAS (r, "<text font-size=\"10\" font-weight=\"700\" x=\"10\"");
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -856,6 +868,7 @@ main () {
   RUN (test_text_runs);
   RUN (test_text_anchor);
   RUN (test_text_styles);
+  RUN (test_text_weights);
   RUN (test_text_chunks);
   RUN (test_text_untouched);
   RUN (test_robustness);
