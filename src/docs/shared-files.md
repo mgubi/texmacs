@@ -432,7 +432,8 @@ process hosts, or only headless ones), the agent edits directly, as before.
   the person (copy and paste, markup typed again) has none. The block of
   each proposal has the note `agent-proposal <id>`: set when the proposal
   is made, on the copy of its block after a Keep that made the body or the
-  paragraph again, and on the first block kept when a whole block of markup is resolved (Tools >
+  paragraph again while it is still pending (not when that Keep resolves
+  it, below), and on the first block kept when a whole block of markup is resolved (Tools >
   Agents, a Keep of the block); never on another block. The note stays
   with the node through edits made in place (typing, deleting, pasting
   inside the block), also on the block of a resolved proposal; only a
@@ -464,7 +465,11 @@ process hosts, or only headless ones), the agent edits directly, as before.
   change of the history and at each poll (`proposal-observe!`, #1024): a
   key that appears by the history was undone, and its choice is set aside;
   one that goes by the history was redone, and its newest undone choice is
-  made again; one that goes by an edit (typed over, kept again, its block
+  made again (not right for a redo of another branch, Edit > Redo >
+  Branch, which replays an older choice of the same difference: it still
+  counts the newest, e.g. a Keep Old undone, a Keep New undone, Redo >
+  Branch to the Keep Old, then Keep New on another difference gives
+  `accepted`, as on base); one that goes by an edit (typed over, kept again, its block
   made again without the same differences) makes its undone choice
   forgotten. The choices made again count only for a later Keep or Accept
   of a pending proposal (an outcome counts the choices made and the
@@ -531,7 +536,11 @@ process hosts, or only headless ones), the agent edits directly, as before.
     so does the redo of Retain all for the inline proposals of a body made
     again (their blocks are copies without the note), and the redo of a
     Keep Old or a Reject that removed an inserted block (no block with the
-    note); Edit > Redo > Branch gives what its block says. Making the
+    note), and the redo of the Keep that resolves a proposal by keeping a
+    version made of a tag, which makes the paragraph again (the copy has
+    no note; as on base); Edit > Redo > Branch gives what its block says
+    for the outcome of a proposal whose markup goes away (for the choices
+    of a proposal still pending, see above). Making the
     choice again was tried three ways in #1064 (when its key goes away by
     a redo, by a redo of the newest branch only, by the state of the
     document in which it was made), and each audit found a hand edit that

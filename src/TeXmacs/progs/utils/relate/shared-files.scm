@@ -1719,7 +1719,9 @@
 ;; of the history and at each poll ('keys):
 ;; - a key that appears by the history: its choice was undone, it is set
 ;;   aside ('undone);
-;; - a key that goes by the history: its choice was redone, it is made again;
+;; - a key that goes by the history: its choice was redone, its newest
+;;   undone choice is made again (not right for Edit > Redo > Branch, which
+;;   replays an older choice of the same difference: the newest still counts);
 ;; - a key that goes by an edit (the difference typed over, kept again, or
 ;;   its block made again): its undone choice is forgotten.
 ;; An outcome counts the choices made and the differences present: one
@@ -2093,7 +2095,8 @@
 ;; (proposal-note), which is set when the proposal is made and is on that
 ;; block only. After a change of the history, a pending proposal whose
 ;; block is lost goes to the block with its note, and a resolved one whose
-;; block comes back with version markup is pending again (its resolution
+;; block comes back with its own markup (by the notes of its differences,
+;; proposal-own-markup?) is pending again (its resolution
 ;; was undone). Nothing else is taken from the notes: the outcome of a
 ;; proposal resolved again is found as usual (by the Version tools, Tools >
 ;; Agents, or from the blocks when its markup goes away otherwise).
@@ -2132,8 +2135,8 @@
                                                            (== (proposal-note x) n))))))
                        (when (and q (proposal-own-markup? q u))
                          (proposal-attach! sf pr (sf-body sf)))))))
-            ;; (a resolved proposal whose block comes back with markup: its
-            ;; resolution was undone)
+            ;; (a resolved proposal whose block comes back with its own
+            ;; markup: its resolution was undone)
             (when (and t (in? st '("accepted" "rejected" "resolved"))
                        (proposal-own-markup? pr t))
               (proposal-attach! sf pr t)
