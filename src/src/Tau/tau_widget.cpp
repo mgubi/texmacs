@@ -171,8 +171,12 @@ simple_widget_rep::repaint () {
   }
   // (a document narrower than the view is centered in it, as the Qt port
   // centers its canvas: the editor centers it only when it fits with room
-  // for a scroll bar, and a page fit to the width does not, by rounding)
-  if (extents->x2 - extents->x1 < place_w)
+  // for a scroll bar, and a page fit to the width does not, by rounding.
+  // A view which is not an editor, the box of a texmacs-output, has no
+  // extents and places what it draws itself from the top left corner: it
+  // was drawn half its width to the right)
+  if (!is_editor_widget ()) scroll_x= scroll_y= 0;
+  else if (extents->x2 - extents->x1 < place_w)
     scroll_x= extents->x1 - (place_w - (extents->x2 - extents->x1)) / 2;
   else if (scroll_x < extents->x1) scroll_x= extents->x1;
   else if (scroll_x + place_w > extents->x2)

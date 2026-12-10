@@ -2388,6 +2388,52 @@ test("a click in a document which is only shown", async p => {
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
+// The keyboard on the screen (Tools > Keyboard, the preference "keyboard
+// tool"): a document of the new-gui style under the views, whose keys type
+// in the document. It was drawn half its width to the right, cut, like any
+// document which a view only shows (its origin was put as that of an
+// editor, which centers a narrow document)
+test("the keyboard on the screen", async p => {
+	await p.open();
+	await p.newDocument();
+	await p.scheme('(toggle-custom-keyboard)');
+	await p.until("the keyboard under the views", async () => (await p.count("canvas.tau-embedded")) === 1, 15000);
+	await sleep(1500);
+	const c = await p.box("canvas.tau-embedded");
+	// (the keys are drawn from the left edge: the first column, fn, is
+	// there; the right half is not empty)
+	const ink = await p.page.$eval("canvas.tau-embedded", cv => {
+		const g = document.createElement("canvas"); g.width = cv.width; g.height = cv.height;
+		const x = g.getContext("2d"); x.drawImage(cv, 0, 0);
+		const d = x.getImageData(0, 0, cv.width, cv.height).data;
+		// the light pixels (the keys) in the left and the right tenth
+		let left = 0, right = 0;
+		for (let y = 0; y < cv.height; y++) for (const [x0, side] of [[0, "l"], [Math.floor(cv.width * 0.9), "r"]])
+			for (let xx = x0; xx < x0 + Math.floor(cv.width * 0.1); xx++) {
+				const i = 4 * (y * cv.width + xx);
+				if (d[i] > 100 && d[i + 1] > 100 && d[i + 2] > 100) side === "l" ? left++ : right++;
+			}
+		return { left, right };
+	});
+	check("keys at the left edge and at the right edge", ink.left > 50 && ink.right > 50, ink);
+	// q, w, e: the second row, from its second key (the keys are in a
+	// grid of 14 or so columns: q is at 13.6% of the width, 31% of the height)
+	await p.forget();
+	for (const fx of [0.136, 0.204, 0.272]) {
+		await p.page.mouse.click(c.x + c.w * fx, c.y + c.h * 0.31);
+		await sleep(400);
+	}
+	await p.until("the document has what was typed", async () => {
+		await p.forget();
+		await p.scheme('(set-message (object->string (tree->stree (buffer-get-body (current-buffer)))) "")');
+		await sleep(300);
+		return (await p.got("footer")).some(m => /qwe/.test(m.text));
+	}, 10000);
+	await p.scheme('(toggle-custom-keyboard)');
+	await p.until("the keyboard goes", async () => (await p.count("canvas.tau-embedded")) === 0, 10000);
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;

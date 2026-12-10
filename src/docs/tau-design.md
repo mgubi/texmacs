@@ -2358,6 +2358,15 @@ and the shell:
   the view (message `keyboard`), unless a field has it (the search bar
   says it when it opens). Test "a click in a document which is only
   shown".
+- **The keyboard on the screen** (Tools, preference "keyboard tool",
+  2026-12-10) is such a document, under the views. It was drawn half its
+  width to the right and cut, as was any document which a view only
+  shows: `repaint` (`tau_widget.cpp`) centered a document narrower than
+  the view, as for an editor, and a box has no extents, so its origin
+  went half a view to the left. A view which is not an editor keeps its
+  origin at the top left. Its keys type in the document, with the mouse
+  and with a finger (a tap, tried in Chrome); test "the keyboard on the
+  screen".
 - **The dialogs of the Remote menu** were gone through (2026-12-09) in the
   page, against the test server of `misc/wasm/remote/server.scm` (the
   desktop build of `wip_pdf_tagging` with a scratch home, admin/secret123
