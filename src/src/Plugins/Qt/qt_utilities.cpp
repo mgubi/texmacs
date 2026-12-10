@@ -588,14 +588,19 @@ qt_svg_layout_width (string family, double size, string weight, string style,
   // removed
   QFont f;
   string fam= trim_spaces (family);
+#if QT_VERSION >= QT_VERSION_CHECK(5,14,2)
+  // (QtSvg strips the quotes and keeps one name since 5.14.2)
   if (N(fam) >= 2 && (fam[0] == '"' || fam[0] == '\''))
     fam= fam (1, N(fam) - 1);
-#if QT_VERSION >= QT_VERSION_CHECK(5,13,0)
   if (fam != "") f.setFamilies (QStringList (utf8_to_qstring (fam)));
 #else
   if (fam != "") f.setFamily (utf8_to_qstring (fam));
 #endif
-  // 100 pixels, as QtSvg computes it (which may truncate to 99)
+  // the size as the runs carry it (10 digits), then 100 pixels as QtSvg
+  // computes them (which may truncate to 99)
+  char sz[64];
+  snprintf (sz, sizeof (sz), "%.10g", size);
+  size= strtod (sz, NULL);
   if (size > 0) f.setPixelSize ((int) (size * (100.0 / size)));
   int w= (weight == "bold"? 700: (is_int (weight)? as_int (weight): 400));
 #if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
@@ -636,7 +641,7 @@ qt_svg_text_width (string family, double size, string weight, string style,
   if (qt_svg_widths->contains (key)) return qt_svg_widths[key];
   double w= qt_svg_text_width_bis (family, size, weight, style, text);
   // (short texts only, at most so many: the cache stays small)
-  if (N(text) <= 256) {
+  if (N(text) <= 256 && N(family) <= 256) {
     if (N(qt_svg_widths) > 10000) qt_svg_widths= hashmap<string,double> (-2.0);
     qt_svg_widths (key)= w;
   }
