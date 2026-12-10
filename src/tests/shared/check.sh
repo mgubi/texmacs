@@ -55,7 +55,8 @@
 #               another Keep that made the body again; Redo > Branch; a Keep
 #               that made the paragraph again; a hand edit that gives the
 #               document of a Keep undone is not that Keep; a pending
-#               difference cut and pasted or made italic stays the proposal's
+#               difference cut and pasted or made italic is a copy, not the
+#               proposal's (known limit)
 #   agentcross  undo of unrelated changes, a withdrawal after it, changes crossing a
 #               Keep, markup of another proposal pasted into a resolved block:
 #               nothing confidently wrong, nothing lost

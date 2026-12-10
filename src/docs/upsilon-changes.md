@@ -22,14 +22,17 @@ have the details, and the problems go to the
   it) still stands for it: undoing that edit and then the resolution makes
   the proposal pending again (its markup stayed plain version markup). A
   copy of a proposal's difference pasted into its resolved block is not
-  taken for the proposal's markup, while a pending difference cut and
-  pasted or made italic stays the proposal's; a difference corrected by
-  hand is followed however often it is edited, and a Keep of a version made of a tag (which makes
-  the paragraph again) no longer loses the proposal. After a redo, the
-  outcome is still found from the proposal's block (a redo of the Keep of
-  a corrected difference reads `resolved`): telling a redone choice from a
-  hand edit that gives the same document needs the history itself to keep
-  the choice.
+  taken for the proposal's markup, a difference corrected by hand is
+  followed however often it is edited, and a Keep of a version made of a
+  tag (which makes the paragraph again) no longer loses the proposal.
+  Known limits: after a redo, the outcome is still found from the
+  proposal's block (a redo of the Keep of a corrected difference reads
+  `resolved`), since telling a redone choice from a hand edit that gives
+  the same document needs the history itself to keep the choice; and a
+  pending difference cut and pasted or made italic by the person is a
+  copy, no longer the proposal's: the undo of its resolution leaves the
+  proposal accepted with the markup back as plain version markup, where
+  it was pending again before.
 - **PDF with the Adobe fonts of TeXmacs** (desktop application, Qt and
   Cocoa builds, [#948](https://github.com/mgubi/texmacs/issues/948)):
   the Times, Palatino, Helvetica, Avant Garde, Bookman, Courier and New

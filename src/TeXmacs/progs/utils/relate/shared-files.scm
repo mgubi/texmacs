@@ -1685,26 +1685,7 @@
             (set! k (+ k 1))
             (tree-set-note u n)
             (set! acc (cons n acc)))))
-    (prop-put! pr 'dnext k)
     (prop-put! pr 'dnotes (reverse acc))))
-
-(define (proposal-adopt! pr t)
-  ;; @pr is pending in its noted block @t: a difference there without a
-  ;; note (a plain copy put by the person: a cut and paste, a difference
-  ;; wrapped in a tag) or with the key of a choice made for it (agent-choice)
-  ;; becomes one of its own, with a note of its own, so that the copies
-  ;; that the history keeps of it are known again. A difference with the
-  ;; note of another proposal is not taken
-  (for (u (version-nodes t))
-    (let ((n (tree-note u)) (own (or (prop-get pr 'dnotes) '())))
-      (cond ((== n "")
-             (with k (or (prop-get pr 'dnext) 0)
-               (with m (string-append "agent-diff " (prop-get pr 'id) " " (number->string k))
-                 (prop-put! pr 'dnext (+ k 1))
-                 (tree-set-note u m)
-                 (prop-put! pr 'dnotes (append own (list m))))))
-            ((and (string-starts? n "agent-choice ") (not (in? n own)))
-             (prop-put! pr 'dnotes (append own (list n))))))))
 
 (define (proposal-own-markup? pr t)
   ;; is the version markup in the block @t that of @pr? Each difference has
@@ -1794,7 +1775,6 @@
                         (lambda (x) (and (not (list? x)) (proposal-pending? x)))))
     (let ((t (proposal-tree sf pr)))
       (when (and t (== (tree-note t) (proposal-note pr)))
-        (proposal-adopt! pr t)
         (proposal-observe! pr t history?)))))
 
 (define (proposal-note pr)
