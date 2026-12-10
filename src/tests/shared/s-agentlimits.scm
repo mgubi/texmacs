@@ -41,6 +41,10 @@
 ;; 19. the same cut and paste, then another proposal's Keep that makes the
 ;;    body again, undone: the markup is back, but not the proposal's, which
 ;;    is "resolved" (known limit).
+;; 20. two differences in a concat nested in a tag: the Keep New of the
+;;    first makes that concat again (tree-normalize), the second keeps its
+;;    note in the copy; Keep New on it, undo: pending again; Retain all Old:
+;;    "resolved" (new, then old).
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (has-version? st)
@@ -204,6 +208,14 @@
 (define (keep-all! which)
   (person-step! (lambda () (version-retain-all which))))
 
+;; round 20: a paragraph with a concat nested in a tag, and the agent's change
+(define NEST-OLD '(concat "S " (with "font-shape" "italic" "alpha beta gamma delta") " e."))
+(define NEST-NEW '(concat "S " (with "font-shape" "italic" (concat "ALPHA " (strong "beta") " gamma DELTA")) " e."))
+(define (find-stree st)
+  (let loop ((i 0))
+    (cond ((>= i (para-count)) #f)
+          ((== (para-text i) st) i)
+          (else (loop (+ i 1))))))
 (define (find-para s)
   (let loop ((i 0))
     (cond ((>= i (para-count)) #f)
@@ -577,6 +589,28 @@
     (step "settled 19c" (and (not (version-in-doc?)) (== (status-of "p22") "accepted")))
     (act "sig 19" (check "p21: still resolved" (== (status-of "p21") "resolved"))
          (sync-set! (sync-n 19 "a"))))
+   (person! 20 (lambda () (insert-block! (para-count) NEST-OLD)))
+   (list
+    (wait-sync (sync-n 20 "b"))
+    (step "p23" (== (status-of "p23") "pending"))
+    (act "two 20" (check "p23: two differences in the nested concat" (== (length (versions (para (index-of "p23")))) 2)))
+    (act "keep 20" (check "p23: Keep New on the first difference" (keep-nth! "p23" 0 1)))
+    (timed-wait 600)
+    (act "check 20" (check "p23: still pending with one difference"
+                           (and (holds-markup? "p23") (= (length (versions (para (index-of "p23")))) 1)))
+         (check "p23: the difference left keeps its note"
+                (string-starts? (tree-note (car (versions (para (index-of "p23"))))) "agent-diff ")))
+    (act "keep 20b" (check "p23: Keep New on the second" (keep-nth! "p23" 0 1)))
+    (step "settled 20" (and (not (version-in-doc?)) (!= (status-of "p23") "pending")))
+    (act "check 20b" (check "p23: accepted" (== (status-of "p23") "accepted")))
+    (act "undo 20" (step-undo!))
+    (timed-wait 800)
+    (act "check 20c" (check "p23: pending again after the undo of the second Keep" (holds-markup? "p23")))
+    (act "old 20" (keep-all! 0))
+    (step "settled 20c" (not (version-in-doc?)))
+    (timed-wait 600)
+    (act "sig 20" (check "p23: resolved (new, then old)" (== (status-of "p23") "resolved"))
+         (sync-set! (sync-n 20 "a"))))
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -661,6 +695,8 @@
    (propose-and-wait* 19 (lambda () (tree-assign (para (find-para "nine ten eleven.")) "NINE ten ELEVEN."))
                       (lambda () (insert-block! (para-count) "Inserted at last.")))
    (agent-hears 19 "p21" "resolved")
+   (list (wait-sync (sync-n 20 "p")) (step "20 there" (find-stree NEST-OLD)))
+   (round 20 (lambda () (tree-assign (para (find-stree NEST-OLD)) (stree->tree NEST-NEW))) "p23" "resolved")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))

@@ -2030,9 +2030,11 @@
     ;; when the count of the blocks agrees and the block there holds version
     ;; markup. A Keep inside a paragraph may make the paragraph again too
     ;; (tree-normalize of a nested concat, after a version made of a tag):
-    ;; the pointer follows that replacement, the notes do not. Either way,
-    ;; the copy gets the note of the block, and its differences theirs when
-    ;; they are the same as before, in the same order (#957)
+    ;; the pointer follows that replacement, the notes do not; or only a
+    ;; node inside the block (a concat nested in a tag), whose differences
+    ;; are then copies in the block that kept its note. Either way, the
+    ;; copy gets the note of the block, and the differences without a note
+    ;; get theirs when they are the same as before, in the same order (#957)
     (let* ((body (sf-body sf))
            (shift (lambda (i)
                     (+ i (apply + (map (lambda (e) (if (and (cadddr e) (< (list-ref e 4) i)) (list-ref e 5) 0))
@@ -2044,13 +2046,18 @@
                        (and (= (tree-arity body) arity) (>= j 0) (< j (tree-arity body))
                             (tree-ref body j)))))
            (when (and u (proposal-pending? pr)
-                      (version-tag-in? (tm->stree u))
-                      ;; (a copy has no note; a note there is not taken
-                      ;; from another proposal)
-                      (== (tree-note u) ""))
-             (proposal-attach! sf pr u)
-             (tree-set-note u (proposal-note pr))
-             (proposal-renote! u rs))))
+                      (version-tag-in? (tm->stree u)))
+             (cond ((== (tree-note u) "")
+                    ;; (a copy has no note; a note there is not taken
+                    ;; from another proposal)
+                    (proposal-attach! sf pr u)
+                    (tree-set-note u (proposal-note pr))
+                    (proposal-renote! u rs))
+                   ((== (tree-note u) (proposal-note pr))
+                    ;; (its block, kept, with a node made again inside: a
+                    ;; Keep in a concat nested in a tag normalizes that
+                    ;; concat, and the differences left there are copies)
+                    (proposal-renote! u rs))))))
        pend rest)
       ;; the first block kept of a whole block of markup is the block of
       ;; its proposal, with its note (a redo puts it back with it)
