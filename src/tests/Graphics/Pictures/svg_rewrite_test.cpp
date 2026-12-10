@@ -564,6 +564,25 @@ test_text_weights () {
   CHECK_HAS (r, "font-weight=\"700\" xml:space=\"preserve\">a</text>");
   CHECK_HAS (r, "<text font-size=\"10\" font-weight=\"800\" x=\"5\"");
   CHECK_HAS (r, "<text font-size=\"10\" font-weight=\"700\" x=\"10\"");
+  // on the <text> itself, applied once (audit 4 of #1076)
+  string t= svg ("<text font-size=\"10\" font-weight=\"bolder\">a<tspan "
+                 "dy=\"1\">b</tspan></text><text font-size=\"10\" "
+                 "style=\"font-weight:lighter\">a<tspan dy=\"1\">b"
+                 "</tspan></text><g font-size=\"20\"><text "
+                 "font-size=\"50%\">a<tspan dy=\"1\">b</tspan></text></g>"
+                 "<text font-size=\"10\" font-weight=\"+700\">a<tspan "
+                 "dy=\"1\">b</tspan></text><text font-size=\"10\" "
+                 "font-weight=\"99999999999\">a<tspan dy=\"1\">b</tspan>"
+                 "</text>");
+  string rt= runs (t);
+  CHECK_HAS (rt, "font-weight=\"500\" x=\"0\" y=\"0\"");
+  CHECK_HAS (rt, "font-weight=\"300\" x=\"0\" y=\"0\"");
+  CHECK_HAS (rt, "<text font-size=\"10\" x=\"0\" y=\"0\"");
+  CHECK_HAS (rt, "font-weight=\"700\" x=\"0\" y=\"0\"");
+  CHECK_HAS_NOT (rt, "font-weight=\"600\"");
+  CHECK_HAS_NOT (rt, "font-weight=\"200\"");
+  CHECK_HAS_NOT (rt, "font-weight=\"0\"");
+  CHECK_HAS_NOT (rt, "99999");
   // a value which is not a weight (or a style) is ignored, as QtSvg does
   string u= svg ("<g font-weight=\"bold\" font-style=\"italic\"><text "
                  "font-size=\"10\" font-weight=\"700.0\" "
