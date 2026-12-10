@@ -103,6 +103,9 @@ class Page {
 	forget() { return this.page.evaluate(() => { window.sent = []; window.got = []; }); }
 	scheme(code) { return this.page.evaluate(code => tau.send({ t: "scheme", code }), code); }
 	async errors() { return (await this.got("error")).map(m => m.text); }
+	// an error of the page which the test makes on purpose (a connection
+	// refused): not counted (see the loop of the tests)
+	expectPageError(re) { (this.expected ||= []).push(re); }
 
 	// the element among those of a selector whose text starts with one
 	async find(selector, text) {
@@ -2315,6 +2318,48 @@ test("the dialogs of the Remote menu against a server", async p => {
 	}
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
+// A login to a port where nobody listens: the page says it in a dialog and
+// stays usable (the browser reports the refused WebSocket as an error of
+// the page, which this test expects)
+async function freePortPair() {
+	// (two ports in a row where nobody listens: the server and its WebSocket)
+	for (;;) {
+		const p = await new Promise(resolve => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const n = s.address().port; s.close(() => resolve(n)); }); });
+		const free = await new Promise(resolve => { const s = net.createServer(); s.once("error", () => resolve(false)); s.listen(p + 1, "127.0.0.1", () => s.close(() => resolve(true))); });
+		if (free && p < 65000) return p;
+	}
+}
+
+test("a remote login where nobody listens", async p => {
+	const port = await freePortPair();
+	p.expectPageError(/ws:\/\/localhost:\d+|WebSocket/);
+	await p.open();
+	await p.newDocument();
+	await p.scheme('(use-modules (client client-widgets) (client client-tmfs))');
+	await p.scheme(`(open-remote-login "localhost" "${port}" "admin" (quote ()))`);
+	await p.dialog("Remote login");
+	await p.page.select(".tau-dialog select", "Password via TLS");
+	const inputs = await p.page.$$(".tau-dialog input.tau-input");
+	await inputs[3].evaluate(e => { e.focus(); e.select(); });
+	await inputs[3].type("secret");
+	await p.forget();
+	for (const b of await p.page.$$(".tau-dialog button")) if ((await b.evaluate(e => e.textContent)).trim() === "Login") { await b.click(); break; }
+	await p.until("an error which says it", async () => (await p.dialogs()).some(d => d.title === "Error" && /no connection with the server/.test(d.text)), 20000);
+	check("the footer says it too", (await p.got("footer")).some(m => /^no connection with localhost/.test(m.text)));
+	// the dialogs close, the document is still edited
+	for (let i = 0; i < 6 && (await p.count(".tau-dialog")) > 0; i++) {
+		for (const b of await p.page.$$(".tau-dialog-close")) await b.click().catch(() => {});
+		await sleep(400);
+	}
+	check("the dialogs are closed", (await p.count(".tau-dialog")) === 0);
+	await p.forget();
+	await p.scheme('(begin (insert "after") (set-message (object->string (tree->stree (buffer-get-body (current-buffer)))) ""))');
+	await p.until("the document is edited", async () => (await p.got("footer")).some(m => /after/.test(m.text)));
+	// (the core says the connection hung up: an error it reports, not one of the page)
+	const errors = (await p.errors()).filter(e => !/io-error, connection to server 'localhost' hung up/.test(e));
+	check("no other error of the core", errors.length === 0, errors);
+});
+
 // A view of a dialog which only shows a document takes the pointer, as the
 // boxes of the other ports: a button of the new-gui style in it (as the keys
 // of the keyboard on the screen) is clicked, and its command, which waits
@@ -2355,10 +2400,11 @@ for (const t of tests) {
 	const start = Date.now();
 	let problem = null;
 	try {
-		await t.run(new Page(page, `http://127.0.0.1:${port}/index.html`));
+		const p = new Page(page, `http://127.0.0.1:${port}/index.html`);
+		await t.run(p);
 		// (the pictures of the documentation come from another site, which
 		// the browser refuses: not an error of the page)
-		const real = errors.filter(e => !/Cross-Origin/.test(e));
+		const real = errors.filter(e => !/Cross-Origin/.test(e) && !(p.expected || []).some(re => re.test(e)));
 		if (real.length) problem = "an error of the page: " + real[0].slice(0, 300);
 	} catch (error) {
 		problem = error instanceof Failure ? error.message : String(error && error.stack || error).slice(0, 600);

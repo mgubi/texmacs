@@ -2391,9 +2391,11 @@ and the shell:
   `restoreField`); test "a field typed in while its dialog is refreshed".
   The test of the server waits for the list before typing (a script types
   in the element it found, a user in the one shown). A login to a
-  port where nobody listens makes Firefox report the failed WebSocket as an
-  error of the page, which the test harness counts as a failure: that case
-  is not tested. Tests: "the dialogs of the Remote menu without a server"
+  port where nobody listens says so in a dialog ("no connection with the
+  server could be made...") and in the footer, and the page stays usable;
+  the browser reports the refused WebSocket as an error of the page, which
+  a test now declares (`expectPageError`): test "a remote login where
+  nobody listens" (two free ports found by the test). Tests: "the dialogs of the Remote menu without a server"
   (from the menu) and "... against a server" (skipped when nothing
   answers at localhost:6562).
 
