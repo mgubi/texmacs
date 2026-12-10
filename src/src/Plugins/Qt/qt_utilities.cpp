@@ -549,25 +549,130 @@ qt_pretty_image_size (url image, string& w, string& h) {
 * it draws them with.
 ******************************************************************************/
 
+#if QT_VERSION >= QT_VERSION_CHECK(6,2,0)
+// the characters which XML needs as entities in text and attributes
+static string
+qt_svg_escape (string s) {
+  string r;
+  for (int i= 0; i < N(s); i++)
+    if (s[i] == '&') r << "&amp;";
+    else if (s[i] == '<') r << "&lt;";
+    else if (s[i] == '>') r << "&gt;";
+    else if (s[i] == '"') r << "&quot;";
+    else r << s[i];
+  return r;
+}
+#endif
+
+// the width of text in a <text> of the given font, as QSvgRenderer lays it
+// out. QtSvg 6.2 and later: measured by QSvgRenderer itself, since the way
+// it sizes fonts differs between its versions (6.4 lays text out at 100
+// pixels and scales it, 6.9 at the size truncated to whole pixels,
+// unhinted), and so do the fonts of the systems. Before 6.2 QtSvg has no
+// bounds for text: its layout (at 100 pixels, scaled, as 6.4) is copied.
 static double
-qt_svg_text_width (string family, double size, bool bold, bool italic,
+qt_svg_layout_width (string family, double size, string weight, string style,
+                     string text) {
+#if QT_VERSION >= QT_VERSION_CHECK(6,2,0)
+  char sz[64];
+  // (written as the runs carry it: QtSvg truncates it to whole pixels)
+  snprintf (sz, sizeof (sz), "%.10g", size);
+  string doc= "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" "
+              "height=\"10\"><text id=\"t\" x=\"0\" y=\"0\" "
+              "xml:space=\"preserve\" font-size=\"";
+  doc << sz << "\"";
+  if (family != "") doc << " font-family=\"" << qt_svg_escape (family) << "\"";
+  if (weight != "" && weight != "normal")
+    doc << " font-weight=\"" << qt_svg_escape (weight) << "\"";
+  if (style != "" && style != "normal")
+    doc << " font-style=\"" << qt_svg_escape (style) << "\"";
+  doc << ">" << qt_svg_escape (text) << "</text></svg>";
+  c_string cs (doc);
+  QSvgRenderer r (QByteArray ((char*) cs, N(doc)));
+  if (!r.isValid ()) return -1.0;
+  return r.boundsOnElement ("t").width ();
+#else
+  // the family as QSvgRenderer reads it: one name (not split at commas,
+  // as setFamilies keeps it), a leading quote and the last character
+  // removed
+  QFont f;
+  string fam= trim_spaces (family);
+#if QT_VERSION >= QT_VERSION_CHECK(5,14,2)
+  // (QtSvg strips the quotes and keeps one name since 5.14.2)
+  if (N(fam) >= 2 && (fam[0] == '"' || fam[0] == '\''))
+    fam= fam (1, N(fam) - 1);
+  if (fam != "") f.setFamilies (QStringList (utf8_to_qstring (fam)));
+#else
+  if (fam != "") f.setFamily (utf8_to_qstring (fam));
+#endif
+  // the size as the runs carry it (10 digits), then 100 pixels as QtSvg
+  // computes them (which may truncate to 99)
+  char sz[64];
+  snprintf (sz, sizeof (sz), "%.10g", size);
+  size= strtod (sz, NULL);
+  if (size > 0) f.setPixelSize ((int) (size * (100.0 / size)));
+  int w= (weight == "bold"? 700: (is_int (weight)? as_int (weight): 400));
+#if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
+  // QtSvg 6.0 and 6.1: the weight bounded, as Qt 6 weights
+  f.setWeight (QFont::Weight (max (100, min (900, w))));
+#else
+  // the weights as QtSvg 5 maps them (SVGToQtWeight)
+  if (w == 100 || w == 200) f.setWeight (QFont::Light);
+  else if (w == 500 || w == 600) f.setWeight (QFont::DemiBold);
+  else if (w == 700 || w == 800) f.setWeight (QFont::Bold);
+  else if (w == 900) f.setWeight (QFont::Black);
+  else f.setWeight (QFont::Normal);
+#endif
+  if (style == "italic") f.setStyle (QFont::StyleItalic);
+  else if (style == "oblique") f.setStyle (QFont::StyleOblique);
+  QFontMetricsF fm (f);
+  // (scaled by size / 100, whatever pixel size it was laid out at)
+  return fm.horizontalAdvance (utf8_to_qstring (text)) * size / 100.0;
+#endif
+}
+
+static double
+qt_svg_text_width_bis (string family, double size, string weight,
+                       string style, string text);
+
+// the widths measured, by font and text (labels repeat: tick labels...)
+static hashmap<string,double> qt_svg_widths (-2.0);
+
+static double
+qt_svg_text_width (string family, double size, string weight, string style,
                    string text) {
   // no fonts without an application (a negative width: left as it is)
   if (QGuiApplication::instance () == NULL) return -1.0;
-  // the family as QSvgRenderer reads it: the whole attribute as one name
-  // (it does not split a list), surrounding quotes removed
-  QFont f;
-  string fam= trim_spaces (family);
-  if (N(fam) >= 2 && (fam[0] == '"' || fam[0] == '\''))
-    fam= fam (1, N(fam) - 1);
-  if (fam != "") f.setFamily (utf8_to_qstring (fam));
-  // at the size QSvgRenderer draws with: a whole number of pixels (the
-  // font-size truncated), with the advances of that size
-  f.setPixelSize (max (1, (int) size));
-  f.setBold (bold);
-  f.setItalic (italic);
-  QFontMetricsF fm (f);
-  return fm.horizontalAdvance (utf8_to_qstring (text));
+  if (text == "") return 0.0;
+  char sz[64];
+  snprintf (sz, sizeof (sz), "%.10g", size);
+  string key= family * "\n" * sz * "\n" * weight * "\n" * style * "\n" * text;
+  if (qt_svg_widths->contains (key)) return qt_svg_widths[key];
+  double w= qt_svg_text_width_bis (family, size, weight, style, text);
+  // (short texts only, at most so many: the cache stays small)
+  if (N(text) <= 256 && N(family) <= 256) {
+    if (N(qt_svg_widths) > 10000) qt_svg_widths= hashmap<string,double> (-2.0);
+    qt_svg_widths (key)= w;
+  }
+  return w;
+}
+
+static double
+qt_svg_text_width_bis (string family, double size, string weight,
+                       string style, string text) {
+  double w;
+  // the layout counts the text up to its last character which is not a
+  // space: trailing spaces are measured with a mark after them
+  if (text[N(text)-1] == ' ') {
+    double w1= qt_svg_layout_width (family, size, weight, style, text * "|");
+    double w2= qt_svg_layout_width (family, size, weight, style, "|");
+    if (w1 < 0 || w2 < 0) return -1.0;
+    w= max (w1 - w2, 0.0);
+  }
+  else w= qt_svg_layout_width (family, size, weight, style, text);
+  // no width for text which is not only spaces: not measured (left as it is)
+  if (w <= 0 && trim_spaces (text) != "") return -1.0;
+  return w;
 }
 
 // loads image into r, rewritten when it has to be; false when r is not valid

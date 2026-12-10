@@ -678,15 +678,43 @@ struct svg_font_state {
   bool unknown;    // a font given in a way which is not read (shorthand)
 };
 
+// a font-weight as a number (normal 400, bold 700), as QtSvg keeps it
+// a number as QtSvg reads a weight (an optional +, digits); -1 if none
+static int
+weight_digits (string w) {
+  int i= (N(w) > 0 && w[0] == '+'? 1: 0);
+  if (i >= N(w) || N(w) - i > 6) return -1;
+  for (int k= i; k < N(w); k++)
+    if (!is_digit (w[k])) return -1;
+  return as_int (w (i, N(w)));
+}
+
+static int
+weight_number (string w) {
+  if (w == "bold") return 700;
+  int d= weight_digits (w);
+  return d >= 0? d: 400;
+}
+
 static svg_font_state
 font_state (tree t, svg_font_state f) {
   string v= get_property (t, "font-family");
   // decoded, as the renderer reads it (font-family="&quot;Courier&quot;")
   if (v != "" && v != "inherit") f.family= xml_decode (v);
   v= get_property (t, "font-weight");
-  if (v != "" && v != "inherit") f.weight= v;
+  if (v != "" && v != "inherit") {
+    // bolder and lighter are relative to the inherited weight (QtSvg adds
+    // or takes 100, between 100 and 900): resolved here, as a number
+    // (a value which is not a weight is ignored, as QtSvg does)
+    int w= weight_number (f.weight);
+    if (v == "bolder") w= min (w + 100, 900);
+    else if (v == "lighter") w= max (w - 100, 100);
+    else if (v == "normal" || v == "bold" || weight_digits (v) >= 0)
+      w= weight_number (v);
+    f.weight= as_string (w);
+  }
   v= get_property (t, "font-style");
-  if (v != "" && v != "inherit") f.style= v;
+  if (v == "normal" || v == "italic" || v == "oblique") f.style= v;
   v= get_property (t, "text-anchor");
   if (v != "" && v != "inherit") f.anchor= v;
   v= get_property (t, "font-size");
@@ -700,12 +728,6 @@ font_state (tree t, svg_font_state f) {
   }
   if (get_property (t, "font") != "") f.unknown= true;
   return f;
-}
-
-static bool
-is_bold (string w) {
-  if (w == "bold" || w == "bolder") return true;
-  return is_int (w) && as_int (w) >= 600;
 }
 
 struct svg_run {
@@ -866,12 +888,11 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
     // and measured: charged by its length (a run of more than 64 KB of
     // text is left to the renderer)
     if (N(r) > 65536 || !svg_take_bytes (bytes) ||
-        !svg_charge (N(attrs) + 10 * N(r))) {
+        !svg_charge (N(attrs) + 10 * N(r) + 200)) {
       L.ok= false;
       return;
     }
-    run.w= L.measure (f.family, f.size, is_bold (f.weight),
-                      f.style == "italic" || f.style == "oblique",
+    run.w= L.measure (f.family, f.size, f.weight, f.style,
                       xml_decode (r));
     if (run.w != run.w || run.w < 0) { L.ok= false; return; }
     L.runs << run;
@@ -912,7 +933,8 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve) {
   L.space= false;
   L.ok= true;
   L.group= tree (TUPLE);
-  f= font_state (t, f);
+  // (f is that of the parent: layout_text takes the font of the <text>,
+  // once: a relative weight or size applied twice was off by a step)
   layout_text (t, tree (TUPLE), f, preserve, L);
   if (!L.ok) return false;
   // a trailing space is not drawn
@@ -922,8 +944,7 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve) {
         !last.preserve) {
       last.text= last.text (0, N(last.text) - 1);
       svg_font_state& lf= last.f;
-      last.w= m (lf.family, lf.size, is_bold (lf.weight),
-                 lf.style == "italic" || lf.style == "oblique",
+      last.w= m (lf.family, lf.size, lf.weight, lf.style,
                  xml_decode (last.text));
     }
   }
@@ -954,6 +975,9 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve) {
     set_attr (r, "text-anchor", "start");
     // the size as measured (a relative one would be relative to the group)
     set_attr (r, "font-size", as_svg_number (L.runs[i].f.size));
+    // and the weight as measured (a relative one would be relative to the
+    // group)
+    set_attr (r, "font-weight", L.runs[i].f.weight);
     // the spaces were collapsed already, those left are measured
     set_attr (r, "xml:space", "preserve");
     r << tree (L.runs[i].text);
@@ -1854,7 +1878,7 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   if (tr) {
     svg_font_state f;
     f.family= "";
-    f.weight= "normal";
+    f.weight= "400";
     f.style= "normal";
     f.anchor= "start";
     f.size= 16.0;
