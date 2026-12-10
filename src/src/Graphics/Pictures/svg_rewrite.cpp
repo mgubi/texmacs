@@ -702,12 +702,6 @@ font_state (tree t, svg_font_state f) {
   return f;
 }
 
-static bool
-is_bold (string w) {
-  if (w == "bold" || w == "bolder") return true;
-  return is_int (w) && as_int (w) >= 600;
-}
-
 struct svg_run {
   tree attrs;      // of the <text> and its <tspan>s, the last one winning
   string text;     // as written (entities kept)
@@ -870,8 +864,7 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
       L.ok= false;
       return;
     }
-    run.w= L.measure (f.family, f.size, is_bold (f.weight),
-                      f.style == "italic" || f.style == "oblique",
+    run.w= L.measure (f.family, f.size, f.weight, f.style,
                       xml_decode (r));
     if (run.w != run.w || run.w < 0) { L.ok= false; return; }
     L.runs << run;
@@ -922,8 +915,7 @@ text_as_runs (tree& t, svg_font_state f, svg_text_measure m, bool preserve) {
         !last.preserve) {
       last.text= last.text (0, N(last.text) - 1);
       svg_font_state& lf= last.f;
-      last.w= m (lf.family, lf.size, is_bold (lf.weight),
-                 lf.style == "italic" || lf.style == "oblique",
+      last.w= m (lf.family, lf.size, lf.weight, lf.style,
                  xml_decode (last.text));
     }
   }
