@@ -549,25 +549,58 @@ qt_pretty_image_size (url image, string& w, string& h) {
 * it draws them with.
 ******************************************************************************/
 
+// the characters which XML needs as entities in text and attributes
+static string
+qt_svg_escape (string s) {
+  string r;
+  for (int i= 0; i < N(s); i++)
+    if (s[i] == '&') r << "&amp;";
+    else if (s[i] == '<') r << "&lt;";
+    else if (s[i] == '>') r << "&gt;";
+    else if (s[i] == '"') r << "&quot;";
+    else r << s[i];
+  return r;
+}
+
+// the width of text in a <text> of the given font, as QSvgRenderer lays it
+// out: measured by QSvgRenderer itself, since the way it sizes fonts
+// differs between versions of QtSvg (6.4 lays text out at 100 pixels and
+// scales it, 6.9 at the size truncated to whole pixels, unhinted), and so
+// do the fonts of the systems
+static double
+qt_svg_layout_width (string family, double size, bool bold, bool italic,
+                     string text) {
+  char sz[64];
+  snprintf (sz, sizeof (sz), "%.6g", size);
+  string doc= "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" "
+              "height=\"10\"><text id=\"t\" x=\"0\" y=\"0\" "
+              "xml:space=\"preserve\" font-size=\"";
+  doc << sz << "\"";
+  if (family != "") doc << " font-family=\"" << qt_svg_escape (family) << "\"";
+  if (bold) doc << " font-weight=\"bold\"";
+  if (italic) doc << " font-style=\"italic\"";
+  doc << ">" << qt_svg_escape (text) << "</text></svg>";
+  c_string cs (doc);
+  QSvgRenderer r (QByteArray ((char*) cs, N(doc)));
+  if (!r.isValid ()) return -1.0;
+  return r.boundsOnElement ("t").width ();
+}
+
 static double
 qt_svg_text_width (string family, double size, bool bold, bool italic,
                    string text) {
   // no fonts without an application (a negative width: left as it is)
   if (QGuiApplication::instance () == NULL) return -1.0;
-  // the family as QSvgRenderer reads it: the whole attribute as one name
-  // (it does not split a list), surrounding quotes removed
-  QFont f;
-  string fam= trim_spaces (family);
-  if (N(fam) >= 2 && (fam[0] == '"' || fam[0] == '\''))
-    fam= fam (1, N(fam) - 1);
-  if (fam != "") f.setFamily (utf8_to_qstring (fam));
-  // at the size QSvgRenderer draws with: a whole number of pixels (the
-  // font-size truncated), with the advances of that size
-  f.setPixelSize (max (1, (int) size));
-  f.setBold (bold);
-  f.setItalic (italic);
-  QFontMetricsF fm (f);
-  return fm.horizontalAdvance (utf8_to_qstring (text));
+  if (text == "") return 0.0;
+  // the layout counts the text up to its last character which is not a
+  // space: trailing spaces are measured with a mark after them
+  if (text[N(text)-1] == ' ') {
+    double w1= qt_svg_layout_width (family, size, bold, italic, text * "|");
+    double w2= qt_svg_layout_width (family, size, bold, italic, "|");
+    if (w1 < 0 || w2 < 0) return -1.0;
+    return max (w1 - w2, 0.0);
+  }
+  return qt_svg_layout_width (family, size, bold, italic, text);
 }
 
 // loads image into r, rewritten when it has to be; false when r is not valid

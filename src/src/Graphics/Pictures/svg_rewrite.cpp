@@ -866,7 +866,7 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
     // and measured: charged by its length (a run of more than 64 KB of
     // text is left to the renderer)
     if (N(r) > 65536 || !svg_take_bytes (bytes) ||
-        !svg_charge (N(attrs) + 10 * N(r))) {
+        !svg_charge (N(attrs) + 10 * N(r) + 200)) {
       L.ok= false;
       return;
     }
