@@ -153,10 +153,11 @@ test_svg_run_widths () {
                         "Arial", "Times", "Arial" };
   const char* weights[]= { "normal", "normal", "normal", "normal", "normal",
                            "300", "bold", "bolder", "bolder in bold" };
-  const char* sizes[]= { "9.6", "10.5", "14.4" };
+  // (13.9999996: a size whose written digits decide its whole pixels)
+  const char* sizes[]= { "9.6", "10.5", "14.4", "13.9999996" };
   for (int k= 0; k < 9; k++)
-    for (int z= 0; z < 3; z++) {
-      string n= as_string (3 * k + z);
+    for (int z= 0; z < 4; z++) {
+      string n= as_string (4 * k + z);
       u1= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_w1_" * n * ".svg");
       u2= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_w2_" * n * ".svg");
       string head= "<svg xmlns='http://www.w3.org/2000/svg' width='200' "

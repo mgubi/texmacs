@@ -564,6 +564,12 @@ test_text_weights () {
   CHECK_HAS (r, "font-weight=\"700\" xml:space=\"preserve\">a</text>");
   CHECK_HAS (r, "<text font-size=\"10\" font-weight=\"800\" x=\"5\"");
   CHECK_HAS (r, "<text font-size=\"10\" font-weight=\"700\" x=\"10\"");
+  // a value which is not a weight (or a style) is ignored, as QtSvg does
+  string u= svg ("<g font-weight=\"bold\" font-style=\"italic\"><text "
+                 "font-size=\"10\" font-weight=\"700.0\" "
+                 "font-style=\"slanted\">a<tspan dy=\"1\">b</tspan>"
+                 "</text></g>");
+  CHECK_HAS (runs (u), "<text font-size=\"10\" font-weight=\"700\"");
 }
 
 int

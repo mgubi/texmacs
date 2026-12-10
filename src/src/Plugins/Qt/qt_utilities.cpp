@@ -566,7 +566,8 @@ qt_svg_layout_width (string family, double size, string weight, string style,
                      string text) {
 #if QT_VERSION >= QT_VERSION_CHECK(6,2,0)
   char sz[64];
-  snprintf (sz, sizeof (sz), "%.6g", size);
+  // (written as the runs carry it: QtSvg truncates it to whole pixels)
+  snprintf (sz, sizeof (sz), "%.10g", size);
   string doc= "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" "
               "height=\"10\"><text id=\"t\" x=\"0\" y=\"0\" "
               "xml:space=\"preserve\" font-size=\"";
@@ -589,21 +590,39 @@ qt_svg_layout_width (string family, double size, string weight, string style,
   string fam= trim_spaces (family);
   if (N(fam) >= 2 && (fam[0] == '"' || fam[0] == '\''))
     fam= fam (1, N(fam) - 1);
+#if QT_VERSION >= QT_VERSION_CHECK(5,13,0)
   if (fam != "") f.setFamilies (QStringList (utf8_to_qstring (fam)));
-  f.setPixelSize (100);
-  // the weights as QtSvg 5 maps them (SVGToQtWeight)
+#else
+  if (fam != "") f.setFamily (utf8_to_qstring (fam));
+#endif
+  // 100 pixels, as QtSvg computes it (which may truncate to 99)
+  if (size > 0) f.setPixelSize ((int) (size * (100.0 / size)));
   int w= (weight == "bold"? 700: (is_int (weight)? as_int (weight): 400));
+#if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
+  // QtSvg 6.0 and 6.1: the weight bounded, as Qt 6 weights
+  f.setWeight (QFont::Weight (max (100, min (900, w))));
+#else
+  // the weights as QtSvg 5 maps them (SVGToQtWeight)
   if (w == 100 || w == 200) f.setWeight (QFont::Light);
   else if (w == 500 || w == 600) f.setWeight (QFont::DemiBold);
   else if (w == 700 || w == 800) f.setWeight (QFont::Bold);
   else if (w == 900) f.setWeight (QFont::Black);
   else f.setWeight (QFont::Normal);
+#endif
   if (style == "italic") f.setStyle (QFont::StyleItalic);
   else if (style == "oblique") f.setStyle (QFont::StyleOblique);
   QFontMetricsF fm (f);
+  // (scaled by size / 100, whatever pixel size it was laid out at)
   return fm.horizontalAdvance (utf8_to_qstring (text)) * size / 100.0;
 #endif
 }
+
+static double
+qt_svg_text_width_bis (string family, double size, string weight,
+                       string style, string text);
+
+// the widths measured, by font and text (labels repeat: tick labels...)
+static hashmap<string,double> qt_svg_widths (-2.0);
 
 static double
 qt_svg_text_width (string family, double size, string weight, string style,
@@ -611,6 +630,19 @@ qt_svg_text_width (string family, double size, string weight, string style,
   // no fonts without an application (a negative width: left as it is)
   if (QGuiApplication::instance () == NULL) return -1.0;
   if (text == "") return 0.0;
+  char sz[64];
+  snprintf (sz, sizeof (sz), "%.10g", size);
+  string key= family * "\n" * sz * "\n" * weight * "\n" * style * "\n" * text;
+  if (qt_svg_widths->contains (key)) return qt_svg_widths[key];
+  double w= qt_svg_text_width_bis (family, size, weight, style, text);
+  if (N(qt_svg_widths) > 10000) qt_svg_widths= hashmap<string,double> (-2.0);
+  qt_svg_widths (key)= w;
+  return w;
+}
+
+static double
+qt_svg_text_width_bis (string family, double size, string weight,
+                       string style, string text) {
   double w;
   // the layout counts the text up to its last character which is not a
   // space: trailing spaces are measured with a mark after them
