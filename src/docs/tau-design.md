@@ -2424,17 +2424,34 @@ and the shell:
 
 ## Open
 
-1. **Drawing.** Pixmaps (above), or a display list replayed on a canvas
-   of the page, which would scroll and zoom more smoothly and is much more
-   work. Proposed: pixmaps first.
-2. **The code of the page.** Plain ES modules without a build step, or a
-   framework. Proposed: plain.
-3. **Plugins.** `maxs_texmacs` runs Python and R sessions in workers of
-   their own. Proposed: leave them out until the protocol is stable.
-4. **The files of the user.** Reuse the home directory kept in IndexedDB
-   by the browser build of `maxs_texmacs`, or something else.
-5. **Editing from the start** is assumed (step 2), rather than a viewer
-   with menus first.
-6. **Interrupting the core**, by polling or by shared memory, both
-   through a service worker (see *More than one worker*). Proposed:
-   decide after measuring at step 2; polling first.
+The questions of the start, and how they were settled (2026-12-10):
+
+1. **Drawing.** Pixmaps first, as proposed; then the views said as
+   display lists, which the page draws on two canvases or with WebGL
+   (*Drawing on the GPU*: `dlist`, `mupdf_record`, `gl.mjs`).
+2. **The code of the page.** Plain ES modules, without a build step
+   (`misc/tau/web/*.mjs`).
+3. **Plugins.** In workers of their own, started by the core in its
+   worker (step 6): Python, R, JavaScript, Asymptote and TikZ (*The
+   other plugins*).
+4. **The files of the user.** A home directory kept in the storage of
+   the browser, with its panel (*The files in the browser*).
+5. **Editing from the start**: so it was.
+6. **Interrupting the core**: not done. The page says when the core is
+   busy and what is typed waits (*When the core is busy*), but a long
+   computation cannot be stopped: polling a flag which the page sets,
+   or shared memory, both still to do (*More than one worker*).
+
+What is still open:
+
+- **Interrupting the core** (point 6), and the *job workers* of *More
+  than one worker* (a second core for an export or a print, so that a
+  long job does not freeze editing): proposed, not done.
+- **The caret and the selection drawn by the page**, with each paint,
+  so that a move or a blink of the caret costs no paint of the core: the
+  largest gain left in how typing feels; on hold.
+- **`tree-view`** is the one widget which the page does not draw;
+  nothing of TeXmacs uses it.
+- **A remote file renamed, then removed within a second**: the question
+  of the title of its new name, still on its way, comes back as an error
+  of the server.
