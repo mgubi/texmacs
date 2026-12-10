@@ -695,14 +695,15 @@ font_state (tree t, svg_font_state f) {
   if (v != "" && v != "inherit") {
     // bolder and lighter are relative to the inherited weight (QtSvg adds
     // or takes 100, between 100 and 900): resolved here, as a number
+    // (a value which is not a weight is ignored, as QtSvg does)
     int w= weight_number (f.weight);
     if (v == "bolder") w= min (w + 100, 900);
     else if (v == "lighter") w= max (w - 100, 100);
-    else w= weight_number (v);
+    else if (v == "normal" || v == "bold" || is_int (v)) w= weight_number (v);
     f.weight= as_string (w);
   }
   v= get_property (t, "font-style");
-  if (v != "" && v != "inherit") f.style= v;
+  if (v == "normal" || v == "italic" || v == "oblique") f.style= v;
   v= get_property (t, "text-anchor");
   if (v != "" && v != "inherit") f.anchor= v;
   v= get_property (t, "font-size");
