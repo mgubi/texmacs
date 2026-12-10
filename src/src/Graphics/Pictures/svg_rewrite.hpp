@@ -31,9 +31,11 @@
 #define SVG_CURRENT_COLOR 1
 #define SVG_TEXT_RUNS     2
 
-// the advance width, in the units of size, of the text (UTF-8) in a font
+// the advance width, in user units, of the text (UTF-8) in a font: its
+// family, size, font-weight and font-style as written
 typedef double (*svg_text_measure) (string family, double size,
-                                    bool bold, bool italic, string text);
+                                    string weight, string style,
+                                    string text);
 
 // s rewritten; s itself when it needs nothing, cannot be parsed, is bigger
 // than 16 MB, or would cost more than its size warrants (work, output and

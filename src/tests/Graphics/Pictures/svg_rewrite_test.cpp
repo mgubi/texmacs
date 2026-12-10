@@ -16,8 +16,9 @@
 
 // half the size per byte: "ab" at 16 is 16 wide
 static double
-fake_width (string family, double size, bool bold, bool italic, string t) {
-  (void) family; (void) bold; (void) italic;
+fake_width (string family, double size, string weight, string style,
+            string t) {
+  (void) family; (void) weight; (void) style;
   return 0.5 * size * N(t);
 }
 
@@ -513,8 +514,8 @@ test_costly_style () {
 
 // the family as the renderer reads it: entities decoded (audit 8)
 static double
-family_width (string family, double size, bool b, bool i, string t) {
-  (void) b; (void) i;
+family_width (string family, double size, string w, string st, string t) {
+  (void) w; (void) st;
   return (family == "\"Courier\"" || family == "'Courier'"? 0.5: 0.9) *
          size * N(t);
 }

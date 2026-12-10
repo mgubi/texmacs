@@ -146,15 +146,24 @@ test_svg_run_widths () {
   // the system and the version of QtSvg (sizes which are not whole numbers
   // were laid out at 100 pixels by QtSvg 6.4, truncated by 6.9; families
   // which are lists, missing, or written with entities)
+  // (each case in files of its own: the pictures are cached by name and
+  // by modification time, in seconds)
   const char* fams[]= { "Arial", "Times,serif", "NoSuchFontAtAll",
-                        "&quot;Courier&quot;", "DejaVu Sans" };
+                        "&quot;Courier&quot;", "DejaVu Sans", "Arial",
+                        "Arial", "Times" };
+  const char* weights[]= { "normal", "normal", "normal", "normal", "normal",
+                           "300", "bold", "bolder" };
   const char* sizes[]= { "9.6", "10.5", "14.4" };
-  for (int k= 0; k < 5; k++)
+  for (int k= 0; k < 8; k++)
     for (int z= 0; z < 3; z++) {
+      string n= as_string (3 * k + z);
+      u1= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_w1_" * n * ".svg");
+      u2= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_w2_" * n * ".svg");
       string head= "<svg xmlns='http://www.w3.org/2000/svg' width='200' "
                    "height='20' viewBox='0 0 200 20'><g fill='black'>"
                    "<text x='2' y='15' font-family=\"" * string (fams[k]) *
-                   "\" font-size='" * string (sizes[z]) * "'>";
+                   "\" font-weight='" * string (weights[k]) *
+                   "' font-size='" * string (sizes[z]) * "'>";
       save_text (u1, head * "Wwww ww<tspan dx='0.001'>mm mm</tspan>"
                      "</text></g></svg>");
       save_text (u2, head * "Wwww wwmm mm</text></g></svg>");
@@ -162,11 +171,12 @@ test_svg_run_widths () {
       picture p2= load_picture (u2, 400, 40, "", 1);
       int e1= right_end (p1), e2= right_end (p2);
       CHECK_MSG (e2 > 60 && abs (e1 - e2) <= 1,
-                 string (fams[k]) * " at " * string (sizes[z]) *
-                 ": ends at " * as_string (e1) * ", not " * as_string (e2));
+                 string (fams[k]) * " " * string (weights[k]) * " at " *
+                 string (sizes[z]) * ": ends at " * as_string (e1) *
+                 ", not " * as_string (e2));
+      remove (u1);
+      remove (u2);
     }
-  remove (u1);
-  remove (u2);
 }
 
 int
