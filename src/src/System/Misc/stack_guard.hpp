@@ -67,46 +67,69 @@ extern char* (*scheme_stack_low) ();
 // <assign|d|<macro|x|<d|<arg|x>><d|<arg|x>>>>, is stopped at each of its
 // 2^800 branches: its expansion took all the memory (#813, item 3). The
 // evaluator (exec_compound) and the typesetter (concat_macro.cpp,
-// bridge_compound.cpp, lazy_typeset.cpp) count the recursive applications
-// of a macro: those made in its body, also through other macros, not in its
+// bridge_compound.cpp, lazy_typeset.cpp) count the recursive applications of
+// a macro: those made in its body, also through other macros, not in its
 // arguments (see macro_in_frames in env.hpp). Each application which is not
 // recursive (a use of the macro in the document, or in the argument of
-// another use) has a count of its own, for the recursive applications in
-// it: past MACRO_WORK_BUDGET, the macro gives an error, and the
-// applications counted there, which are under way, drop what they made and
-// give the error too, so that one error is left in place of the application
-// which is not recursive. A macro which only calls itself once is stopped by
-// the guards of the stack before (at most about 1000 levels); in the
-// documents of the tests and all the documentation, at most 47 applications
-// of a macro are recursive. A macro which doubles spends the budget in about
-// 0.05 s and 50 MB. An application as a block (a bridge, about 40 KB) counts
-// as MACRO_WORK_BLOCK.
+// another use) has a count of its own, for the recursive applications in it:
+// past MACRO_WORK_BUDGET, the macro gives an error, and the applications
+// counted there, which are under way, drop what they made and give the error
+// too, so that one error is left in place of the application which is not
+// recursive (in the evaluator and in a line; blocks, bridges and lazy boxes,
+// keep what they made). A macro which calls itself once is stopped by the guards of the
+// stack or, where the stack lets it go deeper, at the application which
+// passes the budget while none of the count has ended (the recursive
+// applications under way, counted in the same way, are all those counted): an
+// error "macro nesting too deep" in both cases, at that application only (the
+// applications around it keep what they made, as when the guards stop them),
+// and the budget is not spent. Before, the error there was "macro expansion
+// too large", so that it depended on the stack and on the frames of the
+// compiler (in the evaluator, about 3500 levels on macOS, where the guards
+// count 8 MB, but more than 20000 in the CI on Linux under s7 and on Windows,
+// with 16 MB, or 11.4 MB under Guile, and the frames of GCC). The error is
+// thus the same on every system for such a chain, and for a macro whose work
+// passes the budget even when each of its chains is stopped by the guards, as
+// one which doubles ("macro expansion too large"). Other macros which call
+// themselves several times may still give either, depending on whether the
+// guards or the budget stop them first: one with a chain which never ends,
+// before or after an application of the count which ends (as <l|a>, with
+// <assign|l|<macro|x|<if|<equal|<arg|x>|a>|<concat|<l|b>|<l|c>>|<l|<arg|x>>>>>).
+// In the documents of the tests and all the documentation, at most 47
+// applications of a macro are recursive. A macro which doubles spends the
+// budget in about 0.05 s and 50 MB. An application as a block (a bridge,
+// about 40 KB) counts as MACRO_WORK_BLOCK, for the budget and for the depth.
 #define MACRO_WORK_BUDGET 20000L
 #define MACRO_WORK_BLOCK 16
 
 // enter the application of the macro @key (its tree), which counts @weight
 // if it is @recursive (set to false if it gets a count of its own); @count
-// is set to the count it belongs to, and the result says if that count is
-// past the budget
-bool macro_work_enter (const void* key, int weight, bool& recursive, int& count);
+// is set to the count it belongs to, @deep says if the application is
+// past the budget in a chain (see above: it gives "macro nesting too deep"),
+// and the result says if that count is past the budget otherwise
+bool macro_work_enter (const void* key, int weight, bool& recursive,
+                       int& count, bool& deep);
 // has the count @count of the macro @key, being applied, been spent?
 bool macro_work_is_spent (const void* key, int count);
-void macro_work_leave (const void* key, bool recursive);
+// leave the application of @key entered with @weight
+void macro_work_leave (const void* key, int weight, bool recursive);
 
 struct macro_work_scope {
   const void* key;  // the macro applied, or nullptr
+  int  weight;      // what the application counts
   bool recursive;   // is the application recursive?
   int  count;       // the count to which the application belongs
+  bool deep;        // do the recursive applications nest too deep?
   bool over;        // is this application past the budget?
-  inline macro_work_scope (const void* key2, int weight, bool recursive2):
-    key (key2), recursive (recursive2), count (0),
+  inline macro_work_scope (const void* key2, int weight2, bool recursive2):
+    key (key2), weight (weight2), recursive (recursive2), count (0),
+    deep (false),
     over (key2 != nullptr &&
-          macro_work_enter (key2, weight, recursive, count)) {}
+          macro_work_enter (key2, weight2, recursive, count, deep)) {}
   // has the budget of this application been spent, here or within?
   inline bool spent () {
     return key != nullptr && macro_work_is_spent (key, count); }
   inline ~macro_work_scope () {
-    if (key != nullptr) macro_work_leave (key, recursive); }
+    if (key != nullptr) macro_work_leave (key, weight, recursive); }
 };
 
 #endif // STACK_GUARD_H

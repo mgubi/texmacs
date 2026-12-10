@@ -124,6 +124,10 @@ concater_rep::typeset_compound (tree t, path ip) {
       typeset (tree ("[macro expansion too large]"), decorate (ip));
       return;
     }
+    if (work.deep) {
+      typeset (tree ("[macro nesting too deep]"), ip);
+      return;
+    }
     int i, n=N(f)-1, m=N(t)-d;
     env->macro_arg= list<hashmap<string,tree> > (
       hashmap<string,tree> (UNINIT), env->macro_arg);
