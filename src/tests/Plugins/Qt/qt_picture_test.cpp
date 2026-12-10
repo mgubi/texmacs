@@ -142,17 +142,29 @@ test_svg_run_widths () {
     SKIP ("TEXMACS_HOME_PATH is not set");
   url u1= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_w1.svg");
   url u2= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_w2.svg");
-  string head= "<svg xmlns='http://www.w3.org/2000/svg' width='200' "
-               "height='20' viewBox='0 0 200 20'><g font-family='Arial' "
-               "font-size='9.6' fill='black'><text x='2' y='15'>";
-  save_text (u1, head * "Wwwwwwwwww<tspan dx='0.001'>mmmmmm</tspan>"
-                 "</text></g></svg>");
-  save_text (u2, head * "Wwwwwwwwwwmmmmmm</text></g></svg>");
-  picture p1= load_picture (u1, 400, 40, "", 1);
-  picture p2= load_picture (u2, 400, 40, "", 1);
-  int e1= right_end (p1), e2= right_end (p2);
-  CHECK_MSG (e2 > 100 && abs (e1 - e2) <= 2,
-             "ends at " * as_string (e1) * ", not " * as_string (e2));
+  // the runs end where QSvgRenderer's own line ends, whatever the fonts of
+  // the system and the version of QtSvg (sizes which are not whole numbers
+  // were laid out at 100 pixels by QtSvg 6.4, truncated by 6.9; families
+  // which are lists, missing, or written with entities)
+  const char* fams[]= { "Arial", "Times,serif", "NoSuchFontAtAll",
+                        "&quot;Courier&quot;", "DejaVu Sans" };
+  const char* sizes[]= { "9.6", "10.5", "14.4" };
+  for (int k= 0; k < 5; k++)
+    for (int z= 0; z < 3; z++) {
+      string head= "<svg xmlns='http://www.w3.org/2000/svg' width='200' "
+                   "height='20' viewBox='0 0 200 20'><g fill='black'>"
+                   "<text x='2' y='15' font-family=\"" * string (fams[k]) *
+                   "\" font-size='" * string (sizes[z]) * "'>";
+      save_text (u1, head * "Wwww ww<tspan dx='0.001'>mm mm</tspan>"
+                     "</text></g></svg>");
+      save_text (u2, head * "Wwww wwmm mm</text></g></svg>");
+      picture p1= load_picture (u1, 400, 40, "", 1);
+      picture p2= load_picture (u2, 400, 40, "", 1);
+      int e1= right_end (p1), e2= right_end (p2);
+      CHECK_MSG (e2 > 60 && abs (e1 - e2) <= 1,
+                 string (fams[k]) * " at " * string (sizes[z]) *
+                 ": ends at " * as_string (e1) * ", not " * as_string (e2));
+    }
   remove (u1);
   remove (u2);
 }
