@@ -47,6 +47,25 @@ have the details, and the problems go to the
 
 ## 8 December 2026
 
+- **Undo of the proposals of an agent, more cases followed**
+  ([#957](https://github.com/mgubi/texmacs/issues/957)): in the propose
+  mode, the host now knows each difference of a proposal by its identity
+  (a note on it, which the copies kept by the history have), not by its
+  content. A block of a resolved proposal edited in place (a word typed or
+  deleted in it, a paste; not a selection made bold or italic) still
+  stands for it: undoing that edit and then the resolution makes
+  the proposal pending again (its markup stayed plain version markup). A
+  difference corrected by hand is followed however often it is edited,
+  and a Keep of a version made of a tag (which makes the paragraph again)
+  no longer loses the other differences of a pending proposal.
+  Known limits: after a redo, the outcome is still found from the
+  proposal's block (a redo of the Keep of a corrected difference reads
+  `resolved`), since telling a redone choice from a hand edit that gives
+  the same document needs the history itself to keep the choice; and a
+  pending difference cut and pasted or made italic by the person is a
+  copy, no longer the proposal's: the undo of its resolution leaves the
+  proposal accepted with the markup back as plain version markup, where
+  it was pending again before.
 - **No error lines on the terminal at a scan of the menus by macOS**
   ([#792](https://github.com/mgubi/texmacs/issues/792), Cocoa build,
   s7): when Spotlight computes the menus without opening them, the error

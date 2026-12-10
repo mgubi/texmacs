@@ -46,6 +46,18 @@
 #               the outcomes come back; two proposal blocks joined stay pending
 #   agentedit   the person edits inside a pending difference, then undoes: still the
 #               proposal's markup (#963); a choice undone, then typed over: resolved (#957)
+#   agentlimits the differences of a proposal known by their identity (#957): a
+#               resolved block edited in place, then undone; its own difference
+#               pasted back; a difference corrected and typed over, then undone;
+#               the undo and redo of a Keep or an Accept of a corrected
+#               difference, of Retain all that made the body again, of a Keep
+#               Old or a Reject of an insertion (the redo found from the block);
+#               another Keep that made the body again; Redo > Branch; a Keep
+#               that made the paragraph again; a hand edit that gives the
+#               document of a Keep undone is not that Keep; a pending
+#               difference cut and pasted or made italic is a copy, not the
+#               proposal's (known limit); a Keep in a concat nested in a tag
+#               keeps the note of the other difference
 #   agentcross  undo of unrelated changes, a withdrawal after it, changes crossing a
 #               Keep, markup of another proposal pasted into a resolved block:
 #               nothing confidently wrong, nothing lost
@@ -83,7 +95,7 @@ export TEXMACS_VUE_CLIPBOARD=private
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset XDG_RUNTIME_DIR TEXMACS_SHARED_DIR
 
-[ $# -eq 0 ] && set -- basic concurrent conflict meta refuse save handover death takeover takeover-window off stale slow attack hostage corrupt late lockheld lockdel race seeksave diffdir dupe closeunconn lockerr agent agentversion agentundo agentredo agentedit agentcross agentplain malformed agentmode agenthost fuzz edfuzz diskchange
+[ $# -eq 0 ] && set -- basic concurrent conflict meta refuse save handover death takeover takeover-window off stale slow attack hostage corrupt late lockheld lockdel race seeksave diffdir dupe closeunconn lockerr agent agentversion agentundo agentredo agentedit agentlimits agentcross agentplain malformed agentmode agenthost fuzz edfuzz diskchange
 status=0
 
 # wait for the processes (pids), stopping those which use too much memory or
