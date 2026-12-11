@@ -207,7 +207,7 @@ bridge_compound_rep::my_typeset (int desired_status) {
   tree key= f; // (see macro_in_frames; it keeps the key of the count alive)
   bool rec= is_applicable (f) && macro_in_frames (env->macro_arg, key);
   macro_work_scope work (is_applicable (f)? (const void*) inside (key): nullptr,
-                         MACRO_WORK_BLOCK, rec);
+                         inside (st), MACRO_WORK_BLOCK, rec);
   if (work.over)
     f= tree (_ERROR, "macro expansion too large");
   else if (work.deep)
