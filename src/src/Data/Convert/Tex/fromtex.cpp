@@ -1145,6 +1145,8 @@ latex_symbol_to_tree (string s) {
     if (s == "og") return "\x13 "; // open guillemets (French)
     if (s == "fg") return "\x14"; // close guillemets (French)
     if (latex_type (s) == "big-symbol") {
+      // (the big operator of uplus is pluscup in TeXmacs, #1078)
+      if (s == "biguplus") return tree (BIG, "pluscup");
       if (s(0,3)=="big") return tree (BIG, s(3,N(s)));
       else return tree (BIG, s);
     }

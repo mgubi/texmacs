@@ -3444,4 +3444,5 @@
   (ahash-remove! sf-unshared name)
   (ahash-remove! sf-not-joined name)
   (when (shared-files-in-use?)
-    (shared-file-leave (string->url name))))
+    (and-with u (name->buffer name)
+      (shared-file-leave u))))

@@ -271,6 +271,7 @@ symbol_priority (tree t) {
     if (s == "sqcup") return PRIORITY_UNION;
     if (s == "amalg") return PRIORITY_UNION;
     if (s == "uplus") return PRIORITY_UNION;
+    if (s == "pluscup") return PRIORITY_UNION;
     if (s == "box") return PRIORITY_UNION;
     if (s == "cap") return PRIORITY_INTERSECTION;
     if (s == "sqcap") return PRIORITY_INTERSECTION;
