@@ -798,23 +798,26 @@ tail_has_error (syntax_region_rep* r) {
 }
 
 static bool
-part_start_ok (syntax_region_rep* r) {
-  // does the first line of r which is not blank start at its first column,
-  // as the node at which it was cut? An edit which indents it makes it the
-  // continuation of the end of the previous part in the whole text (the
-  // layout of Haskell), which the part, parsed alone, does not see
-  for (int i= 0; i < N(r->lines); i++)
-    if (!is_blank_line (r->lines[i]))
-      return r->lines[i][0] != ' ' && r->lines[i][0] != '\t';
-  return true;
-}
-
-static bool
 starts_module (string& s) {
   // does the line start with the word module? At the start of a part of
   // Haskell, it would be the header of the module, which it is not in the
   // declarations of the whole text (a splice "module Z")
   return starts (s, "module") && (N(s) == 6 || s[6] == ' ' || s[6] == '\t');
+}
+
+static bool
+part_start_ok (syntax_region_rep* r) {
+  // does the first line of r which is not blank start at its first column,
+  // as the node at which it was cut? An edit which indents it makes it the
+  // continuation of the end of the previous part in the whole text (the
+  // layout of Haskell), which the part, parsed alone, does not see
+  // (nor with module, which the part reads as the header of a module of
+  // Haskell, see starts_module)
+  for (int i= 0; i < N(r->lines); i++)
+    if (!is_blank_line (r->lines[i]))
+      return r->lines[i][0] != ' ' && r->lines[i][0] != '\t' &&
+             !starts_module (r->lines[i]);
+  return true;
 }
 
 static array<int>

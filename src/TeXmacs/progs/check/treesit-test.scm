@@ -526,7 +526,16 @@
           (tree-sitter-line-colors "haskell" (tree-ref d c))
           (check= (syntax-region-errors d id)
                   (fresh d (lambda (e) (syntax-region-errors e id))))
-          (check= (colors d) (fresh d colors))))
+          (check= (colors d) (fresh d colors))
+          ;; and a line "module X where" at the start of a part, which
+          ;; the part alone would read as the header of a module
+          (tree-assign (tree-ref d c) s)
+          (tree-sitter-line-colors "haskell" (tree-ref d c))
+          (let ((c (part-start 4500)))
+            (tree-insert! d c '("module X where"))
+            (tree-sitter-line-colors "haskell" (tree-ref d c))
+            (check= (syntax-region-errors d id)
+                    (fresh d (lambda (e) (syntax-region-errors e id)))))))
       ;; a block comment at the end of a part, in which "{-" is typed: the
       ;; comments of Haskell nest, so that it goes on to the end of the
       ;; text, and the lexer read beyond the part (its token starts before
