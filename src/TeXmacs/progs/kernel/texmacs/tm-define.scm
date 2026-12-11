@@ -479,7 +479,11 @@
 (define (lazy-define-one-chez module opts name)
   ;; the stub is replaced when the module defines name; if it does not,
   ;; the stub would call itself
-  `(when (begin (lazy-define-add! ',module ',name) (not (defined? ',name)))
+  ;; (tm-lazy-declare!: the module keeps name global when it is loaded from
+  ;; source, see tm-eval-module in boot-chez.scm)
+  `(when (begin (lazy-define-add! ',module ',name)
+                ((top-level-value 'tm-lazy-declare!) ',module ',name)
+                (not (defined? ',name)))
      (letrec ((stub #f))
        (tm-define (,name . args)
          ,@opts

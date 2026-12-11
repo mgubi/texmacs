@@ -547,9 +547,52 @@
     (with-global program-row (lambda (r) (and (>= r 0) (< r n) (list-ref lines r)))
       (map (plugin-private m 'reference-row-bis) (cdr (iota n))))))
 
+;; Chez: the private names of a module loaded from source behave as on Guile
+;; and s7 (the audit of #1079): before its definition a name is the global
+;; one, defined? and eval in the module see the private names, a private
+;; procedure keeps its name, and a name declared by lazy-define stays global
+;; also when lazy-define-force loads the module
+(define source-module-lines
+  '("(texmacs-module (define-test-src))"
+    "(define original-string-upcase string-upcase)"
+    "(define (string-upcase s) (string-append \"<\" (original-string-upcase s) \">\"))"
+    "(define (dts-up) (string-upcase \"a\"))"
+    "(define (dts-q) 1)"
+    "(define dts-seen (defined? 'dts-q))"
+    "(define dts-eval (eval '(dts-q) (current-module)))"
+    "(define (dts-even? n) (if (= n 0) #t (dts-odd? (- n 1))))"
+    "(define (dts-odd? n) (if (= n 0) #f (dts-even? (- n 1))))"
+    "(define (dts-lazy) 'lazy)"))
+
+(define (test-source-module)
+  (check-group "a module loaded from source (Chez)")
+  (let* ((dir (url-append (url-temp-dir) "define-test"))
+         (f (url-append dir "define-test-src.scm"))
+         (m '(define-test-src))
+         (private (lambda (name) (module-ref m name))))
+    (system-mkdir dir)
+    (string-save (string-append (string-recompose source-module-lines "\n") "\n") f)
+    (eval '(lazy-define (define-test-src) dts-lazy))
+    (lazy-define-force 'dts-lazy)
+    ((eval 'tm-load-file) (url->system f) #t)
+    (check= ((private 'dts-up)) "<A>")
+    (check= (string-upcase "a") "A")
+    (check= (private 'dts-seen) #t)
+    (check= (private 'dts-eval) 1)
+    (check= ((private 'dts-even?) 10) #t)
+    (check= (procedure-name (private 'dts-even?)) 'dts-even?)
+    (check-false (defined? 'dts-even?))
+    (check= (eval '(dts-lazy)) 'lazy)
+    (system-remove f)))
+
 (define (run-plugin-privates)
   ;; an error is a failure
   (with r (check-run test-plugin-privates)
+    (when (and (pair? r) (== (car r) 'error))
+      (check-report #f "the group" (object->string r)))))
+
+(define (run-source-module)
+  (with r (check-run test-source-module)
     (when (and (pair? r) (== (car r) 'error))
       (check-report #f "the group" (object->string r)))))
 
@@ -660,7 +703,7 @@
   (test-modes)
   (test-lazy)
   (test-modules)
-  (when (chez-scheme?) (test-chez-compiled))
+  (when (chez-scheme?) (test-chez-compiled) (run-source-module))
   (when (not (femtolisp-scheme?))
     (run-plugin-privates))
   (test-delayed)

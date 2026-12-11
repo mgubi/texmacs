@@ -47,9 +47,16 @@ crossing.
   for the module, or when a definition of a macro of the module uses it
   (the body of a `define-macro` is evaluated where the macro is used, and
   a template of `define-syntax` would refer to the binding of the
-  `let-syntax` out of its context). `module-ref` and `module-defined?`
-  find the private names (`tm-source-privates`), and the module is
-  `tm-current-module-name` while it is loaded.
+  `let-syntax` out of its context). Before the form which defines it, a
+  name is the global one while the private one is not defined
+  (`(define original-f f) (define (f) ...)`), as on Guile and s7. A
+  private procedure keeps its name (`procedure-name`). `module-ref`,
+  `module-defined?`, `(eval form m)` and, while the module is loaded,
+  `defined?` see the private names (`tm-source-privates`), and the module
+  is `tm-current-module-name` while it is loaded. A name declared by
+  `lazy-define` for the module is recorded apart (`tm-lazy-declare!`),
+  since `lazy-define-force` removes it from `lazy-define-table` before it
+  loads the module.
 - `tm-load-init` loads `init-kernel` and `init-texmacs`, compiled or else
   from source.
 
