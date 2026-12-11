@@ -31,6 +31,16 @@ static thread_local
   std::unordered_map<const void*, std::vector<macro_work_count> >*
   macro_active= NULL;
 
+// the recursive applications under way, of all the counts (the sum of their
+// depths), and those counted while the recursion of another count was under
+// way (#1084: a count which starts again in an argument evaluated within a
+// recursion, as <l|<l|a>> with <assign|l|<macro|x|<concat|<arg|x>|<l|<arg|x>>>>>,
+// or <l|<m|a>> with another such macro m, gets a budget of its own at each
+// level of that recursion; they are bounded together, until no recursion is
+// under way)
+static thread_local long macro_under_way= 0;
+static thread_local double macro_nested= 0;
+
 bool
 macro_work_enter (const void* key, int weight, bool& recursive,
                   int& count, bool& deep) {
@@ -48,6 +58,18 @@ macro_work_enter (const void* key, int weight, bool& recursive,
   macro_work_count& c= v.back ();
   c.done += weight;
   c.depth += weight;
+  macro_under_way += weight;
+  // (within the recursion of another count, an application counts as its
+  // depth in its count: its arguments may be looked for through as many
+  // frames, at each level)
+  if (macro_under_way > c.depth) macro_nested += (double) weight * c.depth;
+  // (past MACRO_NESTED_BUDGET, this count and each one which recurses after
+  // it, until no recursion is under way, are spent; their applications
+  // give the error, the first application of the other counts too)
+  if (macro_nested > MACRO_NESTED_BUDGET) {
+    c.spent= true;
+    return true;
+  }
   if (c.done <= MACRO_WORK_BUDGET) return false;
   // (past the budget, while no application of the count has ended: a chain
   // of applications nested in one another, a macro which calls itself once,
@@ -72,7 +94,11 @@ macro_work_leave (const void* key, int weight, bool recursive) {
   if (it == macro_active->end ()) return;
   // (a recursive application belongs to the innermost count, the last one:
   // those made after it, within, are gone)
-  if (recursive && !it->second.empty ()) it->second.back ().depth -= weight;
+  if (recursive && !it->second.empty ()) {
+    it->second.back ().depth -= weight;
+    macro_under_way -= weight;
+    if (macro_under_way <= 0) { macro_under_way= 0; macro_nested= 0; }
+  }
   // (the count of an application which is not recursive goes with it)
   if (!recursive && !it->second.empty ()) it->second.pop_back ();
   if (it->second.empty ()) macro_active->erase (it);
