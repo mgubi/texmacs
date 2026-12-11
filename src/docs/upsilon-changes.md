@@ -17,7 +17,7 @@ have the details, and the problems go to the
 - **SVG pictures: units of text and of dashes read as the renderer reads
   them**: in the Qt builds, labels in an SVG image whose
   `<tspan>`s are moved (gnuplot's superscripts) are placed by TeXmacs
-  itself, which read `pt` as 4/3 of a pixel and `em` as 16 pixels, where
+  itself, which read `pt` as 4/3 of a pixel and `em` as the font size, where
   QtSvg reads `pt` as 1.25 pixels (as a pixel before Qt 6.2.1) and does
   not read `em`: in a figure with sizes in points, those labels came out
   larger than the others. They are now read as QtSvg reads them, and a

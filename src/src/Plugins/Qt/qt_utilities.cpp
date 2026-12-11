@@ -44,6 +44,8 @@
 
 #include "colors.hpp"
 #include "svg_rewrite.hpp"
+#include <QLibraryInfo>
+#include <QVersionNumber>
 #include "file.hpp"
 
 #include "dictionary.hpp"
@@ -686,10 +688,10 @@ qt_load_svg (QSvgRenderer& r, url image) {
     while (i >= 0 && path[i] != '/' && path[i] != '\\') i--;
     if (i > 0) dir= path (0, i);
     int what= SVG_CURRENT_COLOR | SVG_TEXT_RUNS;
-#if QT_VERSION < QT_VERSION_CHECK(6,2,1)
-    // (QtSvg converts the units of text from 6.2.1 on)
-    what |= SVG_UNITS_AS_NUMBERS;
-#endif
+    // (QtSvg converts the units of text from 6.2.1 on: the version which
+    // runs, which may be newer than that of the build)
+    if (QLibraryInfo::version () < QVersionNumber (6, 2, 1))
+      what |= SVG_UNITS_AS_NUMBERS;
     string t= svg_rewrite (s, what, qt_svg_text_width, dir);
     if (t != s) {
       c_string cs (t);

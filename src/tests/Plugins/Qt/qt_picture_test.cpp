@@ -222,6 +222,12 @@ test_svg_text_units () {
     { "font-size='20'", "", "font-size=' none'" },
     { "", "font-size='10pt%'", "" },
     { "", "font-size='12' dx='30' dy='-5'", "" },
+    // (audit 2: spaces after a keyword in a style, inherit with spaces, a
+    // size in em above one which is read, the last declaration of a style)
+    { "", "style='font-size: large '", "" },
+    { "font-size='20'", "font-size=' inherit'", "" },
+    { "font-size='1.5em'", "font-size='12'", "" },
+    { "", "style='font-size:10px;font-size:20px'", "" },
     { "", "font-size='2em'", "" },
     { "font-size='1.5em'", "font-size='5'", "font-size='3em'" },
     { NULL, NULL, NULL } };

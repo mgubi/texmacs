@@ -297,13 +297,22 @@ style_split (string style) {
 }
 
 // the value of the property p in a style attribute ("" when absent)
+// (the last declaration of p, as QtSvg reads it; with @raw, without the
+// spaces before the value only, as QtSvg keeps it)
 static string
-style_property (string style, string p) {
+style_property (string style, string p, bool raw= false) {
   array<string> l= style_split (style);
-  for (int i= 0; i < N(l); i++) {
+  for (int i= N(l) - 1; i >= 0; i--) {
     int c= search_forwards (":", 0, l[i]);
     if (c < 0) continue;
-    if (trim_spaces (l[i] (0, c)) == p) return trim_spaces (l[i] (c + 1, N(l[i])));
+    if (trim_spaces (l[i] (0, c)) == p) {
+      string v= l[i] (c + 1, N(l[i]));
+      if (!raw) return trim_spaces (v);
+      int j= 0;
+      while (j < N(v) && (v[j] == ' ' || v[j] == '\t' || v[j] == '\n' ||
+                          v[j] == '\r')) j++;
+      return v (j, N(v));
+    }
   }
   return "";
 }
@@ -432,6 +441,11 @@ static const svg_units mupdf_units= { 1.0, 12.0, 2.83464567, 28.3464567,
 // are for MuPDF), as MuPDF reads it
 static bool
 read_shape_length (string s, double& x) {
+  // (MuPDF reads nothing after the unit, not even a space: such a length
+  // is 0 there, and the shape is left to it)
+  int n= N(s);
+  if (n > 0 && (s[n-1] == ' ' || s[n-1] == '\t' || s[n-1] == '\n' ||
+                s[n-1] == '\r')) return false;
   return read_length (s, x, mupdf_units);
 }
 
@@ -715,6 +729,7 @@ struct svg_font_state {
   string family, weight, style, anchor;
   double size;
   bool unknown;    // a font given in a way which is not read (shorthand)
+  bool size_unknown; // a size which is not read (one below may replace it)
 };
 
 // a font-weight as a number (normal 400, bold 700), as QtSvg keeps it
@@ -756,31 +771,37 @@ font_state (tree t, svg_font_state f) {
   if (v == "normal" || v == "italic" || v == "oblique") f.style= v;
   v= get_property (t, "text-anchor");
   if (v != "" && v != "inherit") f.anchor= v;
-  v= get_property (t, "font-size");
+  // the font-size as QtSvg reads it (#1081): the value of the attribute as
+  // written, or that of the last declaration of the style without the
+  // spaces before it (QtSvg keeps those after it); a keyword, none and
+  // inherit only as written exactly (with spaces, QtSvg reads 0); its
+  // keywords; a number with a unit of text_units; a percentage as the
+  // number of pixels, without a unit. A size in em or ex (read as 0 by
+  // QtSvg), or not read, leaves the text to QtSvg, unless a size below
+  // replaces it.
+  v= style_property (get_attr (t, "style"), "font-size", true);
+  if (v == "") v= get_attr (t, "font-size");
+  string tv= trim_spaces (v);
   double sz;
-  if (v != "" && v != "inherit") {
-    // as QtSvg reads it (#1081): its keywords, a percentage as the number
-    // of pixels, the units of text_units; em and ex, which it reads as 0,
-    // and what it does not read are left to it (the text as it is)
+  if (tv != "") {
     static const char* keys[]= { "xx-small", "x-small", "small", "medium",
                                  "large", "x-large", "xx-large", NULL };
     static const double sizes[]= { 6.9, 8.3, 10.0, 12.0, 14.4, 17.3, 20.7 };
-    // (the keywords as written: QtSvg trims the values of a style, not
-    // those of an attribute; a percentage is a number, without a unit)
-    string kv= v;
-    if (style_property (get_attr (t, "style"), "font-size") == "")
-      kv= get_attr (t, "font-size");
     int k= 0;
-    while (keys[k] != NULL && kv != keys[k]) k++;
-    int n= N(v), i= 0;
-    if (keys[k] != NULL) f.size= sizes[k];
-    else if (kv == "none") {}
-    else if (n > 1 && v[n-1] == '%') {
-      if (read_number (v, i, sz) && i == n - 1 && sz > 0) f.size= sz;
-      else f.unknown= true;
+    while (keys[k] != NULL && tv != keys[k]) k++;
+    int n= N(tv), i= 0;
+    if (keys[k] != NULL || tv == "none" || tv == "inherit") {
+      if (v != tv) f.size_unknown= true;
+      else if (keys[k] != NULL) { f.size= sizes[k]; f.size_unknown= false; }
     }
-    else if (read_length (v, sz) && sz > 0) f.size= sz;
-    else f.unknown= true;
+    else if (n > 1 && tv[n-1] == '%') {
+      if (read_number (tv, i, sz) && i == n - 1 && sz > 0) {
+        f.size= sz; f.size_unknown= false; }
+      else f.size_unknown= true;
+    }
+    else if (read_length (tv, sz) && sz > 0) {
+      f.size= sz; f.size_unknown= false; }
+    else f.size_unknown= true;
   }
   if (get_property (t, "font") != "") f.unknown= true;
   return f;
@@ -904,6 +925,7 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
     if (position_attr (t, "dy", em, v, L.ok)) L.y += v;
   }
   if (has_attr (t, "rotate") || has_attr (t, "textLength") || f.unknown ||
+      f.size_unknown ||
       get_property (t, "display") == "none" || !svg_charge (10))
     L.ok= false;
   if (!L.ok) return;
@@ -1953,6 +1975,7 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
     f.anchor= "start";
     f.size= 16.0;
     f.unknown= false;
+    f.size_unknown= false;
     text_runs (doc, f, measure, false, changed);
   }
   svg_paint_state ps;
