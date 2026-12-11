@@ -12,6 +12,20 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 11 December 2026
+
+- **SVG pictures: units of text and of dashes read as the renderer reads
+  them**: in the desktop applications, labels in an SVG image whose
+  `<tspan>`s are moved (gnuplot's superscripts) are placed by TeXmacs
+  itself, which read `pt` as 4/3 of a pixel and `em` as 16 pixels, where
+  QtSvg reads `pt` as 1.25 pixels (as a pixel before Qt 6.2.1) and does
+  not read `em`: in a figure with sizes in points, those labels came out
+  larger than the others. They are now read as QtSvg reads them, and a
+  text sized in `em` is left to QtSvg. In the browser version and with
+  MuPDF, the dashes and the hatching that TeXmacs draws for MuPDF read
+  `pt` as MuPDF does (one unit, not 4/3), so that a dashed shape is as
+  large as a solid one.
+
 ## 10 December 2026
 
 - **Windows: the navigation panel keeps its lists while one types**

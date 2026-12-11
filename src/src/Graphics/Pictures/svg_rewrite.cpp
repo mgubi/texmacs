@@ -382,18 +382,57 @@ read_number (string s, int& i, double& x) {
   return true;
 }
 
-// a length in user units: a number, maybe with px, pt or (relative to the
-// font size em) em; false for anything else (lists, percentages...)
+// The units of lengths as the renderer converts them into user units: the
+// rewritten file must be drawn as the renderer draws the parts which are
+// left as they are (#1081). QtSvg (qsvghandler.cpp, parseLength and
+// convertToPixels) reads the font-size and the x and y of a <text>: from
+// 6.2.1 on, 1pt as 1.25, 1in as 90, 1mm as 3.543307, 1cm as 35.43307, pc,
+// px and % as the number; before, every unit as the number. It reads em
+// and ex as 0 (the "e" is taken for an exponent).
+struct svg_units {
+  double pt, pc, mm, cm, in;
+};
+static const svg_units qtsvg_units= { 1.25, 1.0, 3.543307, 35.43307, 90.0 };
+static const svg_units qtsvg_old_units= { 1.0, 1.0, 1.0, 1.0, 1.0 };
+// those of the text (SVG_TEXT_RUNS), set by svg_rewrite
+static svg_units text_units= qtsvg_units;
+
+// a length in user units: a number, maybe with px or a unit of @u, or (when
+// @em, the font size, is positive) em; false for anything else (lists,
+// percentages, ex...)
 static bool
-read_length (string s, double& x, double em= 16.0) {
+read_length (string s, double& x, const svg_units& u, double em= -1.0) {
   s= trim_spaces (s);
   int i= 0;
   if (!read_number (s, i, x)) return false;
-  string u= s (i, N(s));
-  if (u == "" || u == "px") return true;
-  if (u == "pt") { x *= 4.0 / 3.0; return true; }
-  if (u == "em") { x *= em; return true; }
+  string un= s (i, N(s));
+  if (un == "" || un == "px") return true;
+  if (un == "pt") { x *= u.pt; return true; }
+  if (un == "pc") { x *= u.pc; return true; }
+  if (un == "mm") { x *= u.mm; return true; }
+  if (un == "cm") { x *= u.cm; return true; }
+  if (un == "in") { x *= u.in; return true; }
+  if (un == "em" && em > 0) { x *= em; return true; }
   return false;
+}
+
+// a length of text, as the renderer of the text reads it
+static bool
+read_length (string s, double& x, double em= -1.0) {
+  return read_length (s, x, text_units, em);
+}
+
+// MuPDF (svg-parse.c, svg_parse_length) reads 1pt as 1 user unit, 1pc as
+// 12, 1in as 72, 1mm as 2.83464567, 1cm as 28.3464567, em and ex relative
+// to its font size (not read here)
+static const svg_units mupdf_units= { 1.0, 12.0, 2.83464567, 28.3464567,
+                                      72.0 };
+
+// a length of a shape, a dash or a pattern (SVG_DASHES, SVG_PATTERNS, which
+// are for MuPDF), as MuPDF reads it
+static bool
+read_shape_length (string s, double& x) {
+  return read_length (s, x, mupdf_units);
 }
 
 static string
@@ -720,10 +759,20 @@ font_state (tree t, svg_font_state f) {
   v= get_property (t, "font-size");
   double sz;
   if (v != "" && v != "inherit") {
+    // as QtSvg reads it (#1081): its keywords, a percentage as the number
+    // of pixels, the units of text_units; em and ex, which it reads as 0,
+    // and what it does not read are left to it (the text as it is)
+    static const char* keys[]= { "xx-small", "x-small", "small", "medium",
+                                 "large", "x-large", "xx-large", NULL };
+    static const double sizes[]= { 6.9, 8.3, 10.0, 12.0, 14.4, 17.3, 20.7 };
+    int k= 0;
+    while (keys[k] != NULL && v != keys[k]) k++;
     int n= N(v);
-    if (n > 1 && v[n-1] == '%' && read_length (v (0, n - 1), sz) && sz > 0)
-      f.size= f.size * sz / 100.0;
-    else if (read_length (v, sz, f.size) && sz > 0) f.size= sz;
+    if (keys[k] != NULL) f.size= sizes[k];
+    else if (v == "none") {}
+    else if (n > 1 && v[n-1] == '%' && read_length (v (0, n - 1), sz) &&
+             sz > 0) f.size= sz;
+    else if (read_length (v, sz) && sz > 0) f.size= sz;
     else f.unknown= true;
   }
   if (get_property (t, "font") != "") f.unknown= true;
@@ -835,10 +884,14 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
   if (xs == "preserve") preserve= true;
   else if (xs == "default") preserve= false;
   double v;
-  if (position_attr (t, "x", f.size, v, L.ok)) { L.x= v; L.chunk++; }
-  if (position_attr (t, "y", f.size, v, L.ok)) L.y= v;
-  if (position_attr (t, "dx", f.size, v, L.ok)) L.x += v;
-  if (position_attr (t, "dy", f.size, v, L.ok)) L.y += v;
+  // (em in the positions of a <tspan>, which QtSvg does not read, is its
+  // font size; in those of a <text>, QtSvg reads 0: the text is left as
+  // it is)
+  double em= (el_name (t) == "tspan"? f.size: -1.0);
+  if (position_attr (t, "x", em, v, L.ok)) { L.x= v; L.chunk++; }
+  if (position_attr (t, "y", em, v, L.ok)) L.y= v;
+  if (position_attr (t, "dx", em, v, L.ok)) L.x += v;
+  if (position_attr (t, "dy", em, v, L.ok)) L.y += v;
   if (has_attr (t, "rotate") || has_attr (t, "textLength") || f.unknown ||
       get_property (t, "display") == "none" || !svg_charge (10))
     L.ok= false;
@@ -1148,7 +1201,7 @@ shape_subpaths (tree t, array<svg_subpath>& r) {
     const char* keys[]= { "x1", "y1", "x2", "y2" };
     for (int k= 0; k < 4; k++) {
       a[k]= 0;
-      if (has_attr (t, keys[k]) && !read_length (get_attr (t, keys[k]), a[k]))
+      if (has_attr (t, keys[k]) && !read_shape_length (get_attr (t, keys[k]), a[k]))
         return false;
     }
     svg_subpath cur;
@@ -1160,14 +1213,14 @@ shape_subpaths (tree t, array<svg_subpath>& r) {
   if (n == "rect") {
     double rr;
     if ((has_attr (t, "rx") &&
-         (!read_length (get_attr (t, "rx"), rr) || rr != 0)) ||
+         (!read_shape_length (get_attr (t, "rx"), rr) || rr != 0)) ||
         (has_attr (t, "ry") &&
-         (!read_length (get_attr (t, "ry"), rr) || rr != 0))) return false;
+         (!read_shape_length (get_attr (t, "ry"), rr) || rr != 0))) return false;
     double x= 0, y= 0, w, h;
-    if (has_attr (t, "x") && !read_length (get_attr (t, "x"), x)) return false;
-    if (has_attr (t, "y") && !read_length (get_attr (t, "y"), y)) return false;
-    if (!read_length (get_attr (t, "width"), w) ||
-        !read_length (get_attr (t, "height"), h)) return false;
+    if (has_attr (t, "x") && !read_shape_length (get_attr (t, "x"), x)) return false;
+    if (has_attr (t, "y") && !read_shape_length (get_attr (t, "y"), y)) return false;
+    if (!read_shape_length (get_attr (t, "width"), w) ||
+        !read_shape_length (get_attr (t, "height"), h)) return false;
     if (w <= 0 || h <= 0) return false;
     svg_subpath cur;
     cur.closed= true;
@@ -1323,12 +1376,17 @@ dash_array (string s, array<double>& dash) {
   s= trim_spaces (s);
   if (s == "" || s == "none") return false;
   int i= 0;
-  double v, total= 0;
+  double v, u, total= 0;
   while (true) {
     while (i < N(s) && (svg_space (s[i]) || s[i] == ',')) i++;
     if (i >= N(s)) break;
     if (!read_number (s, i, v)) return false;
-    if (svg_starts (s, i, "px")) i += 2;
+    // (a unit, as MuPDF reads it)
+    int j= i;
+    while (j < N(s) && is_alpha (s[j])) j++;
+    if (j > i && !read_shape_length ("1" * s (i, j), u)) return false;
+    if (j > i) v *= u;
+    i= j;
     if (v < 0) return false;
     dash << v;
     total += v;
@@ -1357,7 +1415,7 @@ dashes (tree& t, svg_paint_state s, bool& changed) {
     double off= 0;
     if (s.stroke == "none" || s.stroke == "") return; // no stroke to dash
     if (!dash_array (s.dasharray, dash)) return;
-    if (s.dashoffset != "" && !read_length (s.dashoffset, off)) return;
+    if (s.dashoffset != "" && !read_shape_length (s.dashoffset, off)) return;
     if (!shape_subpaths (t, a) || N(a) == 0) return;
     // the number of dashes, known before they are made
     double len= 0, period= 0;
@@ -1430,10 +1488,10 @@ read_pattern (tree p, svg_pattern& P, string iwidth, string icap) {
   string pcu= trim_spaces (get_attr (p, "patternContentUnits"));
   if (pcu != "" && pcu != "userSpaceOnUse") return false;
   P.x= P.y= 0;
-  if (has_attr (p, "x") && !read_length (get_attr (p, "x"), P.x)) return false;
-  if (has_attr (p, "y") && !read_length (get_attr (p, "y"), P.y)) return false;
-  if (!read_length (get_attr (p, "width"), P.w) ||
-      !read_length (get_attr (p, "height"), P.h)) return false;
+  if (has_attr (p, "x") && !read_shape_length (get_attr (p, "x"), P.x)) return false;
+  if (has_attr (p, "y") && !read_shape_length (get_attr (p, "y"), P.y)) return false;
+  if (!read_shape_length (get_attr (p, "width"), P.w) ||
+      !read_shape_length (get_attr (p, "height"), P.h)) return false;
   if (P.w <= 0 || P.h <= 0) return false;
   P.bg= "";
   for (int k= 2; k < N(p); k++) {
@@ -1734,8 +1792,8 @@ hatched (tree t, svg_paint_state s, svg_pattern& P, tree& g) {
     set_attr (p, "stroke-linecap", H.linecap != ""? H.linecap: string ("butt"));
     set_attr (p, "stroke-linejoin", "miter");
     double o= 1.0, v;
-    if (H.opacity != "" && read_length (H.opacity, v)) o *= v;
-    if (s.fill_opacity != "" && read_length (s.fill_opacity, v)) o *= v;
+    if (H.opacity != "" && read_shape_length (H.opacity, v)) o *= v;
+    if (s.fill_opacity != "" && read_shape_length (s.fill_opacity, v)) o *= v;
     set_attr (p, "stroke-opacity", as_svg_number (max (o, 0.0)));
     set_attr (p, "stroke-dasharray", "none");
     g << p;
@@ -1865,6 +1923,7 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
   bool pa= (what & SVG_PATTERNS) && search_forwards ("<pattern", 0, s) >= 0;
   bool da= (what & SVG_DASHES) && search_forwards ("dasharray", 0, s) >= 0;
   if (!cc && !tr && !pa && !da) return s;
+  text_units= ((what & SVG_UNITS_AS_NUMBERS)? qtsvg_old_units: qtsvg_units);
   // the capacity of the meter, in work, bytes (the result is at most 8 MB
   // larger than 4 times the original) and time
   svg_work_left= 1.0e8 + 100.0 * N(s);

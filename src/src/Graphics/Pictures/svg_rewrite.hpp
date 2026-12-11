@@ -26,17 +26,24 @@
 //   given by the measure function. QSvgRenderer ignores the positions of
 //   <tspan> (the superscripts of gnuplot's enhanced text are on the line).
 //   Not done for a file with a <style> element (CSS), whose selectors the
-//   split text may no longer match.
+//   split text may no longer match. The lengths of the text (font-size, x,
+//   y, dx, dy) are read as QtSvg 6.2.1 and later reads them (1pt as 1.25
+//   user units, 1in as 90; see svg_units in svg_rewrite.cpp).
+// SVG_UNITS_AS_NUMBERS: with SVG_TEXT_RUNS, the units of the lengths of the
+//   text are ignored (1pt as 1 user unit), as QtSvg before 6.2.1 reads them.
 // SVG_DASHES: the strokes with a stroke-dasharray drawn as their dashes
 //   (shapes of lines and curves, not arcs), for MuPDF, which ignores it.
 // SVG_PATTERNS: a shape filled with a <pattern> of lines in user space
 //   (the hatching of gnuplot) filled with those lines, clipped to it, for
 //   MuPDF, which paints such a fill black.
+// The lengths of the shapes, dashes and patterns are read as MuPDF reads
+// them (1pt as 1 user unit, 1in as 72).
 
 #define SVG_CURRENT_COLOR 1
 #define SVG_TEXT_RUNS     2
 #define SVG_DASHES        8
 #define SVG_PATTERNS      16
+#define SVG_UNITS_AS_NUMBERS 32
 
 // the advance width, in user units, of the text (UTF-8) in a font: its
 // family, size, font-weight and font-style as written

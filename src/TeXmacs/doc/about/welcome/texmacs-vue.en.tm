@@ -301,6 +301,14 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|11 December 2026>
+
+  <\itemize>
+    <item>In the SVG pictures, the dashed lines and the hatched areas
+    whose sizes are written in points are as large as the solid ones (a
+    point was taken for 4/3 of a unit).
+  </itemize>
+
   <paragraph|8 December 2026>
 
   <\itemize>

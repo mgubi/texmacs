@@ -272,15 +272,16 @@ test_robustness () {
   string css= svg ("<style>text.big{fill:green}</style><text class=\"big\">"
                    "a<tspan dy=\"-5\">b</tspan></text>");
   CHECK_EQ (runs (css), css);
-  // a font which is not read: left alone; a size in percent is read
+  // a font which is not read: left alone; a size in percent is read as
+  // QtSvg reads it, as pixels (#1081)
   string sh= svg ("<text style=\"font: 12px Arial\">a<tspan dy=\"-5\">b"
                   "</tspan></text>");
   CHECK_EQ (runs (sh), sh);
   string pc= svg ("<text font-size=\"20\">ab<tspan font-size=\"50%\" "
                   "dy=\"-5\">cd</tspan>e</text>");
   string rpc= runs (pc);
-  CHECK_HAS (rpc, "<text font-size=\"10\" x=\"20\" y=\"-5\"");
-  CHECK_HAS (rpc, "<text font-size=\"20\" x=\"30\" y=\"-5\"");
+  CHECK_HAS (rpc, "<text font-size=\"50\" x=\"20\" y=\"-5\"");
+  CHECK_HAS (rpc, "<text font-size=\"20\" x=\"70\" y=\"-5\"");
   // the anchor of a chunk is the one where it begins (Inkscape writes it
   // on the <tspan>s)
   string ia= svg ("<text font-size=\"10\" x=\"50\" y=\"10\"><tspan x=\"50\" "
@@ -396,6 +397,28 @@ test_dashes () {
                     "d='M0,0 L10,0'/></clipPath>");
   CHECK_EQ (mupdf (clip), clip);
   CHECK_EQ (svg_rewrite (s, SVG_CURRENT_COLOR), s);
+}
+
+// the lengths of shapes, dashes and patterns as MuPDF reads them (#1081):
+// 1pt as 1 user unit (not 4/3), 1in as 72; em, which MuPDF reads relative
+// to its font size, is left to it
+static void
+test_mupdf_units () {
+  string s= svg ("<line x1='0' y1='0' x2='10pt' y2='0' stroke='red' "
+                 "stroke-dasharray='2pt,0.125in' stroke-dashoffset='1pt'/>");
+  CHECK_HAS (mupdf (s), "d=\"M0,0 L1,0\" fill");
+  string r= svg ("<rect width='4pt' height='2mm' stroke='red' fill='none' "
+                 "stroke-dasharray='1'/>");
+  CHECK_HAS (mupdf (r), "d=\"M0,0 L1,0 M2,0 L3,0 M4,0 L4,1");
+  string e= svg ("<line x1='0' y1='0' x2='1em' y2='0' stroke='red' "
+                 "stroke-dasharray='1'/><line x1='0' y1='0' x2='10' y2='0' "
+                 "stroke='red' stroke-dasharray='1em'/>");
+  CHECK_EQ (mupdf (e), e);
+  string p= svg ("<defs><pattern id='p' patternUnits='userSpaceOnUse' "
+                 "width='6pt' height='0.125in'><path stroke='black' "
+                 "fill='none' d='M0,2 H6'/></pattern></defs>"
+                 "<rect width='6' height='18' fill='url(#p)'/>");
+  CHECK_HAS (mupdf (p), "d=\"M0,2 L6,2 M0,11 L6,11\"");
 }
 
 // a dash pattern which would give too many dashes is left alone
@@ -870,7 +893,8 @@ test_text_weights () {
   string rt= runs (t);
   CHECK_HAS (rt, "font-weight=\"500\" x=\"0\" y=\"0\"");
   CHECK_HAS (rt, "font-weight=\"300\" x=\"0\" y=\"0\"");
-  CHECK_HAS (rt, "<text font-size=\"10\" x=\"0\" y=\"0\"");
+  // (a size in percent as QtSvg reads it: pixels, #1081)
+  CHECK_HAS (rt, "<text font-size=\"50\" x=\"0\" y=\"0\"");
   CHECK_HAS (rt, "font-weight=\"700\" x=\"0\" y=\"0\"");
   CHECK_HAS_NOT (rt, "font-weight=\"600\"");
   CHECK_HAS_NOT (rt, "font-weight=\"200\"");
@@ -884,6 +908,41 @@ test_text_weights () {
   CHECK_HAS (runs (u), "<text font-size=\"10\" font-weight=\"700\"");
 }
 
+// the units of text as QtSvg reads them (#1081): 1pt as 1.25 (as the
+// number before QtSvg 6.2.1), its keywords; em and ex, which it reads as
+// 0, leave the text as it is, but for the positions of <tspan>s
+static void
+test_text_units () {
+  string s= svg ("<text font-size=\"8pt\" x=\"8pt\" y=\"1in\">ab<tspan "
+                 "dx=\"4pt\" dy=\"-0.5em\">cd</tspan></text>");
+  string r= runs (s);
+  CHECK_HAS (r, "<text font-size=\"10\" x=\"10\" y=\"90\"");
+  CHECK_HAS (r, "<text font-size=\"10\" x=\"25\" y=\"85\"");
+  string o= svg_rewrite (s, SVG_TEXT_RUNS | SVG_UNITS_AS_NUMBERS, fake_width);
+  CHECK_HAS (o, "<text font-size=\"8\" x=\"8\" y=\"1\"");
+  CHECK_HAS (o, "<text font-size=\"8\" x=\"20\" y=\"-3\"");
+  string k= svg ("<g font-size=\"x-large\"><text>a<tspan font-size="
+                 "\"small\" dy=\"1\">b</tspan><tspan font-size=\"none\" "
+                 "dy=\"1\">c</tspan></text></g>");
+  string rk= runs (k);
+  CHECK_HAS (rk, "<text x=\"0\" y=\"0\" text-anchor=\"start\" "
+                 "font-size=\"17.3\"");
+  CHECK_HAS (rk, "<text font-size=\"10\" x=\"8.65\" y=\"1\"");
+  CHECK_HAS (rk, "<text font-size=\"17.3\" x=\"13.65\" y=\"2\"");
+  const char* left[]= {
+    "<text font-size=\"2em\">a<tspan dy=\"1\">b</tspan></text>",
+    "<g font-size=\"1ex\"><text>a<tspan dy=\"1\">b</tspan></text></g>",
+    "<text font-size=\"10\">a<tspan font-size=\"larger\" "
+    "dy=\"1\">b</tspan></text>",
+    "<text font-size=\"10\" x=\"1em\">a<tspan dy=\"1\">b</tspan></text>",
+    "<text font-size=\"10\">a<tspan dy=\"1ex\">b</tspan></text>",
+    NULL };
+  for (int i= 0; left[i] != NULL; i++) {
+    string l= svg (left[i]);
+    CHECK_EQ (runs (l), l);
+  }
+}
+
 int
 main () {
   RUN (test_marker_colour);
@@ -894,6 +953,7 @@ main () {
   RUN (test_text_anchor);
   RUN (test_text_styles);
   RUN (test_text_weights);
+  RUN (test_text_units);
   RUN (test_text_chunks);
   RUN (test_text_untouched);
   RUN (test_robustness);
@@ -902,6 +962,7 @@ main () {
   RUN (test_image_base);
   RUN (test_dashes);
   RUN (test_dashes_budget);
+  RUN (test_mupdf_units);
   RUN (test_patterns);
   RUN (test_rewritten_ids);
   RUN (test_deep);
