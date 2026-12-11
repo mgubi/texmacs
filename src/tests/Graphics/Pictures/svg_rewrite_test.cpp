@@ -936,7 +936,18 @@ test_text_units () {
     "dy=\"1\">b</tspan></text>",
     "<text font-size=\"10\" x=\"1em\">a<tspan dy=\"1\">b</tspan></text>",
     "<text font-size=\"10\">a<tspan dy=\"1ex\">b</tspan></text>",
+    "<text font-size=\"large \">a<tspan dy=\"1\">b</tspan></text>",
+    "<text font-size=\"10pt%\">a<tspan dy=\"1\">b</tspan></text>",
     NULL };
+  // dx and dy on the <text> are ignored, as QtSvg does
+  string d= svg ("<text font-size=\"10\" x=\"5\" dx=\"30\" dy=\"7\">a"
+                 "<tspan dx=\"1\">b</tspan></text>");
+  CHECK_HAS (runs (d), "<text font-size=\"10\" x=\"5\" y=\"0\"");
+  CHECK_HAS (runs (d), "<text font-size=\"10\" x=\"11\" y=\"0\"");
+  // the keywords in a style are trimmed, as QtSvg does
+  string st= svg ("<text style=\"font-size: large \">a<tspan dy=\"1\">b"
+                  "</tspan></text>");
+  CHECK_HAS (runs (st), "font-size=\"14.4\"");
   for (int i= 0; left[i] != NULL; i++) {
     string l= svg (left[i]);
     CHECK_EQ (runs (l), l);

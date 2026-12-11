@@ -765,13 +765,20 @@ font_state (tree t, svg_font_state f) {
     static const char* keys[]= { "xx-small", "x-small", "small", "medium",
                                  "large", "x-large", "xx-large", NULL };
     static const double sizes[]= { 6.9, 8.3, 10.0, 12.0, 14.4, 17.3, 20.7 };
+    // (the keywords as written: QtSvg trims the values of a style, not
+    // those of an attribute; a percentage is a number, without a unit)
+    string kv= v;
+    if (style_property (get_attr (t, "style"), "font-size") == "")
+      kv= get_attr (t, "font-size");
     int k= 0;
-    while (keys[k] != NULL && v != keys[k]) k++;
-    int n= N(v);
+    while (keys[k] != NULL && kv != keys[k]) k++;
+    int n= N(v), i= 0;
     if (keys[k] != NULL) f.size= sizes[k];
-    else if (v == "none") {}
-    else if (n > 1 && v[n-1] == '%' && read_length (v (0, n - 1), sz) &&
-             sz > 0) f.size= sz;
+    else if (kv == "none") {}
+    else if (n > 1 && v[n-1] == '%') {
+      if (read_number (v, i, sz) && i == n - 1 && sz > 0) f.size= sz;
+      else f.unknown= true;
+    }
     else if (read_length (v, sz) && sz > 0) f.size= sz;
     else f.unknown= true;
   }
@@ -890,8 +897,12 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
   double em= (el_name (t) == "tspan"? f.size: -1.0);
   if (position_attr (t, "x", em, v, L.ok)) { L.x= v; L.chunk++; }
   if (position_attr (t, "y", em, v, L.ok)) L.y= v;
-  if (position_attr (t, "dx", em, v, L.ok)) L.x += v;
-  if (position_attr (t, "dy", em, v, L.ok)) L.y += v;
+  // (QtSvg ignores dx and dy on a <text>: they are ignored here too, so
+  // that the runs are where it draws the text which is not rewritten)
+  if (el_name (t) == "tspan") {
+    if (position_attr (t, "dx", em, v, L.ok)) L.x += v;
+    if (position_attr (t, "dy", em, v, L.ok)) L.y += v;
+  }
   if (has_attr (t, "rotate") || has_attr (t, "textLength") || f.unknown ||
       get_property (t, "display") == "none" || !svg_charge (10))
     L.ok= false;

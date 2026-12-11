@@ -215,6 +215,13 @@ test_svg_text_units () {
     { "font-size='7.5pt'", "", "" },
     { "", "font-size='10'", "font-size='9pt'" },
     { "", "font-size='12' x='4mm'", "" },
+    // (audit of #1093: a keyword written with spaces in an attribute, which
+    // QtSvg reads as 0; a percentage with a unit; dx on the <text>, which
+    // QtSvg ignores)
+    { "", "font-size='large '", "" },
+    { "font-size='20'", "", "font-size=' none'" },
+    { "", "font-size='10pt%'", "" },
+    { "", "font-size='12' dx='30' dy='-5'", "" },
     { "", "font-size='2em'", "" },
     { "font-size='1.5em'", "font-size='5'", "font-size='3em'" },
     { NULL, NULL, NULL } };
@@ -234,7 +241,9 @@ test_svg_text_units () {
     picture p2= load_picture (u2, 800, 120, "", 1);
     int e1= right_end (p1), e2= right_end (p2);
     // (em is read as 0 by QtSvg: such a text is left to it)
-    bool em= (k >= 7);
+    bool em= (search_forwards ("em'", 0, string (cases[k][0]) *
+                               string (cases[k][1]) *
+                               string (cases[k][2])) >= 0);
     CHECK_MSG ((em || e2 > 40) && abs (e1 - e2) <= 1,
                string (cases[k][0]) * " " * string (cases[k][1]) * " " *
                sub * ": ends at " * as_string (e1) * ", not " *
