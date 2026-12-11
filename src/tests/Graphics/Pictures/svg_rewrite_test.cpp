@@ -629,10 +629,30 @@ test_text_units () {
                  "<tspan dx=\"1\">b</tspan></text>");
   CHECK_HAS (runs (d), "<text font-size=\"10\" x=\"5\" y=\"0\"");
   CHECK_HAS (runs (d), "<text font-size=\"10\" x=\"11\" y=\"0\"");
-  // the keywords in a style are trimmed, as QtSvg does
-  string st= svg ("<text style=\"font-size: large \">a<tspan dy=\"1\">b"
-                  "</tspan></text>");
+  // the keywords in a style: the spaces before them are skipped, as QtSvg
+  // does, not those after them (audit 2 of #1093); the last declaration
+  // wins
+  string st= svg ("<text style=\"font-size: large\">a<tspan dy=\"1\">b"
+                  "</tspan></text><text style=\"font-size:8px; "
+                  "font-size: 20px\">a<tspan dy=\"1\">b</tspan></text>");
   CHECK_HAS (runs (st), "font-size=\"14.4\"");
+  CHECK_HAS (runs (st), "font-size=\"20\"");
+  CHECK_HAS_NOT (runs (st), "font-size=\"8\"");
+  const char* spaced[]= {
+    "<text style=\"font-size: large \">a<tspan dy=\"1\">b</tspan></text>",
+    "<g font-size=\"20\"><text style=\"font-size:inherit ;\">a<tspan "
+    "dy=\"1\">b</tspan></text></g>",
+    "<g font-size=\"20\"><text font-size=\" inherit\">a<tspan "
+    "dy=\"1\">b</tspan></text></g>",
+    NULL };
+  for (int i= 0; spaced[i] != NULL; i++) {
+    string l= svg (spaced[i]);
+    CHECK_EQ (runs (l), l);
+  }
+  // a size in em above a size which is read: the text is rewritten
+  string eg= svg ("<g font-size=\"1.5em\"><text font-size=\"12\">a<tspan "
+                  "dy=\"-5\">b</tspan></text></g>");
+  CHECK_HAS (runs (eg), "<text font-size=\"12\" x=\"6\" y=\"-5\"");
   for (int i= 0; left[i] != NULL; i++) {
     string l= svg (left[i]);
     CHECK_EQ (runs (l), l);
