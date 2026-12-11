@@ -609,7 +609,8 @@ new_region (tree root, int language, array<string> lines, int first) {
 
 /* A region of many lines (a long source file) is cut into parts, each a
    region of its own over a slice of the lines (from its first line), cut
-   where a node at the top level of the syntax tree starts: an edit
+   where a node at the top level of the syntax tree starts (or a node in a
+   part_container at the top level, the declarations of Haskell): an edit
    reparses its part only (the cost of an incremental parse of tree-sitter
    grows with the nodes at the top level: 13 ms for 100000 lines of C).
    A part is joined to the next when an edit leaves an error in its last
@@ -772,21 +773,39 @@ tail_has_error (syntax_region_rep* r) {
   return ts_node_has_error (last) || ts_node_is_error (top);
 }
 
+static bool
+part_container (TSNode n) {
+  // a node at the top level which holds the nodes of the top level of its
+  // language, one after the other, and nothing else: its children are the
+  // places to cut at, as those of the root. The root of Haskell holds the
+  // header of the module, its imports and then all its declarations in one
+  // node declarations, so that a file of Haskell was never cut (#1083).
+  // (A node with delimiters, as a namespace of C++ or an object of JSON,
+  // is not one: a part which starts or ends inside it would be an error.)
+  return ts_node_is_named (n) && strcmp (ts_node_type (n), "declarations") == 0;
+}
+
 static array<int>
 cut_rows (syntax_region_rep* r, int target) {
   // the lines (local) where r may be cut into parts of some target lines:
-  // the starts of nodes at the top level, after a node without error, and
-  // where no token before was read beyond the first character of the
-  // line (read_past: a row before the end of what was read is not asked
-  // again, so that a comment which does not end is asked about once)
+  // the starts of nodes at the top level (or in a part_container there),
+  // after a node without error, and where no token before was read beyond
+  // the first character of the line (read_past: a row before the end of
+  // what was read is not asked again, so that a comment which does not end
+  // is asked about once)
   array<int> cuts;
   TSNode top= ts_tree_root_node (r->ts_tree);
   TSTreeCursor c= ts_tree_cursor_new (top);
-  int n= N(r->lines), last= 0, read= 0;
+  int n= N(r->lines), last= 0, read= 0, depth= 0;
   bool error= false;
   if (ts_tree_cursor_goto_first_child (&c))
-    do {
+    while (true) {
       TSNode ch= ts_tree_cursor_current_node (&c);
+      if (depth == 0 && part_container (ch) &&
+          ts_tree_cursor_goto_first_child (&c)) {
+        depth++;
+        continue;
+      }
       int row= (int) ts_node_start_point (ch).row;
       if (!error && row >= last + target && row <= n - target / 2 &&
           ts_node_start_point (ch).column == 0 &&
@@ -795,7 +814,16 @@ cut_rows (syntax_region_rep* r, int target) {
         last= row;
       }
       error= ts_node_has_error (ch) || ts_node_is_error (ch);
-    } while (ts_tree_cursor_goto_next_sibling (&c));
+      // the next node: the next sibling, else that of the container
+      bool more= true;
+      while (!ts_tree_cursor_goto_next_sibling (&c))
+        if (depth == 0 || !ts_tree_cursor_goto_parent (&c)) {
+          more= false;
+          break;
+        }
+        else depth--;
+      if (!more) break;
+    }
   ts_tree_cursor_delete (&c);
   return cuts;
 }

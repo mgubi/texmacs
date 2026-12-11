@@ -301,6 +301,14 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|11 December 2026>
+
+  <\itemize>
+    <item>A Haskell file of more than 6000 lines is parsed by parts of about
+    2000 lines, as the files of the other languages: a key parses only its
+    part again, not the whole file.
+  </itemize>
+
   <paragraph|8 December 2026>
 
   <\itemize>

@@ -442,6 +442,51 @@
                         "}")))
               (iota n)))
 
+(define (long-haskell-lines n)
+  ;; a module of Haskell of 1 + 7n lines
+  (cons "module Main where"
+        (append-map (lambda (i)
+                      (let ((f (string-append "f" (number->string i))))
+                        (list "" (string-append "-- | " f)
+                              (string-append f " :: Int -> Int")
+                              (string-append f " x")
+                              "  | x > 0 = g x" "  | otherwise = 0"
+                              "  where g y = y * 2")))
+                    (iota n))))
+
+;; the long regions of the languages whose syntax trees hold the nodes of
+;; the top level in a node of their own (the declarations of Haskell) are
+;; cut there into parts too: Haskell was never cut, and parsed whole at
+;; each key (#1083); the trees of the parts are those of the whole text.
+;; Shell code is highlighted by tree-sitter as the program language shell
+;; (with the grammar bash, which is not a program language of TeXmacs)
+(define (test-long-regions-other)
+  (check-group "long regions of Haskell and shell code")
+  (let ((u (string->url "tmfs://aux/treesit-long-other"))
+        (old (current-buffer)))
+    (for (x (list (list "haskell" (long-haskell-lines 1300)
+                        "))(haskell declarations: (declarations " " ")
+                  (list "shell"
+                        (append-map (lambda (i)
+                                      (list (string-append "f" (number->string i) " () {")
+                                            "  echo $1" "}"))
+                                    (iota 3000))
+                        ")(program " " ")))
+      (let ((lan (car x)))
+        (treesit-highlighter-request lan)
+        (buffer-set-body u (stree->tree `(document ,@(cadr x))))
+        (switch-to-buffer u)
+        (let ((d (buffer-get-body u))
+              (id (tree-sitter-program-language lan)))
+          (tree-sitter-line-colors lan (tree-ref d 0))
+          (check-true (>= id 0))
+          (check-true (> (length (syntax-region-statistics d id)) 2))
+          (check= (string-replace (syntax-region-sexp d id) (caddr x) (cadddr x))
+                  (tree-sitter-parse-sexp id (region-text d)))
+          (check= (syntax-region-errors d id) '()))))
+    (buffer-close u)
+    (check-restore-buffer old)))
+
 (define (test-long-regions)
   (check-group "long regions")
   (let* ((u (string->url "tmfs://aux/treesit-long"))
@@ -609,7 +654,21 @@
         (other "python" py '((5000 . "\"\"\"") (1000 . "x = \"\"\""))
                '(999 1000 1001 3000 4999 5000 5001 7000))
         (other "python" py '((1000 . "x = \"\"\""))
-               '(999 1000 1001 3000 5000 7000))))
+               '(999 1000 1001 3000 5000 7000)))
+      ;; a here-document of shell code opened in a part and closed in a
+      ;; later one, and a block comment of Haskell, whose declarations are
+      ;; cut into parts too (#1083)
+      (with sh (append-map (lambda (i)
+                             (list (string-append "f" (number->string i) " () {")
+                                   "  echo $1" "}"))
+                           (iota 3000))
+        (other "shell" sh '((5000 . "EOF") (1000 . "cat <<EOF"))
+               '(999 1000 1001 3000 4999 5000 5001 7000)))
+      (with hs (long-haskell-lines 1000)
+        (other "haskell" hs '((1000 . "{-"))
+               '(999 1000 1001 3000 5000 7000))
+        (other "haskell" hs '((5000 . "-}") (1000 . "{-"))
+               '(999 1000 1001 3000 4999 5000 5001 7000))))
     ;; (the places to cut at are those of before: a file of functions with
     ;; comments, blank lines and comments at the end of each, is cut in
     ;; parts)
@@ -1950,6 +2009,7 @@
   (test-highlight-edits)
   (test-long-regions)
   (test-long-region-comments)
+  (test-long-regions-other)
   (test-long-uncut-region)
   (test-scan)
   (test-edit)
