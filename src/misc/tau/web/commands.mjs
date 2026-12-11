@@ -106,13 +106,42 @@ function run(e) {
 function close() {
 	if (list) list.hidden = true;
 	if (field) { field.value = ""; field.blur(); }
+	collapse();
+}
+
+// The search is a button in the row of the strip until it is used: then a
+// field over the end of the strip (nothing moves), which goes when it is
+// left
+let box = null;
+function expand() {
+	box.classList.add("tau-cmd-open");
+	field.focus();
+	// (the field which was not shown gets the keyboard without a focus
+	// event in some browsers: what entering it does is done here)
+	opened();
+}
+function opened() {
+	asked = false;
+	ask();
+	current = 0;
+	render();
+	field.setAttribute("aria-expanded", "true");
+}
+function collapse() {
+	if (box) box.classList.remove("tau-cmd-open");
 }
 
 export function init(options) {
 	send = options.send;
 	afterAction = options.afterAction || afterAction;
 	const top = document.getElementById("tau-top");
-	const box = el("div", "tau-cmd");
+	box = el("div", "tau-cmd");
+	const open = el("button", "tau-entry tau-cmd-open-button");
+	open.type = "button";
+	open.title = "Search the commands (" + (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K") + ")";
+	open.setAttribute("aria-label", "Search the commands");
+	open.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 10l4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+	open.addEventListener("click", expand);
 	field = el("input", "tau-cmd-field");
 	field.type = "search";
 	field.placeholder = "Search the commands  (" + (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K") + ")";
@@ -126,10 +155,10 @@ export function init(options) {
 	list.id = "tau-cmd-list";
 	list.setAttribute("role", "listbox");
 	list.hidden = true;
-	box.append(field, list);
+	box.append(open, field, list);
 	top.insertBefore(box, top.querySelector(".tau-compact-tools"));
-	field.addEventListener("focus", () => { asked = false; ask(); current = 0; render(); field.setAttribute("aria-expanded", "true"); });
-	field.addEventListener("blur", () => { list.hidden = true; field.setAttribute("aria-expanded", "false"); });
+	field.addEventListener("focus", () => { if (list.hidden) opened(); });
+	field.addEventListener("blur", () => { list.hidden = true; field.setAttribute("aria-expanded", "false"); field.value = ""; collapse(); });
 	field.addEventListener("input", () => { current = 0; render(); });
 	field.addEventListener("keydown", event => {
 		if (event.isComposing) return;
@@ -145,7 +174,7 @@ export function init(options) {
 		if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
 			event.preventDefault();
 			event.stopPropagation();
-			field.focus();
+			expand();
 		}
 	}, true);
 	// the index once after the start, so that the first search has it

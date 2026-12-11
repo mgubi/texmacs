@@ -2519,10 +2519,14 @@ test("the command search", async p => {
 	await p.until("the field closes and the view has the keyboard", async () => p.page.evaluate(() => !document.activeElement.classList.contains("tau-cmd-field") && document.querySelector(".tau-cmd-list").hidden));
 	await p.until("the action is sent", async () => (await p.sent("invoke")).length === 1);
 	await p.type("bold");
-	await sleep(800);
-	await p.forget();
-	await p.scheme('(set-message (object->string (tree->stree (buffer-get-body (current-buffer)))) "")');
-	await p.until("the document has the text in strong", async () => (await p.got("footer")).some(m => /\(strong "bold"\)/.test(m.text)));
+	// (said in the footer again until it is seen: the messages of the start
+	// may come over it)
+	await p.until("the document has the text in strong", async () => {
+		await p.forget();
+		await p.scheme('(set-message (object->string (tree->stree (buffer-get-body (current-buffer)))) "")');
+		await sleep(400);
+		return (await p.got("footer")).some(m => /\(strong "bold"\)/.test(m.text));
+	}, 15000);
 	// the recent commands when nothing is typed
 	await p.page.keyboard.down("Control"); await p.page.keyboard.press("k"); await p.page.keyboard.up("Control");
 	await sleep(300);
@@ -2683,6 +2687,57 @@ test("the compact interface by default, the classic one in the menu of Tau", asy
 	check("no ui in the address", !/[?&]ui=/.test(await p.page.evaluate(() => location.search)));
 	await choose("Use the compact interface");
 	check("compact again", await p.page.evaluate(() => document.body.classList.contains("tau-compact")));
+});
+
+// Around the pages, the view takes the colours of the page: dark with
+// ?theme=dark, the grey of TeXmacs with ?theme=light (tau_theme)
+test("the colour around the pages follows the theme", async p => {
+	const around = async () => {
+		const c = await p.box(".tau-pane .tau-canvas");
+		const png = await p.page.screenshot({ clip: { x: c.x + 4, y: c.y + c.h / 2, width: 6, height: 6 }, encoding: "base64" });
+		return p.page.evaluate(async png => {
+			const b = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
+			const cv = new OffscreenCanvas(b.width, b.height), g = cv.getContext("2d");
+			g.drawImage(b, 0, 0);
+			const d = g.getImageData(1, 1, 1, 1).data;
+			return (d[0] + d[1] + d[2]) / 3;
+		}, png);
+	};
+	for (const [theme, ok] of [["dark", v => v < 60], ["light", v => v > 130 && v < 190]]) {
+		await p.open("theme=" + theme);
+		await p.newDocument();
+		// (a narrow document, so that the view shows the grey at its left)
+		await p.until("the colour around the page, " + theme, async () => ok(await around()), 15000);
+	}
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The icon set of the preferences changes the icons of the page at once
+// (tau-follow-icon-set): the files of the icons of the bars are those of
+// the set chosen
+test("the icon set changes the icons at once", async p => {
+	await p.open();
+	await p.newDocument();
+	const files = () => p.page.evaluate(() => {
+		const l = [];
+		for (const img of document.querySelectorAll("#tau-icons-0 img, #tau-icons-1 img")) l.push(img.getAttribute("src") || "");
+		return l;
+	});
+	await p.until("the icons of the bars", async () => (await files()).length > 5);
+	const before = await files();
+	await p.scheme('(set-preference "icon set" "lucide")');
+	await p.until("other icons, of the set Lucide", async () => {
+		const now = await files();
+		return now.length > 5 && now.join() !== before.join();
+	}, 20000);
+	await p.scheme('(set-preference "icon set" "monochrome")');
+	const lucide = await files();
+	await p.until("other icons again, monochrome", async () => {
+		const now = await files();
+		return now.length > 5 && now.join() !== lucide.join();
+	}, 20000);
+	await p.scheme('(set-preference "icon set" "neo-classical")');
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
 if (shots) fs.mkdirSync(shots, { recursive: true });

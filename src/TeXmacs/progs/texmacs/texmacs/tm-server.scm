@@ -53,8 +53,10 @@
 
 (define (notify-icon-set var val)
   ;; the Vue and Cocoa interfaces follow the icon set at once
-  ;; (vue_follow_icon_set, ns_follow_icon_set); the others at their next start
-  (when (not (or (vue-gui?) (ns-gui?))) (notify-restart var val)))
+  ;; (vue_follow_icon_set, ns_follow_icon_set), and so does the page of Tau
+  ;; (tau-follow-icon-set); the others at their next start
+  (cond ((== (gui-version) "tau") (tau-follow-icon-set))
+        ((not (or (vue-gui?) (ns-gui?))) (notify-restart var val))))
 
 (define (notify-gui-scaling var val)
   ;; the Vue interface follows the scaling at once

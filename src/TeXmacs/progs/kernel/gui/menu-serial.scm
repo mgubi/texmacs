@@ -169,6 +169,10 @@
 
 (define icon-files (make-ahash-table))
 
+(tm-define (tau-forget-icon-files)
+  (:synopsis "Find the files of the icons again (the icon set changed)")
+  (set! icon-files (make-ahash-table)))
+
 (define (icon-file* name)
   (or (ahash-ref icon-files name)
       (with f (icon-file name)

@@ -125,6 +125,18 @@
     (tau-forget-parts)
     (update-menus)))
 
+(tm-define (tau-follow-icon-set)
+  (:synopsis "The icons of the bars and the menus in the icon set chosen")
+  ;; (the set in front of the path of the icons, the files of the icons
+  ;; found again, all the parts described again)
+  ;; (not before the glue of Tau is there, gui_open; the parts are described
+  ;; at the next update of the menus, after the change: no update-menus here,
+  ;; which needs a view, and the preferences are said at the start too)
+  (when (defined? 'tau-apply-icon-set)
+    (tau-apply-icon-set)
+    (tau-forget-icon-files)
+    (tau-forget-parts)))
+
 (define (compact-part which menu)
   (cond ((not tau-compact?) menu)
         ((== which 0) "(horizontal)")

@@ -220,13 +220,15 @@ img.tau-symbol { display: block; margin: auto; }
 .tau-compact .tau-compact-menu .tau-entry { font-size: 17px; padding: 2px 10px; }
 .tau-compact .tau-compact-tools { margin-left: auto; border-bottom: 0; padding: 0 4px; }
 .tau-compact .tau-panel-toggle[aria-pressed="true"] { color: var(--accent); }
-.tau-compact #tau-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.tau-compact #tau-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .tau-compact #tau-icons-0 { display: none; }
-.tau-compact #tau-icons-1 { grid-column: 1; grid-row: 1; }
-.tau-compact #tau-middle { grid-column: 1; grid-row: 2; }
+.tau-compact #tau-middle { grid-column: 1; grid-row: 1; }
+/* (the strip in the top row, between the menus and the search) */
+.tau-compact #tau-top #tau-icons-1 { flex: 1; min-width: 0; border-bottom: 0; }
 /* (the strip: an icon and its short name, compact-menu.scm) */
 .tau-compact #tau-icons-1 .tau-entry { gap: 5px; padding: 3px 7px; }
 .tau-strip-label { font-size: 12px; white-space: nowrap; }
+.tau-strip-icons .tau-strip-label { display: none; }
 .tau-panel { flex: none; width: 320px; max-width: 45vw; display: flex; flex-direction: column; overflow: auto;
 	background: var(--popup); border-left: 1px solid var(--bar-border); }
 .tau-panel[hidden] { display: none; }
@@ -243,11 +245,15 @@ img.tau-symbol { display: block; margin: auto; }
 .tau-panel #tau-icons-2 .tau-menu-row { flex-wrap: wrap; gap: 4px; padding: 2px 4px 6px; }
 /* The command search of the compact interface (commands.mjs): a field in
    the top row, and the entries found under it */
-.tau-cmd { position: relative; flex: 0 1 420px; min-width: 120px; margin: 3px 8px; }
-.tau-cmd-field { width: 100%; box-sizing: border-box; padding: 4px 10px; border-radius: 6px; font: inherit; font-size: 13px;
+.tau-cmd { position: relative; flex: none; margin: 0 2px; display: flex; align-items: center; }
+.tau-cmd-open-button { display: flex; align-items: center; padding: 4px 8px; }
+.tau-cmd-field { display: none; position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: min(420px, 70vw); z-index: 100001; }
+.tau-cmd.tau-cmd-open .tau-cmd-field { display: block; }
+.tau-cmd.tau-cmd-open .tau-cmd-open-button { visibility: hidden; }
+.tau-cmd-field { box-sizing: border-box; padding: 4px 10px; border-radius: 6px; font: inherit; font-size: 13px;
 	border: 1px solid var(--bar-border); background: var(--popup); color: inherit; }
 .tau-cmd-field:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.tau-cmd-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); max-height: 60vh; overflow-y: auto; z-index: 100000;
+.tau-cmd-list { position: absolute; right: 0; width: min(420px, 70vw); top: calc(100% + 18px); max-height: 60vh; overflow-y: auto; z-index: 100000;
 	background: var(--popup); border: 1px solid var(--bar-border); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,0.25);
 	padding: 4px; min-width: 320px; }
 .tau-cmd-list[hidden] { display: none; }

@@ -20,6 +20,7 @@
 #include "picture.hpp"
 #include "tm_window.hpp"
 #include "new_window.hpp"
+#include "boot.hpp"
 
 // (tau-view-number place): the number of the view shown at the place of
 // number place, as the page knows it, or #f
@@ -54,8 +55,17 @@ tau_default_with_simplify_tm (tmscm t) {
   return tree_to_tmscm (default_with_simplify (tmscm_to_tree (t)));
 }
 
+// (tau-apply-icon-set): the icon set of the preferences on the path of the
+// icons again, when it changed (tau-turn.scm, tau-follow-icon-set)
+static tmscm
+tau_apply_icon_set_tm () {
+  apply_icon_set ();
+  return TMSCM_UNSPECIFIED;
+}
+
 void
 tau_install_glue () {
+  tmscm_install_procedure ("tau-apply-icon-set", tau_apply_icon_set_tm, 0, 0, 0);
   tmscm_install_procedure ("tau-view-number", tau_view_number_tm, 1, 0, 0);
   tmscm_install_procedure ("tau-picture-size", tau_picture_size_tm, 1, 0, 0);
   tmscm_install_procedure ("tau-default-with-simplify",

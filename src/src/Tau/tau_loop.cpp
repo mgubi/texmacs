@@ -233,6 +233,20 @@ tau_record (int on) {
   tau_turn ();
 }
 
+// The colour around the pages follows the colours of the page, light or
+// dark (those of the system, or ?theme=): that of the Vue port in each
+// (vue_widget.cpp); the views are drawn again
+EMSCRIPTEN_KEEPALIVE
+void
+tau_theme (int dark) {
+  color bg= dark != 0? rgb_color (30, 30, 32): rgb_color (160, 160, 160);
+  if (bg == tm_background) return;
+  tm_background= bg;
+  iterator<pointer> it= iterate (simple_widget_rep::all_widgets);
+  while (it->busy ()) ((simple_widget_rep*) it->next ())->invalid_all= true;
+  tau_turn ();
+}
+
 // A benchmark: with on, the views are not drawn, their drawing commands
 // are counted (mupdf_dry in mupdf_renderer.cpp). Off: the counts are told
 EMSCRIPTEN_KEEPALIVE

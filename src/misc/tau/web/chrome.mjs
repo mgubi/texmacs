@@ -75,6 +75,7 @@ export function handle(m) {
 		bar.replaceChildren(...renderItems(m.items, tool ? { dialog: true, row: false }
 			: panel ? { bar: false, depth: 0, panel: true } : { bar: true, footer, strip }));
 		if (!tool && !panel && m.part !== "footer-path") fit(bar);
+		if (strip) stripLabels(bar);
 		return true;
 	}
 	case "footer-menus":
@@ -1150,6 +1151,24 @@ export function menuButton(button) {
 		if (popups.length && popups[0].button === button) closePopups(0); else open();
 	});
 	button.tauOpen = open;
+}
+
+// The strip of the compact interface shows the names of its buttons when
+// they all fit in the row, else only their icons (their names are their
+// tooltips): measured with the names, after each description and when the
+// row changes its width
+const stripWatched = new WeakSet();
+function stripLabels(bar) {
+	bar.classList.remove("tau-strip-icons");
+	if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add("tau-strip-icons");
+	if (stripWatched.has(bar)) return;
+	stripWatched.add(bar);
+	let width = bar.clientWidth;
+	new ResizeObserver(() => {
+		if (bar.clientWidth === width) return;
+		width = bar.clientWidth;
+		stripLabels(bar);
+	}).observe(bar);
 }
 
 export function fit(c) {

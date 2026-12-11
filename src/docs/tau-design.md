@@ -2301,6 +2301,13 @@ and the shell:
   bars, are inverted with their hues kept. The document keeps its own
   colours, and so does what is drawn over it (the scroll bars, the
   tooltips).
+  Around the pages the views follow the page (2026-12-11): the core is
+  told whether the page is dark (`theme`, when it starts and when the
+  system changes its colours) and `tau_theme` sets `tm_background`, the
+  colour around the pages, to that of the Vue port, (30, 30, 32) in the
+  dark, the grey of TeXmacs in the light, and draws the views again. The
+  pages themselves keep their colours. Test "the colour around the pages
+  follows the theme".
 - **The documentation of the Scheme functions** read `symbol-property`,
   which S7 has not: `prologue.scm` gives it (and `set-symbol-property!`,
   `source-property`) where the Scheme lacks it.
@@ -2546,6 +2553,26 @@ named clipboards of Emacs, PostScript, the physical text bar of TeXmacs 1).
    browser tests open the classic interface unless a test asks for one,
    and so do the benchmarks. Test "the compact interface by default, the
    classic one in the menu of Tau".
+
+The icon set of the preferences changes the icons at once (2026-12-11),
+as in the Vue and Cocoa interfaces: `notify-icon-set` (`tm-server.scm`)
+calls `tau-follow-icon-set` in Tau (`tau-turn.scm`), which puts the set in
+front of the path of the icons (`tau-apply-icon-set`, `apply_icon_set`),
+forgets the files of the icons found before (`tau-forget-icon-files`,
+`menu-serial.scm`) and has all the parts described again at the next
+update of the menus. (Not `update-menus` there: the preferences are said
+at the start too, when there is no view, and the core stopped.) Test "the
+icon set changes the icons at once".
+
+One row above the views (2026-12-11): the button of the menus, the strip
+(moved into the top row, between the menus and the search), the search,
+which is a button until it is used (then a field over the end of the
+strip, which goes when it is left), and Properties. The strip shows the
+names of its buttons when they all fit in the row, else only the icons,
+whose names are their tooltips (measured with the names after each
+description and when the row changes width, `stripLabels`). A field which
+was not shown gets the keyboard without a focus event in some browsers:
+opening the search does what entering the field does.
 
 ## Order of the work
 

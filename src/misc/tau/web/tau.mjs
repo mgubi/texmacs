@@ -104,6 +104,19 @@ chrome.init({ send, afterAction: () => active && focusView(active), makeView: no
 // interface"), being made step by step: the menu bar behind one button,
 // the main and the mode icon bars in one row, the bar of the focus in a
 // panel at the right of the views, opened on demand
+// The colour around the pages in the views is the core's: it is told
+// whether the page is dark (the colours of the system, or ?theme=dark or
+// light: index.html), when it starts and when the system changes them
+const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function pageIsDark() {
+	const c = document.documentElement.classList;
+	if (c.contains("tau-dark")) return true;
+	if (c.contains("tau-light")) return false;
+	return !!(darkQuery && darkQuery.matches);
+}
+function sendTheme() { send({ t: "theme", dark: pageIsDark() }); }
+if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", () => { if (state.started) sendTheme(); });
+
 // (the compact interface is the default; the present one of TeXmacs, with
 // its menu bar and icon bars, is chosen in the menu of Tau, kept in the
 // storage of the browser, or asked for by ?ui=classic; ?ui=compact too)
@@ -131,6 +144,9 @@ if (compact) {
 	toggle.setAttribute("aria-pressed", "false");
 	tools.append(toggle);
 	top.append(tools);
+	// (one row: the strip of the core between the button of the menus and
+	// the search, which is a button until it is used: commands.mjs)
+	top.insertBefore(document.getElementById("tau-icons-1"), tools);
 	const panel = el("div", "tau-panel");
 	panel.id = "tau-panel";
 	panel.hidden = true;
@@ -1312,6 +1328,7 @@ worker.onmessage = event => {
 		// (the core describes the strip of the compact interface in the
 		// place of the icon bars: tau-turn.scm)
 		if (compact) send({ t: "compact" });
+		sendTheme();
 		// another page of Tau keeps the documents and the preferences
 		homeKept = !!m.homeKept;
 		// (the documents are only in the browser: it is asked not to delete

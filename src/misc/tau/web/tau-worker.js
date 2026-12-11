@@ -233,6 +233,10 @@ function handle(m) {
 		// the entries of the menus, for the command search (commands.mjs)
 		call("commands");
 		break;
+	case "theme":
+		// the colour around the pages: light or dark, as the page
+		core.ccall("tau_theme", null, ["number"], [m.dark ? 1 : 0]);
+		break;
 	case "compact":
 		// the compact interface: the strip in the place of the icon bars
 		call("compact");
