@@ -60,7 +60,7 @@
 #               keeps the note of the other difference; a pending block deleted
 #               with pasted copies of its difference next to it: not pending
 #               there, pending again when the deletion is undone; a pending
-#               block made bold: still pending (#1085)
+#               block made bold: lost, pending again after the undo (#1085)
 #   agentpointer a pending block removed with the blocks around it (a cut, a range),
 #               a copy of its difference two blocks away: not pending there,
 #               pending again in its block after the undo (#1085)

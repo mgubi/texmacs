@@ -1798,9 +1798,12 @@
   ;; blocks joined by hand), or it has the note of @pr, or a difference with
   ;; one of the notes of @pr (two blocks joined by hand hold the differences
   ;; of both). When its block is removed, the pointer of a proposal goes to
-  ;; a block next to it, another node, which may hold a copy of its
-  ;; difference pasted by the person, or markup of another proposal: that
-  ;; block has neither note (#1085)
+  ;; the block before or after the blocks removed, which may hold a copy of
+  ;; its difference pasted by the person, or markup of another proposal:
+  ;; that block is none of these (#1085). Nor is a block replaced at its
+  ;; place (the whole block made bold or italic: a copy, without the
+  ;; notes), which is not told from a block joined there (a cut of the
+  ;; block up to the next one): its block is lost (a known limit)
   (or (with b (prop-get pr 'block) (and b (tree-eq? b t)))
       (== (tree-note t) (proposal-note pr))
       (with own (or (prop-get pr 'dnotes) '())
@@ -1808,61 +1811,16 @@
                       (version-nodes t))))))
 
 (define (proposal-known! pr t)
-  ;; @t is the block of @pr: the node, its content (the editor may empty
-  ;; the node before it replaces it), and the blocks next to it, where a
-  ;; removal of @t would put the pointer
-  (let* ((up (tree-up t)) (i (tree-index t))
-         (n (if up (tree-arity up) 0)))
-    (prop-put! pr 'block t)
-    (prop-put! pr 'block-index i)
-    (prop-put! pr 'block-text (unwrapped-stree (tm->stree t)))
-    (prop-put! pr 'around
-               (append (if (and up (> i 0)) (list (tree-ref up (- i 1))) '())
-                       (if (and up (< (+ i 1) n)) (list (tree-ref up (+ i 1))) '())))))
-
-(define (unwrapped-stree st)
-  ;; @st without the tags with around its content (a selection made bold or
-  ;; italic), nested concatenations flattened
-  (block-normalize
-   (let loop ((x st))
-     (cond ((not (pair? x)) x)
-           ((and (eq? (car x) 'with) (pair? (cdr x))) (loop (cAr x)))
-           (else (cons (car x) (map loop (cdr x))))))))
-
-(define (proposal-replaced? pr t)
-  ;; the pointer of @pr followed a replacement of its block at its place
-  ;; (the whole block made bold or italic: a new node, with copies of the
-  ;; differences, without the notes), not a removal nor a join: a new node
-  ;; at the index of its block, which was not next to it (a removal puts
-  ;; the pointer on the block before or after the blocks removed), with
-  ;; version markup and no note of another origin, and with the content of
-  ;; its block when it was last known, but for the tags with around it (the
-  ;; cut of the block up to the start of the next one joins the next one
-  ;; into a new node at that index, with its text; a paste over the whole
-  ;; block, with the text pasted)
-  (let ((own (or (prop-get pr 'dnotes) '())))
-    (and (prop-get pr 'block)
-         (not (tree-eq? t (prop-get pr 'block)))
-         (== (tree-index t) (prop-get pr 'block-index))
-         (not (node-in? t (or (prop-get pr 'around) '())))
-         (== (tree-note t) "")
-         (equal? (unwrapped-stree (tm->stree t)) (prop-get pr 'block-text))
-         (pair? (version-nodes t))
-         (list-and (map (lambda (u) (or (== (tree-note u) "") (in? (tree-note u) own)))
-                        (version-nodes t))))))
+  ;; @t is the block of @pr (the node: an edit in place keeps it)
+  (prop-put! pr 'block t))
 
 (define (proposal-block sf pr)
   ;; the block of the proposal when its pointer is on it (proposal-tree
   ;; follows the pointer only: for the Version tools, while they make the
-  ;; block again, see proposals-retain), or a block replaced at its place
+  ;; block again, see proposals-retain)
   (and-with t (proposal-tree sf pr)
-    (cond ((proposal-own-block? pr t) (proposal-known! pr t) t)
-          ((and (proposal-pending? pr) (proposal-replaced? pr t))
-           ;; (not given the note of the block: a wrong guess would then
-           ;; be taken for its block after an undo, proposals-after-history!)
-           (proposal-known! pr t)
-           t)
-          (else #f))))
+    (and (proposal-own-block? pr t)
+         (begin (proposal-known! pr t) t))))
 
 (define (proposal-repoint! sf pr)
   ;; the pointer of the pending @pr is on a block which is not its own: it
@@ -2209,12 +2167,14 @@
               (ahash-set! h n t))))
         (for (pr (list-filter (or (sf-get sf 'proposals) '()) (lambda (x) (not (list? x)))))
           (let ((t (or (ahash-ref h (proposal-note pr))
-                       ;; (or the block with its own markup: an undo of a
-                       ;; join, as of a cut up to the next block, puts back
-                       ;; its differences with their notes, not the note of
-                       ;; the block)
-                       (list-find (tree-children body)
-                                  (lambda (u) (proposal-own-markup? pr u)))))
+                       ;; (or, for a proposal whose block was lost, the block
+                       ;; with its own markup: the undo of a join, as of a
+                       ;; cut up to the next block, puts back its
+                       ;; differences with their notes, not the note of the
+                       ;; block)
+                       (and (prop-get pr 'lost)
+                            (list-find (tree-children body)
+                                       (lambda (u) (proposal-own-markup? pr u))))))
                 (st (prop-get pr 'status)))
             (cond ((and t (== st "pending"))
                    ;; (its block, with its own markup or none: an equal
@@ -2226,11 +2186,10 @@
                   ((and (== st "pending") (not t))
                    ;; (its pointer went to a block next to its block when an
                    ;; undo or a redo removed it: a block without its note
-                   ;; nor any of its differences, nor a replacement of its
-                   ;; block at its place (a redo of the block made bold), is
-                   ;; not its block; it goes to a block with its
-                   ;; differences, else its block is lost; blocks joined by
-                   ;; hand hold the differences of both)
+                   ;; nor any of its differences is not its block; it goes
+                   ;; to a block with its differences, else its block is
+                   ;; lost; blocks joined by hand hold the differences of
+                   ;; both)
                    (when (and (proposal-tree sf pr) (not (proposal-block sf pr)))
                      (proposal-repoint! sf pr))))
             ;; (a resolved proposal whose block comes back with its own
@@ -2239,6 +2198,7 @@
                        (proposal-own-markup? pr t))
               (proposal-attach! sf pr t)
               (prop-put! pr 'status "pending")
+              (prop-put! pr 'lost #f)
               (sf-put! sf 'prop-changed #t))))
         (proposals-observe! sf #t)
         (sf-put! sf 'prop-history-seen #t)))))
@@ -2271,10 +2231,10 @@
 (define (proposals-poll! sf)
   ;; only when the document changed since the last time
   (proposals-after-history! sf)
-  (proposals-unpoint! sf)
   (let ((state (live-current-state (sf-key sf))))
     (unless (and (sf-get sf 'prop-polled) (equal? state (sf-get sf 'prop-polled)))
       (sf-put! sf 'prop-polled state)
+      (proposals-unpoint! sf)
       (proposals-observe! sf #f)
       (let* ((pending (list-filter (or (sf-get sf 'proposals) '()) proposal-pending?))
              (trees (map (lambda (pr)
@@ -2289,6 +2249,7 @@
           ;; proposal (e.g. the person compared the document with a file)
           (let* ((tracked (apply + (map (lambda (x) (if x (stree-version-count (cdr x)) 0)) trees)))
                  (foreign? (> (stree-version-count (tm->stree (sf-body sf))) tracked)))
+            (for (pr lost) (prop-put! pr 'lost #t))
             (if (sf-get sf 'prop-history-seen)
                 (for (pr lost) (proposals-classify-noted! sf pr))
                 (for (pr lost) (proposals-classify! sf pr foreign?)))))
