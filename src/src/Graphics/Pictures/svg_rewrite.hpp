@@ -47,7 +47,10 @@ typedef double (*svg_text_measure) (string family, double size,
 // time, about a second, are metered). The
 // relative references of its images are made absolute with respect to the
 // folder base, when it is given (the result is read from memory).
+// The size of text without a font-size (SVG_TEXT_RUNS) is @size, the
+// renderer's own: QtSvg takes the font of the painter, the font of the
+// application.
 string svg_rewrite (string s, int what, svg_text_measure measure= NULL,
-                    string base= "");
+                    string base= "", double size= 16.0);
 
 #endif // SVG_REWRITE_H

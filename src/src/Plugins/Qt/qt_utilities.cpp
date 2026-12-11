@@ -683,7 +683,11 @@ qt_load_svg (QSvgRenderer& r, url image) {
     // runs, which may be newer than that of the build)
     if (QLibraryInfo::version () < QVersionNumber (6, 2, 1))
       what |= SVG_UNITS_AS_NUMBERS;
-    string t= svg_rewrite (s, what, qt_svg_text_width, dir);
+    // (QtSvg draws text without a size in the font of the painter, that of
+    // the application, its size in points taken for pixels)
+    QFont af= QGuiApplication::font ();
+    double size= (af.pointSizeF () > 0? af.pointSizeF (): af.pixelSize ());
+    string t= svg_rewrite (s, what, qt_svg_text_width, dir, size);
     if (t != s) {
       c_string cs (t);
       if (r.load (QByteArray ((char*) cs, N(t)))) return true;
