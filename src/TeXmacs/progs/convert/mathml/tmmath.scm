@@ -85,6 +85,9 @@
 (define (tmmath-right l) `(m:mo (@ (form "postfix")) ,(tmmath-large (car l))))
 
 (define (tmmath-big l)
+  ;; (the big uplus of the documents made before is pluscup, #1078; not a
+  ;; row of tm->mathml-big%, which the import reads the other way)
+  (if (== (car l) "uplus") (set! l (cons "pluscup" (cdr l))))
   (cond ((== (car l) ".") "")
 	((logic-ref tm->mathml-big% (car l)) => (lambda (y) `(m:mo ,y)))
 	(else `(m:mo ,(car l)))))
