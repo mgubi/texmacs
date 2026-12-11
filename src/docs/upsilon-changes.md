@@ -12,6 +12,24 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 11 December 2026
+
+- **A macro which starts again in its argument: stopped in a second**: a
+  macro which calls itself and expands its argument at each level, used
+  in its own argument (`<l|<l|a>>` with
+  `<assign|l|<macro|x|<concat|<arg|x>|<l|<arg|x>>>>>`, or with another
+  such macro in the argument), made a new chain of applications at each
+  level of the first one, each with a budget of its own: it took 80 s in
+  the evaluator and more than 5 minutes in the typesetter before it was
+  stopped. The chains started past the first level of a recursion are
+  now counted together (the uses at its first level are free), and past
+  a budget the error "macro expansion too large" takes the place of that
+  recursion: about 0.3 s in the evaluator, about a second in a line,
+  about 7 to 12 seconds as blocks (in a footnote, where the first chain is
+  kept, the line breaking of that chain may still take minutes, as
+  before). A loop in a loop made by recursive macros is cut from about
+  125 by 125 repetitions.
+
 ## 10 December 2026
 
 - **Windows: the navigation panel keeps its lists while one types**
