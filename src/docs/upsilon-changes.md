@@ -23,7 +23,8 @@ have the details, and the problems go to the
   differences: after the deletion it is resolved, the copies stay as they
   are, and undoing the deletion makes it pending again. Also, after two
   paragraphs of proposals joined by hand and the join undone, the second
-  proposal is found again in its own paragraph.
+  proposal is found again in its own paragraph, and so is a proposal after
+  Return at the start of its paragraph (before, it was resolved).
 
 ## 10 December 2026
 

@@ -59,7 +59,8 @@
 #               proposal's (known limit); a Keep in a concat nested in a tag
 #               keeps the note of the other difference; a pending block deleted
 #               with pasted copies of its difference next to it: not pending
-#               there, pending again when the deletion is undone (#1085)
+#               there, pending again when the deletion is undone; a pending
+#               block made bold: still pending (#1085)
 #   agentcross  undo of unrelated changes, a withdrawal after it, changes crossing a
 #               Keep, markup of another proposal pasted into a resolved block:
 #               nothing confidently wrong, nothing lost

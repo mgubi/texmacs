@@ -1807,13 +1807,43 @@
         (list-or (map (lambda (u) (in? (tree-note u) own))
                       (version-nodes t))))))
 
+(define (proposal-known! pr t)
+  ;; @t is the block of @pr: the node, and the blocks next to it, where a
+  ;; removal of @t would put the pointer
+  (let* ((up (tree-up t)) (i (tree-index t))
+         (n (if up (tree-arity up) 0)))
+    (prop-put! pr 'block t)
+    (prop-put! pr 'around
+               (append (if (and up (> i 0)) (list (tree-ref up (- i 1))) '())
+                       (if (and up (< (+ i 1) n)) (list (tree-ref up (+ i 1))) '())))))
+
+(define (proposal-replaced? pr t)
+  ;; the pointer of @pr followed a replacement of its block at its place
+  ;; (the whole block made bold or italic: a new node, with copies of the
+  ;; differences, without the notes), not a removal (it would be on a block
+  ;; that was next to its block): a new node with version markup and no
+  ;; note of another origin
+  (let ((own (or (prop-get pr 'dnotes) '())))
+    (and (prop-get pr 'block)
+         (not (tree-eq? t (prop-get pr 'block)))
+         (not (node-in? t (or (prop-get pr 'around) '())))
+         (== (tree-note t) "")
+         (pair? (version-nodes t))
+         (list-and (map (lambda (u) (or (== (tree-note u) "") (in? (tree-note u) own)))
+                        (version-nodes t))))))
+
 (define (proposal-block sf pr)
   ;; the block of the proposal when its pointer is on it (proposal-tree
   ;; follows the pointer only: for the Version tools, while they make the
-  ;; block again, see proposals-retain)
+  ;; block again, see proposals-retain). A block replaced at its place gets
+  ;; the note of the block
   (and-with t (proposal-tree sf pr)
-    (and (proposal-own-block? pr t)
-         (begin (prop-put! pr 'block t) t))))
+    (cond ((proposal-own-block? pr t) (proposal-known! pr t) t)
+          ((and (proposal-pending? pr) (proposal-replaced? pr t))
+           (tree-set-note t (proposal-note pr))
+           (proposal-known! pr t)
+           t)
+          (else #f))))
 
 (define (proposal-repoint! sf pr)
   ;; the pointer of the pending @pr is on a block which is not its own: it
@@ -2130,9 +2160,11 @@
   ;; the pointer of @pr on its block @t
   (catch #t (lambda () (tree-pointer-detach (prop-get pr 'ptr))) (lambda args #f))
   (prop-put! pr 'ptr (tree->tree-pointer t))
-  ;; (the body: its block is lost)
-  (prop-put! pr 'block (and (not (tree-eq? t (sf-body sf))) t))
-  (prop-put! pr 'index (tree-index t)))
+  ;; (the body: its block is lost, its index stays that of its block)
+  (if (tree-eq? t (sf-body sf))
+      (prop-put! pr 'block #f)
+      (begin (proposal-known! pr t)
+             (prop-put! pr 'index (tree-index t)))))
 
 ;; Undo and redo (#957). An undo or a redo puts back copies of the trees
 ;; that a change removed, so the pointer of a proposal does not follow its
@@ -2333,7 +2365,7 @@
     (prop-put! pr 'owner (peer-id peer))
     (prop-put! pr 'status "pending")
     (prop-put! pr 'ptr (tree->tree-pointer (tree-ref body p)))
-    (prop-put! pr 'block (tree-ref body p))
+    (proposal-known! pr (tree-ref body p))
     (prop-put! pr 'index p)
     (prop-put! pr 'preview (proposal-preview new-sts old-sts))
     (prop-put! pr 'old old-sts)

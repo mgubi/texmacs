@@ -52,6 +52,9 @@
 ;;    pending there ("resolved": other version markup is in the document),
 ;;    Tools > Agents does not resolve the copy; the undo of the deletion makes
 ;;    it pending again in its block; Keep New: "accepted", the copies stay.
+;; 22. the whole block of a pending proposal made bold (a new node at its
+;;    place, copies of the differences without their notes): still pending
+;;    there, also after the undo; Tools > Agents accepts it.
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (has-version? st)
@@ -224,6 +227,21 @@
 (define (version-para-count)
   (length (list-filter (.. 0 (para-count)) (lambda (i) (has-version? (para-text i))))))
 (define at21 #f)
+(define (leaf-path leaf pos) (append (tree->path leaf) (list pos)))
+(define (last-leaf t)
+  (cond ((tree-atomic? t) t)
+        ((> (tree-arity t) 0) (last-leaf (tree-ref t (- (tree-arity t) 1))))
+        (else #f)))
+(define (bold-block! i)
+  ;; the person selects the whole block @i and makes it bold
+  (with t (para i)
+    (person-step!
+     (lambda ()
+       (selection-set (leaf-path (first-leaf t) 0)
+                      (leaf-path (last-leaf t) (string-length (tree->string (last-leaf t)))))
+       (make-with "font-series" "bold")
+       (selection-cancel)))))
+(define at22 #f)
 
 ;; round 20: a paragraph with a concat nested in a tag, and the agent's change
 (define NEST-OLD '(concat "S " (with "font-shape" "italic" "alpha beta gamma delta") " e."))
@@ -648,6 +666,7 @@
          (check "p24: the copies stay" (== (version-para-count) 2))
          (check "p24: not pending in a block next to its block" (!= (status-of "p24") "pending"))
          (check "p24: resolved (other version markup)" (== (status-of "p24") "resolved"))
+         (check "p24: told the index of its block" (== (index-of "p24") at21))
          (with-buffer (the-name) (archive-state))
          (check "p24: Tools > Agents does not resolve a copy"
                 (and (not (shared-proposal-resolve! (the-name) (prop-id "p24") 'new))
@@ -664,6 +683,26 @@
     (timed-wait 600)
     (act "sig 21" (check "p24: still accepted" (== (status-of "p24") "accepted"))
          (sync-set! (sync-n 21 "a"))))
+   (person! 22 (lambda () (insert-block! (para-count) "Bold twenty-two one two.")))
+   (list
+    (wait-sync (sync-n 22 "b"))
+    (step "p25" (== (status-of "p25") "pending"))
+    (act "bold 22" (set! at22 (index-of "p25"))
+         (check "p25: the block made bold" (bold-block! at22)))
+    (timed-wait 600)
+    (act "check 22" (check "p25: the block is bold" (tm-is? (para at22) 'with))
+         (check "p25: still pending in its block" (and (holds-markup? "p25") (== (index-of "p25") at22))))
+    (act "undo 22" (step-undo!))
+    (timed-wait 800)
+    (act "check 22b" (check "p25: pending after the undo" (and (holds-markup? "p25") (== (index-of "p25") at22))))
+    (act "redo 22" (step-redo!))
+    (timed-wait 800)
+    (act "check 22c" (check "p25: pending after the redo" (and (holds-markup? "p25") (== (index-of "p25") at22)))
+         (with-buffer (the-name) (archive-state))
+         (check "p25: Tools > Agents accepts it" (shared-proposal-resolve! (the-name) (prop-id "p25") 'new)))
+    (step "settled 22" (not (version-in-doc?)))
+    (act "sig 22" (check "p25: accepted" (== (status-of "p25") "accepted"))
+         (sync-set! (sync-n 22 "a"))))
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -752,6 +791,8 @@
    (round 20 (lambda () (tree-assign (para (find-stree NEST-OLD)) (stree->tree NEST-NEW))) "p23" "resolved")
    (list (wait-sync (sync-n 21 "p")) (step "21 there" (find-para "Target twenty-one.")))
    (round 21 (lambda () (tree-assign (para (find-para "Target twenty-one.")) "Target new twenty-one.")) "p24" "accepted")
+   (list (wait-sync (sync-n 22 "p")) (step "22 there" (find-para "Bold twenty-two one two.")))
+   (round 22 (lambda () (tree-assign (para (find-para "Bold twenty-two one two.")) "Bold twenty-two ONE two.")) "p25" "accepted")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))
