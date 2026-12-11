@@ -676,8 +676,12 @@ qt_load_svg (QSvgRenderer& r, url image) {
     int i= N(path) - 1;
     while (i >= 0 && path[i] != '/' && path[i] != '\\') i--;
     if (i > 0) dir= path (0, i);
-    string t= svg_rewrite (s, SVG_CURRENT_COLOR | SVG_TEXT_RUNS,
-                           qt_svg_text_width, dir);
+    int what= SVG_CURRENT_COLOR | SVG_TEXT_RUNS;
+#if QT_VERSION < QT_VERSION_CHECK(6,2,1)
+    // (QtSvg converts the units of text from 6.2.1 on)
+    what |= SVG_UNITS_AS_NUMBERS;
+#endif
+    string t= svg_rewrite (s, what, qt_svg_text_width, dir);
     if (t != s) {
       c_string cs (t);
       if (r.load (QByteArray ((char*) cs, N(t)))) return true;

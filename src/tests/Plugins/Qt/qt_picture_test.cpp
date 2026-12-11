@@ -194,6 +194,69 @@ test_svg_run_widths () {
     }
 }
 
+// the units of the size and of the place of text are read by the rewriting
+// as QSvgRenderer reads them in the text it draws itself (#1081: pt was
+// 4/3 of a pixel, where QtSvg takes 1.25 from 6.2.1 on, and the number
+// before): the moved runs end where QSvgRenderer's own line ends
+static void
+test_svg_text_units () {
+  if (get_env ("TEXMACS_HOME_PATH") == "")
+    SKIP ("TEXMACS_HOME_PATH is not set");
+  // the attributes of the group, of the text and of its second part
+  const char* cases[][3]= {
+    { "", "font-size='10pt' x='2pt'", "" },
+    { "font-size='20'", "font-size='50%'", "" },
+    { "", "font-size='large'", "" },
+    { "", "font-size='12pc'", "" },
+    { "font-size='7.5pt'", "", "" },
+    { "", "font-size='10'", "font-size='9pt'" },
+    { "", "font-size='12' x='4mm'", "" },
+    { "", "font-size='2em'", "" },
+    { "font-size='1.5em'", "font-size='5'", "font-size='3em'" },
+    { NULL, NULL, NULL } };
+  for (int k= 0; cases[k][0] != NULL; k++) {
+    string n= as_string (k);
+    url u1= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_u1_" * n * ".svg");
+    url u2= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_u2_" * n * ".svg");
+    string head= "<svg xmlns='http://www.w3.org/2000/svg' width='400' "
+                 "height='60' viewBox='0 0 400 60'><g fill='black' "
+                 "font-family='Arial' " * string (cases[k][0]) * "><text "
+                 "y='50' " * string (cases[k][1]) * ">";
+    string sub= string (cases[k][2]);
+    save_text (u1, head * "Ww<tspan dx='0.001' " * sub * ">mm</tspan>"
+                   "</text></g></svg>");
+    save_text (u2, head * "Ww<tspan " * sub * ">mm</tspan></text></g></svg>");
+    picture p1= load_picture (u1, 800, 120, "", 1);
+    picture p2= load_picture (u2, 800, 120, "", 1);
+    int e1= right_end (p1), e2= right_end (p2);
+    // (em is read as 0 by QtSvg: such a text is left to it)
+    bool em= (k >= 7);
+    CHECK_MSG ((em || e2 > 40) && abs (e1 - e2) <= 1,
+               string (cases[k][0]) * " " * string (cases[k][1]) * " " *
+               sub * ": ends at " * as_string (e1) * ", not " *
+               as_string (e2));
+    remove (u1);
+    remove (u2);
+  }
+  // a <tspan> placed in pt, as QSvgRenderer places a <text> in pt
+  url u1= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_u1_x.svg");
+  url u2= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_u2_x.svg");
+  string head= "<svg xmlns='http://www.w3.org/2000/svg' width='400' "
+               "height='60' viewBox='0 0 400 60'><g fill='black' "
+               "font-family='Arial' font-size='12'>";
+  save_text (u1, head * "<text x='2' y='50'>Ww<tspan x='150pt'>mm</tspan>"
+                 "</text></g></svg>");
+  save_text (u2, head * "<text x='2' y='50'>Ww</text><text x='150pt' "
+                 "y='50'>mm</text></g></svg>");
+  picture p1= load_picture (u1, 800, 120, "", 1);
+  picture p2= load_picture (u2, 800, 120, "", 1);
+  int e1= right_end (p1), e2= right_end (p2);
+  CHECK_MSG (e2 > 300 && abs (e1 - e2) <= 1,
+             "x in pt: ends at " * as_string (e1) * ", not " * as_string (e2));
+  remove (u1);
+  remove (u2);
+}
+
 int
 main () {
   // the fonts need an application; no window is opened
@@ -207,5 +270,6 @@ main () {
   RUN (test_svg_marker_colour);
   RUN (test_svg_superscript);
   RUN (test_svg_run_widths);
+  RUN (test_svg_text_units);
   return test_report ();
 }

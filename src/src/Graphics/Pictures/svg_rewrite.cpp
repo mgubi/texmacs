@@ -379,18 +379,44 @@ read_number (string s, int& i, double& x) {
   return true;
 }
 
-// a length in user units: a number, maybe with px, pt or (relative to the
-// font size em) em; false for anything else (lists, percentages...)
+// The units of lengths as the renderer converts them into user units: the
+// rewritten file must be drawn as the renderer draws the parts which are
+// left as they are (#1081). QtSvg (qsvghandler.cpp, parseLength and
+// convertToPixels) reads the font-size and the x and y of a <text>: from
+// 6.2.1 on, 1pt as 1.25, 1in as 90, 1mm as 3.543307, 1cm as 35.43307, pc,
+// px and % as the number; before, every unit as the number. It reads em
+// and ex as 0 (the "e" is taken for an exponent).
+struct svg_units {
+  double pt, pc, mm, cm, in;
+};
+static const svg_units qtsvg_units= { 1.25, 1.0, 3.543307, 35.43307, 90.0 };
+static const svg_units qtsvg_old_units= { 1.0, 1.0, 1.0, 1.0, 1.0 };
+// those of the text (SVG_TEXT_RUNS), set by svg_rewrite
+static svg_units text_units= qtsvg_units;
+
+// a length in user units: a number, maybe with px or a unit of @u, or (when
+// @em, the font size, is positive) em; false for anything else (lists,
+// percentages, ex...)
 static bool
-read_length (string s, double& x, double em= 16.0) {
+read_length (string s, double& x, const svg_units& u, double em= -1.0) {
   s= trim_spaces (s);
   int i= 0;
   if (!read_number (s, i, x)) return false;
-  string u= s (i, N(s));
-  if (u == "" || u == "px") return true;
-  if (u == "pt") { x *= 4.0 / 3.0; return true; }
-  if (u == "em") { x *= em; return true; }
+  string un= s (i, N(s));
+  if (un == "" || un == "px") return true;
+  if (un == "pt") { x *= u.pt; return true; }
+  if (un == "pc") { x *= u.pc; return true; }
+  if (un == "mm") { x *= u.mm; return true; }
+  if (un == "cm") { x *= u.cm; return true; }
+  if (un == "in") { x *= u.in; return true; }
+  if (un == "em" && em > 0) { x *= em; return true; }
   return false;
+}
+
+// a length of text, as the renderer of the text reads it
+static bool
+read_length (string s, double& x, double em= -1.0) {
+  return read_length (s, x, text_units, em);
 }
 
 static string
@@ -717,10 +743,20 @@ font_state (tree t, svg_font_state f) {
   v= get_property (t, "font-size");
   double sz;
   if (v != "" && v != "inherit") {
+    // as QtSvg reads it (#1081): its keywords, a percentage as the number
+    // of pixels, the units of text_units; em and ex, which it reads as 0,
+    // and what it does not read are left to it (the text as it is)
+    static const char* keys[]= { "xx-small", "x-small", "small", "medium",
+                                 "large", "x-large", "xx-large", NULL };
+    static const double sizes[]= { 6.9, 8.3, 10.0, 12.0, 14.4, 17.3, 20.7 };
+    int k= 0;
+    while (keys[k] != NULL && v != keys[k]) k++;
     int n= N(v);
-    if (n > 1 && v[n-1] == '%' && read_length (v (0, n - 1), sz) && sz > 0)
-      f.size= f.size * sz / 100.0;
-    else if (read_length (v, sz, f.size) && sz > 0) f.size= sz;
+    if (keys[k] != NULL) f.size= sizes[k];
+    else if (v == "none") {}
+    else if (n > 1 && v[n-1] == '%' && read_length (v (0, n - 1), sz) &&
+             sz > 0) f.size= sz;
+    else if (read_length (v, sz) && sz > 0) f.size= sz;
     else f.unknown= true;
   }
   if (get_property (t, "font") != "") f.unknown= true;
@@ -832,10 +868,14 @@ layout_text (tree t, tree attrs, svg_font_state f, bool preserve,
   if (xs == "preserve") preserve= true;
   else if (xs == "default") preserve= false;
   double v;
-  if (position_attr (t, "x", f.size, v, L.ok)) { L.x= v; L.chunk++; }
-  if (position_attr (t, "y", f.size, v, L.ok)) L.y= v;
-  if (position_attr (t, "dx", f.size, v, L.ok)) L.x += v;
-  if (position_attr (t, "dy", f.size, v, L.ok)) L.y += v;
+  // (em in the positions of a <tspan>, which QtSvg does not read, is its
+  // font size; in those of a <text>, QtSvg reads 0: the text is left as
+  // it is)
+  double em= (el_name (t) == "tspan"? f.size: -1.0);
+  if (position_attr (t, "x", em, v, L.ok)) { L.x= v; L.chunk++; }
+  if (position_attr (t, "y", em, v, L.ok)) L.y= v;
+  if (position_attr (t, "dx", em, v, L.ok)) L.x += v;
+  if (position_attr (t, "dy", em, v, L.ok)) L.y += v;
   if (has_attr (t, "rotate") || has_attr (t, "textLength") || f.unknown ||
       get_property (t, "display") == "none" || !svg_charge (10))
     L.ok= false;
@@ -1064,6 +1104,7 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
            search_forwards ("<tspan", 0, s) >= 0 &&
            search_forwards ("<style", 0, s) < 0;
   if (!cc && !tr) return s;
+  text_units= ((what & SVG_UNITS_AS_NUMBERS)? qtsvg_old_units: qtsvg_units);
   // the capacity of the meter, in work, bytes (the result is at most 8 MB
   // larger than 4 times the original) and time
   svg_work_left= 1.0e8 + 100.0 * N(s);
