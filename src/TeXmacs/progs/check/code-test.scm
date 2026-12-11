@@ -243,7 +243,10 @@
                            (lambda (x) (func? x 'action)))
           (check= (and a (string->object (caddr a)))
                   `(code-go-to ,(url->string u) ',at))
-          (when a (eval (string->object (caddr a)))))
+          ;; (an error there counts as a failure; the cleaning goes on)
+          (when a (catch #t (lambda () (eval (string->object (caddr a))))
+                    (lambda args
+                      (check-report #f "the action" (object->string args))))))
         (check= (url->string (current-buffer)) (url->string u))
         (check= (cursor-path) at)
         (buffer-close page))

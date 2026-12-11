@@ -16,15 +16,16 @@ have the details, and the problems go to the
 
 - **Windows: the outline of program code goes to its definitions, and a
   closed source file leaves its language server** (desktop applications on
-  Windows; also, everywhere, for a file whose name has a colon): a click
-  on an entry of the page of the outline (Focus > Outline) did
-  nothing, and closing a source file left its document open on the
-  language server and its coloured lines decorated. As in the navigation
+  Windows): a click on an entry of the page of the outline (Focus >
+  Outline) did nothing, and closing a source file left its document open
+  on the language server and its coloured lines decorated. On macOS and
+  Linux the click and the language server failed the same way for a file
+  whose name has a colon. As in the navigation
   panel the day before, the buffer was found again from its name read as
   a URL in the syntax of Unix, where the drive of a Windows name
   (`C:\...`) separates a list. Every program which gets a buffer by its
   name (the outline, the language servers, the shared files, the views of
-  parts, the agents) now finds it among the open buffers.
+  parts) now finds it among the open buffers, with one shared function.
 
 ## 10 December 2026
 

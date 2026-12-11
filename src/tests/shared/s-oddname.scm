@@ -1,7 +1,9 @@
 ;; A file whose name has a colon, odd:f.tm: string->url would read the name
 ;; as the list of odd and f.tm (on Windows every name, C:\a\f.tm, was such a
 ;; list). Its buffer removed by C++ (notify-buffer-closed gets the name as a
-;; string) leaves the sharing: B takes over (#1080).
+;; string) leaves the sharing: B takes over. (Coverage of #1080: on Unix the
+;; old code passed too, url->system gives the list back as the same name;
+;; the shared files are not on Windows.)
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (the-name) (system-literal->url FILE))

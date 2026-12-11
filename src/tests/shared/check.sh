@@ -20,7 +20,7 @@
 #   off         the preference off: nothing is shared
 #   oddname     a file whose name has a colon (odd:f.tm), which string->url reads
 #               as a list of two names: joined, then left when its buffer is
-#               removed by C++ (#1080)
+#               removed by C++ (coverage of #1080: passes without its fix too)
 #   stale       an entry of a dead process; a wrong token; garbage
 #   meta        style and initial environment shared as the body is
 #   conflict    edits at once: merged, or the person's text saved when lost
