@@ -154,10 +154,14 @@
                    ((list? (car env)) tm-user-env)
                    (else (car env))))
           ;; (and the private names of a module loaded from source)
-          (form (if (and (pair? env) (pair? (car env))
-                         (top-level-bound? 'tm-source-modules))
-                    (tm-module-form (car env) form)
-                    form)))
+          ;; (without an environment, while a module loaded from source
+          ;; is loaded, its names: Guile evaluates in the current module)
+          (form (cond ((not (top-level-bound? 'tm-source-modules)) form)
+                      ((and (pair? env) (pair? (car env)))
+                       (tm-module-form (car env) form))
+                      ((and (null? env) (pair? tm-module-stack))
+                       (tm-module-form (car tm-module-stack) form))
+                      (else form))))
       (cond
         ;; 1. Bound symbols (fast variable lookup)
         ((and (symbol? form) (top-level-bound? form e))

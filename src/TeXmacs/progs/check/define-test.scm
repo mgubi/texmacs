@@ -579,7 +579,8 @@
     "(define (in-dts-priv?) #t)"
     "(texmacs-modes (in-dts% #t in-dts-priv%))"
     "(define dts-mode (in-dts?))"
-    "(define dts-cl (case-lambda ((x) x) ((x y) y)))"))
+    "(define dts-cl (case-lambda ((x) x) ((x y) y)))"
+    "(define dts-ev (eval 'dts-use4))"))
 
 (define (test-source-module)
   (check-group "a module loaded from source (Chez)")
@@ -615,6 +616,8 @@
     (check= (private 'dts-use4) 40)
     (check= (private 'dts-mode) #t)
     (check= (procedure-name (private 'dts-cl)) 'dts-cl)
+    ;; eval while the module is loaded, as on Guile in the current module
+    (check= (private 'dts-ev) 40)
     (system-remove f)))
 
 (define (run-plugin-privates)

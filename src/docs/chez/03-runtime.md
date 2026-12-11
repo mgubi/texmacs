@@ -64,7 +64,7 @@ crossing.
   names are then those of the user module (Chez-only code). A
   private procedure keeps its name (`procedure-name`). `module-ref`,
   `module-defined?`, `(eval form m)` and, while the module is loaded,
-  `defined?` see the private names (`tm-source-privates`), and the module
+  `defined?` and `(eval form)` see the private names (`tm-source-privates`), and the module
   is `tm-current-module-name` while it is loaded. A name declared by
   `lazy-define` for the module is recorded apart (`tm-lazy-declare!`),
   since `lazy-define-force` removes it from `lazy-define-table` before it
