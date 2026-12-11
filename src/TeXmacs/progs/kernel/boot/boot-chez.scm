@@ -672,7 +672,7 @@
             (eval `(import ,(module-spec->symbol which)) (interaction-environment))))
         (let ((fname (module-file-name which)))
           (when (file-exists? fname)
-            (tm-load-file fname))))))
+            (tm-load-file fname #t))))))
 
 (define (module-load which)
   (when (and (list? which)
@@ -736,6 +736,7 @@
 (define (module-defined? m sym)
   ;; a module (its name): what it exports, or a global definition
   (or (top-level-bound? sym)
+      (and (hashtable-ref tm-source-privates (cons m sym) #f) #t)
       (and (pair? m) (not (equal? m '(texmacs-user)))
            (guard (e (#t #f))
              (eval `(let () (import ,(module-spec->symbol m)) ,sym)
@@ -751,6 +752,9 @@
 ;; cannot be global because another module defines the same name
 ;; (chez-registered-names, compiler-scan.scm): their values, by module
 (define tm-module-privates (make-hashtable equal-hash equal?))
+;; and those of the modules loaded from source (tm-eval-module): (module .
+;; name) -> the global which holds it
+(define tm-source-privates (make-hashtable equal-hash equal?))
 (define (tm-module-private! m sym v)
   (hashtable-set! tm-module-privates (cons m sym) v)
   v)
@@ -763,6 +767,9 @@
     (cond
      ((hashtable-contains? tm-module-privates (cons m sym))
       (hashtable-ref tm-module-privates (cons m sym) #f))
+     ;; a private name of a module loaded from source (tm-eval-module)
+     ((hashtable-ref tm-source-privates (cons m sym) #f)
+      => (lambda (g) (top-level-value g (interaction-environment))))
      ((top-level-bound? sym (interaction-environment))
       (top-level-value sym (interaction-environment)))
      (else
@@ -943,7 +950,10 @@
 ;; [C++] (tm-load-file f): the engine's file loader.  Calls the primitive
 ;; `load' bound at definition time, not the Guile-compatible `load' that
 ;; init-texmacs-chez.scm installs afterwards (which calls back into here).
-(define (tm-load-file f)
+;; With a second argument #t (load-module-file), a module (a source which
+;; starts with texmacs-module) gets the private names of its own, as a
+;; compiled module (tm-eval-module, below).
+(define (tm-load-file f . module?)
   (guard (e (else (begin
              (display-condition e)
              (newline)
@@ -954,10 +964,13 @@
              (cons #t (list (tm-error-message e))))))
     (if (tm-guile-source? f)
         ;; a source of TeXmacs, a plug-in or the user, read as on Guile
-        (for-each (lambda (x)
-                    (tm-bind-form-keywords x)
-                    (tm-eval-toplevel x))
-                  (tm-read-guile-file (tm-os-path f)))
+        (let ((forms (tm-read-guile-file (tm-os-path f))))
+          (if (and (pair? module?) (car module?) (tm-module-header forms))
+              (tm-eval-module (tm-module-header forms) forms)
+              (for-each (lambda (x)
+                          (tm-bind-form-keywords x)
+                          (tm-eval-toplevel x))
+                        forms)))
         (primitive-load f))))
 
 ;; The forms of a Scheme source of TeXmacs, read as Guile reads it (the plain
@@ -977,21 +990,175 @@
 ;; the top level may hold definitions (the init files of the plug-ins), which
 ;; Chez allows only at the top level, so its test is evaluated first, then
 ;; the forms of the chosen branch one by one
-(define (tm-eval-toplevel x)
-  (define (each l) (for-each tm-eval-toplevel l))
+(define (tm-eval-toplevel x . scope)
+  ;; (scope: the form of a module with private names, tm-module-scope)
+  (define (top y) (apply tm-eval-toplevel y scope))
+  (define (each l) (for-each top l))
+  (define (ev y)
+    (eval (if (pair? scope) (tm-module-scope (car scope) y) y) tm-user-env))
   (if (pair? x)
       (case (car x)
         ((begin) (each (cdr x)))
         ((if)
          (if (and (pair? (cdr x)) (pair? (cddr x)))
-             (if (eval (cadr x) tm-user-env)
-                 (tm-eval-toplevel (caddr x))
-                 (when (pair? (cdddr x)) (tm-eval-toplevel (cadddr x))))
-             (eval x tm-user-env)))
-        ((when) (when (eval (cadr x) tm-user-env) (each (cddr x))))
-        ((unless) (unless (eval (cadr x) tm-user-env) (each (cddr x))))
-        (else (eval x tm-user-env)))
-      (eval x tm-user-env)))
+             (if (ev (cadr x))
+                 (top (caddr x))
+                 (when (pair? (cdddr x)) (top (cadddr x))))
+             (ev x)))
+        ((when) (when (ev (cadr x)) (each (cddr x))))
+        ((unless) (unless (ev (cadr x)) (each (cddr x))))
+        (else (ev x)))
+      (ev x)))
+
+;;; ---------------------------------------------------------------------------
+;;; Modules loaded from source
+;;; A compiled module is a library: its plain definitions are its own, and
+;;; only its public and tm-defined names are global. A module loaded from
+;;; source (the modules of the plug-ins and of the user, a module of progs not
+;;; compiled yet) is evaluated form by form in tm-user-env, as an init file;
+;;; its plain definitions would be global and replace those of the same name
+;;; of other modules (standard-indent? of r-edit and of mmx-indent, #1079).
+;;; So each private name x of such a module m is the global
+;;; "(m)x", and each form of m sees x as that global: the form is evaluated
+;;; inside (let-syntax ((x (identifier-syntax ...))) form), whose body is
+;;; spliced into the top level (R6RS), so that its other definitions stay
+;;; global. This is how Guile and s7 isolate a module too: Guile a module per
+;;; file, s7 an environment per module (boot-s7.scm, module-load).
+;;;
+;;; The private names are those of the plain defines at the top level (also
+;;; in begin, if, when and unless), except, as their names stay global:
+;;;   - a name which the module also defines otherwise (tm-define, menu-bind,
+;;;     define-public...), or which a lazy-define declares for the module;
+;;;   - a name used in a definition of a macro of the module (define-macro,
+;;;     define-syntax...): the body of a define-macro is evaluated when the
+;;;     macro is used, and a template of define-syntax may be expanded in
+;;;     another form, where the binding of the let-syntax is out of context.
+;;; module-ref and module-defined? find the private names
+;;; (tm-source-privates).
+;;; ---------------------------------------------------------------------------
+
+;; the name of a module, if forms start with (texmacs-module name ...)
+(define (tm-module-header forms)
+  (and (pair? forms) (pair? (car forms))
+       (eq? (caar forms) 'texmacs-module)
+       (pair? (cdar forms)) (list? (cadar forms)) (pair? (cadar forms))
+       (cadar forms)))
+
+;; the name defined by the head of a definition ((f a) b) -> f
+(define (tm-definition-name h)
+  (cond ((symbol? h) h)
+        ((pair? h) (tm-definition-name (car h)))
+        (else #f)))
+
+(define tm-macro-definition-heads
+  '(define-macro define-public-macro define-module-macro tm-define-macro
+    define-syntax let-syntax letrec-syntax define-record-type))
+
+(define (tm-module-private-names m forms)
+  ;; the private names of the forms of the module m, as an association list
+  ;; name -> global
+  (let ((defined '()) (kept (make-eq-hashtable)))
+    (define (keep-symbols x)
+      (cond ((symbol? x) (hashtable-set! kept x #t))
+            ((pair? x) (keep-symbols (car x)) (keep-symbols (cdr x)))
+            ((vector? x) (vector-for-each keep-symbols x))))
+    (define (walk x)
+      (when (and (pair? x) (symbol? (car x)))
+        (let ((h (car x)))
+          (cond ((memq h '(begin)) (for-each walk (cdr x)))
+                ((memq h '(if when unless))
+                 (when (pair? (cdr x)) (for-each walk (cddr x))))
+                ((not (pair? (cdr x))))
+                ((eq? h 'define)
+                 (let ((n (tm-definition-name (cadr x))))
+                   (when n (set! defined (cons n defined)))))
+                ((memq h tm-macro-definition-heads) (keep-symbols x))
+                (else
+                 ;; another definition (tm-define, menu-bind, define-public,
+                 ;; tm-widget...): its name stays global
+                 (let ((s (symbol->string h)))
+                   (when (or (memq h '(menu-bind provide-public))
+                             (and (>= (string-length s) 3)
+                                  (string=? (substring s 0 3) "tm-"))
+                             (and (>= (string-length s) 6)
+                                  (string=? (substring s 0 6) "define")))
+                     (let ((n (tm-definition-name (cadr x))))
+                       (when n (hashtable-set! kept n #t))))))))))
+    (for-each walk forms)
+    (let loop ((l (reverse defined)) (acc '()))
+      (cond ((null? l) (reverse acc))
+            ((or (hashtable-ref kept (car l) #f)
+                 (assq (car l) acc)
+                 (tm-lazy-declared? m (car l)))
+             (loop (cdr l) acc))
+            (else
+             (loop (cdr l)
+                   (cons (cons (car l) (tm-private-global m (car l))) acc)))))))
+
+(define (tm-private-global m x)
+  (string->symbol
+    (call-with-string-output-port
+      (lambda (p) (original-write m p) (original-display x p)))))
+
+;; is name declared by a lazy-define of the module m? (lazy-define-table of
+;; tm-define.scm: name -> modules)
+(define (tm-lazy-declared? m name)
+  (and (top-level-bound? 'lazy-define-table tm-user-env)
+       (let ((l (guard (e (#t #f))
+                  ((top-level-value 'ahash-ref tm-user-env)
+                   (top-level-value 'lazy-define-table tm-user-env) name))))
+         (and (list? l) (member m l) #t))))
+
+(define (tm-symbols-in x privates acc)
+  ;; the entries of privates whose names are in x
+  (cond ((symbol? x)
+         (let ((p (assq x privates)))
+           (if (and p (not (memq p acc))) (cons p acc) acc)))
+        ((pair? x) (tm-symbols-in (cdr x) privates
+                                  (tm-symbols-in (car x) privates acc)))
+        ((vector? x)
+         (let loop ((i 0) (acc acc))
+           (if (= i (vector-length x)) acc
+               (loop (+ i 1) (tm-symbols-in (vector-ref x i) privates acc)))))
+        (else acc)))
+
+(define (tm-module-scope privates x)
+  ;; the form x of a module, its private names made those of the module
+  (let* ((x (if (and (pair? x) (eq? (car x) 'define) (pair? (cdr x)))
+                (let* ((h (cadr x))
+                       (p (assq (tm-definition-name h) privates)))
+                  (if (not p) x
+                      (cons 'define
+                            (cons (let rename ((h h))
+                                    (if (pair? h)
+                                        (cons (rename (car h)) (cdr h))
+                                        (cdr p)))
+                                  (cddr x)))))
+                x))
+         (used (tm-symbols-in x privates '())))
+    (if (null? used) x
+        `(let-syntax
+             ,(map (lambda (p)
+                     `(,(car p) (identifier-syntax
+                                  (_ ,(cdr p))
+                                  ((set! _ v) (set! ,(cdr p) v)))))
+                   used)
+           ,x))))
+
+(define (tm-eval-module m forms)
+  ;; the forms of the module m, loaded from source
+  (let ((privates (tm-module-private-names m forms)))
+    (for-each (lambda (p)
+                (hashtable-set! tm-source-privates (cons m (car p)) (cdr p)))
+              privates)
+    (dynamic-wind
+      (lambda () (tm-module-start! m))
+      (lambda ()
+        (for-each (lambda (x)
+                    (tm-bind-form-keywords x)
+                    (tm-eval-toplevel x privates))
+                  forms))
+      (lambda () (tm-module-end!)))))
 
 ;; The sources written for Guile: not the compiled modules, the compiler of
 ;; src/Scheme/Chez, nor the files of TeXmacs/progs written for Chez

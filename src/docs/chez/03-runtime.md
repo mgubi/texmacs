@@ -35,6 +35,21 @@ crossing.
   and evaluates their forms in the user environment; a top-level conditional
   with definitions inside goes through `tm-eval-toplevel`. The files written
   for Chez itself (`tm-chez-sources`) are read with Chez's reader.
+- **Modules loaded from source** (those of the plug-ins and of the user,
+  a module of `progs` not compiled yet; `load-module-file`): their private
+  names are their own, as in a compiled module, on Guile and on s7
+  (#1079). `tm-eval-module` makes each name `x` of a plain `define` at the
+  top level the global `(m)x` of the module `m`, and evaluates each form
+  of `m` in `(let-syntax ((x (identifier-syntax ...))) form)`, whose body
+  is spliced into the top level, so that its other definitions
+  (`tm-define`, `define-public`...) stay global. A name stays global when
+  the module also defines it otherwise, when a `lazy-define` declares it
+  for the module, or when a definition of a macro of the module uses it
+  (the body of a `define-macro` is evaluated where the macro is used, and
+  a template of `define-syntax` would refer to the binding of the
+  `let-syntax` out of its context). `module-ref` and `module-defined?`
+  find the private names (`tm-source-privates`), and the module is
+  `tm-current-module-name` while it is loaded.
 - `tm-load-init` loads `init-kernel` and `init-texmacs`, compiled or else
   from source.
 

@@ -12,6 +12,16 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 11 December 2026
+
+- **Chez Scheme: the plug-ins keep their own helpers** (builds with
+  Chez): the Scheme modules of the plug-ins are loaded from their
+  sources, where their private definitions were global, so that a plug-in
+  replaced the helpers of the same name of another: once an R session was
+  opened, the automatic indentation of Mathemagix followed the rules of R.
+  A module loaded from its source now keeps its private names to itself,
+  as a compiled module does, and as on the other builds.
+
 ## 10 December 2026
 
 - **Windows: the navigation panel keeps its lists while one types**

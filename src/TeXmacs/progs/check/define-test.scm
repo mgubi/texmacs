@@ -526,6 +526,56 @@
           '()))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The private names of the modules of the plug-ins
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; r-edit (plug-in r) and mmx-indent (plug-in mathemagix) both define the
+;; private helpers standard-indent? and reference-row-bis, with different
+;; indenters. Each module keeps its own: on Chez, the modules of the
+;; plug-ins are loaded from source, whose plain definitions were global, so
+;; that the module loaded last replaced the helpers of the other (#1079).
+;; (femtolisp has one global environment for all the modules: left out)
+
+(define (plugin-private m name)
+  ;; the private name of the module m, loaded by resolve-module
+  (module-ref (resolve-module m) name))
+
+(define (plugin-reference-rows m lines)
+  ;; reference-row-bis of m for the rows after the first, with lines as the
+  ;; rows of the program
+  (with n (length lines)
+    (with-global program-row (lambda (r) (and (>= r 0) (< r n) (list-ref lines r)))
+      (map (plugin-private m 'reference-row-bis) (cdr (iota n))))))
+
+(define (run-plugin-privates)
+  ;; an error is a failure
+  (with r (check-run test-plugin-privates)
+    (when (and (pair? r) (== (car r) 'error))
+      (check-report #f "the group" (object->string r)))))
+
+(define (test-plugin-privates)
+  (check-group "the private names of the modules of the plug-ins")
+  (when (and (url-exists? (url-unix "$TEXMACS_PATH" "plugins/r/progs/r-edit.scm"))
+             (url-exists? (url-unix "$TEXMACS_PATH"
+                                    "plugins/mathemagix/progs/mmx-indent.scm")))
+    (let ((mmx '(mmx-indent)) (r '(r-edit)))
+      ;; (mmx-indent first: r-edit, loaded after it, replaced its helpers)
+      (resolve-module mmx)
+      (resolve-module r)
+      (check= ((plugin-private mmx 'standard-indent?) "x :=") #t)
+      (check= ((plugin-private mmx 'standard-indent?) "x <-") #f)
+      (check= ((plugin-private r 'standard-indent?) "x <-") #t)
+      (check= ((plugin-private r 'standard-indent?) "x :=") #f)
+      ;; the other private functions of each module call its own helper
+      (check= (plugin-reference-rows mmx '("x :=" "y <-" "z")) '(0 2))
+      (check= (plugin-reference-rows r '("x :=" "y <-" "z")) '(1 1))
+      ;; and they are not global (on Chez the names of the modules loaded
+      ;; from source; Guile and s7 keep them in their modules)
+      (when (chez-scheme?)
+        (check-false (defined? 'standard-indent?))
+        (check-false (defined? 'reference-row-bis))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -611,6 +661,8 @@
   (test-lazy)
   (test-modules)
   (when (chez-scheme?) (test-chez-compiled))
+  (when (not (femtolisp-scheme?))
+    (run-plugin-privates))
   (test-delayed)
   (test-lazy-initialize)
   (test-remote-control-mode)
