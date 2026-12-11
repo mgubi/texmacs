@@ -79,7 +79,7 @@
 (logic-group latex-big-symbol%
   sum prod coprod
   bignone bigtimes bigoplus bigotimes bigodot
-  bigvee bigwedge bigsqcup bigcup bigcap bigpluscup
+  bigvee bigwedge bigsqcup bigcup bigcap bigpluscup biguplus
   bigtriangledown bigtriangleup
   int bigiint bigiiint bigiiiint bigidotsint oint bigoiint bigoiiint
   iint iiint iiiint idotsint oiint oiiint

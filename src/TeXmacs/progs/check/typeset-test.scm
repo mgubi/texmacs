@@ -837,6 +837,13 @@
                  (height (math '(frac "a" "c")))))
   (check-true (< (width (math '(frac "a" "b")))
                  (width (math '(frac "aaa" "b")))))
+  ;; the big operator of uplus is pluscup, which the fonts have: <big|uplus>
+  ;; (\biguplus of the LaTeX keyboard) was drawn as its name, wider (#1078)
+  (for (fonts (list '() '("font" "termes" "math-font" "math-termes")
+                    '("font" "pagella" "math-font" "math-pagella")))
+    (let ((op (lambda (o) (width `(with ,@fonts ,(math `(big ,o)))))))
+      (check= (op "uplus") (op "pluscup"))
+      (check-true (< (op "uplus") (* 2 (op "cup"))))))
   ;; a script given as the argument of a macro is placed as the same script
   ;; written out: its box is narrowed back by the italic corrections by
   ;; which it was widened, although the markers of width zero around the

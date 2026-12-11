@@ -1268,7 +1268,7 @@
         ((in? s '("iint" "iiint" "iiiint" "idotsint")) s)
         ((in? s '("oiint" "oiiint")) s)
         ((== s "amalg") "coprod")
-        ((== s "pluscup") "uplus")
+        ((in? s '("pluscup" "uplus")) "biguplus")
         ((== s ".") "bignone")
         ((== s (tmtex-keep-chars s '())) (string-append "big" s))
         (else "bignone")))
