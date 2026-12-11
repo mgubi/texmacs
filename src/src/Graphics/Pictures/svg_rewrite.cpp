@@ -307,8 +307,15 @@ style_property (string style, string p, bool raw= false) {
     if (c < 0) continue;
     if (trim_spaces (l[i] (0, c)) == p) {
       string v= l[i] (c + 1, N(l[i]));
-      // (an empty declaration is dropped, as QtSvg does)
-      if (trim_spaces (v) == "") continue;
+      // (an empty declaration at the end of the style is dropped, as QtSvg
+      // does; followed by a semicolon, QtSvg takes the rest for its value:
+      // with @raw, the semicolon is given, which is not read)
+      if (trim_spaces (v) == "") {
+        if (raw && (i < N(l) - 1 ||
+                    trim_spaces (style) [N(trim_spaces (style)) - 1] == ';'))
+          return ";";
+        continue;
+      }
       if (!raw) return trim_spaces (v);
       int j= 0;
       while (j < N(v) && (v[j] == ' ' || v[j] == '\t' || v[j] == '\n' ||
@@ -442,11 +449,12 @@ static const svg_units mupdf_units= { 1.0, 12.0, 2.83464567, 28.3464567,
 // a length of a shape, a dash or a pattern (SVG_DASHES, SVG_PATTERNS, which
 // are for MuPDF), as MuPDF reads it
 static bool
-read_shape_length (string s, double& x) {
+read_shape_length (string s, double& x, bool strict= true) {
   // (MuPDF reads nothing after the unit, not even a space: such a length
-  // is 0 there, and the shape is left to it)
+  // is 0 there, and the shape is left to it; not @strict, in the content
+  // of a <pattern>, which MuPDF does not read)
   int n= N(s);
-  if (n > 0 && (s[n-1] == ' ' || s[n-1] == '\t' || s[n-1] == '\n' ||
+  if (strict && n > 0 && (s[n-1] == ' ' || s[n-1] == '\t' || s[n-1] == '\n' ||
                 s[n-1] == '\r')) return false;
   return read_length (s, x, mupdf_units);
 }
@@ -1229,7 +1237,7 @@ points_subpath (string s, bool closed, array<svg_subpath>& r) {
 
 // the subpaths of a shape; false for shapes which are not handled
 static bool
-shape_subpaths (tree t, array<svg_subpath>& r) {
+shape_subpaths (tree t, array<svg_subpath>& r, bool strict= true) {
   string n= el_name (t);
   if (n == "path") return path_subpaths (get_attr (t, "d"), r);
   if (n == "polygon") return points_subpath (get_attr (t, "points"), true, r);
@@ -1239,7 +1247,7 @@ shape_subpaths (tree t, array<svg_subpath>& r) {
     const char* keys[]= { "x1", "y1", "x2", "y2" };
     for (int k= 0; k < 4; k++) {
       a[k]= 0;
-      if (has_attr (t, keys[k]) && !read_shape_length (get_attr (t, keys[k]), a[k]))
+      if (has_attr (t, keys[k]) && !read_shape_length (get_attr (t, keys[k]), a[k], strict))
         return false;
     }
     svg_subpath cur;
@@ -1251,14 +1259,14 @@ shape_subpaths (tree t, array<svg_subpath>& r) {
   if (n == "rect") {
     double rr;
     if ((has_attr (t, "rx") &&
-         (!read_shape_length (get_attr (t, "rx"), rr) || rr != 0)) ||
+         (!read_shape_length (get_attr (t, "rx"), rr, strict) || rr != 0)) ||
         (has_attr (t, "ry") &&
-         (!read_shape_length (get_attr (t, "ry"), rr) || rr != 0))) return false;
+         (!read_shape_length (get_attr (t, "ry"), rr, strict) || rr != 0))) return false;
     double x= 0, y= 0, w, h;
-    if (has_attr (t, "x") && !read_shape_length (get_attr (t, "x"), x)) return false;
-    if (has_attr (t, "y") && !read_shape_length (get_attr (t, "y"), y)) return false;
-    if (!read_shape_length (get_attr (t, "width"), w) ||
-        !read_shape_length (get_attr (t, "height"), h)) return false;
+    if (has_attr (t, "x") && !read_shape_length (get_attr (t, "x"), x, strict)) return false;
+    if (has_attr (t, "y") && !read_shape_length (get_attr (t, "y"), y, strict)) return false;
+    if (!read_shape_length (get_attr (t, "width"), w, strict) ||
+        !read_shape_length (get_attr (t, "height"), h, strict)) return false;
     if (w <= 0 || h <= 0) return false;
     svg_subpath cur;
     cur.closed= true;
@@ -1551,7 +1559,7 @@ read_pattern (tree p, svg_pattern& P, string iwidth, string icap) {
       // a fill covering the tile (gnuplot's solid pattern 3, or the
       // background of the others), without stroke: the background
       array<svg_subpath> a;
-      if (!shape_subpaths (c, a) || N(a) == 0) return false;
+      if (!shape_subpaths (c, a, false) || N(a) == 0) return false;
       string st= get_property (c, "stroke");
       if (st == "") st= get_property (p, "stroke");
       // a stroked outline (a grid): not handled, the file stays as it was
@@ -1599,7 +1607,7 @@ read_pattern (tree p, svg_pattern& P, string iwidth, string icap) {
     if (H.linecap == "") H.linecap= get_property (p, "stroke-linecap");
     if (H.linecap == "" || H.linecap == "inherit") H.linecap= icap;
     array<svg_subpath> a;
-    if (!shape_subpaths (c, a)) return false;
+    if (!shape_subpaths (c, a, false)) return false;
     for (int i= 0; i < N(a); i++) {
       array<double> q= closed_points (a[i]);
       for (int j= 0; j+3 < N(q); j += 2)

@@ -419,6 +419,12 @@ test_mupdf_units () {
   string sp= svg ("<rect width='60 ' height='10' stroke='red' fill='none' "
                   "stroke-dasharray='1'/>");
   CHECK_EQ (mupdf (sp), sp);
+  // but in a <pattern>, which MuPDF does not read, it is kept (audit 4)
+  string pl= svg ("<defs><pattern id='p' patternUnits='userSpaceOnUse' "
+                  "width='8' height='8'><line x1='0' y1='0 ' x2='8' y2='8' "
+                  "stroke='black' fill='none'/></pattern></defs>"
+                  "<rect width='8' height='8' fill='url(#p)'/>");
+  CHECK_HAS (mupdf (pl), "d=\"M0,0 L8,8\"");
   string p= svg ("<defs><pattern id='p' patternUnits='userSpaceOnUse' "
                  "width='6pt' height='0.125in'><path stroke='black' "
                  "fill='none' d='M0,2 H6'/></pattern></defs>"
@@ -976,6 +982,17 @@ test_text_units () {
   string ed= svg ("<text font-size=\"12\" style=\"font-size:20px;"
                   "font-size:\">a<tspan dy=\"1\">b</tspan></text>");
   CHECK_HAS (runs (ed), "font-size=\"20\"");
+  // followed by a semicolon, QtSvg reads 0: the text is left to it (audit 4)
+  const char* eds[]= {
+    "<text style=\"font-size:20px;font-size:;\">a<tspan dy=\"1\">b</tspan>"
+    "</text>",
+    "<text font-size=\"20\" style=\"font-size:;fill:red\">a<tspan "
+    "dy=\"1\">b</tspan></text>",
+    NULL };
+  for (int i= 0; eds[i] != NULL; i++) {
+    string l= svg (eds[i]);
+    CHECK_EQ (runs (l), l);
+  }
   // an Inkscape superscript in a text of two lines
   string ik= svg ("<text xml:space=\"preserve\" style=\"font-size:16px\" "
                   "x=\"10\" y=\"30\"><tspan x=\"10\" y=\"30\">ab<tspan "
