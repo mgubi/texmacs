@@ -263,7 +263,8 @@ unicode_font_rep::unicode_font_rep (string name,
     if (fnm->exists (0xfb02)) ligs += LIGATURE_FL;
     if (fnm->exists (0xfb03)) ligs += LIGATURE_FFI;
     if (fnm->exists (0xfb04)) ligs += LIGATURE_FFL;
-    if (fnm->exists (0xfb05)) ligs += LIGATURE_FT;
+    // (not U+FB05, which is the ligature of a long s and t, not of f and
+    // t: it drew "after" as "aster", #1082)
     //if (fnm->exists (0xfb06)) ligs += LIGATURE_ST;
   }
   if (family == "Times New Roman")
