@@ -46,6 +46,26 @@ have the details, and the problems go to the
   MuPDF, the dashes and the hatching that TeXmacs draws for MuPDF read
   `pt` as MuPDF does (one unit, not 4/3), so that a dashed shape is as
   large as a solid one.
+- **The text of a PDF: wide braces, leadsto, the double-struck digits**
+  ([#1082](https://github.com/mgubi/texmacs/issues/1082)): a wide brace
+  of the Computer Modern fonts, and a long or extensible arrow built
+  from slices of a glyph, read as dozens of junk characters (`z{|}` or
+  U+FFFD, once per slice); they now read as one ⏞ or → (in
+  Acrobat, MuPDF and the readers of the `/ActualText`). `<leadsto>` and
+  `<nleqslant>` (and the other negations of no character of their own,
+  when a font draws them with one glyph) read U+FFFD, now ↝ and ⩽̸; they
+  are also exported so to HTML and plain text (the negations come back
+  as themselves). The PDFs written without tagging gave the
+  codes of the TeX fonts for the glyphs of no character, and the Type 3
+  fonts (the fonts made by Metafont) theirs for all glyphs (`�quotes��`
+  for “quotes” –); they now give their characters, or U+FFFD. The
+  double-struck digits 0 and 3 to 9 were not drawn at all with the
+  default fonts, whose bbm font has only 1 and 2, and now are; and the
+  ligature ff of the font Almendra, whose glyph is an fh, drew `ofhice`
+  for office: a font's ligature whose glyph is named after other letters
+  is no longer used. Nor is U+FB05, the ligature of a long s and t, which
+  TeXmacs took for one of f and t: "after" was drawn "aſter" with DejaVu,
+  EB Garamond, Baskerville or Linux Libertine O.
 
 ## 10 December 2026
 

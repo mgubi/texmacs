@@ -238,12 +238,22 @@ says_symbol (renderer ren, string orig, string s) {
   return (sym || alnum) && ren->is_printer ();
 }
 
+// A wide character drawn by a font of the math font as a size of its own
+// (<wide-overbrace-5> as the 5th size of rubber-overbrace-# of a virtual
+// font): its name, which that font no longer has, for the text of a PDF
+// (#1082, virtual_font_rep::draw_fixed)
+static bool
+says_rubber (renderer ren, string orig, string s) {
+  return N(s) > 1 && s != orig && ren->is_printer () &&
+         (starts (orig, "<wide-") || starts (orig, "<rubber-"));
+}
+
 void
 math_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
   font fn;
   string orig= s;
   search_font (s, fn);
-  bool say= says_symbol (ren, orig, s);
+  bool say= says_symbol (ren, orig, s) || says_rubber (ren, orig, s);
   if (say) ren->begin_glyph_source (orig);
   fn->draw_fixed (ren, s, x, y);
   if (say) ren->end_glyph_source ();
@@ -254,7 +264,7 @@ math_font_rep::draw_fixed (renderer ren, string s, SI x, SI y, SI xk) {
   font fn;
   string orig= s;
   search_font (s, fn);
-  bool say= says_symbol (ren, orig, s);
+  bool say= says_symbol (ren, orig, s) || says_rubber (ren, orig, s);
   if (say) ren->begin_glyph_source (orig);
   fn->draw_fixed (ren, s, x, y, xk);
   if (say) ren->end_glyph_source ();

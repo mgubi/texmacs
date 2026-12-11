@@ -335,3 +335,14 @@ tex_encoding_char (string encoding, string metric, int c) {
       u > 0x10ffff) u= 0xfffd;
   return u;
 }
+
+int
+tex_encoding_map_char (string encoding, string metric, int c) {
+  int u= tex_encoding_char (encoding, metric, c);
+  if (u != 0xfffd) return u;
+  // (a font of no table: its code, as before there were tables)
+  bool table= encoding == "unicode" || starts (encoding, "bbb:") ||
+              N (tex_encoding_table (encoding, metric, true)) > 0;
+  if (!table && c >= 0x20 && (c < 0x7f || c > 0x9f)) return c;
+  return -1;
+}

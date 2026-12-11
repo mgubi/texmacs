@@ -240,7 +240,20 @@ rubber_name_unicode (string s) {
   string head= v[0];
   string root= recompose (range (v, 1, N(v) - 1), "-");
   if (root == "" || root == "." || root == "nosymbol") return 0;
-  if (head == "wide" || head == "rubber") return (int) wide_code_point (root);
+  if (head == "wide" || head == "rubber") {
+    if (ends (root, "*") && N(root) > 1) root= root (0, N(root) - 1);
+    int u= (int) wide_code_point (root);
+    if (u != 0) return u;
+    // (the roots of the virtual fonts of no symbol of that name, which draw
+    // these characters from slices; not in wide_code_point, which also
+    // chooses the variants of the OpenType fonts, #1082)
+    static hashmap<string,int> t (0);
+    if (N(t) == 0) {
+      t ("varrightarrow")= 0x2192;     t ("varleftarrow")= 0x2190;
+      t ("varleftrightarrow")= 0x2194; t ("equal")= 0x3D;
+    }
+    return t[root];
+  }
   if (head == "big") {
     if (ends (root, "lim")) root= root (0, N(root) - 3);
     // (the upright integrals: uplus is no "lus")

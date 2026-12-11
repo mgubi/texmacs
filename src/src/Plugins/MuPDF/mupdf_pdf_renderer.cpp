@@ -1918,30 +1918,40 @@ mupdf_pdf_renderer_rep::write_type3 (pdf_font_item& it) {
        << "/CMapName /TeXmacs-Type3 def /CMapType 2 def\n"
        << "1 begincodespacerange <" << as_hexadecimal (first, 2)
        << "> <" << as_hexadecimal (last, 2) << "> endcodespacerange\n";
-  // (the glyphs of a TeX math font are positions: their characters come
-  // from the encoding of the font, see tex_encoding_table)
-  array<int> tex= tex_encoding_table (it.fn->get_encoding (),
-                                      it.fn->get_metric (), false);
-  int nused= 0;
-  for (int c=first; c<=last; c++) if (it.gid[c] >= 0) nused++;
-  int done= 0;
+  // the characters of each code: what the typesetter said first (#950),
+  // else those of the table of the encoding of the font (the glyphs of a
+  // TeX font are positions). A tagged PDF maps every code, none to a
+  // control (PDF/UA; tex_encoding_char); an untagged one leaves out a code
+  // of no character (tex_encoding_map_char), a reader otherwise taking the
+  // code of the TeX font for its character.
+  array<int> codes;
+  array<string> hexes;
   for (int c=first; c<=last; c++)
     if (it.gid[c] >= 0) {
-      int u= it.gid[c];
-      // (a tagged PDF: the character of the code, in the encoding of the
-      // font, never a control, PDF/UA; tex_encoding_char)
-      if (tagger != NULL)
-        u= tex_encoding_char (it.fn->get_encoding (), it.fn->get_metric (), u);
-      else if (u >= 0 && u < N(tex) && tex[u] >= 0) u= tex[u];
-      // (what the typesetter said first, #950)
-      string hex= (it.said->contains (c)? it.said[c]: utf16_hex (u));
-      // (at most 100 entries in a block)
-      if (done % 100 == 0)
-        cmap << as_string (min (100, nused - done)) << " beginbfchar\n";
-      cmap << "<" << as_hexadecimal (c, 2) << "> <" << hex << ">\n";
-      done++;
-      if (done % 100 == 0 || done == nused) cmap << "endbfchar\n";
+      string hex;
+      if (it.said->contains (c)) hex= it.said[c];
+      else if (tagger != NULL)
+        hex= utf16_hex (tex_encoding_char (it.fn->get_encoding (),
+                                           it.fn->get_metric (), it.gid[c]));
+      else {
+        // (a code left out of the map of a Type 3 font is read as the
+        // code itself, or the name of its procedure: U+FFFD for none)
+        int u= tex_encoding_map_char (it.fn->get_encoding (),
+                                      it.fn->get_metric (), it.gid[c]);
+        hex= utf16_hex (u >= 0? u: 0xfffd);
+      }
+      if (N(hex) == 0) continue;
+      codes << c;
+      hexes << hex;
     }
+  int nused= N(codes);
+  // (at most 100 entries in a block)
+  for (int k=0; k<nused; k++) {
+    if (k % 100 == 0)
+      cmap << as_string (min (100, nused - k)) << " beginbfchar\n";
+    cmap << "<" << as_hexadecimal (codes[k], 2) << "> <" << hexes[k] << ">\n";
+    if ((k + 1) % 100 == 0 || k + 1 == nused) cmap << "endbfchar\n";
+  }
   cmap << "endcmap CMapName currentdict /CMap defineresource "
        << "pop end end\n";
 
