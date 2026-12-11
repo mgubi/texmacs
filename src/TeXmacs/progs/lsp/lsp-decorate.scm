@@ -353,7 +353,7 @@
 
 (tm-define (notify-buffer-closed name)
   ;; (before the buffer goes: its lines lose their decorations)
-  (with u (string->url name)
+  (and-with u (name->buffer name)
     (and-with uri (lsp-buffer-uri u)
       (when (ahash-ref decorated uri)
         (lsp-forget-decorations uri)

@@ -450,8 +450,8 @@
 
 (tm-define (notify-buffer-closed name)
   (former name)
-  (with u (if (url? name) name (string->url name))
-    (when (part-view? u)
+  (with u (if (url? name) name (name->buffer name))
+    (when (and u (part-view? u))
       (part-forget-loaded (part-open-name u)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
