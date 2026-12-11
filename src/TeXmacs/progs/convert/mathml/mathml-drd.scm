@@ -613,6 +613,7 @@
   ;;("triangledown" "&TriangleDown;")
   ;;("box" "&Box;")
   ("pluscup" "&UnionPlus;")
+  ("uplus" "&UnionPlus;") ; (as pluscup, #1078)
   ;;("parallel" "&Parallel;")
   ;;("interleave" "&Interleave;")
 )
