@@ -58,7 +58,25 @@ struct line_breaker_rep {
   SI  first_spc;
   SI  last_spc;
   int pass;
+  // the best ways to break at a position: at an item (a path of one number,
+  // almost all of them), in best_at by the item; inside a hyphenated string
+  // in best. (A hashmap of all of them, its paths hashed and compared, was
+  // 15-20% of the time of a key in a long paragraph, which is broken again
+  // whole at each key.) An entry of best_at which was never set says what
+  // an absent one of best does: no break, no previous one.
   hashmap<path,lb_info> best;
+  array<lb_info> best_at;
+
+  inline bool at_item (path p) {
+    return is_atom (p) && p->item >= start && p->item <= end; }
+  inline lb_info get_best (path p) {
+    return at_item (p)? best_at[p->item - start]: best[p]; }
+  inline bool has_best (path p) {
+    return at_item (p) || best->contains (p); }
+  lb_info make_best (path p) {
+    if (at_item (p)) return best_at[p->item - start];
+    if (!best->contains (p)) best (p)= lb_info ();
+    return best[p]; }
 
   line_breaker_rep (array<line_item> a, int start, int end,
 		    SI line_width, SI large_width, SI first_spc, SI last_spc);
@@ -81,7 +99,7 @@ line_breaker_rep::line_breaker_rep (
     a (a2), start (start2), end (end2),
     line_width (line_width2), large_width (large_width2),
     first_spc (first_spc2), last_spc (last_spc2),
-    best (lb_info ()) {}
+    best (lb_info ()), best_at (max (0, end2 - start2 + 1)) {}
 
 /******************************************************************************
 * Some subroutines
@@ -262,8 +280,7 @@ void
 line_breaker_rep::test_better (path new_pos, path old_pos,
 			       int pen, PEN pen_spc)
 {
-  if (!best->contains (new_pos)) best (new_pos)= lb_info ();
-  lb_info cur= best [new_pos];
+  lb_info cur= make_best (new_pos);
   //cout << "Test " << new_pos << " vs " << old_pos
   //     << ", " << pen << " vs " << cur->pen
   //     << ", " << pen_spc << " vs " << cur->pen_spc << "\n";
@@ -282,7 +299,7 @@ bool
 line_breaker_rep::propose_break (path new_pos, path old_pos,
 				 int pen, space spc)
 {
-  lb_info cur= best[old_pos];
+  lb_info cur= get_best (old_pos);
 
   if ((spc->min <= line_width) &&
       ((spc->max >= line_width) || (new_pos->item==end))) {
@@ -371,7 +388,7 @@ line_breaker_rep::process (path pos) {
     spc= space (first->b->w());
   }
 
-  if ((pass>1) || (best[pos]->pen < HYPH_INVALID)) {
+  if ((pass>1) || (get_best (pos)->pen < HYPH_INVALID)) {
     // cout << "Process " << pos << ": " << first << "\n";
     for (i=pos->item; i<end; i++) {
       line_item item= a[i];
@@ -402,7 +419,7 @@ line_breaker_rep::process (path pos) {
     int n= N(first_s);
     if (n>4)
       for (i=0; i<n-1; i++)
-	if (best-> contains (pos * i))
+	if (has_best (pos * i))
 	  process (pos * i);
   }
 }
@@ -414,7 +431,7 @@ line_breaker_rep::process (path pos) {
 void
 line_breaker_rep::get_breaks (array<path>& ap, path p) {
   if (is_nil (p)) return;
-  lb_info cur= best[p];
+  lb_info cur= get_best (p);
   get_breaks (ap, cur->prev);
   ap << p;
 }
@@ -429,7 +446,7 @@ line_breaker_rep::compute_breaks () {
     process (path (i));
 
   pass= 2;
-  if (best [path (end)]->pen == HYPH_INVALID)
+  if (get_best (path (end))->pen == HYPH_INVALID)
     for (i=start; i<end; i++)
       process (path (i));
 
