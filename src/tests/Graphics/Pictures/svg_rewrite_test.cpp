@@ -657,6 +657,17 @@ test_text_units () {
   string ed= svg ("<text font-size=\"12\" style=\"font-size:20px;"
                   "font-size:\">a<tspan dy=\"1\">b</tspan></text>");
   CHECK_HAS (runs (ed), "font-size=\"20\"");
+  // followed by a semicolon, QtSvg reads 0: the text is left to it (audit 4)
+  const char* eds[]= {
+    "<text style=\"font-size:20px;font-size:;\">a<tspan dy=\"1\">b</tspan>"
+    "</text>",
+    "<text font-size=\"20\" style=\"font-size:;fill:red\">a<tspan "
+    "dy=\"1\">b</tspan></text>",
+    NULL };
+  for (int i= 0; eds[i] != NULL; i++) {
+    string l= svg (eds[i]);
+    CHECK_EQ (runs (l), l);
+  }
   // an Inkscape superscript in a text of two lines
   string ik= svg ("<text xml:space=\"preserve\" style=\"font-size:16px\" "
                   "x=\"10\" y=\"30\"><tspan x=\"10\" y=\"30\">ab<tspan "

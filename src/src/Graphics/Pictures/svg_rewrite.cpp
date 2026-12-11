@@ -304,8 +304,15 @@ style_property (string style, string p, bool raw= false) {
     if (c < 0) continue;
     if (trim_spaces (l[i] (0, c)) == p) {
       string v= l[i] (c + 1, N(l[i]));
-      // (an empty declaration is dropped, as QtSvg does)
-      if (trim_spaces (v) == "") continue;
+      // (an empty declaration at the end of the style is dropped, as QtSvg
+      // does; followed by a semicolon, QtSvg takes the rest for its value:
+      // with @raw, the semicolon is given, which is not read)
+      if (trim_spaces (v) == "") {
+        if (raw && (i < N(l) - 1 ||
+                    trim_spaces (style) [N(trim_spaces (style)) - 1] == ';'))
+          return ";";
+        continue;
+      }
       if (!raw) return trim_spaces (v);
       int j= 0;
       while (j < N(v) && (v[j] == ' ' || v[j] == '\t' || v[j] == '\n' ||

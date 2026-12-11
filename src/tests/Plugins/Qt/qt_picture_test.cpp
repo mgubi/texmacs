@@ -230,6 +230,7 @@ test_svg_text_units () {
     { "font-size='20'", "font-size=' inherit'", "", "0" },
     { "font-size='1.5em'", "font-size='12'", "", "1" },
     { "", "style='font-size:10px;font-size:20px'", "", "1" },
+    { "", "style='font-size:20px;font-size:;'", "", "0" },
     { "", "font-size='2em'", "", "0" },
     { "font-size='1.5em'", "font-size='5'", "font-size='3em'", "0" },
     { NULL, NULL, NULL, NULL } };
