@@ -272,16 +272,17 @@ test_robustness () {
   string css= svg ("<style>text.big{fill:green}</style><text class=\"big\">"
                    "a<tspan dy=\"-5\">b</tspan></text>");
   CHECK_EQ (runs (css), css);
-  // a font which is not read: left alone; a size in percent is read as
-  // QtSvg reads it, as pixels (#1081)
+  // a font which is not read: left alone; a size in percent is relative to
+  // the inherited one (QtSvg reads pixels, but would draw an Inkscape
+  // superscript, 65%, at 65 pixels: audit 3 of #1093)
   string sh= svg ("<text style=\"font: 12px Arial\">a<tspan dy=\"-5\">b"
                   "</tspan></text>");
   CHECK_EQ (runs (sh), sh);
   string pc= svg ("<text font-size=\"20\">ab<tspan font-size=\"50%\" "
                   "dy=\"-5\">cd</tspan>e</text>");
   string rpc= runs (pc);
-  CHECK_HAS (rpc, "<text font-size=\"50\" x=\"20\" y=\"-5\"");
-  CHECK_HAS (rpc, "<text font-size=\"20\" x=\"70\" y=\"-5\"");
+  CHECK_HAS (rpc, "<text font-size=\"10\" x=\"20\" y=\"-5\"");
+  CHECK_HAS (rpc, "<text font-size=\"20\" x=\"30\" y=\"-5\"");
   // the anchor of a chunk is the one where it begins (Inkscape writes it
   // on the <tspan>s)
   string ia= svg ("<text font-size=\"10\" x=\"50\" y=\"10\"><tspan x=\"50\" "
@@ -578,8 +579,7 @@ test_text_weights () {
   string rt= runs (t);
   CHECK_HAS (rt, "font-weight=\"500\" x=\"0\" y=\"0\"");
   CHECK_HAS (rt, "font-weight=\"300\" x=\"0\" y=\"0\"");
-  // (a size in percent as QtSvg reads it: pixels, #1081)
-  CHECK_HAS (rt, "<text font-size=\"50\" x=\"0\" y=\"0\"");
+  CHECK_HAS (rt, "<text font-size=\"10\" x=\"0\" y=\"0\"");
   CHECK_HAS (rt, "font-weight=\"700\" x=\"0\" y=\"0\"");
   CHECK_HAS_NOT (rt, "font-weight=\"600\"");
   CHECK_HAS_NOT (rt, "font-weight=\"200\"");
@@ -653,6 +653,16 @@ test_text_units () {
   string eg= svg ("<g font-size=\"1.5em\"><text font-size=\"12\">a<tspan "
                   "dy=\"-5\">b</tspan></text></g>");
   CHECK_HAS (runs (eg), "<text font-size=\"12\" x=\"6\" y=\"-5\"");
+  // an empty last declaration is dropped
+  string ed= svg ("<text font-size=\"12\" style=\"font-size:20px;"
+                  "font-size:\">a<tspan dy=\"1\">b</tspan></text>");
+  CHECK_HAS (runs (ed), "font-size=\"20\"");
+  // an Inkscape superscript in a text of two lines
+  string ik= svg ("<text xml:space=\"preserve\" style=\"font-size:16px\" "
+                  "x=\"10\" y=\"30\"><tspan x=\"10\" y=\"30\">ab<tspan "
+                  "style=\"font-size:65%;baseline-shift:super\">2</tspan>"
+                  "</tspan><tspan x=\"10\" y=\"60\">c</tspan></text>");
+  CHECK_HAS (runs (ik), "font-size=\"10.4\"");
   for (int i= 0; left[i] != NULL; i++) {
     string l= svg (left[i]);
     CHECK_EQ (runs (l), l);
