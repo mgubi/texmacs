@@ -1610,45 +1610,46 @@ t3font_rep::write_definition (int& registry_id) {
        << "> <" << as_hexadecimal (lastchar, 2)
        << "> endcodespacerange\r\n";
 #if 1
-  if (hummus_tagged_type3 || N(said) > 0) {
-    // a tagged PDF: the character of each code, not the code of the TeX
-    // font (through its table, or as OT1), none a control (PDF/UA)
-    // (at most 100 entries in a block; a character beyond U+FFFF as
-    // its surrogates)
-    int nall= lastchar - firstchar + 1;
-    for (int lch= firstchar; lch <= lastchar; lch++) {
-      int k= lch - firstchar;
-      if (k % 100 == 0)
-        cmap << as_string (min (100, nall - k)) << " beginbfchar\r\n";
-      int g= t3font_get_global_glyph (lch, font_chunk, fn->res_name);
-      // (what the typesetter said first, #950; untagged, the code of the
-      // font otherwise, as the range below)
-      array<int> us;
-      if (said->contains (lch)) us= said [lch];
-      else if (hummus_tagged_type3)
-        us << tex_encoding_char (fn->get_encoding (), fn->get_metric (), g);
-      else us << g;
-      string hex;
-      for (int i=0; i<N(us); i++) {
-        int u= us[i];
-        if (u > 0xffff) {
-          int v= u - 0x10000;
-          hex << as_hexadecimal (0xd800 + (v >> 10), 4) *
-                 as_hexadecimal (0xdc00 + (v & 0x3ff), 4);
-        }
-        else hex << as_hexadecimal (u, 4);
-      }
-      cmap << "\t<" << as_hexadecimal (lch, 2) << "> <" << hex << ">\r\n";
-      if ((k + 1) % 100 == 0 || k + 1 == nall) cmap << "endbfchar\r\n";
+  // the character of each code: what the typesetter said first (#950),
+  // else that of the table of the encoding of the font. A tagged PDF maps
+  // every code, none to a control (PDF/UA); an untagged one leaves out a
+  // code of no character (tex_encoding_map_char), a reader otherwise taking
+  // the code of the TeX font for its character (; for the leadsto of wasy).
+  // (at most 100 entries in a block; a character beyond U+FFFF as its
+  // surrogates)
+  array<int> codes;
+  array<string> hexes;
+  for (int lch= firstchar; lch <= lastchar; lch++) {
+    int g= t3font_get_global_glyph (lch, font_chunk, fn->res_name);
+    array<int> us;
+    if (said->contains (lch)) us= said [lch];
+    else if (hummus_tagged_type3)
+      us << tex_encoding_char (fn->get_encoding (), fn->get_metric (), g);
+    else {
+      int u= tex_encoding_map_char (fn->get_encoding (), fn->get_metric (), g);
+      if (u >= 0) us << u;
     }
+    if (N(us) == 0) continue;
+    string hex;
+    for (int i=0; i<N(us); i++) {
+      int u= us[i];
+      if (u > 0xffff) {
+        int v= u - 0x10000;
+        hex << as_hexadecimal (0xd800 + (v >> 10), 4) *
+               as_hexadecimal (0xdc00 + (v & 0x3ff), 4);
+      }
+      else hex << as_hexadecimal (u, 4);
+    }
+    codes << lch;
+    hexes << hex;
   }
-  else {
-  cmap << "1 beginbfrange\r\n";
-  int ch= t3font_get_global_glyph (firstchar, font_chunk, fn->res_name);
-  cmap << "\t<" << as_hexadecimal (firstchar, 2) << "> "
-       << "<" << as_hexadecimal (lastchar, 2) << "> "
-       << "<" << as_hexadecimal (ch, 4) << ">\r\n";
-  cmap << "endbfrange\r\n";
+  int nall= N(codes);
+  for (int k= 0; k < nall; k++) {
+    if (k % 100 == 0)
+      cmap << as_string (min (100, nall - k)) << " beginbfchar\r\n";
+    cmap << "\t<" << as_hexadecimal (codes[k], 2) << "> <" << hexes[k]
+         << ">\r\n";
+    if ((k + 1) % 100 == 0 || k + 1 == nall) cmap << "endbfchar\r\n";
   }
 #else
   // Left for testing purpose
@@ -1873,10 +1874,11 @@ pdf_hummus_renderer_rep::native_code_unicode (int ch, font_glyphs fn,
     array<int> table=
       tex_encoding_table (fn->get_encoding (), fn->get_metric (), false);
     if (ch >= 0 && ch < N(table) && table[ch] >= 0) uc= table[ch];
-    // a tagged PDF: a code of no character in the table (a font of
-    // none: stmary, wasy), the character of its glyph, as a reader
-    // reads it (a code below U+0020 is a control otherwise)
-    else if (tagger != NULL) {
+    // a code of no character in the table (a font of none: stmary,
+    // wasy), the character of its glyph, as a reader reads it (a code
+    // below U+0020 is a control otherwise, and a code of a symbol font
+    // no character: ; is the leadsto of wasy, z a piece of a brace)
+    else {
       // (code 161 of a TeX math font, of a table, is the glyph of
       // code 0, requires_hack_notdef; in a Cork font it is a letter)
       bool hack= (ch == 161 && N(table) > 0);
@@ -1888,9 +1890,11 @@ pdf_hummus_renderer_rep::native_code_unicode (int ch, font_glyphs fn,
     }
   }
   // (PDF/UA forbids 0, U+FEFF and U+FFFE in the map, and the
-  // controls are no characters)
-  if (tagger != NULL && (uc < 0x20 || uc == 0xfeff || uc == 0xfffe))
-    uc= 0xfffd;
+  // controls are no characters; without tagging, the map leaves out a
+  // code of no character, which a reader would read as U+FFFD or junk)
+  bool none= (uc < 0x20 || uc == 0xfeff || uc == 0xfffe || uc == 0xfffd);
+  if (none && tagger == NULL) return r;
+  if (none) uc= 0xfffd;
   r << uc;
   return r;
 }

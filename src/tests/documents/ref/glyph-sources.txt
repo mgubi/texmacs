@@ -29,4 +29,13 @@ A negation drawn with two glyphs: x =/ y, and a delimiter drawn with pieces:
 
 .
 
+Symbols of no character of their own (#1082): a↝b, a ⩽̸b; the double-struck digits, of which the bbm
+
+fonts only have 1 and 2: 𝟘𝟙𝟚𝟛𝟡; a wide brace drawn with slices of its pieces: a + b + c + d + e + f
+
+⏞
+
+.
+A ligature of which the font draws the glyph of other letters (ff of Almendra is f_h): office.
+
 

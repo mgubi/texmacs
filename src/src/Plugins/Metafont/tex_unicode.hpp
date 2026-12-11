@@ -32,4 +32,10 @@ int tex_glyph_unicode (int ch, bool t2a);
 // U+FFFD for a code of no character, of no encoding, and for a control
 int tex_encoding_char (string encoding, string metric, int c);
 
+// ... for the map of an untagged PDF: the same character, the code itself
+// for a font of no encoding, which a reader would take as its character
+// anyway, and -1 for none (a code of no character in the table of its
+// encoding, a piece of a brace, a control), which the map leaves out
+int tex_encoding_map_char (string encoding, string metric, int c);
+
 #endif // TEX_UNICODE_H

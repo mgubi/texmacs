@@ -28,6 +28,14 @@
 
   A negation drawn with two glyphs: <math|x\<neq\>y>, and a delimiter
   drawn with pieces: <math|<around*|(|<tabular*|<tformat|<table|<row|<cell|1>>|<row|<cell|2>>|<row|<cell|3>>>>>|)>>.
+
+  Symbols of no character of their own (#1082): <math|a\<leadsto\>b>,
+  <math|a\<nleqslant\>b>; the double-struck digits, of which the bbm fonts
+  only have 1 and 2: <math|\<bbb-0\>\<bbb-1\>\<bbb-2\>\<bbb-3\>\<bbb-9\>>; a
+  wide brace drawn with slices of its pieces:
+  <math|<wide|a+b+c+d+e+f|\<wide-overbrace\>>>. A ligature of which the
+  font draws the glyph of other letters (ff of Almendra is f_h):
+  <with|font|Almendra|office>.
 </body>
 
 <initial|<\collection>

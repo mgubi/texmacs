@@ -2003,8 +2003,23 @@ virtual_font_rep::draw_fixed (renderer ren, string s, SI x, SI y) {
     // readers take an /ActualText around them, or on each of them, as the
     // text of the first glyph and read the others too, or break the line
     // after them, #950; a glyph of the symbol takes no source of its own)
-    if (ren->is_printer ()) (void) ren->take_glyph_source ();
+    // A rubber character drawn as slices of glyphs (a wide brace, the
+    // hooks and the extenders of cmex, a slice repeated as often as it
+    // takes) is the character it stands for, once, as a delimiter built
+    // from pieces is (begin_rubber_text; #1082)
+    // (math_font_rep::draw_fixed gives the name of a size of a rubber
+    // character of this font, <wide-overbrace-5>, as the source)
+    bool txt= false;
+    if (ren->is_printer ()) {
+      string src= ren->take_glyph_source ();
+      string name= (starts (s, "<rubber-") || starts (s, "<wide-"))? s: src;
+      if ((starts (name, "<rubber-") || starts (name, "<wide-")) &&
+          is_sliced (t))
+        txt= begin_rubber_text (ren, base_fn, rubber_name_unicode (name),
+                                x, y);
+    }
     if (t != "") draw_tree (ren, t, x, y);
+    if (txt) ren->end_actual_text ();
   }
 }
 
