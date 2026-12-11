@@ -26,6 +26,13 @@ have the details, and the problems go to the
   (`C:\...`) separates a list. Every program which gets a buffer by its
   name (the outline, the language servers, the shared files, the views of
   parts) now finds it among the open buffers, with one shared function.
+- **Big uplus** ([#1078](https://github.com/mgubi/texmacs/issues/1078)):
+  `\biguplus` typed in a formula inserted a big operator which no font
+  has, drawn as its name `<big-uplus-2>` with every font but STIX. It
+  now inserts the big ⨄ of the Mathematical symbols menu (`pluscup`), and
+  documents which have the former one draw it as that. The LaTeX import
+  of `\biguplus` gave an unknown macro, and the export of the big ⨄ the
+  small `\uplus`; both are `\biguplus` now.
 
 ## 10 December 2026
 
