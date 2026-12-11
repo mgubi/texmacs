@@ -53,9 +53,15 @@ crossing.
   name is the global one while the private one is not defined
   (`(define original-f f) (define (f) ...)`), as on Guile and s7, when
   there is a global variable of that name (else, or for a keyword such as
-  `time`, it is the private one, without a test at each use). A form sees
-  the private names written in it: a name which a macro builds
-  (`texmacs-modes` makes `in-x?` of `in-x%`) is the global one. A
+  `time`, it is the private one, without a test at each use). Each form
+  sees all the private names of its module, also those which a macro puts
+  in it (`texmacs-modes` makes `in-x?` of `in-x%`), except a definition of
+  a macro, which sees only the names written in it (global); the aliases
+  are made once per module, and above `tm-module-scope-limit` (private
+  names times forms) a form sees only the names written in it. A
+  `syntax-rules` template which writes a `define-macro` keyword (as
+  `tm-define`) gives its expansion the context of the template: the private
+  names are then those of the user module (Chez-only code). A
   private procedure keeps its name (`procedure-name`). `module-ref`,
   `module-defined?`, `(eval form m)` and, while the module is loaded,
   `defined?` see the private names (`tm-source-privates`), and the module

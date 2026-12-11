@@ -571,7 +571,15 @@
     "(define dts-lam (lambda (x) x))"
     "(define (dts-use-time) (time 5))"
     "(define (time x) (* x 2))"
-    "(define (dts-late) 'late)"))
+    "(define (dts-late) 'late)"
+    "(define (dts-h4 x) (* x 10))"
+    "(tm-define (dts-build4 x) `(dts-h4 ,x))"
+    "(define-macro (dts-mac4 x) (dts-build4 x))"
+    "(define dts-use4 (dts-mac4 4))"
+    "(define (in-dts-priv?) #t)"
+    "(texmacs-modes (in-dts% #t in-dts-priv%))"
+    "(define dts-mode (in-dts?))"
+    "(define dts-cl (case-lambda ((x) x) ((x y) y)))"))
 
 (define (test-source-module)
   (check-group "a module loaded from source (Chez)")
@@ -602,6 +610,11 @@
     ;; a lazy-define of a private name after the module was loaded
     (eval '(lazy-define (define-test-src) dts-late))
     (check= (eval '(dts-late)) 'late)
+    ;; names which a macro puts in a form: a tm-define which builds the
+    ;; expansion of a macro, a predicate of texmacs-modes
+    (check= (private 'dts-use4) 40)
+    (check= (private 'dts-mode) #t)
+    (check= (procedure-name (private 'dts-cl)) 'dts-cl)
     (system-remove f)))
 
 (define (run-plugin-privates)

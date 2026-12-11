@@ -1144,14 +1144,16 @@
 
 (define (tm-module-scope ctx x)
   ;; the form x of a module, its private names made those of the module.
-  ;; ctx: (privates . ready), privates a table name -> (name global),
-  ;; ready the names whose definitions were
-  ;; evaluated. A name before its definition is the global of that name
+  ;; ctx: #(privates ready all), privates a table name -> (name global
+  ;; direct-transformer fallback-transformer), ready the names whose
+  ;; definitions were evaluated, all the entries of privates when each form
+  ;; sees all of them (else a form sees the names written in it, see
+  ;; tm-eval-module). A name before its definition is the global of that name
   ;; while the private one is not defined, as on Guile and s7, where a
   ;; module reads a name of the user module until it defines its own
   ;; (define original-f f) (define (f) ... (original-f) ...)
-  (let* ((privates (car ctx))
-         (ready (cdr ctx))
+  (let* ((privates (vector-ref ctx 0))
+         (ready (vector-ref ctx 1))
          (x (if (and (pair? x) (eq? (car x) 'define) (pair? (cdr x)))
                 (let* ((h (cadr x))
                        (p (let ((n (tm-definition-name h)))
@@ -1161,7 +1163,7 @@
                         (hashtable-set! ready (car p) #t)
                         (cond ((and (symbol? h) (pair? (cddr x))
                                     (null? (cdddr x)) (pair? (caddr x))
-                                    (eq? (car (caddr x)) 'lambda))
+                                    (memq (car (caddr x)) '(lambda case-lambda)))
                                ;; (the procedure keeps its name, as below)
                                `(define ,(cadr p)
                                   (let ((,h ,(caddr x))) ,h)))
@@ -1180,37 +1182,61 @@
                                                  (cadr p)))
                                            (cddr x))))))))
                 x))
-         (used (tm-symbols-in x privates '())))
+         ;; (a definition of a macro sees only the names written in it,
+         ;; which are global: its body is evaluated, or its template
+         ;; expanded, after this form, where the let-syntax is out of
+         ;; context)
+         (used (if (and (vector-ref ctx 2)
+                        (not (and (pair? x)
+                                  (memq (car x) tm-macro-definition-heads))))
+                   (vector-ref ctx 2)
+                   (tm-symbols-in x privates '()))))
     (if (null? used) x
         `(let-syntax
              ,(map (lambda (p)
-                     (let ((x (car p)) (g (cadr p)))
+                     (let ((x (car p)))
                        ;; (the global is read before the definition only
                        ;; when there is one, a variable: else the name can
                        ;; only be the private one, without a test at each
                        ;; use; a keyword, as time, is not top-level-bound?)
                        (if (or (hashtable-ref ready x #f)
                                (not (top-level-bound? x tm-user-env)))
-                           `(,x (identifier-syntax
-                                  (_ ,g)
-                                  ((set! _ v) (set! ,g v))))
-                           `(,x (identifier-syntax
-                                  (_ (if (top-level-bound? ',g) ,g ,x))
-                                  ((set! _ v)
-                                   (if (top-level-bound? ',g)
-                                       (set! ,g v)
-                                       (set! ,x v))))))))
+                           `(,x ',(caddr p))
+                           `(,x ',(cadddr p)))))
                    used)
            ,x))))
+
+(define (tm-alias-transformers x g)
+  ;; the transformers which make x the global g: always, and while g is
+  ;; not bound the global x (made once for a module, not at each form)
+  (list (primitive-eval `(identifier-syntax (_ ,g) ((set! _ v) (set! ,g v)))
+                        tm-user-env)
+        (primitive-eval `(identifier-syntax
+                           (_ (if (top-level-bound? ',g) ,g ,x))
+                           ((set! _ v)
+                            (if (top-level-bound? ',g) (set! ,g v) (set! ,x v))))
+                        tm-user-env)))
+
+;; each form of a module loaded from source sees all its private names, also
+;; those which a macro puts in the form, as in a compiled module; the cost
+;; grows with the private names times the forms: above this, a form sees the
+;; names written in it
+(define tm-module-scope-limit 200000)
 
 ;; module -> its context for tm-module-scope, once it is loaded from source
 (define tm-source-modules (make-hashtable equal-hash equal?))
 
 (define (tm-eval-module m forms)
   ;; the forms of the module m, loaded from source
-  (let* ((privates (tm-module-private-names m forms))
+  (let* ((privates (map (lambda (p)
+                          (append p (tm-alias-transformers (car p) (cadr p))))
+                        (tm-module-private-names m forms)))
          (table (make-eq-hashtable))
-         (ctx (cons table (make-eq-hashtable))))
+         (ctx (vector table (make-eq-hashtable)
+                      (and (pair? privates)
+                           (<= (* (length privates) (length forms))
+                               tm-module-scope-limit)
+                           privates))))
     (for-each (lambda (p) (hashtable-set! table (car p) p)) privates)
     (for-each (lambda (p)
                 (hashtable-set! tm-source-privates (cons m (car p)) (cadr p))
@@ -1232,7 +1258,7 @@
 ;; (eval form m) in a module m loaded from source sees its private names
 (define (tm-module-form m form)
   (let ((ctx (hashtable-ref tm-source-modules m #f)))
-    (if (and ctx (> (hashtable-size (car ctx)) 0))
+    (if (and ctx (> (hashtable-size (vector-ref ctx 0)) 0))
         (tm-module-scope ctx form)
         form)))
 
