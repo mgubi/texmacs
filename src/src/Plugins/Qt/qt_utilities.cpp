@@ -694,8 +694,12 @@ qt_load_svg (QSvgRenderer& r, url image) {
       what |= SVG_UNITS_AS_NUMBERS;
     // (QtSvg draws text without a size in the font of the painter, that of
     // the application, its size in points taken for pixels)
-    QFont af= QGuiApplication::font ();
-    double size= (af.pointSizeF () > 0? af.pointSizeF (): af.pixelSize ());
+    // (without an application, in -headless, no text is measured; a font
+    // in pixels, which TeXmacs does not set, is left at 16)
+    double size= 16.0;
+    if (QGuiApplication::instance () != NULL &&
+        QGuiApplication::font ().pointSizeF () > 0)
+      size= QGuiApplication::font ().pointSizeF ();
     string t= svg_rewrite (s, what, qt_svg_text_width, dir, size);
     if (t != s) {
       c_string cs (t);
