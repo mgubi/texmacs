@@ -20,8 +20,9 @@ have the details, and the problems go to the
   difference, the proposal counted that paragraph as its own: it stayed
   pending there, and Tools > Agents or the agent's withdrawal resolved the
   copy. The proposal now recognises its paragraph by the notes of its
-  differences: after the deletion it is resolved, the copies stay as they
-  are, and undoing the deletion makes it pending again. Also, after two
+  differences: after the deletion (of its paragraph alone, or with the
+  ones around it) it is resolved, the copies stay as they are, and
+  undoing the deletion makes it pending again. Also, after two
   paragraphs of proposals joined by hand and the join undone, the second
   proposal is found again in its own paragraph, and so is a proposal after
   Return at the start of its paragraph (before, it was resolved).

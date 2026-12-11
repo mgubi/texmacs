@@ -1813,6 +1813,7 @@
   (let* ((up (tree-up t)) (i (tree-index t))
          (n (if up (tree-arity up) 0)))
     (prop-put! pr 'block t)
+    (prop-put! pr 'block-index i)
     (prop-put! pr 'around
                (append (if (and up (> i 0)) (list (tree-ref up (- i 1))) '())
                        (if (and up (< (+ i 1) n)) (list (tree-ref up (+ i 1))) '())))))
@@ -1820,12 +1821,15 @@
 (define (proposal-replaced? pr t)
   ;; the pointer of @pr followed a replacement of its block at its place
   ;; (the whole block made bold or italic: a new node, with copies of the
-  ;; differences, without the notes), not a removal (it would be on a block
-  ;; that was next to its block): a new node with version markup and no
-  ;; note of another origin
+  ;; differences, without the notes), not a removal: a new node at the
+  ;; index of its block, which was not next to it (a removal of its block
+  ;; alone puts the pointer on the block that followed it, at that index; a
+  ;; removal of several blocks, on a block before or after them, at another
+  ;; index), with version markup and no note of another origin
   (let ((own (or (prop-get pr 'dnotes) '())))
     (and (prop-get pr 'block)
          (not (tree-eq? t (prop-get pr 'block)))
+         (== (tree-index t) (prop-get pr 'block-index))
          (not (node-in? t (or (prop-get pr 'around) '())))
          (== (tree-note t) "")
          (pair? (version-nodes t))
@@ -1835,12 +1839,12 @@
 (define (proposal-block sf pr)
   ;; the block of the proposal when its pointer is on it (proposal-tree
   ;; follows the pointer only: for the Version tools, while they make the
-  ;; block again, see proposals-retain). A block replaced at its place gets
-  ;; the note of the block
+  ;; block again, see proposals-retain), or a block replaced at its place
   (and-with t (proposal-tree sf pr)
     (cond ((proposal-own-block? pr t) (proposal-known! pr t) t)
           ((and (proposal-pending? pr) (proposal-replaced? pr t))
-           (tree-set-note t (proposal-note pr))
+           ;; (not given the note of the block: a wrong guess would then
+           ;; be taken for its block after an undo, proposals-after-history!)
            (proposal-known! pr t)
            t)
           (else #f))))
@@ -2201,13 +2205,13 @@
                   ((and (== st "pending") (not t))
                    ;; (its pointer went to a block next to its block when an
                    ;; undo or a redo removed it: a block without its note
-                   ;; nor any of its differences is not its block; it goes
-                   ;; to a block with its differences, else its block is
-                   ;; lost; blocks joined by hand hold the differences of
-                   ;; both)
-                   (and-with u (proposal-tree sf pr)
-                     (unless (proposal-own-block? pr u)
-                       (proposal-repoint! sf pr)))))
+                   ;; nor any of its differences, nor a replacement of its
+                   ;; block at its place (a redo of the block made bold), is
+                   ;; not its block; it goes to a block with its
+                   ;; differences, else its block is lost; blocks joined by
+                   ;; hand hold the differences of both)
+                   (when (and (proposal-tree sf pr) (not (proposal-block sf pr)))
+                     (proposal-repoint! sf pr))))
             ;; (a resolved proposal whose block comes back with its own
             ;; markup: its resolution was undone)
             (when (and t (in? st '("accepted" "rejected" "resolved"))
