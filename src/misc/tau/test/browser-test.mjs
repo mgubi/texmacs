@@ -2325,8 +2325,10 @@ async function freePortPair() {
 	// (two ports in a row where nobody listens: the server and its WebSocket)
 	for (;;) {
 		const p = await new Promise(resolve => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const n = s.address().port; s.close(() => resolve(n)); }); });
+		// (the next one must be a port too: not after 65535)
+		if (p >= 65000) continue;
 		const free = await new Promise(resolve => { const s = net.createServer(); s.once("error", () => resolve(false)); s.listen(p + 1, "127.0.0.1", () => s.close(() => resolve(true))); });
-		if (free && p < 65000) return p;
+		if (free) return p;
 	}
 }
 
