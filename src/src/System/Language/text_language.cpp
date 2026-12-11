@@ -16,12 +16,32 @@
 #include "sys_utils.hpp"
 
 /******************************************************************************
+* The hyphens of a word, remembered
+******************************************************************************/
+
+// The line breaker asks the hyphens of each word of a paragraph each time
+// it breaks the paragraph again, at each key: 39% of a key in a paragraph
+// of 4000 words. The patterns of a language do not change once loaded, and
+// the callers only read the result. (The cache is emptied when it is large.)
+static array<int>
+remembered_hyphens (hashmap<string,array<int> >& cache, string s,
+                    hashmap<string,string> patterns,
+                    hashmap<string,string> hyphenations, bool utf8) {
+  if (cache->contains (s)) return cache [s];
+  array<int> r= get_hyphens (s, patterns, hyphenations, utf8);
+  if (N(cache) >= 50000) cache= hashmap<string,array<int> > (array<int> ());
+  cache (s)= r;
+  return r;
+}
+
+/******************************************************************************
 * Western text languages / 8 bit charset
 ******************************************************************************/
 
 struct text_language_rep: language_rep {
   hashmap<string,string> patterns;
   hashmap<string,string> hyphenations;
+  hashmap<string,array<int> > hyphens; // (remembered_hyphens)
 
   text_language_rep (string lan_name, string hyph_name);
   text_property advance (tree t, int& pos);
@@ -30,7 +50,8 @@ struct text_language_rep: language_rep {
 };
 
 text_language_rep::text_language_rep (string lan_name, string hyph_name):
-  language_rep (lan_name), patterns ("?"), hyphenations ("?") {
+  language_rep (lan_name), patterns ("?"), hyphenations ("?"),
+  hyphens (array<int> ()) {
     load_hyphen_tables (hyph_name, patterns, hyphenations, true); }
 
 text_property
@@ -92,7 +113,7 @@ text_language_rep::advance (tree t, int& pos) {
 
 array<int>
 text_language_rep::get_hyphens (string s) {
-  return ::get_hyphens (s, patterns, hyphenations);
+  return remembered_hyphens (hyphens, s, patterns, hyphenations, false);
 }
 
 void
@@ -110,6 +131,7 @@ text_language_rep::hyphenate (
 struct french_language_rep: language_rep {
   hashmap<string,string> patterns;
   hashmap<string,string> hyphenations;
+  hashmap<string,array<int> > hyphens; // (remembered_hyphens)
 
   french_language_rep (string lan_name, string hyph_name);
   text_property advance (tree t, int& pos);
@@ -118,7 +140,8 @@ struct french_language_rep: language_rep {
 };
 
 french_language_rep::french_language_rep (string lan_name, string hyph_name):
-  language_rep (lan_name), patterns ("?"), hyphenations ("?") {
+  language_rep (lan_name), patterns ("?"), hyphenations ("?"),
+  hyphens (array<int> ()) {
     load_hyphen_tables (hyph_name, patterns, hyphenations, true); }
 
 inline bool
@@ -195,7 +218,7 @@ french_language_rep::advance (tree t, int& pos) {
 
 array<int>
 french_language_rep::get_hyphens (string s) {
-  return ::get_hyphens (s, patterns, hyphenations);
+  return remembered_hyphens (hyphens, s, patterns, hyphenations, false);
 }
 
 void
@@ -213,6 +236,7 @@ french_language_rep::hyphenate (
 struct ucs_text_language_rep: language_rep {
   hashmap<string,string> patterns;
   hashmap<string,string> hyphenations;
+  hashmap<string,array<int> > hyphens; // (remembered_hyphens)
 
   ucs_text_language_rep (string lan_name, string hyph_name);
   text_property advance (tree t, int& pos);
@@ -222,7 +246,8 @@ struct ucs_text_language_rep: language_rep {
 };
 
 ucs_text_language_rep::ucs_text_language_rep (string lan_name, string hyph_name):
-  language_rep (lan_name), patterns ("?"), hyphenations ("?")
+  language_rep (lan_name), patterns ("?"), hyphenations ("?"),
+  hyphens (array<int> ())
   { load_hyphen_tables (hyph_name, patterns, hyphenations, false); }
 
 text_property
@@ -282,7 +307,7 @@ ucs_text_language_rep::advance (tree t, int& pos) {
 
 array<int>
 ucs_text_language_rep::get_hyphens (string s) {
-  return ::get_hyphens (s, patterns, hyphenations, true);
+  return remembered_hyphens (hyphens, s, patterns, hyphenations, true);
 }
 
 void

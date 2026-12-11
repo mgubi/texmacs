@@ -2437,16 +2437,36 @@ The questions of the start, and how they were settled (2026-12-10):
 4. **The files of the user.** A home directory kept in the storage of
    the browser, with its panel (*The files in the browser*).
 5. **Editing from the start**: so it was.
-6. **Interrupting the core**: not done. The page says when the core is
-   busy and what is typed waits (*When the core is busy*), but a long
-   computation cannot be stopped: polling a flag which the page sets,
-   or shared memory, both still to do (*More than one worker*).
+6. **Interrupting the core**: not done, and not worth it (measured
+   2026-12-10). TeXmacs interrupts only a repaint, when a key or a click
+   waits (`check_event (INTERRUPT_EVENT)`), never the typesetting nor
+   Scheme; in Tau a repaint takes at most about 5 ms (`render-bench.mjs`:
+   0.3-2.3 ms a scroll step, 1-5 ms the drawing of a key, in the manual and
+   a large table too), so there is nothing to cut short. What a key waits
+   for is the typesetting: see *Typing in a long paragraph*.
+
+**Typing in a long paragraph** (2026-12-10). A key costs time in
+proportion to the length of its paragraph, wherever the key is: the
+paragraph is broken into lines again, whole, at each key (about 5 us a
+word in the core under node: 4.8 ms for 1000 words, 21 ms for 4000; in
+`render-bench.mjs`, a paragraph of 4000 words, 97-102 ms a key). 39% of it
+was the hyphenation of every word of the paragraph by its patterns, again
+at each key: the text languages now remember the hyphens of a word
+(`remembered_hyphens`, `text_language.cpp`; the patterns of a language do
+not change once loaded). A key then costs 12 ms for 4000 words under node,
+35 ms in `render-bench.mjs`. What remains: the line breaker itself, over
+the whole paragraph (44%; a total fit, so a change may move the breaks
+before it too), the boxes of the paragraph made again (17%), and the
+paths which the line breaker uses as keys, hashed and compared (about
+15%).
 
 What is still open:
 
-- **Interrupting the core** (point 6), and the *job workers* of *More
-  than one worker* (a second core for an export or a print, so that a
-  long job does not freeze editing): proposed, not done.
+- **The job workers** of *More than one worker* (a second core for an
+  export or a print, so that a long job does not freeze editing):
+  proposed, not done.
+- **Typing in a long paragraph** (above): the line breaker, which breaks
+  the whole paragraph again at each key.
 - **The caret and the selection drawn by the page**, with each paint,
   so that a move or a blink of the caret costs no paint of the core: the
   largest gain left in how typing feels; on hold.
