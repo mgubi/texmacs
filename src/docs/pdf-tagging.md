@@ -210,9 +210,11 @@ an extensible arrow, a bracket of `emu-large.vfn`) is its character once:
 an `/ActualText` around its slices (`begin_rubber_text`), as for the
 delimiters of `poor_rubber`. The math font gives the virtual font the
 name of the size (`<wide-overbrace-5>`, which is a size of
-`rubber-overbrace-#` there) as the source. A reader of the maps only
-still reads each slice: U+FFFD in a tagged PDF, nothing in an untagged
-one (a TeX font of a table leaves out a code of no character there, where
+`rubber-overbrace-#` there) as the source; `rubber_name_unicode` also
+knows the roots of the virtual fonts of no symbol of their name
+(`varrightarrow`, `equal`, `lcurly`...). A reader of the maps only
+still reads each slice: U+FFFD (nothing for a Type 1 font of an untagged
+PDF; a TeX font of a table leaves out a code of no character there, where
 PDFHummus gave the code itself: `;` for the leadsto of wasy, `z{|}` for
 the pieces of the braces of cmex). `<leadsto>` (U+219D, as
 `<rightsquigarrow>`) and the negations of no character of their own
@@ -254,9 +256,9 @@ the Kangxi radical ⽂). A font drawn as Type 3 maps its codes
 (`tex_encoding_char`) through the table of its encoding, Unicode as
 themselves; a code of no character, and the glyphs of no encoding (the
 virtual fonts of TeXmacs, `#virtual-`, `#enhance-`: the emulated symbols;
-the pieces of lines and circles), to U+FFFD in a tagged PDF; an untagged
-one leaves them out (`tex_encoding_map_char`; a font of no encoding keeps
-its codes there); never to a control. The vendored
+the pieces of lines and circles), to U+FFFD, also in an untagged PDF,
+where a reader would otherwise read the code itself (`tex_encoding_map_char`;
+a font of no encoding keeps its codes there); never to a control. The vendored
 PDFHummus maps the glyph 0 of a simple font too (a symbol of stmary10 or
 wasy10, which it took for .notdef), and never to 0. A TrueType CID font
 gets `/CIDToGIDMap /Identity`.

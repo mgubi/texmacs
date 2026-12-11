@@ -20,8 +20,8 @@ have the details, and the problems go to the
   built from slices of a glyph, read as dozens of junk characters (`z{|}`
   or U+FFFD, once per slice); they now read as one ⏞, → or `[` (in
   Acrobat, MuPDF and the readers of the `/ActualText`). `<leadsto>` and
-  `<nleqslant>` (and the other negations of no character of their own)
-  read U+FFFD, now ↝ and ⩽̸. The PDFs written without tagging gave the
+  `<nleqslant>` (and the other negations of no character of their own,
+  when a font draws them with one glyph) read U+FFFD, now ↝ and ⩽̸. The PDFs written without tagging gave the
   codes of the TeX fonts for the glyphs of no character, and the Type 3
   fonts (the fonts made by Metafont) theirs for all glyphs (`�quotes��`
   for “quotes” –); they now give their characters, or nothing. The
@@ -29,7 +29,9 @@ have the details, and the problems go to the
   default fonts, whose bbm font has only 1 and 2, and now are; and the
   ligature ff of the font Almendra, whose glyph is an fh, drew `ofhice`
   for office: a font's ligature whose glyph is named after other letters
-  is no longer used.
+  is no longer used. Nor is U+FB05, the ligature of a long s and t, which
+  TeXmacs took for one of f and t: "after" was drawn "aſter" with DejaVu,
+  EB Garamond, Baskerville or Linux Libertine O.
 
 ## 10 December 2026
 

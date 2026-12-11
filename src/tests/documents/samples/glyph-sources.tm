@@ -35,7 +35,10 @@
   wide brace drawn with slices of its pieces:
   <math|<wide|a+b+c+d+e+f|\<wide-overbrace\>>>. A ligature of which the
   font draws the glyph of other letters (ff of Almendra is f_h):
-  <with|font|Almendra|office>.
+  <with|font|Almendra|office>. An arrow of slices of a virtual font of no
+  symbol of its name: <math|<wide|a+b+c|\<wide-varrightarrow\>>>. U+FB05,
+  the ligature of a long s and t, is none of f and t: <with|font|DejaVu
+  Serif|after>.
 </body>
 
 <initial|<\collection>

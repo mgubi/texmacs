@@ -1934,9 +1934,11 @@ mupdf_pdf_renderer_rep::write_type3 (pdf_font_item& it) {
         hex= utf16_hex (tex_encoding_char (it.fn->get_encoding (),
                                            it.fn->get_metric (), it.gid[c]));
       else {
+        // (a code left out of the map of a Type 3 font is read as the
+        // code itself, or the name of its procedure: U+FFFD for none)
         int u= tex_encoding_map_char (it.fn->get_encoding (),
                                       it.fn->get_metric (), it.gid[c]);
-        if (u >= 0) hex= utf16_hex (u);
+        hex= utf16_hex (u >= 0? u: 0xfffd);
       }
       if (N(hex) == 0) continue;
       codes << c;

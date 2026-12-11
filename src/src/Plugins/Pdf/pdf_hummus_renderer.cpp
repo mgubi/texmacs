@@ -1626,8 +1626,10 @@ t3font_rep::write_definition (int& registry_id) {
     else if (hummus_tagged_type3)
       us << tex_encoding_char (fn->get_encoding (), fn->get_metric (), g);
     else {
+      // (a code left out of the map of a Type 3 font is read as the code
+      // itself, or the name of its procedure: U+FFFD for no character)
       int u= tex_encoding_map_char (fn->get_encoding (), fn->get_metric (), g);
-      if (u >= 0) us << u;
+      us << (u >= 0? u: 0xfffd);
     }
     if (N(us) == 0) continue;
     string hex;

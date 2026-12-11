@@ -345,7 +345,8 @@ unicode_font_rep::unicode_font_rep (string name,
     if (fnm->exists (0xfb02)) ligs += LIGATURE_FL;
     if (fnm->exists (0xfb03)) ligs += LIGATURE_FFI;
     if (fnm->exists (0xfb04)) ligs += LIGATURE_FFL;
-    if (fnm->exists (0xfb05)) ligs += LIGATURE_FT;
+    // (not U+FB05, which is the ligature of a long s and t, not of f and
+    // t: it drew "after" as "aster", #1082)
     //if (fnm->exists (0xfb06)) ligs += LIGATURE_ST;
   }
   if (family == "Times New Roman")
@@ -371,12 +372,12 @@ unicode_font_rep::unicode_font_rep (string name,
   // a ligature which the font draws with the glyph of other letters is
   // none of the font
   if (ligs != 0 && !is_nil (ot_face) && !ot_face->bad_face) {
-    static const unsigned int forms[6]=
-      { 0xfb00, 0xfb01, 0xfb02, 0xfb03, 0xfb04, 0xfb05 };
-    static const int flags[6]= { LIGATURE_FF, LIGATURE_FI, LIGATURE_FL,
-                                 LIGATURE_FFI, LIGATURE_FFL, LIGATURE_FT };
-    static const char* letters[6]= { "ff", "fi", "fl", "ffi", "ffl", "ft" };
-    for (int k=0; k<6; k++)
+    static const unsigned int forms[5]=
+      { 0xfb00, 0xfb01, 0xfb02, 0xfb03, 0xfb04 };
+    static const int flags[5]= { LIGATURE_FF, LIGATURE_FI, LIGATURE_FL,
+                                 LIGATURE_FFI, LIGATURE_FFL };
+    static const char* letters[5]= { "ff", "fi", "fl", "ffi", "ffl" };
+    for (int k=0; k<5; k++)
       if ((ligs & flags[k]) != 0 &&
           ligature_named_otherwise (ot_face->ft_face, forms[k], letters[k]))
         ligs -= flags[k];
