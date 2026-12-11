@@ -109,6 +109,9 @@ concater_rep::typeset_bigop (tree t, path ip) {
   if ((N(t) == 1) && is_atomic (t[0])) {
     space spc= env->fn->spc;
     string l= t[0]->label;
+    // (the big operator of uplus is pluscup, U+2A04, the one the fonts
+    // have; \biguplus of the LaTeX keyboard made <big|uplus>, #1078)
+    if (l == "uplus") l= "pluscup";
     string s= "<big-" * l * ">";
     bool flag= (!env->math_condensed) && (l != ".");
     box b;

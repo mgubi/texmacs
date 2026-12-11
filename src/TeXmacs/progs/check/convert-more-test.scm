@@ -167,6 +167,15 @@
           '(m:mrow (m:mi "a") (m:mo "&Sum;") (m:mi "b")))
   (check= (texmacs->mathml '(big-around "<sum>" "x"))
           '(m:mrow (m:mo "&Sum;") (m:mi "x")))
+  ;; the big uplus of the documents made before is pluscup (#1078)
+  (check= (texmacs->mathml '(big "uplus")) (texmacs->mathml '(big "pluscup")))
+  ;; (and the import of what it gives, which the table is read for)
+  (check-true (string-occurs? "(big \"pluscup\")"
+                (object->string
+                  (convert (string-append "<html><body><p>F <math><munder>"
+                             "<mo>&UnionPlus;</mo><mi>i</mi></munder>"
+                             "<mi>A</mi></math>.</p></body></html>")
+                           "html-document" "texmacs-stree"))))
   ;; brackets
   (check= (texmacs->mathml '(concat (left "(") "x" (right ")")))
           '(m:mrow (m:mo (@ (form "prefix")) "(") (m:mi "x")
