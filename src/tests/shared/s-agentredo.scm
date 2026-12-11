@@ -155,7 +155,12 @@
     (act "undo 3" (step-undo!))
     (timed-wait 600)
     (act "check 3b" (check "p4: pending after undo" (holds-markup? "p4"))
-         (check "p5: pending after undo" (holds-markup? "p5")))
+         (check "p5: pending after undo" (holds-markup? "p5"))
+         ;; (the undo of the join is a split, whose pointers stay on the
+         ;; first part: p5 goes to the second part, which holds its
+         ;; differences, #1085)
+         (check "p5: in the second part after undo"
+                (== (index-of "p5") (+ (index-of "p4") 1))))
     (act "redo 3" (step-redo!))
     (timed-wait 600)
     (act "check 3c" (check "p4: pending after redo" (holds-markup? "p4"))

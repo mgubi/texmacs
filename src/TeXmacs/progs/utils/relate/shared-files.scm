@@ -1791,9 +1791,51 @@
          (let ((up (tree-up t))) (and up (tree-eq? up body)))
          t)))
 
+(define (proposal-own-block? pr t)
+  ;; is the block @t that of @pr, by its identity? It is the node of its
+  ;; block when it was last known (edited in place since: a Keep of its
+  ;; differences in a block that holds those of another proposal too, two
+  ;; blocks joined by hand), or it has the note of @pr, or a difference with
+  ;; one of the notes of @pr (two blocks joined by hand hold the differences
+  ;; of both). When its block is removed, the pointer of a proposal goes to
+  ;; a block next to it, another node, which may hold a copy of its
+  ;; difference pasted by the person, or markup of another proposal: that
+  ;; block has neither note (#1085)
+  (or (with b (prop-get pr 'block) (and b (tree-eq? b t)))
+      (== (tree-note t) (proposal-note pr))
+      (with own (or (prop-get pr 'dnotes) '())
+        (list-or (map (lambda (u) (in? (tree-note u) own))
+                      (version-nodes t))))))
+
+(define (proposal-block sf pr)
+  ;; the block of the proposal when its pointer is on it (proposal-tree
+  ;; follows the pointer only: for the Version tools, while they make the
+  ;; block again, see proposals-retain)
+  (and-with t (proposal-tree sf pr)
+    (and (proposal-own-block? pr t)
+         (begin (prop-put! pr 'block t) t))))
+
+(define (proposal-repoint! sf pr)
+  ;; the pointer of the pending @pr is on a block which is not its own: it
+  ;; goes to the block with its note, else to the first block with one of
+  ;; its differences (the second part of two blocks joined by hand, which
+  ;; the undo of the join splits again), else its block is lost (its
+  ;; outcome is found at the next poll)
+  (let* ((l (tree-children (sf-body sf)))
+         (t (or (list-find l (lambda (u) (== (tree-note u) (proposal-note pr))))
+                (list-find l (lambda (u) (proposal-own-block? pr u))))))
+    (proposal-attach! sf pr (or t (sf-body sf)))))
+
+(define (proposals-unpoint! sf)
+  ;; the pending proposals whose pointer went to a block which is not theirs
+  (for (pr (list-filter (or (sf-get sf 'proposals) '())
+                        (lambda (x) (and (not (list? x)) (proposal-pending? x)))))
+    (when (and (proposal-tree sf pr) (not (proposal-block sf pr)))
+      (proposal-repoint! sf pr))))
+
 (define (proposal-index sf pr)
   ;; (-1 for a pending proposal whose block is lost, until the next poll)
-  (let ((t (proposal-tree sf pr)))
+  (let ((t (if (proposal-pending? pr) (proposal-block sf pr) (proposal-tree sf pr))))
     (cond (t (tree-index t))
           ((proposal-pending? pr) -1)
           (else (or (prop-get pr 'index) -1)))))
@@ -1816,7 +1858,7 @@
 (define (proposal-resolve! sf pr which status)
   ;; replace the markup of the proposal by its old or its new version (an edit
   ;; of the person), and note the outcome
-  (let ((t (proposal-tree sf pr)))
+  (let ((t (proposal-block sf pr)))
     (when (and t (version-tag-in? (tm->stree t)))
       (let ((blocks (resolved-blocks (tm->stree t) (if (== which 'new) 1 0)))
             (parent (tree-up t)) (i (tree-index t)))
@@ -1853,13 +1895,14 @@
   (:synopsis "The person on @name: accept (which = new) or reject (old) the proposal @id")
   (and-with sf (sf-by-name name)
     (and (sf-host? sf)
-         (begin (proposals-after-history! sf) (proposals-observe! sf #f) #t)
+         (begin (proposals-after-history! sf) (proposals-unpoint! sf)
+                (proposals-observe! sf #f) #t)
          (with pr (proposal-find sf id)
            (and pr (proposal-pending? pr)
                 ;; (not a proposal whose block is lost: nothing to resolve)
-                (proposal-tree sf pr)
+                (proposal-block sf pr)
                 (let* ((k (if (== which 'new) 1 0))
-                       (present (length (version-nodes (proposal-tree sf pr))))
+                       (present (length (version-nodes (proposal-block sf pr))))
                        (ks (map cadr (or (prop-get pr 'retained) '())))
                        (n (+ (length ks) present)))
                   ;; (after a choice of the Version tools for some differences)
@@ -1977,7 +2020,7 @@
   ;; of it) when @thunk runs: note the outcome of the proposals concerned
   (let* ((pend (list-filter
                 (map (lambda (pr)
-                       (with t (and (proposal-pending? pr) (proposal-tree sf pr))
+                       (with t (and (proposal-pending? pr) (proposal-block sf pr))
                          (and t (list pr t (tree-index t)))))
                      (or (sf-get sf 'proposals) '()))
                 identity))
@@ -2087,6 +2130,8 @@
   ;; the pointer of @pr on its block @t
   (catch #t (lambda () (tree-pointer-detach (prop-get pr 'ptr))) (lambda args #f))
   (prop-put! pr 'ptr (tree->tree-pointer t))
+  ;; (the body: its block is lost)
+  (prop-put! pr 'block (and (not (tree-eq? t (sf-body sf))) t))
   (prop-put! pr 'index (tree-index t)))
 
 ;; Undo and redo (#957). An undo or a redo puts back copies of the trees
@@ -2123,18 +2168,14 @@
                          (proposal-attach! sf pr (sf-body sf)))))
                   ((and (== st "pending") (not t))
                    ;; (its pointer went to a block next to its block when an
-                   ;; undo or a redo removed it: a block with the note of
-                   ;; another pending proposal and no more markup than that
-                   ;; one's is not its block, which is lost; blocks joined
-                   ;; by hand hold the markup of both)
+                   ;; undo or a redo removed it: a block without its note
+                   ;; nor any of its differences is not its block; it goes
+                   ;; to a block with its differences, else its block is
+                   ;; lost; blocks joined by hand hold the differences of
+                   ;; both)
                    (and-with u (proposal-tree sf pr)
-                     (let* ((n (tree-note u))
-                            (q (list-find (or (sf-get sf 'proposals) '())
-                                          (lambda (x) (and (not (list? x)) (not (eq? x pr))
-                                                           (proposal-pending? x)
-                                                           (== (proposal-note x) n))))))
-                       (when (and q (proposal-own-markup? q u))
-                         (proposal-attach! sf pr (sf-body sf)))))))
+                     (unless (proposal-own-block? pr u)
+                       (proposal-repoint! sf pr)))))
             ;; (a resolved proposal whose block comes back with its own
             ;; markup: its resolution was undone)
             (when (and t (in? st '("accepted" "rejected" "resolved"))
@@ -2149,7 +2190,8 @@
   ;; the shared file of the current buffer when it hosts pending proposals
   (and-with sf (sf-by-name (current-buffer))
     (and (sf-host? sf)
-         (begin (proposals-after-history! sf) (proposals-observe! sf #f) #t)
+         (begin (proposals-after-history! sf) (proposals-unpoint! sf)
+                (proposals-observe! sf #f) #t)
          (list-or (map proposal-pending? (or (sf-get sf 'proposals) '())))
          sf)))
 
@@ -2172,6 +2214,7 @@
 (define (proposals-poll! sf)
   ;; only when the document changed since the last time
   (proposals-after-history! sf)
+  (proposals-unpoint! sf)
   (let ((state (live-current-state (sf-key sf))))
     (unless (and (sf-get sf 'prop-polled) (equal? state (sf-get sf 'prop-polled)))
       (sf-put! sf 'prop-polled state)
@@ -2290,6 +2333,7 @@
     (prop-put! pr 'owner (peer-id peer))
     (prop-put! pr 'status "pending")
     (prop-put! pr 'ptr (tree->tree-pointer (tree-ref body p)))
+    (prop-put! pr 'block (tree-ref body p))
     (prop-put! pr 'index p)
     (prop-put! pr 'preview (proposal-preview new-sts old-sts))
     (prop-put! pr 'old old-sts)
@@ -2535,6 +2579,7 @@
          (when (not (and (list? msg) (= (length msg) 2) (string? (cadr msg))))
            (throw (quote malformed)))
          (proposals-after-history! sf)
+         (proposals-unpoint! sf)
          (with pr (proposal-find sf (cadr msg))
            (when (and pr (proposal-pending? pr) (== (prop-get pr 'owner) (peer-id peer)))
              (proposal-resolve! sf pr 'old "withdrawn"))))

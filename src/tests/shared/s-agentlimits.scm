@@ -45,6 +45,13 @@
 ;;    first makes that concat again (tree-normalize), the second keeps its
 ;;    note in the copy; Keep New on it, undo: pending again; Retain all Old:
 ;;    "resolved" (new, then old).
+;; 21. copies of a pending difference pasted by the person into the blocks
+;;    before and after its block, then its block deleted: the pointer of the
+;;    proposal goes to a block next to it, which is not its block (neither
+;;    its note nor a note of its differences, #1085): the proposal is not
+;;    pending there ("resolved": other version markup is in the document),
+;;    Tools > Agents does not resolve the copy; the undo of the deletion makes
+;;    it pending again in its block; Keep New: "accepted", the copies stay.
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (has-version? st)
@@ -207,6 +214,16 @@
         (sync-set! (sync-n n "a")))))
 (define (keep-all! which)
   (person-step! (lambda () (version-retain-all which))))
+(define (paste-at-end-of! i)
+  ;; the person pastes the clipboard at the end of the block @i
+  (with-buffer (the-name)
+    (archive-state)
+    (tree-go-to (para i) :end)
+    (start-editing) (clipboard-paste "primary") (end-editing))
+  #t)
+(define (version-para-count)
+  (length (list-filter (.. 0 (para-count)) (lambda (i) (has-version? (para-text i))))))
+(define at21 #f)
 
 ;; round 20: a paragraph with a concat nested in a tag, and the agent's change
 (define NEST-OLD '(concat "S " (with "font-shape" "italic" "alpha beta gamma delta") " e."))
@@ -611,6 +628,42 @@
     (timed-wait 600)
     (act "sig 20" (check "p23: resolved (new, then old)" (== (status-of "p23") "resolved"))
          (sync-set! (sync-n 20 "a"))))
+   (person! 21 (lambda () (insert-block! (para-count) "Before twenty-one.")
+                          (insert-block! (para-count) "Target twenty-one.")
+                          (insert-block! (para-count) "After twenty-one.")))
+   (list
+    (wait-sync (sync-n 21 "b"))
+    (step "p24" (== (status-of "p24") "pending"))
+    (act "copy 21" (set! at21 (index-of "p24"))
+         (check "p24: its difference copied" (copy-difference! "p24"))
+         (check "p24: pasted into the block before" (paste-at-end-of! (- at21 1)))
+         (check "p24: pasted into the block after" (paste-at-end-of! (+ at21 1))))
+    (timed-wait 600)
+    (act "check 21" (check "p24: pending in its block, with the copies around"
+                           (and (holds-markup? "p24") (== (index-of "p24") at21)
+                                (== (version-para-count) 3))))
+    (act "delete 21" (person-step! (lambda () (tree-remove (body) at21 1))))
+    (timed-wait 800)
+    (act "check 21b"
+         (check "p24: the copies stay" (== (version-para-count) 2))
+         (check "p24: not pending in a block next to its block" (!= (status-of "p24") "pending"))
+         (check "p24: resolved (other version markup)" (== (status-of "p24") "resolved"))
+         (with-buffer (the-name) (archive-state))
+         (check "p24: Tools > Agents does not resolve a copy"
+                (and (not (shared-proposal-resolve! (the-name) (prop-id "p24") 'new))
+                     (== (version-para-count) 2))))
+    (act "undo 21" (step-undo!))
+    (timed-wait 800)
+    (act "check 21c" (check "p24: pending again in its block after the undo"
+                            (and (holds-markup? "p24") (== (index-of "p24") at21))))
+    (act "keep 21" (check "p24: Keep New" (keep-step! "p24" 1)))
+    (step "settled 21" (== (status-of "p24") "accepted"))
+    (act "check 21d" (check "p24: the copies are still there" (== (version-para-count) 2)))
+    (act "clean 21" (keep-all! 1))
+    (step "settled 21b" (not (version-in-doc?)))
+    (timed-wait 600)
+    (act "sig 21" (check "p24: still accepted" (== (status-of "p24") "accepted"))
+         (sync-set! (sync-n 21 "a"))))
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -697,6 +750,8 @@
    (agent-hears 19 "p21" "resolved")
    (list (wait-sync (sync-n 20 "p")) (step "20 there" (find-stree NEST-OLD)))
    (round 20 (lambda () (tree-assign (para (find-stree NEST-OLD)) (stree->tree NEST-NEW))) "p23" "resolved")
+   (list (wait-sync (sync-n 21 "p")) (step "21 there" (find-para "Target twenty-one.")))
+   (round 21 (lambda () (tree-assign (para (find-para "Target twenty-one.")) "Target new twenty-one.")) "p24" "accepted")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))
