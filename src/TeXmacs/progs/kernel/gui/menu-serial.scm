@@ -397,7 +397,8 @@
         ;; the desktop; Unicode does not say which glyph of mathematics)
         ,@(if (and (in-desktop?) (string-ascii? symstring))
               `((tm . ,symstring)) '())
-        ,@(if (in-browser?)
+        ;; (no picture while the command search makes its index)
+        ,@(if (and (in-browser?) (not serial-indexing))
               (with f (symbol-file symstring)
                 (if (== f "") '() `((file . ,f))))
               '())
@@ -407,7 +408,7 @@
         (help . ,(if (== sh "") (serial-text symstring)
                      (string-append (serial-text symstring)
                                     ",  keyboard equivalent: " sh)))
-        ,@(symbol-tip symstring sh)
+        ,@(if serial-indexing '() (symbol-tip symstring sh))
         (action . ,(serial-keep-action (or opt-cmd
                                     (lambda () (insert symstring)))))))))
 
@@ -758,6 +759,101 @@
       (cond ((== p '---) (list `((kind . separator))))
             ((== p '|) (list `((kind . separator) (vertical . #t))))
             (else '()))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The command search (the compact interface of the page)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The entries of a menu and of all its submenus, each with the labels of
+;; the submenus above it, for the page to search by name (Ctrl/Cmd-K). The
+;; menu is described as for a bar, in a part of its own, and each submenu
+;; is expanded as when it is opened (its contents in a part inside that
+;; one), so the numbers of the actions are those which tau-invoke runs; a
+;; new index forgets the numbers of the last one. The symbols of the
+;; palettes are left out (their labels are glyphs, which no name typed
+;; finds), and while the index is made their pictures are not made.
+
+(define serial-indexing #f)
+(define index-depth 6)          ;; submenus inside submenus, at most
+(define index-budget 3000)      ;; milliseconds, at most
+
+(define (index-label node)
+  (or (assoc-ref node 'label) (assoc-ref node 'help) ""))
+
+(define (index-entry node path)
+  `((label . ,(index-label node))
+    (path . ,(list->vector (reverse path)))
+    (shortcut . ,(or (assoc-ref node 'shortcut) ""))
+    (check . ,(or (assoc-ref node 'check) ""))
+    (enabled . ,(if (assoc-ref node 'enabled) #t #f))
+    (action . ,(assoc-ref node 'action))))
+
+(define (index-walk top deadline)
+  "The entries of the nodes @top and of their submenus, until @deadline"
+  ;; Breadth first: the entries of each menu, then those of the submenus,
+  ;; level by level, so that the time which runs out takes the deepest ones
+  ;; (paper sizes, languages), not whole menus at the end of the bar. Each
+  ;; item to do is (node path depth), the path the labels above, reversed.
+  (let loop ((todo (map (lambda (n) (list n '() 0)) top))
+             (later '())
+             (acc '()))
+    (cond ((> (texmacs-time) deadline) acc)
+          ((null? todo)
+           (if (null? later) acc
+               (with (node path depth) (car later)
+                 (loop (map (lambda (n)
+                              (list n (cons (index-label node) path) (+ depth 1)))
+                            (index-expand (assoc-ref node 'contents)))
+                       (cdr later) acc))))
+          (else
+            (with (node path depth) (car todo)
+              (with kind (assoc-ref node 'kind)
+                (cond ((and (== kind 'entry) (not (assoc-ref node 'symbol))
+                            (assoc-ref node 'action)
+                            (!= (index-label node) ""))
+                       (loop (cdr todo) later (cons (index-entry node path) acc)))
+                      ((and (== kind 'submenu) (< depth index-depth)
+                            (assoc-ref node 'contents)
+                            (!= (index-label node) ""))
+                       (loop (cdr todo) (append later (list (car todo))) acc))
+                      ((vector? (assoc-ref node 'items))
+                       (loop (append (map (lambda (n) (list n path depth))
+                                          (vector->list (assoc-ref node 'items)))
+                                     (cdr todo))
+                             later acc))
+                      (else (loop (cdr todo) later acc)))))))))
+
+(define (index-expand n)
+  "The nodes of the contents kept under @n (as tau-expand, without JSON)"
+  (with x (and (ahash-ref serial-contents n) (ahash-ref serial-table n))
+    (if (not x) '()
+        (let* ((part (car x))
+               (sub (string-append part "/x" (number->string n))))
+          (serial-forget sub)
+          (when (not (in? sub (or (ahash-ref serial-children part) '())))
+            (ahash-set! serial-children part
+                        (cons sub (or (ahash-ref serial-children part) '()))))
+          (with old serial-part
+            (catch #t
+              (lambda () (serial-in-part sub (cdr x)))
+              (lambda args (set! serial-part old) '())))))))
+
+(tm-define (tau-index-menu part menu)
+  (:synopsis "The entries of the menu @menu and of its submenus, for @part")
+  (serial-forget part)
+  (with old serial-part
+    (set! serial-indexing #t)
+    (let* ((top (catch #t
+                  (lambda () (serial-in-part part
+                               (lambda () (serial-items menu 0 #t))))
+                  (lambda args '())))
+           (entries (catch #t
+                      (lambda ()
+                        (index-walk top (+ (texmacs-time) index-budget)))
+                      (lambda args '()))))
+      (set! serial-indexing #f)
+      (set! serial-part old)
+      `((entries . ,(list->vector (reverse entries)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; What the core calls

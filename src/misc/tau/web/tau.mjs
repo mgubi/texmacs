@@ -6,6 +6,7 @@
 // what belongs to the browser: the clipboard and the files of the user.
 
 import * as chrome from "./chrome.mjs";
+import * as commands from "./commands.mjs";
 import * as app from "./app.mjs";
 import * as files from "./files.mjs";
 import { makeGLSurface } from "./gl.mjs";
@@ -118,6 +119,7 @@ if (compact) {
 	panel.hidden = true;
 	panel.append(el("div", "tau-panel-title", "Properties"), document.getElementById("tau-icons-2"));
 	document.getElementById("tau-middle").append(panel);
+	commands.init({ send, afterAction: () => active && focusView(active) });
 	toggle.addEventListener("click", () => {
 		panel.hidden = !panel.hidden;
 		toggle.setAttribute("aria-pressed", String(!panel.hidden));
@@ -1254,7 +1256,7 @@ worker.onmessage = event => {
 		if (m.id === pingId) { pingAt = 0; setBusy(0); } else paceDone(m.id);
 		return;
 	}
-	if (chrome.handle(m)) return;
+	if (chrome.handle(m) || commands.handle(m)) return;
 	switch (m.t) {
 	case "status":
 		if (!state.started) setStatus(m.text);
@@ -1280,6 +1282,9 @@ worker.onmessage = event => {
 		break;
 	case "ready":
 		if (!state.started) setStatus("Tau is ready, no view yet");
+		// (the core describes the strip of the compact interface in the
+		// place of the icon bars: tau-turn.scm)
+		if (compact) send({ t: "compact" });
 		// another page of Tau keeps the documents and the preferences
 		homeKept = !!m.homeKept;
 		// (the documents are only in the browser: it is asked not to delete

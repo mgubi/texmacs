@@ -2443,15 +2443,18 @@ test("the keyboard on the screen", async p => {
 });
 
 // The compact interface (?ui=compact): the menus behind one button, the
-// icon bars in one row, the bar of the focus in a panel opened on demand
+// strip in the place of the icon bars, the bar of the focus in a panel
+// opened on demand
 test("the compact interface", async p => {
 	await p.open("ui=compact");
 	await p.newDocument();
 	check("no menu bar", await p.page.$eval("#tau-menu", e => getComputedStyle(e).display === "none"));
-	check("the bars in one row", await p.page.evaluate(() => {
-		const a = document.getElementById("tau-icons-0").getBoundingClientRect(), b = document.getElementById("tau-icons-1").getBoundingClientRect();
-		return Math.abs(a.top - b.top) < 2 && b.left >= a.right - 1;
-	}));
+	// the strip in the place of the main and the mode icon bars, its buttons
+	// with their names (compact-menu.scm)
+	await p.until("the strip, its buttons named", async () => (await p.page.$$eval("#tau-icons-1 .tau-strip-label", l => l.map(e => e.textContent))).includes("Undo"));
+	check("no main icon bar", await p.page.$eval("#tau-icons-0", e => getComputedStyle(e).display === "none"));
+	const strip = await p.page.$$eval("#tau-icons-1 .tau-strip-label", l => l.map(e => e.textContent));
+	check("the strip of text", ["Undo", "Redo", "Save", "Section", "Strong", "Formula", "Table", "Image", "Link"].every(n => strip.includes(n)), strip);
 	// the menus behind the button: the ten menus, Insert opens at its side
 	await p.page.click(".tau-compact-menu .tau-entry");
 	await p.until("the menus in a popup", async () => (await p.page.$$eval(".tau-popup .tau-entry", l => l.map(e => e.textContent.replace(/[▸▾▴]/g, "").trim()))).includes("Insert"));
@@ -2472,6 +2475,92 @@ test("the compact interface", async p => {
 	await p.until("the keys reach the core", async () => (await p.sent("text")).map(m => m.text).join("") === "abc");
 	await p.page.click(".tau-panel-toggle");
 	check("the panel hidden again", await p.page.$eval("#tau-panel", e => e.hidden));
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The command search of the compact interface: Ctrl/Cmd-K, a name typed,
+// the entry found in the menus and run; entries of every menu of the bar
+test("the command search", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	await p.page.keyboard.down("Control");
+	await p.page.keyboard.press("k");
+	await p.page.keyboard.up("Control");
+	await p.until("the field has the keyboard", async () => p.page.evaluate(() => document.activeElement && document.activeElement.classList.contains("tau-cmd-field")));
+	await p.until("the index of the menus", async () => p.page.evaluate(() => !document.querySelector(".tau-cmd-list .tau-cmd-note") || !/Reading/.test(document.querySelector(".tau-cmd-list .tau-cmd-note").textContent)), 20000);
+	const find = async q => {
+		await p.page.$eval(".tau-cmd-field", e => { e.value = ""; });
+		await p.page.type(".tau-cmd-field", q);
+		await sleep(200);
+		return p.page.$$eval(".tau-cmd-list .tau-cmd-row", l => l.map(r => ({
+			label: r.querySelector(".tau-cmd-label").textContent, path: r.querySelector(".tau-cmd-path").textContent,
+			key: (r.querySelector(".tau-cmd-key") || {}).textContent || "", enabled: !r.disabled })));
+	};
+	// entries of several menus, deep ones too
+	let r = await find("subsection");
+	check("Insert > Section > Subsection found", r.some(e => e.label === "Subsection" && /Insert/.test(e.path)), r.slice(0, 5));
+	r = await find("zoom in");
+	check("View > Zoom in found", r.some(e => /Zoom in/i.test(e.label)), r.slice(0, 5));
+	r = await find("about");
+	check("an entry of Help found", r.some(e => /Help/.test(e.path)), r.slice(0, 5));
+	r = await find("save");
+	check("Save, with its shortcut", r.length > 0 && r[0].label === "Save" && r[0].key !== "", r.slice(0, 3));
+	check("nothing for nonsense", (await find("qqqzzz")).length === 0);
+	// run one: Insert > Content tag > Strong, then type in it
+	r = await find("strong");
+	const i = r.findIndex(e => e.label === "Strong");
+	check("Strong found", i >= 0, r.slice(0, 5));
+	for (let k = 0; k < i; k++) await p.page.keyboard.press("ArrowDown");
+	await p.forget();
+	await p.page.keyboard.press("Enter");
+	await p.until("the field closes and the view has the keyboard", async () => p.page.evaluate(() => !document.activeElement.classList.contains("tau-cmd-field") && document.querySelector(".tau-cmd-list").hidden));
+	await p.until("the action is sent", async () => (await p.sent("invoke")).length === 1);
+	await p.type("bold");
+	await sleep(800);
+	await p.forget();
+	await p.scheme('(set-message (object->string (tree->stree (buffer-get-body (current-buffer)))) "")');
+	await p.until("the document has the text in strong", async () => (await p.got("footer")).some(m => /\(strong "bold"\)/.test(m.text)));
+	// the recent commands when nothing is typed
+	await p.page.keyboard.down("Control"); await p.page.keyboard.press("k"); await p.page.keyboard.up("Control");
+	await sleep(300);
+	const recent = await p.page.$$eval(".tau-cmd-list .tau-cmd-row .tau-cmd-label", l => l.map(e => e.textContent));
+	check("Strong among the recent commands", recent.includes("Strong"), recent);
+	await p.page.keyboard.press("Escape");
+	check("Escape closes the list", await p.page.$eval(".tau-cmd-list", e => e.hidden));
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The strip of the compact interface follows the mode at the cursor: in a
+// formula, the structures and symbols of mathematics (compact-menu.scm); a
+// button of it inserts
+test("the strip of the compact interface in a formula", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	const labels = () => p.page.$$eval("#tau-icons-1 .tau-strip-label", l => l.map(e => e.textContent));
+	await p.until("the strip of text", async () => (await labels()).includes("Section"));
+	await p.scheme("(make 'math)");
+	await p.until("the strip of a formula", async () => {
+		const l = await labels();
+		return ["Fraction", "Root", "Script", "Symbols", "Text"].every(n => l.includes(n)) && !l.includes("Section");
+	});
+	const inMath = await labels();
+	check("Undo and Redo stay", ["Undo", "Redo"].every(n => inMath.includes(n)), inMath);
+	// Fraction > Standard fraction
+	const fraction = await p.page.evaluateHandle(() => [...document.querySelectorAll("#tau-icons-1 .tau-entry")].find(b => (b.textContent || "").includes("Fraction")));
+	await fraction.click();
+	await p.until("the menu of fractions", async () => (await p.page.$$eval(".tau-popup .tau-entry", l => l.map(e => e.textContent.trim()))).some(t => t.startsWith("Standard fraction")));
+	await p.forget();
+	const standard = await p.page.evaluateHandle(() => [...document.querySelectorAll(".tau-popup .tau-entry")].find(e => e.textContent.trim().startsWith("Standard fraction")));
+	await standard.click();
+	await p.until("a fraction in the document", async () => {
+		await p.forget();
+		await p.scheme('(set-message (object->string (tree->stree (buffer-get-body (current-buffer)))) "")');
+		await sleep(300);
+		return (await p.got("footer")).some(m => /\(frac /.test(m.text));
+	}, 15000);
+	// back in text, the strip of text again
+	await p.scheme("(begin (go-end-of 'math) (go-right))");
+	await p.until("the strip of text again", async () => (await labels()).includes("Section"));
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 

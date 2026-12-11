@@ -192,6 +192,10 @@ void notify_delete_view (url u);
 
 editor
 get_current_editor () {
+  // (the current view itself: its name made, then parsed back to the same
+  // view, was 28% of the time of the command search, whose menus ask the
+  // environment of the editor again and again, get-env)
+  if (the_view != NULL) return the_view->ed;
   url u= get_current_view();
   tm_view vw= concrete_view (u);
   if (vw == NULL) { // HACK: shouldn't happen!

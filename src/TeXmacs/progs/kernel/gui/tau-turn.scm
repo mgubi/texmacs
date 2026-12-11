@@ -111,8 +111,26 @@
   (:synopsis "Describe all the parts again, at the next change")
   (set! bars-owner 0))
 
-(tm-define (tau-describe-part which menu place)
+;; The compact interface of the page (?ui=compact, which the page says with
+;; the message "compact"): the strip of texmacs/menus/compact-menu.scm in
+;; the place of the mode icon bar, and no main icon bar
+(define tau-compact? #f)
+
+(define (tau-compact)
+  (when (not tau-compact?)
+    (set! tau-compact? #t)
+    (tau-forget-parts)
+    (update-menus)))
+
+(define (compact-part which menu)
+  (cond ((not tau-compact?) menu)
+        ((== which 0) "(horizontal)")
+        ((== which 1) "(horizontal (link tau-compact-strip))")
+        (else menu)))
+
+(tm-define (tau-describe-part which menu* place)
   (:synopsis "Describe the menu @menu (a string) for the part @which")
+  (define menu (compact-part which menu*))
   (lazy-initialize-force)
   ;; (an error in the expansion is said and taken as what it gives, which
   ;; differs from what was described: the part is described again, as
@@ -414,8 +432,16 @@
 
 ;; The messages, with the types of their arguments: what does not have
 ;; them is dropped (the arguments come from the other side, as data)
+(define (tau-commands)
+  ;; the entries of the menu bar as it was last described, for the command
+  ;; search of the page (menu-serial.scm, tau-index-menu)
+  (with menu (or (ahash-ref described-parts -1) '())
+    (tau-post "commands" "" (tau-index-menu "commands" menu))))
+
 (define tau-calls
   `(("invoke" ,tau-invoke ,integer?)
+    ("commands" ,tau-commands)
+    ("compact" ,tau-compact)
     ("answer" ,tau-answer ,integer? . any)
     ("close" ,tau-dialog-closed ,integer?)
     ("context" ,(lambda (view) (tau-popup "texmacs-popup-menu" view)) ,integer?)

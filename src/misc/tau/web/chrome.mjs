@@ -66,7 +66,10 @@ export function handle(m) {
 		// clipped on their left, never scrolled)
 		const footer = bar.classList.contains("tau-footer-bar");
 		lastItems[m.part] = m.items;
-		bar.replaceChildren(...renderItems(m.items, tool ? { dialog: true, row: false } : { bar: true, footer }));
+		// (the strip of the compact interface: its buttons show their short
+		// names beside their icons, compact-menu.scm)
+		const strip = m.part === "icons-1" && document.body.classList.contains("tau-compact");
+		bar.replaceChildren(...renderItems(m.items, tool ? { dialog: true, row: false } : { bar: true, footer, strip }));
 		if (!tool && m.part !== "footer-path") fit(bar);
 		return true;
 	}
@@ -366,6 +369,7 @@ function renderEntry(node, context) {
 	if (node.bold) b.classList.add("tau-bold");
 	if (context.bar || context.tile || context.dialog) {
 		b.append(...label(node, context));
+		if (context.strip && node.icon && node.help) b.append(el("span", "tau-strip-label", node.help));
 		if (node.check) b.classList.add("tau-pressed");
 		const tip = tooltip(node);
 		if (tip && !node.tip) b.title = tip;
@@ -395,6 +399,7 @@ function renderSubmenu(node, context) {
 	if (node.bold) b.classList.add("tau-bold");
 	if (context.bar || context.tile || context.dialog) {
 		b.append(...label(node, context));
+		if (context.strip && node.icon && node.help) b.append(el("span", "tau-strip-label", node.help));
 		// (the menus of the footer open upwards)
 		if (context.footer) b.append(el("span", "tau-arrow", "▴"));
 		else if (node.icon || context.dialog) b.append(el("span", "tau-arrow", "▾"));

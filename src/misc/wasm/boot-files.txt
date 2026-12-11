@@ -227,6 +227,7 @@
 /texmacs/progs/texmacs/texmacs/tm-files.scm
 /texmacs/progs/texmacs/texmacs/tm-print.scm
 /texmacs/progs/texmacs/keyboard/config-kbd.scm
+/texmacs/progs/texmacs/menus/compact-menu.scm
 /texmacs/progs/texmacs/menus/main-menu.scm
 /texmacs/progs/tools/ai/ai-batch.scm
 /texmacs/progs/fonts/fonts-ec.scm

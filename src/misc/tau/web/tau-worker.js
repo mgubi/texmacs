@@ -229,6 +229,14 @@ function handle(m) {
 	case "expand":
 		core._tau_expand(m.number);
 		break;
+	case "commands":
+		// the entries of the menus, for the command search (commands.mjs)
+		call("commands");
+		break;
+	case "compact":
+		// the compact interface: the strip in the place of the icon bars
+		call("compact");
+		break;
 	case "footer-budget":
 		// the room of the tags of the interactive footer, in characters
 		call("footer-budget", m.n | 0);

@@ -2474,8 +2474,31 @@ named clipboards of Emacs, PostScript, the physical text bar of TeXmacs 1).
    shortcut, enabled), searched by the page, an entry run by the actions
    which the menus use. To watch: the lazy menus and those made at run
    time, the translated labels.
+   Done (2026-12-11): `commands.mjs`, a field in the top row (Ctrl/Cmd-K)
+   over the entries of the menu bar and of all its submenus, which the
+   core gives when the field is entered (`tau-index-menu`,
+   `menu-serial.scm`: the menus described in a part of their own, each
+   submenu expanded as when it opens, breadth first so that a limit of
+   time takes the deepest entries; the symbols of the palettes left out,
+   their pictures not made). All the ten menus, 1354 entries, in 1.4 s the
+   first time, 0.5 s after (in the core under node); the words typed are
+   looked for in the label, then in the path; Return runs the entry as a
+   menu does; with nothing typed, the entries run last. Making the index
+   showed `get_current_editor` making the name of the current view and
+   parsing it back to the same view, 28% of the time: it gives the editor
+   of the current view now. Test "the command search".
 3. The strips: menus of Scheme, one per mode, of the items kept in view;
    in the compact interface they replace the icon bars.
+   Done (2026-12-11): `texmacs/menus/compact-menu.scm`, the strip
+   (`tau-compact-strip`): Undo, Redo, Save, then in text Section,
+   Theorem, List, Emphasize, Strong, Formula, Table, Image, Link, Note and
+   Insert; in a formula Fraction, Root, Script, Operator, Relation, Arrow,
+   Symbols, Text, Table and Insert; graphics, programs and the source keep
+   their bars. The page says "compact" to the core, which then describes
+   the strip in the place of the mode icon bar and no main icon bar
+   (`tau-turn.scm`); the page shows the balloon of each button of the
+   strip beside its icon. Test "the strip of the compact interface in a
+   formula".
 4. The panel: the menus of the tags as labelled controls, then the dialogs
    Paragraph, Page, Cell, Table and Font as its sections.
 5. The right click and the footer.
