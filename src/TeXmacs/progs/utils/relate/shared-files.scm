@@ -1808,30 +1808,45 @@
                       (version-nodes t))))))
 
 (define (proposal-known! pr t)
-  ;; @t is the block of @pr: the node, and the blocks next to it, where a
+  ;; @t is the block of @pr: the node, its content (the editor may empty
+  ;; the node before it replaces it), and the blocks next to it, where a
   ;; removal of @t would put the pointer
   (let* ((up (tree-up t)) (i (tree-index t))
          (n (if up (tree-arity up) 0)))
     (prop-put! pr 'block t)
     (prop-put! pr 'block-index i)
+    (prop-put! pr 'block-text (unwrapped-stree (tm->stree t)))
     (prop-put! pr 'around
                (append (if (and up (> i 0)) (list (tree-ref up (- i 1))) '())
                        (if (and up (< (+ i 1) n)) (list (tree-ref up (+ i 1))) '())))))
 
+(define (unwrapped-stree st)
+  ;; @st without the tags with around its content (a selection made bold or
+  ;; italic), nested concatenations flattened
+  (block-normalize
+   (let loop ((x st))
+     (cond ((not (pair? x)) x)
+           ((and (eq? (car x) 'with) (pair? (cdr x))) (loop (cAr x)))
+           (else (cons (car x) (map loop (cdr x))))))))
+
 (define (proposal-replaced? pr t)
   ;; the pointer of @pr followed a replacement of its block at its place
   ;; (the whole block made bold or italic: a new node, with copies of the
-  ;; differences, without the notes), not a removal: a new node at the
-  ;; index of its block, which was not next to it (a removal of its block
-  ;; alone puts the pointer on the block that followed it, at that index; a
-  ;; removal of several blocks, on a block before or after them, at another
-  ;; index), with version markup and no note of another origin
+  ;; differences, without the notes), not a removal nor a join: a new node
+  ;; at the index of its block, which was not next to it (a removal puts
+  ;; the pointer on the block before or after the blocks removed), with
+  ;; version markup and no note of another origin, and with the content of
+  ;; its block when it was last known, but for the tags with around it (the
+  ;; cut of the block up to the start of the next one joins the next one
+  ;; into a new node at that index, with its text; a paste over the whole
+  ;; block, with the text pasted)
   (let ((own (or (prop-get pr 'dnotes) '())))
     (and (prop-get pr 'block)
          (not (tree-eq? t (prop-get pr 'block)))
          (== (tree-index t) (prop-get pr 'block-index))
          (not (node-in? t (or (prop-get pr 'around) '())))
          (== (tree-note t) "")
+         (equal? (unwrapped-stree (tm->stree t)) (prop-get pr 'block-text))
          (pair? (version-nodes t))
          (list-and (map (lambda (u) (or (== (tree-note u) "") (in? (tree-note u) own)))
                         (version-nodes t))))))
@@ -2193,7 +2208,13 @@
             (when (and (string-starts? n "agent-proposal ") (not (ahash-ref h n)))
               (ahash-set! h n t))))
         (for (pr (list-filter (or (sf-get sf 'proposals) '()) (lambda (x) (not (list? x)))))
-          (let ((t (ahash-ref h (proposal-note pr)))
+          (let ((t (or (ahash-ref h (proposal-note pr))
+                       ;; (or the block with its own markup: an undo of a
+                       ;; join, as of a cut up to the next block, puts back
+                       ;; its differences with their notes, not the note of
+                       ;; the block)
+                       (list-find (tree-children body)
+                                  (lambda (u) (proposal-own-markup? pr u)))))
                 (st (prop-get pr 'status)))
             (cond ((and t (== st "pending"))
                    ;; (its block, with its own markup or none: an equal

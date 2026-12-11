@@ -9,7 +9,10 @@
 ;; 2. the block and the blocks before and after removed at once (a copy two
 ;;    blocks before): "resolved"; the undo makes it pending in its block,
 ;;    not in the block with the copy; Accept there: "accepted", the copy
-;;    stays.
+;;    stays;
+;; 3. a selection from the start of the block to the start of the next one,
+;;    cut (a copy in that next one, which the cut joins into a new node at
+;;    the index of the block): the same.
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (has-version? st)
@@ -116,6 +119,10 @@
    (pointer-round 2 "p2" -2
                   (lambda (i) (person-step! (lambda () (tree-remove (body) (- i 1) 3))))
                   "three blocks removed")
+   (pointer-round 3 "p3" 1
+                  (lambda (i) (person-step! (lambda () (selection-set (para-start i) (para-start (+ i 1)))
+                                                       (clipboard-cut "primary") (selection-cancel))))
+                  "a cut of the block up to the next one")
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -145,6 +152,7 @@
     (act "sig" (sync-set! "b-joined")))
    (round 1 "p1")
    (round 2 "p2")
+   (round 3 "p3")
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))

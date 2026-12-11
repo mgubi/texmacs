@@ -490,13 +490,17 @@ process hosts, or only headless ones), the agent edits directly, as before.
   - a pending proposal goes to the block with its note (the undo of a Keep
     that made the body again puts back the other pending proposals), when
     that block has its own markup or none; with other markup it is lost
-    (the neutral classification below);
+    (the neutral classification below); without a block with its note, to
+    a block with its own markup (the undo of a join, e.g. of a cut up to
+    the next block, puts back its differences with their notes but not the
+    note of the block, #1085);
   - a pending proposal without such a block whose pointer went to a block
     that is not its own (below) goes to the first block holding one of its
     differences, else it is lost (blocks joined by hand hold the
     differences of both, and are followed by the pointers, as before);
   - a resolved proposal (accepted, rejected, resolved; not withdrawn) whose
-    block comes back with its own markup is pending again: its resolution
+    block comes back with its own markup (or, without a block with its
+    note, a block with its own markup) is pending again: its resolution
     was undone (the agent hears `pending`, Tools > Agents can resolve it),
     also when its block was edited in place in between and that edit was
     undone. The choices are kept with it: those whose difference came back
@@ -517,15 +521,21 @@ process hosts, or only headless ones), the agent edits directly, as before.
   (the whole block made bold or italic replaces it with copies of its
   differences, which have no notes): at the index of its block, not one
   of the blocks that were next to it, with version markup and no note of
-  another origin (it is not given the note of the block: a wrong guess
-  would then be found again after an undo). When the person deletes the
-  block, the tree pointer goes to a block next to it, which may hold a
-  copy of its difference pasted by the person or the markup of another
-  proposal; when several blocks are removed at once (a selection cut, a
-  range), it goes to the block before or after them, at another index.
+  another origin, and with the content of its block when it was last
+  known, but for the tags `with` around it (it is not given the note of
+  the block: a wrong guess would then be found again after an undo). When
+  the person deletes the block, the tree pointer goes to the block before
+  or after the blocks removed (`raw_remove`), which may hold a copy of its
+  difference pasted by the person or the markup of another proposal; a
+  cut from the start of the block to the start of the next one joins the
+  next one into a new node at its index, with the text of the next one.
   Either way that block is none of these, and the proposal is not pending
   there. (A block made next to it within one poll, which then takes its
-  place, holding such a copy, would be taken for a replacement.) Before each poll, Keep, Tools > Agents or withdrawal, it goes to
+  place with the same text, holding such a copy, would be taken for a
+  replacement. A block made bold is followed while it is pending, but its
+  differences have no notes: once it is resolved, the undo of the
+  resolution does not make it pending again, as on base, see the copies
+  of a pending difference in the limits.) Before each poll, Keep, Tools > Agents or withdrawal, it goes to
   the first block holding one of its differences, else its block is lost
   and its outcome is found as for any lost block (the neutral `resolved`
   while other version markup is in the document); Tools > Agents and a
