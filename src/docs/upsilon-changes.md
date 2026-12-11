@@ -26,9 +26,10 @@ have the details, and the problems go to the
   paragraphs of proposals joined by hand and the join undone, the second
   proposal is found again in its own paragraph, and so is a proposal after
   Return at the start of its paragraph (before, it was resolved). A
-  pending paragraph made bold or italic as a whole is now resolved (its
-  markup stays, for the Version tools) until that is undone: it can no
-  longer be told from another paragraph put at its place.
+  pending paragraph wrapped as a whole (made bold, italic or coloured,
+  centred) is now resolved (its markup stays, for the Version tools) until
+  that is undone: it can no longer be told from another paragraph put at
+  its place.
 
 ## 10 December 2026
 

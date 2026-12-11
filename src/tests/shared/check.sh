@@ -63,7 +63,8 @@
 #               block made bold: lost, pending again after the undo (#1085)
 #   agentpointer a pending block removed with the blocks around it (a cut, a range),
 #               a copy of its difference two blocks away: not pending there,
-#               pending again in its block after the undo (#1085)
+#               pending again in its block after the undo; a proposal resolved
+#               after a split stays so through an unrelated undo (#1085)
 #   agentcross  undo of unrelated changes, a withdrawal after it, changes crossing a
 #               Keep, markup of another proposal pasted into a resolved block:
 #               nothing confidently wrong, nothing lost

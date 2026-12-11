@@ -12,7 +12,11 @@
 ;;    stays;
 ;; 3. a selection from the start of the block to the start of the next one,
 ;;    cut (a copy in that next one, which the cut joins into a new node at
-;;    the index of the block): the same.
+;;    the index of the block): the same;
+;; 4. a proposal with two differences, Return between them, the first typed
+;;    over: "resolved"; an unrelated edit undone does not make it pending
+;;    (the second part, with its other difference, was there when it was
+;;    lost).
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (has-version? st)
@@ -55,6 +59,10 @@
     (tree-go-to (para i) :end)
     (start-editing) (clipboard-paste "primary") (end-editing))
   #t)
+(define (version-nodes* t)
+  (cond ((tree-atomic? t) '())
+        ((version-context? t) (list t))
+        (else (apply append (map version-nodes* (tree-children t))))))
 (define (version-paras)
   (list-filter (.. 0 (para-count)) (lambda (i) (has-version? (para-text i)))))
 (define (find-para s)
@@ -104,6 +112,34 @@
    (act (sync-n n "sig") (check (string-append id ": still accepted") (== (status-of id) "accepted"))
         (sync-set! (sync-n n "a")))))
 
+(define (split-round n id)
+  (list
+   (act (sync-n n "person") (with-buffer (the-name) (insert-block! (para-count) "Split 4 alpha beta gamma."))
+        (sync-set! (sync-n n "p")))
+   (wait-sync (sync-n n "b"))
+   (step (sync-n n "pending") (== (status-of id) "pending"))
+   (act (sync-n n "split") (set! at (index-of id))
+        (check (string-append id ": two differences")
+               (== (length (version-nodes* (para at))) 2))
+        ;; (Return in the string between the differences, after its space)
+        (person-step! (lambda ()
+                        (go-to (append (tree->path (tree-ref (para at) 2)) '(1)))
+                        (insert-return))))
+   (timed-wait 600)
+   (act (sync-n n "over") (check (string-append id ": split in two") (has-version? (para-text (+ at 1))))
+        (person-step! (lambda () (tree-assign (car (version-nodes* (para at))) "xx"))))
+   (timed-wait 900)
+   (act (sync-n n "resolved") (check (string-append id ": resolved") (== (status-of id) "resolved")))
+   (act (sync-n n "edit") (person-step! (lambda () (tree-insert (first-leaf (para 0)) 0 "Q"))))
+   (timed-wait 300)
+   (act (sync-n n "undo") (step-undo!))
+   (timed-wait 900)
+   (act (sync-n n "still") (check (string-append id ": still resolved after an unrelated undo")
+                                  (== (status-of id) "resolved")))
+   (act (sync-n n "clean") (keep-all! 1))
+   (step (sync-n n "clean") (not (version-in-doc?)))
+   (act (sync-n n "sig") (sync-set! (sync-n n "a")))))
+
 (define (A-steps)
   (append
    (list
@@ -123,6 +159,7 @@
                   (lambda (i) (person-step! (lambda () (selection-set (para-start i) (para-start (+ i 1)))
                                                        (clipboard-cut "primary") (selection-cancel))))
                   "a cut of the block up to the next one")
+   (split-round 4 "p4")
    (list
     (wait-sync "b-done")
     (act "A out" (publish-body!) (sync-set! "a-done")))))
@@ -153,6 +190,15 @@
    (round 1 "p1")
    (round 2 "p2")
    (round 3 "p3")
+   (list (wait-sync (sync-n 4 "p"))
+         (step (sync-n 4 "there") (find-para "Split 4 alpha beta gamma."))
+         (act (sync-n 4 "edit") (set! rb0 (shared-stat 'rolled-back))
+              (tree-assign (para (find-para "Split 4 alpha beta gamma.")) "Split 4 ALPHA beta GAMMA."))
+         (step (sync-n 4 "markup") (version-in-doc?))
+         (act (sync-n 4 "b") (sync-set! (sync-n 4 "b")))
+         (wait-sync (sync-n 4 "a"))
+         (step (sync-n 4 "hear") (== (status-of "p4") "resolved"))
+         (act (sync-n 4 "heard") (check "the agent hears: p4 resolved" #t)))
    (list
     (act "out" (publish-body!) (sync-set! "b-done"))
     (wait-sync "a-done"))))

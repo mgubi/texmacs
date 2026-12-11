@@ -2174,7 +2174,9 @@
                        ;; block)
                        (and (prop-get pr 'lost)
                             (list-find (tree-children body)
-                                       (lambda (u) (proposal-own-markup? pr u))))))
+                                       (lambda (u)
+                                         (and (proposal-own-markup? pr u)
+                                              (not (node-in? u (prop-get pr 'lost)))))))))
                 (st (prop-get pr 'status)))
             (cond ((and t (== st "pending"))
                    ;; (its block, with its own markup or none: an equal
@@ -2249,7 +2251,13 @@
           ;; proposal (e.g. the person compared the document with a file)
           (let* ((tracked (apply + (map (lambda (x) (if x (stree-version-count (cdr x)) 0)) trees)))
                  (foreign? (> (stree-version-count (tm->stree (sf-body sf))) tracked)))
-            (for (pr lost) (prop-put! pr 'lost #t))
+            ;; (lost: an undo may put back a block with its own markup;
+            ;; the blocks that hold some of its differences now are not
+            ;; put back, see proposals-after-history!)
+            (for (pr lost)
+              (prop-put! pr 'lost
+                         (list-filter (tree-children (sf-body sf))
+                                      (lambda (u) (proposal-own-block? pr u)))))
             (if (sf-get sf 'prop-history-seen)
                 (for (pr lost) (proposals-classify-noted! sf pr))
                 (for (pr lost) (proposals-classify! sf pr foreign?)))))
