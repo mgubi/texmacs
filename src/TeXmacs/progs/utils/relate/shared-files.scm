@@ -1822,6 +1822,16 @@
     (and (proposal-own-block? pr t)
          (begin (proposal-known! pr t) t))))
 
+(define (diff-blocks sf)
+  ;; the notes of the differences in the document -> their blocks
+  (with h (make-ahash-table)
+    (for (t (tree-children (sf-body sf)))
+      (for (u (version-nodes t))
+        (with n (tree-note u)
+          (when (and (!= n "") (not (ahash-ref h n)))
+            (ahash-set! h n t)))))
+    h))
+
 (define (proposal-repoint! sf pr)
   ;; the pointer of the pending @pr is on a block which is not its own: it
   ;; goes to the block with its note, else to the first block with one of
@@ -2160,6 +2170,7 @@
     (sf-put! sf 'prop-history #f)
     (when (sf-host? sf)
       (let ((h (make-ahash-table))
+            (diffs #f)
             (body (sf-body sf)))
         (for (t (tree-children body))
           (let ((n (tree-note t)))
@@ -2167,16 +2178,20 @@
               (ahash-set! h n t))))
         (for (pr (list-filter (or (sf-get sf 'proposals) '()) (lambda (x) (not (list? x)))))
           (let ((t (or (ahash-ref h (proposal-note pr))
-                       ;; (or, for a proposal whose block was lost, the block
-                       ;; with its own markup: the undo of a join, as of a
-                       ;; cut up to the next block, puts back its
-                       ;; differences with their notes, not the note of the
-                       ;; block)
+                       ;; (or, for a proposal whose block was lost, a block
+                       ;; with its own markup and a difference which was
+                       ;; not in the document when it was lost, put back
+                       ;; by the history: the undo of a join, as of a cut up
+                       ;; to the next block, puts back its differences with
+                       ;; their notes, not the note of the block)
                        (and (prop-get pr 'lost)
-                            (list-find (tree-children body)
-                                       (lambda (u)
-                                         (and (proposal-own-markup? pr u)
-                                              (not (node-in? u (prop-get pr 'lost)))))))))
+                            (let ((d (or diffs (begin (set! diffs (diff-blocks sf)) diffs))))
+                              (list-or
+                               (map (lambda (n)
+                                      (and (not (member n (prop-get pr 'lost)))
+                                           (with b (ahash-ref d n)
+                                             (and b (proposal-own-markup? pr b) b))))
+                                    (or (prop-get pr 'dnotes) '())))))))
                 (st (prop-get pr 'status)))
             (cond ((and t (== st "pending"))
                    ;; (its block, with its own markup or none: an equal
@@ -2251,13 +2266,14 @@
           ;; proposal (e.g. the person compared the document with a file)
           (let* ((tracked (apply + (map (lambda (x) (if x (stree-version-count (cdr x)) 0)) trees)))
                  (foreign? (> (stree-version-count (tm->stree (sf-body sf))) tracked)))
-            ;; (lost: an undo may put back a block with its own markup;
-            ;; the blocks that hold some of its differences now are not
-            ;; put back, see proposals-after-history!)
-            (for (pr lost)
-              (prop-put! pr 'lost
-                         (list-filter (tree-children (sf-body sf))
-                                      (lambda (u) (proposal-own-block? pr u)))))
+            ;; (lost: an undo may put back a difference of it; those
+            ;; still in the document now are not put back, see
+            ;; proposals-after-history!)
+            (with h (diff-blocks sf)
+              (for (pr lost)
+                (prop-put! pr 'lost
+                           (list-filter (or (prop-get pr 'dnotes) '())
+                                        (lambda (n) (ahash-ref h n))))))
             (if (sf-get sf 'prop-history-seen)
                 (for (pr lost) (proposals-classify-noted! sf pr))
                 (for (pr lost) (proposals-classify! sf pr foreign?)))))

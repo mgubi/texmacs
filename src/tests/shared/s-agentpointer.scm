@@ -14,9 +14,9 @@
 ;;    cut (a copy in that next one, which the cut joins into a new node at
 ;;    the index of the block): the same;
 ;; 4. a proposal with two differences, Return between them, the first typed
-;;    over: "resolved"; an unrelated edit undone does not make it pending
-;;    (the second part, with its other difference, was there when it was
-;;    lost).
+;;    over: "resolved"; an unrelated edit undone, or the second part removed
+;;    and put back by the undo, does not make it pending (its other
+;;    difference was there when it was lost).
 (load (string-append (getenv "SH_DIR") "/lib.scm"))
 
 (define (has-version? st)
@@ -136,6 +136,12 @@
    (timed-wait 900)
    (act (sync-n n "still") (check (string-append id ": still resolved after an unrelated undo")
                                   (== (status-of id) "resolved")))
+   (act (sync-n n "remove") (person-step! (lambda () (tree-remove (body) (+ at 1) 1))))
+   (timed-wait 600)
+   (act (sync-n n "undo2") (step-undo!))
+   (timed-wait 900)
+   (act (sync-n n "still2") (check (string-append id ": still resolved after its second part removed and put back")
+                                   (== (status-of id) "resolved")))
    (act (sync-n n "clean") (keep-all! 1))
    (step (sync-n n "clean") (not (version-in-doc?)))
    (act (sync-n n "sig") (sync-set! (sync-n n "a")))))

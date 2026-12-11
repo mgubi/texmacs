@@ -497,7 +497,8 @@ process hosts, or only headless ones), the agent edits directly, as before.
     differences of both, and are followed by the pointers, as before);
   - a resolved proposal (accepted, rejected, resolved; not withdrawn) whose
     block comes back with its own markup (or, for a proposal whose block
-    was lost, any block with its own markup, #1085) is pending again: its resolution
+    was lost, a block with its own markup and a difference put back, #1085)
+    is pending again: its resolution
     was undone (the agent hears `pending`, Tools > Agents can resolve it),
     also when its block was edited in place in between and that edit was
     undone. The choices are kept with it: those whose difference came back
@@ -524,12 +525,14 @@ process hosts, or only headless ones), the agent edits directly, as before.
   Agents or a withdrawal, it goes to the first block holding one of its
   differences, else its block is lost and its outcome is found as for any
   lost block (the neutral `resolved` while other version markup is in the
-  document). Tools > Agents and a withdrawal never resolve the markup of
-  the block next to it, and the undo of the deletion makes it pending
-  again in its block: by its note, or, for a proposal whose block was
-  lost, by a block with its own markup which was not in the document when
-  it was lost (the undo of a join puts back the differences with their
-  notes, not the note of the block; an unrelated undo puts back nothing). A lost block
+  document). Tools > Agents and a withdrawal no longer resolve the markup
+  of the block next to it (they still resolve all the markup of a block
+  joined into its block by hand), and the undo of the deletion makes it
+  pending again in its block: by its note, or, for a proposal whose block
+  was lost, by a block with its own markup holding a difference that was
+  not in the document when it was lost (the undo of a join puts back the
+  differences with their notes, not the note of the block; an unrelated
+  undo, or one that puts back a difference that stayed, does not). A lost block
   keeps the index where it was, for the agent.
 
   Known limits, and why they stay:
