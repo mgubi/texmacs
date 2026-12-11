@@ -334,7 +334,7 @@ make_lazy_compound (edit_env env, tree t, path ip) {
   tree key= f; // (see macro_in_frames; it keeps the key of the count alive)
   bool rec= is_applicable (f) && macro_in_frames (env->macro_arg, key);
   macro_work_scope work (is_applicable (f)? (const void*) inside (key): nullptr,
-                         inside (t), MACRO_WORK_BLOCK, rec);
+                         MACRO_WORK_BLOCK, rec);
   if (work.over)
     f= tree (_ERROR, "macro expansion too large");
   else if (work.deep)
