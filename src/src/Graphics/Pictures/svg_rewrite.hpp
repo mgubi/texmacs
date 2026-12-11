@@ -26,10 +26,15 @@
 //   given by the measure function. QSvgRenderer ignores the positions of
 //   <tspan> (the superscripts of gnuplot's enhanced text are on the line).
 //   Not done for a file with a <style> element (CSS), whose selectors the
-//   split text may no longer match.
+//   split text may no longer match. The lengths of the text (font-size, x,
+//   y, dx, dy) are read as QtSvg 6.2.1 and later reads them (1pt as 1.25
+//   user units, 1in as 90; see svg_units in svg_rewrite.cpp).
+// SVG_UNITS_AS_NUMBERS: with SVG_TEXT_RUNS, the units of the lengths of the
+//   text are ignored (1pt as 1 user unit), as QtSvg before 6.2.1 reads them.
 
 #define SVG_CURRENT_COLOR 1
 #define SVG_TEXT_RUNS     2
+#define SVG_UNITS_AS_NUMBERS 32
 
 // the advance width, in user units, of the text (UTF-8) in a font: its
 // family, size, font-weight and font-style as written
@@ -42,7 +47,10 @@ typedef double (*svg_text_measure) (string family, double size,
 // time, about a second, are metered). The
 // relative references of its images are made absolute with respect to the
 // folder base, when it is given (the result is read from memory).
+// The size of text without a font-size (SVG_TEXT_RUNS) is @size, the
+// renderer's own: QtSvg takes the font of the painter, the font of the
+// application.
 string svg_rewrite (string s, int what, svg_text_measure measure= NULL,
-                    string base= "");
+                    string base= "", double size= 16.0);
 
 #endif // SVG_REWRITE_H
