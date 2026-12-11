@@ -47,7 +47,9 @@ crossing.
   for the module, or when a definition of a macro of the module uses it
   (the body of a `define-macro` is evaluated where the macro is used, and
   a template of `define-syntax` would refer to the binding of the
-  `let-syntax` out of its context). Before the form which defines it, a
+  `let-syntax` out of its context), and so the names which the plain
+  definitions of these names use (a function which builds the expansion
+  of a macro). Before the form which defines it, a
   name is the global one while the private one is not defined
   (`(define original-f f) (define (f) ...)`), as on Guile and s7. A
   private procedure keeps its name (`procedure-name`). `module-ref`,

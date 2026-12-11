@@ -1064,9 +1064,17 @@
 (define (tm-module-private-names m forms)
   ;; the private names of the forms of the module m, as a list of
   ;; (name global)
-  (let ((defined '()) (kept (make-eq-hashtable)))
+  (let ((defined '()) (macros '())
+        (kept (make-eq-hashtable)) (defs (make-eq-hashtable)))
+    ;; (the names of the plain definitions which a macro uses stay global,
+    ;; and so the names which these definitions use: a function which
+    ;; builds the expansion of a macro, (define (f x) `(g ,x)), puts g in
+    ;; the code where the macro is used)
     (define (keep-symbols x)
-      (cond ((symbol? x) (hashtable-set! kept x #t))
+      (cond ((symbol? x)
+             (unless (hashtable-ref kept x #f)
+               (hashtable-set! kept x #t)
+               (for-each keep-symbols (hashtable-ref defs x '()))))
             ((pair? x) (keep-symbols (car x)) (keep-symbols (cdr x)))
             ((vector? x) (vector-for-each keep-symbols x))))
     (define (walk x)
@@ -1078,8 +1086,10 @@
                 ((not (pair? (cdr x))))
                 ((eq? h 'define)
                  (let ((n (tm-definition-name (cadr x))))
-                   (when n (set! defined (cons n defined)))))
-                ((memq h tm-macro-definition-heads) (keep-symbols x))
+                   (when n
+                     (set! defined (cons n defined))
+                     (hashtable-set! defs n (cons x (hashtable-ref defs n '()))))))
+                ((memq h tm-macro-definition-heads) (set! macros (cons x macros)))
                 (else
                  ;; another definition (tm-define, menu-bind, define-public,
                  ;; tm-widget...): its name stays global
@@ -1092,13 +1102,15 @@
                      (let ((n (tm-definition-name (cadr x))))
                        (when n (hashtable-set! kept n #t))))))))))
     (for-each walk forms)
+    (for-each keep-symbols macros)
     (let loop ((l (reverse defined)) (acc '()))
       (cond ((null? l) (reverse acc))
             ((or (hashtable-ref kept (car l) #f)
-                 (assq (car l) acc)
                  (tm-lazy-declared? m (car l)))
              (loop (cdr l) acc))
             (else
+             ;; (once: kept from now on)
+             (hashtable-set! kept (car l) #t)
              (loop (cdr l)
                    (cons (list (car l) (tm-private-global m (car l))) acc)))))))
 
@@ -1117,9 +1129,9 @@
   (hashtable-ref tm-lazy-declarations (cons m name) #f))
 
 (define (tm-symbols-in x privates acc)
-  ;; the entries of privates whose names are in x
+  ;; the entries of privates (a table) whose names are in x
   (cond ((symbol? x)
-         (let ((p (assq x privates)))
+         (let ((p (hashtable-ref privates x #f)))
            (if (and p (not (memq p acc))) (cons p acc) acc)))
         ((pair? x) (tm-symbols-in (cdr x) privates
                                   (tm-symbols-in (car x) privates acc)))
@@ -1131,7 +1143,8 @@
 
 (define (tm-module-scope ctx x)
   ;; the form x of a module, its private names made those of the module.
-  ;; ctx: (privates . ready), ready the names whose definitions were
+  ;; ctx: (privates . ready), privates a table name -> (name global),
+  ;; ready the names whose definitions were
   ;; evaluated. A name before its definition is the global of that name
   ;; while the private one is not defined, as on Guile and s7, where a
   ;; module reads a name of the user module until it defines its own
@@ -1140,11 +1153,18 @@
          (ready (cdr ctx))
          (x (if (and (pair? x) (eq? (car x) 'define) (pair? (cdr x)))
                 (let* ((h (cadr x))
-                       (p (assq (tm-definition-name h) privates)))
+                       (p (let ((n (tm-definition-name h)))
+                            (and n (hashtable-ref privates n #f)))))
                   (if (not p) x
                       (begin
                         (hashtable-set! ready (car p) #t)
-                        (cond ((symbol? h) `(define ,(cadr p) ,@(cddr x)))
+                        (cond ((and (symbol? h) (pair? (cddr x))
+                                    (null? (cdddr x)) (pair? (caddr x))
+                                    (eq? (car (caddr x)) 'lambda))
+                               ;; (the procedure keeps its name, as below)
+                               `(define ,(cadr p)
+                                  (let ((,h ,(caddr x))) ,h)))
+                              ((symbol? h) `(define ,(cadr p) ,@(cddr x)))
                               ((symbol? (car h))
                                ;; (the procedure keeps its name: Chez names
                                ;; it after the variable of the let)
@@ -1183,7 +1203,9 @@
 (define (tm-eval-module m forms)
   ;; the forms of the module m, loaded from source
   (let* ((privates (tm-module-private-names m forms))
-         (ctx (cons privates (make-eq-hashtable))))
+         (table (make-eq-hashtable))
+         (ctx (cons table (make-eq-hashtable))))
+    (for-each (lambda (p) (hashtable-set! table (car p) p)) privates)
     (for-each (lambda (p)
                 (hashtable-set! tm-source-privates (cons m (car p)) (cadr p))
                 (let ((l (hashtable-ref tm-source-private-names (car p) '())))
@@ -1204,7 +1226,9 @@
 ;; (eval form m) in a module m loaded from source sees its private names
 (define (tm-module-form m form)
   (let ((ctx (hashtable-ref tm-source-modules m #f)))
-    (if (and ctx (pair? (car ctx))) (tm-module-scope ctx form) form)))
+    (if (and ctx (> (hashtable-size (car ctx)) 0))
+        (tm-module-scope ctx form)
+        form)))
 
 ;; is sym a private name of the module being loaded, already defined?
 ;; (defined? of chez-compat.scm, as Guile's in the current module)

@@ -550,8 +550,9 @@
 ;; Chez: the private names of a module loaded from source behave as on Guile
 ;; and s7 (the audit of #1079): before its definition a name is the global
 ;; one, defined? and eval in the module see the private names, a private
-;; procedure keeps its name, and a name declared by lazy-define stays global
-;; also when lazy-define-force loads the module
+;; procedure keeps its name, a name declared by lazy-define stays global
+;; also when lazy-define-force loads the module, and so do the names of the
+;; functions which a macro calls
 (define source-module-lines
   '("(texmacs-module (define-test-src))"
     "(define original-string-upcase string-upcase)"
@@ -562,7 +563,12 @@
     "(define dts-eval (eval '(dts-q) (current-module)))"
     "(define (dts-even? n) (if (= n 0) #t (dts-odd? (- n 1))))"
     "(define (dts-odd? n) (if (= n 0) #f (dts-even? (- n 1))))"
-    "(define (dts-lazy) 'lazy)"))
+    "(define (dts-lazy) 'lazy)"
+    "(define (dts-wrap-helper x) (list 'wrapped x))"
+    "(define (dts-build x) `(dts-wrap-helper ,x))"
+    "(define-macro (dts-wrap x) (dts-build x))"
+    "(define dts-wrapped (dts-wrap 5))"
+    "(define dts-lam (lambda (x) x))"))
 
 (define (test-source-module)
   (check-group "a module loaded from source (Chez)")
@@ -583,6 +589,10 @@
     (check= (procedure-name (private 'dts-even?)) 'dts-even?)
     (check-false (defined? 'dts-even?))
     (check= (eval '(dts-lazy)) 'lazy)
+    ;; (a function which builds the expansion of a macro: its names stay
+    ;; global, as those of the macro)
+    (check= (private 'dts-wrapped) '(wrapped 5))
+    (check= (procedure-name (private 'dts-lam)) 'dts-lam)
     (system-remove f)))
 
 (define (run-plugin-privates)
