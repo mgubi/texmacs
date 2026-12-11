@@ -307,6 +307,8 @@ style_property (string style, string p, bool raw= false) {
     if (c < 0) continue;
     if (trim_spaces (l[i] (0, c)) == p) {
       string v= l[i] (c + 1, N(l[i]));
+      // (an empty declaration is dropped, as QtSvg does)
+      if (trim_spaces (v) == "") continue;
       if (!raw) return trim_spaces (v);
       int j= 0;
       while (j < N(v) && (v[j] == ' ' || v[j] == '\t' || v[j] == '\n' ||
@@ -775,8 +777,8 @@ font_state (tree t, svg_font_state f) {
   // written, or that of the last declaration of the style without the
   // spaces before it (QtSvg keeps those after it); a keyword, none and
   // inherit only as written exactly (with spaces, QtSvg reads 0); its
-  // keywords; a number with a unit of text_units; a percentage as the
-  // number of pixels, without a unit. A size in em or ex (read as 0 by
+  // keywords; a number with a unit of text_units; a percentage, without a
+  // unit, relative to the inherited size (not as QtSvg). A size in em or ex (read as 0 by
   // QtSvg), or not read, leaves the text to QtSvg, unless a size below
   // replaces it.
   v= style_property (get_attr (t, "style"), "font-size", true);
@@ -795,8 +797,11 @@ font_state (tree t, svg_font_state f) {
       else if (keys[k] != NULL) { f.size= sizes[k]; f.size_unknown= false; }
     }
     else if (n > 1 && tv[n-1] == '%') {
+      // (QtSvg takes a percentage for pixels: 65%, Inkscape's superscripts,
+      // would be 65 pixels; the text which is rewritten keeps the size of
+      // SVG, relative to the inherited one, as before)
       if (read_number (tv, i, sz) && i == n - 1 && sz > 0) {
-        f.size= sz; f.size_unknown= false; }
+        if (!f.size_unknown) f.size= f.size * sz / 100.0; }
       else f.size_unknown= true;
     }
     else if (read_length (tv, sz) && sz > 0) {
@@ -1521,10 +1526,11 @@ read_pattern (tree p, svg_pattern& P, string iwidth, string icap) {
   string pcu= trim_spaces (get_attr (p, "patternContentUnits"));
   if (pcu != "" && pcu != "userSpaceOnUse") return false;
   P.x= P.y= 0;
-  if (has_attr (p, "x") && !read_shape_length (get_attr (p, "x"), P.x)) return false;
-  if (has_attr (p, "y") && !read_shape_length (get_attr (p, "y"), P.y)) return false;
-  if (!read_shape_length (get_attr (p, "width"), P.w) ||
-      !read_shape_length (get_attr (p, "height"), P.h)) return false;
+  // (MuPDF does not read a <pattern>: a space after its lengths is kept)
+  if (has_attr (p, "x") && !read_length (get_attr (p, "x"), P.x, mupdf_units)) return false;
+  if (has_attr (p, "y") && !read_length (get_attr (p, "y"), P.y, mupdf_units)) return false;
+  if (!read_length (get_attr (p, "width"), P.w, mupdf_units) ||
+      !read_length (get_attr (p, "height"), P.h, mupdf_units)) return false;
   if (P.w <= 0 || P.h <= 0) return false;
   P.bg= "";
   for (int k= 2; k < N(p); k++) {

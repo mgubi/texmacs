@@ -18,6 +18,7 @@
 #include "colors.hpp"
 #include "file.hpp"
 #include "sys_utils.hpp"
+#include "svg_rewrite.hpp"
 #include <QImage>
 #include <QColor>
 #include <QGuiApplication>
@@ -198,6 +199,13 @@ test_svg_run_widths () {
     }
 }
 
+static double
+unit_width (string family, double size, string weight, string style,
+            string text) {
+  (void) family; (void) weight; (void) style;
+  return 0.5 * size * N(text);
+}
+
 // the units of the size and of the place of text are read by the rewriting
 // as QSvgRenderer reads them in the text it draws itself (#1081: pt was
 // 4/3 of a pixel, where QtSvg takes 1.25 from 6.2.1 on, and the number
@@ -206,31 +214,29 @@ static void
 test_svg_text_units () {
   if (get_env ("TEXMACS_HOME_PATH") == "")
     SKIP ("TEXMACS_HOME_PATH is not set");
-  // the attributes of the group, of the text and of its second part
-  const char* cases[][3]= {
-    { "", "font-size='10pt' x='2pt'", "" },
-    { "font-size='20'", "font-size='50%'", "" },
-    { "", "font-size='large'", "" },
-    { "", "font-size='12pc'", "" },
-    { "font-size='7.5pt'", "", "" },
-    { "", "font-size='10'", "font-size='9pt'" },
-    { "", "font-size='12' x='4mm'", "" },
-    // (audit of #1093: a keyword written with spaces in an attribute, which
-    // QtSvg reads as 0; a percentage with a unit; dx on the <text>, which
-    // QtSvg ignores)
-    { "", "font-size='large '", "" },
-    { "font-size='20'", "", "font-size=' none'" },
-    { "", "font-size='10pt%'", "" },
-    { "", "font-size='12' dx='30' dy='-5'", "" },
-    // (audit 2: spaces after a keyword in a style, inherit with spaces, a
-    // size in em above one which is read, the last declaration of a style)
-    { "", "style='font-size: large '", "" },
-    { "font-size='20'", "font-size=' inherit'", "" },
-    { "font-size='1.5em'", "font-size='12'", "" },
-    { "", "style='font-size:10px;font-size:20px'", "" },
-    { "", "font-size='2em'", "" },
-    { "font-size='1.5em'", "font-size='5'", "font-size='3em'" },
-    { NULL, NULL, NULL } };
+  // the attributes of the group, of the text and of its second part, and
+  // whether the text is rewritten (the others are left to QSvgRenderer: a
+  // size it reads as 0, em or a keyword with spaces); a size in percent,
+  // which QtSvg reads as pixels, is relative in the rewritten text (it would
+  // make Inkscape's superscripts, 65%, huge) and is not compared here
+  const char* cases[][4]= {
+    { "", "font-size='10pt' x='2pt'", "", "1" },
+    { "", "font-size='large'", "", "1" },
+    { "", "font-size='12pc'", "", "1" },
+    { "font-size='7.5pt'", "", "", "1" },
+    { "", "font-size='10'", "font-size='9pt'", "1" },
+    { "", "font-size='12' x='4mm'", "", "1" },
+    { "", "font-size='large '", "", "0" },
+    { "font-size='20'", "", "font-size=' none'", "0" },
+    { "", "font-size='10pt%'", "", "0" },
+    { "", "font-size='12' dx='30' dy='-5'", "", "1" },
+    { "", "style='font-size: large '", "", "0" },
+    { "font-size='20'", "font-size=' inherit'", "", "0" },
+    { "font-size='1.5em'", "font-size='12'", "", "1" },
+    { "", "style='font-size:10px;font-size:20px'", "", "1" },
+    { "", "font-size='2em'", "", "0" },
+    { "font-size='1.5em'", "font-size='5'", "font-size='3em'", "0" },
+    { NULL, NULL, NULL, NULL } };
   for (int k= 0; cases[k][0] != NULL; k++) {
     string n= as_string (k);
     url u1= url ("$TEXMACS_HOME_PATH") * url ("qt_picture_test_u1_" * n * ".svg");
@@ -250,6 +256,12 @@ test_svg_text_units () {
     bool em= (search_forwards ("em'", 0, string (cases[k][0]) *
                                string (cases[k][1]) *
                                string (cases[k][2])) >= 0);
+    // (the case is rewritten, or not, as said: else it would pass alone)
+    string doc;
+    load_string (u1, doc, false);
+    bool rw= (svg_rewrite (doc, SVG_TEXT_RUNS, unit_width) != doc);
+    CHECK_MSG (rw == (string (cases[k][3]) == "1"),
+               string (cases[k][1]) * ": rewritten " * as_string (rw));
     CHECK_MSG ((em || e2 > 40) && abs (e1 - e2) <= 1,
                string (cases[k][0]) * " " * string (cases[k][1]) * " " *
                sub * ": ends at " * as_string (e1) * ", not " *
