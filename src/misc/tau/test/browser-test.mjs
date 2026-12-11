@@ -2436,6 +2436,39 @@ test("the keyboard on the screen", async p => {
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
+// The compact interface (?ui=compact): the menus behind one button, the
+// icon bars in one row, the bar of the focus in a panel opened on demand
+test("the compact interface", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	check("no menu bar", await p.page.$eval("#tau-menu", e => getComputedStyle(e).display === "none"));
+	check("the bars in one row", await p.page.evaluate(() => {
+		const a = document.getElementById("tau-icons-0").getBoundingClientRect(), b = document.getElementById("tau-icons-1").getBoundingClientRect();
+		return Math.abs(a.top - b.top) < 2 && b.left >= a.right - 1;
+	}));
+	// the menus behind the button: the ten menus, Insert opens at its side
+	await p.page.click(".tau-compact-menu .tau-entry");
+	await p.until("the menus in a popup", async () => (await p.page.$$eval(".tau-popup .tau-entry", l => l.map(e => e.textContent.replace(/[▸▾▴]/g, "").trim()))).includes("Insert"));
+	const names = await p.page.$$eval(".tau-popup .tau-entry", l => l.map(e => e.textContent.replace(/[▸▾▴]/g, "").trim()));
+	check("the menus of the bar", ["File", "Edit", "Insert", "Format", "Help"].every(n => names.includes(n)), names);
+	const insert = await p.page.evaluateHandle(() => [...document.querySelectorAll(".tau-popup .tau-entry")].find(e => e.textContent.replace(/[▸▾▴]/g, "").trim() === "Insert"));
+	await insert.hover(); // (a submenu of a menu opens under the pointer)
+	await p.until("the Insert menu at the side", async () => (await p.count(".tau-popup")) === 2);
+	await p.page.keyboard.press("Escape");
+	await p.until("the menus closed", async () => (await p.count(".tau-popup")) === 0);
+	// the panel: hidden, then the bar of the focus in it
+	check("the panel hidden at first", await p.page.$eval("#tau-panel", e => e.hidden));
+	await p.page.click(".tau-panel-toggle");
+	await p.until("the panel shown with the bar of the focus", async () => p.page.$eval("#tau-panel", e => !e.hidden && e.querySelectorAll("#tau-icons-2 .tau-entry").length > 0));
+	// typing still goes to the document
+	await p.forget();
+	await p.page.keyboard.type("abc");
+	await p.until("the keys reach the core", async () => (await p.sent("text")).map(m => m.text).join("") === "abc");
+	await p.page.click(".tau-panel-toggle");
+	check("the panel hidden again", await p.page.$eval("#tau-panel", e => e.hidden));
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;

@@ -2408,6 +2408,81 @@ and the shell:
   (from the menu) and "... against a server" (skipped when nothing
   answers at localhost:6562).
 
+### A compact interface (planned 2026-12-11)
+
+Tau shows the interface of TeXmacs as it is: a menu bar of ten menus, a
+main icon bar, a mode icon bar, a focus bar, tabs and a footer, plus about
+110 places which open a dialog. A catalogue of all of it (856 items: 677
+entries of the menu bar, 179 parts of the bars, the footer, the tools and
+the dialogs) was made on 2026-12-11 and the maintainer chose, item by area,
+what a more compact interface keeps in view. Findings of the catalogue:
+
+- Insert alone has 254 entries, most of them environments and tags which
+  are rarely used.
+- The Focus menu exists four times (focus bar, right click, the tags of the
+  interactive footer, the Context tool) besides the menu bar; search,
+  replace and spelling three times each (bottom bar, dialog, side tool);
+  the settings of the document three times.
+- The right click is the Focus menu of the tag only: no Cut, Copy, Paste.
+- The largest dialogs: the symbols (about 1400 buttons), the preferences
+  (about 130 controls), the page format (about 35).
+
+**The choices.** One menu button instead of the menu bar (the menus stay
+complete behind it); two rows above the document: the tabs with a command
+search, then a strip for the thing at the cursor; the properties of the
+thing at the cursor in a panel at the right, opened on demand; a command
+search (Ctrl/Cmd-K) which finds any entry of the menus by name; the small
+format dialogs as sections of the panel, the preferences as a full page,
+the other dialogs floating as now; icons with short labels; a footer of the
+tag path, the number of words, the language and the zoom. Of the 856
+items, 54 stay in view, 460 come in context (the panel, the insert button,
+the right click), 323 are reached by the command search and 19 go (the
+named clipboards of Emacs, PostScript, the physical text bar of TeXmacs 1).
+
+**The layout.**
+- First row: the menu button, the tabs of the documents, the command
+  search, the menu of Tau.
+- Second row, the strip: Undo, Redo; in text the style of the paragraph
+  (paragraph, section, subsection...), Strong, Emphasize, lists, a
+  formula (inline or displayed), a table, an image, a menu of links
+  (label, reference, hyperlink, citation, footnote) and Insert for the
+  rest; in maths, tables and graphics a short set of their own (the
+  structures, one popover of symbols...); at the end the toggle of the
+  panel. It replaces the main, mode and focus icon bars.
+- The panel: the tag at the cursor (its variants, numbering, actions),
+  then Paragraph, Page, Document, and Cell and Table in a table. It
+  replaces the focus bar, the Focus menu and the small format dialogs. The
+  side tools of TeXmacs (`tm-tool`, a column at the side of the views)
+  are the place for it.
+- Search, replace and spelling stay in the bar under the views.
+- The right click: Cut, Copy, Paste, the actions of the tag, Properties.
+
+**The work, step by step** (each a commit with its tests):
+1. The frame behind `?ui=compact`, the present interface staying the
+   default: the menus behind one button (one popup of the serialized menu
+   bar), the tabs and the search field in one row, the present mode bar in
+   the place of the strip and the focus bar in the panel, for now. No
+   change in Scheme.
+   Done (2026-12-11): `tau-compact` on the body (`tau.mjs`); the button
+   opens the last menu bar which the core described, its rows taken apart
+   into one column (`menuButton`, `chrome.mjs`: a popup may now be given
+   its items instead of asking them); the main and the mode icon bars in
+   one row; the focus bar in `#tau-panel`, at the right of the views,
+   behind the Properties button. The tabs stay at the top of each pane
+   (with several panes, each has its own). Test "the compact interface".
+2. The command search: an index of the menus made in Scheme (label, path,
+   shortcut, enabled), searched by the page, an entry run by the actions
+   which the menus use. To watch: the lazy menus and those made at run
+   time, the translated labels.
+3. The strips: menus of Scheme, one per mode, of the items kept in view;
+   in the compact interface they replace the icon bars.
+4. The panel: the menus of the tags as labelled controls, then the dialogs
+   Paragraph, Page, Cell, Table and Font as its sections.
+5. The right click and the footer.
+6. The preferences as a page.
+7. The compact interface by default, the present one behind a preference;
+   the browser tests and these notes.
+
 ## Order of the work
 
 1. **The core alone.** Cut the tree; build without a GUI; under node:

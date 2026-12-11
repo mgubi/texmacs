@@ -21,6 +21,7 @@ let keyName = () => null;    // a key in the notation of TeXmacs (tau.mjs)
 const waitingContents = new Map();
 const waitingFiles = new Map();    // path -> { promise, resolve }
 const popups = [];                 // the open menus, outermost first
+const lastItems = {};              // part -> the items it was last described with
 let contextAt = { x: 100, y: 100 }; // where the right button was pressed last
 
 export function init(options) {
@@ -64,6 +65,7 @@ export function handle(m) {
 		// (the menus of the footer: their menus open upwards; the tags are
 		// clipped on their left, never scrolled)
 		const footer = bar.classList.contains("tau-footer-bar");
+		lastItems[m.part] = m.items;
 		bar.replaceChildren(...renderItems(m.items, tool ? { dialog: true, row: false } : { bar: true, footer }));
 		if (!tool && m.part !== "footer-path") fit(bar);
 		return true;
@@ -456,7 +458,8 @@ async function openPopup(button, node, depth, below) {
 	const entry = { element: popup, button };
 	popups.push(entry);
 	place(popup, button, below);
-	const items = await expand(node.contents);
+	// (a menu of items which the page has already, or one asked of the core)
+	const items = Array.isArray(node.items) ? node.items : await expand(node.contents);
 	if (!popups.includes(entry)) return; // closed meanwhile
 	popup.replaceChildren(...renderItems(items, { bar: false, depth: depth + 1 }));
 	asMenu(popup);
@@ -1109,6 +1112,21 @@ function updateFit(c) {
 	f.next.classList.toggle("tau-shown", at < most - 1);
 	f.prev.firstChild.textContent = column ? "▴" : "‹";
 	f.next.firstChild.textContent = column ? "▾" : "›";
+}
+
+// The menu bar behind one button (the compact interface, ?ui=compact): its
+// menus as the entries of one menu, each opening at its side; the button
+// opens it, or closes it when it is open
+export function menuButton(button) {
+	// (the bar comes as rows, a horizontal list: in a menu they would be
+	// rows too; its entries are taken out of them, one under the other)
+	const column = items => (items || []).flatMap(n =>
+		(n.kind === "hlist" || n.kind === "horizontal") ? column(n.items) : [n]);
+	const open = () => { if (lastItems.menu) openPopup(button, { items: column(lastItems.menu) }, 0, true); };
+	button.addEventListener("click", () => {
+		if (popups.length && popups[0].button === button) closePopups(0); else open();
+	});
+	button.tauOpen = open;
 }
 
 export function fit(c) {

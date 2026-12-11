@@ -90,6 +90,41 @@ const state = { started: false, paints: 0, downloads: [], get view() { return ac
 window.tau = { state, send, worker, panes, files, fs: (op, args, transfer) => fsRequest(op, args, transfer), get active() { return active; } };
 chrome.init({ send, afterAction: () => active && focusView(active), makeView: node => makeView(node), keyName: event => keyName(event) });
 
+// The compact interface (?ui=compact; docs/tau-design.md, "A compact
+// interface"), being made step by step: the menu bar behind one button,
+// the main and the mode icon bars in one row, the bar of the focus in a
+// panel at the right of the views, opened on demand
+const compact = params.get("ui") === "compact";
+if (compact) {
+	document.body.classList.add("tau-compact");
+	const top = document.getElementById("tau-top");
+	const menus = el("div", "tau-bar tau-compact-menu");
+	const button = el("button", "tau-entry", "☰");
+	button.type = "button";
+	button.title = "Menus";
+	button.setAttribute("aria-label", "Menus");
+	menus.append(button);
+	top.insertBefore(menus, document.getElementById("tau-menu"));
+	chrome.menuButton(button);
+	const tools = el("div", "tau-bar tau-compact-tools");
+	const toggle = el("button", "tau-entry tau-panel-toggle", "Properties");
+	toggle.type = "button";
+	toggle.title = "The properties of what is at the cursor";
+	toggle.setAttribute("aria-pressed", "false");
+	tools.append(toggle);
+	top.append(tools);
+	const panel = el("div", "tau-panel");
+	panel.id = "tau-panel";
+	panel.hidden = true;
+	panel.append(el("div", "tau-panel-title", "Properties"), document.getElementById("tau-icons-2"));
+	document.getElementById("tau-middle").append(panel);
+	toggle.addEventListener("click", () => {
+		panel.hidden = !panel.hidden;
+		toggle.setAttribute("aria-pressed", String(!panel.hidden));
+		if (active) focusView(active);
+	});
+}
+
 function setStatus(text) { statusLine.textContent = text; }
 
 function el(tag, className, text) {
@@ -1315,7 +1350,8 @@ worker.onmessage = event => {
 		// the address says (?bars=top or left)
 		// (a narrow screen, a phone, keeps its width for the document)
 		const narrow = window.matchMedia && window.matchMedia("(max-width: 480px)").matches;
-		document.body.classList.toggle("tau-bars-left", (params.get("bars") || (narrow ? "top" : m.bars) || "left") === "left");
+		// (the compact interface has its bars in a row)
+		document.body.classList.toggle("tau-bars-left", !compact && (params.get("bars") || (narrow ? "top" : m.bars) || "left") === "left");
 		// the tabs keep their places: the documents in the order in which
 		// the page came to know them
 		const known = buffers.map(b => b.name);
