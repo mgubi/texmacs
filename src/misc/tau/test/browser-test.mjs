@@ -2354,9 +2354,15 @@ test("a remote login where nobody listens", async p => {
 		await sleep(400);
 	}
 	check("the dialogs are closed", (await p.count(".tau-dialog")) === 0);
-	await p.forget();
-	await p.scheme('(begin (insert "after") (set-message (object->string (tree->stree (buffer-get-body (current-buffer)))) ""))');
-	await p.until("the document is edited", async () => (await p.got("footer")).some(m => /after/.test(m.text)));
+	await p.scheme('(insert "after")');
+	// (the document said in the footer, again until it is seen: an update
+	// of the footer may come over the message)
+	await p.until("the document is edited", async () => {
+		await p.forget();
+		await p.scheme('(set-message (object->string (tree->stree (buffer-get-body (current-buffer)))) "")');
+		await sleep(300);
+		return (await p.got("footer")).some(m => /after/.test(m.text));
+	}, 15000);
 	// (the core says the connection hung up: an error it reports, not one of the page)
 	const errors = (await p.errors()).filter(e => !/io-error, connection to server 'localhost' hung up/.test(e));
 	check("no other error of the core", errors.length === 0, errors);
