@@ -206,20 +206,20 @@ glyph with an `/ActualText` (`thenf`), and reads only the first piece of a
 delimiter from its text.
 *Rubber characters of slices* (#1082). A rubber character which a
 virtual font draws as slices of glyphs (a wide brace of `tradi-long.vfn`,
-an extensible arrow, a bracket of `emu-large.vfn`) is its character once:
+a long or extensible arrow) is its character once:
 an `/ActualText` around its slices (`begin_rubber_text`), as for the
 delimiters of `poor_rubber`. The math font gives the virtual font the
 name of the size (`<wide-overbrace-5>`, which is a size of
 `rubber-overbrace-#` there) as the source; `rubber_name_unicode` also
 knows the roots of the virtual fonts of no symbol of their name
-(`varrightarrow`, `equal`, `lcurly`...). A reader of the maps only
-still reads each slice: U+FFFD (nothing for a Type 1 font of an untagged
-PDF; a TeX font of a table leaves out a code of no character there, where
-PDFHummus gave the code itself: `;` for the leadsto of wasy, `z{|}` for
-the pieces of the braces of cmex). `<leadsto>` (U+219D, as
-`<rightsquigarrow>`) and the negations of no character of their own
-(`<nleqslant>`, U+2A7D U+0338) translate one way into Unicode
-(`symbol-unicode-fallback.scm`). *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
+(`varrightarrow`, `equal`). A reader of the maps only still reads each
+slice: U+FFFD, also untagged (MuPDF leaves the code of a Type 1 font out
+of the map, which readers show as U+FFFD; PDFHummus gave the code itself:
+`;` for the leadsto of wasy, `z{|}` for the pieces of the braces of
+cmex). `<leadsto>` (U+219D, as `<rightsquigarrow>`) and the negations of
+no character of their own (`<nleqslant>`, U+2A7D U+0338) translate into
+Unicode (`symbol-unicode-fallback.scm`), and the negations back
+(`unicode-symbol-oneway.scm`). *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
 `(tex fam ...)`, and the capitals of the math fonts Bbb and cal, which
 the smart font draws with the text font) says nothing, and reads after its table, which a symbol
 of the same font drawn elsewhere gives it (`Bbb*` ABC reads 𝔸𝔹ℂ when the

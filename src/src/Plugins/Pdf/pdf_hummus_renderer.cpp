@@ -1892,11 +1892,9 @@ pdf_hummus_renderer_rep::native_code_unicode (int ch, font_glyphs fn,
     }
   }
   // (PDF/UA forbids 0, U+FEFF and U+FFFE in the map, and the
-  // controls are no characters; without tagging, the map leaves out a
-  // code of no character, which a reader would read as U+FFFD or junk)
-  bool none= (uc < 0x20 || uc == 0xfeff || uc == 0xfffe || uc == 0xfffd);
-  if (none && tagger == NULL) return r;
-  if (none) uc= 0xfffd;
+  // controls are no characters: U+FFFD, also without tagging, where
+  // PDFHummus would write an empty mapping as U+0000)
+  if (uc < 0x20 || uc == 0xfeff || uc == 0xfffe) uc= 0xfffd;
   r << uc;
   return r;
 }

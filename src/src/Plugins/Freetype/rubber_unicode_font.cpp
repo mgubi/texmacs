@@ -241,6 +241,7 @@ rubber_name_unicode (string s) {
   string root= recompose (range (v, 1, N(v) - 1), "-");
   if (root == "" || root == "." || root == "nosymbol") return 0;
   if (head == "wide" || head == "rubber") {
+    if (ends (root, "*") && N(root) > 1) root= root (0, N(root) - 1);
     int u= (int) wide_code_point (root);
     if (u != 0) return u;
     // (the roots of the virtual fonts of no symbol of that name, which draw
@@ -250,11 +251,7 @@ rubber_name_unicode (string s) {
     if (N(t) == 0) {
       t ("varrightarrow")= 0x2192;     t ("varleftarrow")= 0x2190;
       t ("varleftrightarrow")= 0x2194; t ("equal")= 0x3D;
-      t ("lparenthesis")= 0x28;        t ("rparenthesis")= 0x29;
-      t ("lbracket")= 0x5B;            t ("rbracket")= 0x5D;
-      t ("lcurly")= 0x7B;              t ("rcurly")= 0x7D;
     }
-    if (ends (root, "*")) root= root (0, N(root) - 1);
     return t[root];
   }
   if (head == "big") {

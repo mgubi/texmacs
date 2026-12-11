@@ -1806,6 +1806,8 @@
   (check= (cork->utf8 "<nleqslant><nsubseteqq>")
           (u8 #x2A7D #x338 #x2AC5 #x338))
   (check= (utf8->cork (u8 #x219D)) "<rightsquigarrow>")
+  (check= (utf8->cork (u8 #x2A7D #x338 #x2AC5 #x338 #x2A7D))
+          "<nleqslant><nsubseteqq><leqslant>")
   ;; an unknown symbol is kept
   (check= (cork->utf8 "<unknownsym>") "<unknownsym>"))
 

@@ -16,12 +16,14 @@ have the details, and the problems go to the
 
 - **The text of a PDF: wide braces, leadsto, the double-struck digits**
   ([#1082](https://github.com/mgubi/texmacs/issues/1082)): a wide brace
-  of the Computer Modern fonts, and an extensible arrow or a bracket
-  built from slices of a glyph, read as dozens of junk characters (`z{|}`
-  or U+FFFD, once per slice); they now read as one ⏞, → or `[` (in
+  of the Computer Modern fonts, and a long or extensible arrow built
+  from slices of a glyph, read as dozens of junk characters (`z{|}` or
+  U+FFFD, once per slice); they now read as one ⏞ or → (in
   Acrobat, MuPDF and the readers of the `/ActualText`). `<leadsto>` and
   `<nleqslant>` (and the other negations of no character of their own,
-  when a font draws them with one glyph) read U+FFFD, now ↝ and ⩽̸. The PDFs written without tagging gave the
+  when a font draws them with one glyph) read U+FFFD, now ↝ and ⩽̸; they
+  are also exported so to HTML and plain text (the negations come back
+  as themselves). The PDFs written without tagging gave the
   codes of the TeX fonts for the glyphs of no character, and the Type 3
   fonts (the fonts made by Metafont) theirs for all glyphs (`�quotes��`
   for “quotes” –); they now give their characters, or U+FFFD. The

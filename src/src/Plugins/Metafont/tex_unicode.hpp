@@ -35,9 +35,8 @@ int tex_encoding_char (string encoding, string metric, int c);
 // ... for the map of an untagged PDF: the same character, the code itself
 // for a font of no encoding, which a reader would take as its character
 // anyway, and -1 for none (a code of no character in the table of its
-// encoding, a piece of a brace, a control): the map of a simple font
-// leaves it out, that of a Type 3 font gives U+FFFD, a reader taking the
-// code itself otherwise
+// encoding, a piece of a brace, a control), which a map leaves out or
+// gives as U+FFFD (a reader of a Type 3 font then taking the code itself)
 int tex_encoding_map_char (string encoding, string metric, int c);
 
 #endif // TEX_UNICODE_H
