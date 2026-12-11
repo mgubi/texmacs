@@ -33,14 +33,15 @@ static thread_local
   macro_active= NULL;
 
 // the recursive applications under way, of all the counts (the sum of their
-// depths), and the work of the counts started within a recursion, weighted
-// by the level of that recursion (#1084: in <l|<l|a>>, with
+// depths, and their number), and the work of the counts started deeper than
+// MACRO_FREE_LEVELS in a recursion (#1084: in <l|<l|a>>, with
 // <assign|l|<macro|x|<concat|<arg|x>|<l|<arg|x>>>>>, or <l|<m|a>> with
 // another such macro m, the use <l|a> starts a count, with a budget of its
 // own, at each of the thousands of levels of the recursion of the first l;
-// those counts are bounded together, until no recursion is under way)
+// those counts are bounded together, until the recursion is back to
+// MACRO_FREE_LEVELS)
 static thread_local long macro_under_way= 0;
-static thread_local long macro_levels= 0;   // (the same, without weights)
+static thread_local long macro_levels= 0;
 static thread_local double macro_nested= 0;
 
 bool
@@ -62,16 +63,14 @@ macro_work_enter (const void* key, int weight, bool& recursive,
   c.depth += weight;
   macro_under_way += weight;
   macro_levels++;
-  // (in a count started within a recursion, at its level L, an application
-  // counts as its depth in its count, its arguments being looked for
-  // through as many frames, times L - 1: the counts started at the first
-  // level of a recursion, as the uses in the argument of a macro which
-  // calls itself once, are not counted; those started again at each level
-  // are counted more and more)
-  if (c.level > 1) macro_nested += (double) weight * c.depth * (c.level - 1);
-  // (past MACRO_NESTED_BUDGET, this count and each one which recurses after
-  // it, until no recursion is under way, are spent; their applications
-  // give the error, the first application of the other counts too)
+  // (in a count started deeper than MACRO_FREE_LEVELS in a recursion, an
+  // application counts as its depth in its count, its arguments being
+  // looked for through as many frames)
+  if (c.level > MACRO_FREE_LEVELS) macro_nested += (double) weight * c.depth;
+  // (past MACRO_NESTED_BUDGET, the recursive applications are spent, this
+  // one and those made before the recursion is back to MACRO_FREE_LEVELS:
+  // the recursion which starts counts again is cut, the error in place of
+  // its outermost application, what follows it is not)
   if (macro_nested > MACRO_NESTED_BUDGET) {
     c.spent= true;
     return true;
@@ -104,11 +103,8 @@ macro_work_leave (const void* key, int weight, bool recursive) {
     it->second.back ().depth -= weight;
     macro_under_way -= weight;
     macro_levels--;
-    if (macro_under_way <= 0) {
-      macro_under_way= 0;
-      macro_levels= 0;
-      macro_nested= 0;
-    }
+    if (macro_levels <= MACRO_FREE_LEVELS) macro_nested= 0;
+    if (macro_under_way <= 0) { macro_under_way= 0; macro_levels= 0; }
   }
   // (the count of an application which is not recursive goes with it)
   if (!recursive && !it->second.empty ()) it->second.pop_back ();

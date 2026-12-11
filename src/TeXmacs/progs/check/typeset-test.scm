@@ -3978,9 +3978,9 @@
 ;; A use of a macro in the argument of an application has a count of its own
 ;; (see above); when that argument is expanded at each level of a recursion,
 ;; as in <l|<l|a>>, a new chain of l is made at each of the levels of the
-;; first one: it took 80 s (#1084). The counts started within a recursion
-;; are bounded together, weighted by the level where they start
-;; (MACRO_NESTED_BUDGET, stack_guard.hpp).
+;; first one: it took 80 s (#1084). The counts started deeper than the
+;; first level of a recursion are bounded together (MACRO_NESTED_BUDGET,
+;; stack_guard.hpp).
 
 (define (test-macro-restarting-in-argument)
   (check-group "macro which starts again in its argument")
@@ -4026,6 +4026,27 @@
              (texmacs-expand
               `(concat ,rep ,w1 (w1 "" (concat ,@(make-list 1200 '(rep "100" "x")))))))
       (check= (cAr r) (string-append "[" (make-string 120000 #\x) "]"))))
+  ;; a loop in a loop, 300 by 11, is whole (audit 3 of #1094); one which is
+  ;; cut, 200 by 200, is cut alone: what follows it in the same macro which
+  ;; calls itself once is expanded
+  (let ((rep '(assign "rep" (macro "n" "body"
+                                   (if (greater (arg "n") "0")
+                                       (concat (arg "body")
+                                               (rep (minus (arg "n") "1")
+                                                    (arg "body")))
+                                       ""))))
+        (w1 '(assign "w1" (macro "opt" "x"
+                                 (if (equal (arg "opt") "")
+                                     (w1 "d" (arg "x"))
+                                     (concat "[" (arg "x") "]"))))))
+    (with r (tree->stree (texmacs-expand `(concat ,rep (rep "300" (rep "11" "x")))))
+      (check= (cAr r) (make-string 3300 #\x)))
+    (with r (tree->stree
+             (texmacs-expand
+              `(concat ,rep ,w1 (w1 "" (concat (rep "200" (rep "200" "x"))
+                                               "|" (rep "5" "y"))))))
+      (check= (cdddr r)
+              '("[" (error "macro expansion too large") "|yyyyy]"))))
   ;; nor are 500 uses of a macro which recurses 47 deep (the deepest
   ;; recursion of the documentation), at the third level of a recursion
   (let ((r3 '(assign "r3" (macro "n" "body"
