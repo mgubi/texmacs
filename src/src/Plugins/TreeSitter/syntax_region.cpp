@@ -807,6 +807,8 @@ part_container (TSNode n) {
   return ts_node_is_named (n) && strcmp (ts_node_type (n), "declarations") == 0;
 }
 
+static bool comment_node (TSNode n);
+
 static bool
 tail_has_error (syntax_region_rep* r) {
   // is there an error in the last node at the top level of r?
@@ -814,10 +816,20 @@ tail_has_error (syntax_region_rep* r) {
   uint32_t k= ts_node_child_count (top);
   if (!ts_node_has_error (top) || k == 0) return false;
   TSNode last= ts_node_child (top, k - 1);
-  // (in a part_container, its last node: an error anywhere in the
-  // declarations of Haskell is not at the end of the part)
-  if (part_container (last) && ts_node_child_count (last) > 0)
-    last= ts_node_child (last, ts_node_child_count (last) - 1);
+  // (in Haskell, the last node which is not a comment, in the
+  // declarations: an error anywhere in them is not at the end of the
+  // part, and a cut at a signature leaves its comment at the end of the
+  // part before)
+  if (container_tree (r->ts_tree)) {
+    uint32_t i= k;
+    while (i > 1 && comment_node (ts_node_child (top, i - 1))) i--;
+    last= ts_node_child (top, i - 1);
+    if (part_container (last)) {
+      uint32_t m= ts_node_child_count (last);
+      while (m > 1 && comment_node (ts_node_child (last, m - 1))) m--;
+      if (m > 0) last= ts_node_child (last, m - 1);
+    }
+  }
   return ts_node_has_error (last) || ts_node_is_error (top);
 }
 
@@ -831,17 +843,20 @@ starts_module (string& s) {
 
 static bool
 container_tree (TSTree* t) {
-  // a tree with a part_container at its top level (Haskell): the rules of
-  // the parts which are particular to such languages apply to it only
-  // (the declarations of Haskell come after its header and its imports:
-  // the first nodes only, not all the nodes at the top level of a long C
-  // file at each key)
-  TSNode top= ts_tree_root_node (t);
-  uint32_t k= ts_node_child_count (top);
-  if (k > 4) k= 4;
-  for (uint32_t i= 0; i < k; i++)
-    if (part_container (ts_node_child (top, i))) return true;
-  return false;
+  // a tree of a language with a part_container (Haskell, whose grammar has
+  // a node declarations): the rules of the parts which are particular to
+  // such languages apply to it only. (By the language, once: the
+  // declarations may come after many pragmas and comments at the top level)
+  static const TSLanguage* last= NULL;
+  static bool last_r= false;
+  const TSLanguage* lang= ts_tree_language (t);
+  if (lang != last) {
+    const char* name= "declarations";
+    last_r= ts_language_symbol_for_name (lang, name, (uint32_t) strlen (name),
+                                         true) != 0;
+    last= lang;
+  }
+  return last_r;
 }
 
 static bool

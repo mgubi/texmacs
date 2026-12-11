@@ -599,9 +599,14 @@
           (noop)))
       ;; a declaration typed on a blank line at the end of a part, which
       ;; the lines after it make an error (an empty do block, followed by a
-      ;; pragma and the signature which starts the next part)
+      ;; pragma and the signature which starts the next part); the pragmas
+      ;; of the file and its comments come before the declarations at the
+      ;; top level of the tree
       (buffer-set-body u (stree->tree
                           `(document
+                            "{-# LANGUAGE CPP #-}" "{-# LANGUAGE GADTs #-}"
+                            "{-# LANGUAGE LambdaCase #-}" "-- | The module."
+                            "" "-- | Another comment." ""
                             "module Main where"
                             ,@(append-map
                                (lambda (i)
@@ -616,10 +621,11 @@
       (let* ((d (buffer-get-body u))
              (id (tree-sitter-program-language "haskell")))
         (tree-sitter-line-colors "haskell" (tree-ref d 0))
-        (let* ((l (syntax-region-node-at d id 4500 0))
+        (let* ((l (syntax-region-node-at d id 2500 0))
                (c (car (caddr (list-ref l (- (length l) 1))))))
-          ;; (the part ends with a blank line and the pragma of the
-          ;; signature at which the next part starts)
+          ;; (the first part, after the pragmas of the file; it ends with a
+          ;; blank line and the pragma of the signature at which the next
+          ;; part starts)
           (check= (tree->string (tree-ref d (- c 2))) "")
           (check= (syntax-region-errors d id) '())
           (for (k (iota 6))
