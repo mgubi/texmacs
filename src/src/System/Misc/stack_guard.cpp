@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 char* (*scheme_stack_low) () = NULL;
@@ -22,6 +23,7 @@ struct macro_work_count {
   long done;   // the recursive applications counted here
   long depth;  // those of them under way (nested in one another)
   bool spent;  // has it spent the budget?
+  bool again;  // started again, within a recursion, by the same application
 };
 }
 // for each macro being applied, the counts of its applications which are
@@ -32,25 +34,34 @@ static thread_local
   macro_active= NULL;
 
 // the recursive applications under way, of all the counts (the sum of their
-// depths), and those counted while the recursion of another count was under
-// way (#1084: a count which starts again in an argument evaluated within a
-// recursion, as <l|<l|a>> with <assign|l|<macro|x|<concat|<arg|x>|<l|<arg|x>>>>>,
-// or <l|<m|a>> with another such macro m, gets a budget of its own at each
-// level of that recursion; they are bounded together, until no recursion is
-// under way)
+// depths); the applications which started a count while a recursion was
+// under way; and the work of the counts started again by one of them (#1084:
+// in <l|<l|a>> with <assign|l|<macro|x|<concat|<arg|x>|<l|<arg|x>>>>>, or
+// <l|<m|a>> with another such macro m, the same application <l|a> starts a
+// count, with a budget of its own, at each level of the recursion of the
+// first l; they are bounded together, until no recursion is under way)
 static thread_local long macro_under_way= 0;
+static thread_local std::unordered_set<const void*>* macro_started= NULL;
 static thread_local double macro_nested= 0;
 
 bool
-macro_work_enter (const void* key, int weight, bool& recursive,
-                  int& count, bool& deep) {
+macro_work_enter (const void* key, const void* site, int weight,
+                  bool& recursive, int& count, bool& deep) {
   if (macro_active == NULL)
     macro_active=
       new std::unordered_map<const void*, std::vector<macro_work_count> > ();
   std::vector<macro_work_count>& v= (*macro_active)[key];
   if (!recursive || v.empty ()) {
     recursive= false; // (it has a count of its own)
-    v.push_back (macro_work_count {0, 0, false});
+    // (an application which starts a count again within a recursion: the
+    // site is the tree of the application, compared by pointer)
+    bool again= false;
+    if (macro_under_way > 0 && site != nullptr) {
+      if (macro_started == NULL)
+        macro_started= new std::unordered_set<const void*> ();
+      again= !macro_started->insert (site).second;
+    }
+    v.push_back (macro_work_count {0, 0, false, again});
     count= (int) v.size () - 1;
     return false;
   }
@@ -59,10 +70,10 @@ macro_work_enter (const void* key, int weight, bool& recursive,
   c.done += weight;
   c.depth += weight;
   macro_under_way += weight;
-  // (within the recursion of another count, an application counts as its
-  // depth in its count: its arguments may be looked for through as many
-  // frames, at each level)
-  if (macro_under_way > c.depth) macro_nested += (double) weight * c.depth;
+  // (in a count started again, an application counts as its depth in its
+  // count: its arguments may be looked for through as many frames, at each
+  // level)
+  if (c.again) macro_nested += (double) weight * c.depth;
   // (past MACRO_NESTED_BUDGET, this count and each one which recurses after
   // it, until no recursion is under way, are spent; their applications
   // give the error, the first application of the other counts too)
@@ -97,7 +108,11 @@ macro_work_leave (const void* key, int weight, bool recursive) {
   if (recursive && !it->second.empty ()) {
     it->second.back ().depth -= weight;
     macro_under_way -= weight;
-    if (macro_under_way <= 0) { macro_under_way= 0; macro_nested= 0; }
+    if (macro_under_way <= 0) {
+      macro_under_way= 0;
+      macro_nested= 0;
+      if (macro_started != NULL) macro_started->clear ();
+    }
   }
   // (the count of an application which is not recursive goes with it)
   if (!recursive && !it->second.empty ()) it->second.pop_back ();

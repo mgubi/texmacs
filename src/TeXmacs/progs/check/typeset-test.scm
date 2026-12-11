@@ -3978,8 +3978,8 @@
 ;; A use of a macro in the argument of an application has a count of its own
 ;; (see above); when that argument is expanded at each level of a recursion,
 ;; as in <l|<l|a>>, a new chain of l is made at each of the levels of the
-;; first one: it took 80 s (#1084). The applications counted within the
-;; recursion of another count are bounded together (MACRO_NESTED_BUDGET,
+;; first one: it took 80 s (#1084). The counts started again by the same
+;; application within a recursion are bounded together (MACRO_NESTED_BUDGET,
 ;; stack_guard.hpp).
 
 (define (test-macro-restarting-in-argument)
@@ -4004,6 +4004,24 @@
                          (check-false (typeset-failed-buffer? (current-buffer)))
                          (check-true (< 0 (get-page-count) 100))))))
       (check-true (< (car r) 20000))))
+  ;; distinct uses of a macro which recurses, in the argument of a macro
+  ;; which calls itself once, are not cut: 1200 uses of rep, 100 deep (they
+  ;; were, audit 1 of #1094, when all the counts started within a recursion
+  ;; were counted together)
+  (let ((rep '(assign "rep" (macro "n" "body"
+                                   (if (greater (arg "n") "0")
+                                       (concat (arg "body")
+                                               (rep (minus (arg "n") "1")
+                                                    (arg "body")))
+                                       ""))))
+        (w1 '(assign "w1" (macro "opt" "x"
+                                 (if (equal (arg "opt") "")
+                                     (w1 "d" (arg "x"))
+                                     (concat "[" (arg "x") "]"))))))
+    (with r (tree->stree
+             (texmacs-expand
+              `(concat ,rep ,w1 (w1 "" (concat ,@(make-list 1200 '(rep "100" "x")))))))
+      (check= (cAr r) (string-append "[" (make-string 120000 #\x) "]"))))
   ;; nor are 200 uses of a macro which recurses 150 deep, in the argument of
   ;; one more use which recurses once, cut (see the check of r2 above): a
   ;; recursion in the argument of one whose depth is small

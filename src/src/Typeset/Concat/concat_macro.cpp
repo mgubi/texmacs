@@ -119,7 +119,7 @@ concater_rep::typeset_compound (tree t, path ip) {
     // recursive applications is spent, not all the memory, #813)
     tree key= f; // (see macro_in_frames)
     bool rec= macro_in_frames (env->macro_arg, key);
-    macro_work_scope work (inside (key), 1, rec);
+    macro_work_scope work (inside (key), inside (t), 1, rec);
     if (work.over) {
       typeset (tree ("[macro expansion too large]"), decorate (ip));
       return;

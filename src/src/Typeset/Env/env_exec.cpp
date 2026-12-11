@@ -993,7 +993,7 @@ edit_env_rep::exec_compound (tree t) {
     // recursive applications is spent, not all the memory, #813)
     tree key= f; // (see macro_in_frames)
     bool rec= macro_in_frames (macro_arg, key);
-    macro_work_scope work (inside (key), 1, rec);
+    macro_work_scope work (inside (key), inside (t), 1, rec);
     if (work.over) return tree (_ERROR, "macro expansion too large");
     if (work.deep) return tree (_ERROR, "macro nesting too deep");
     int i, n=N(f)-1, m=N(t)-d;

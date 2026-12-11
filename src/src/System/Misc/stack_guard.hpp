@@ -102,19 +102,24 @@ extern char* (*scheme_stack_low) ();
 // application, and that argument may be expanded at each level of a
 // recursion: <l|<l|a>>, with <assign|l|<macro|x|<concat|<arg|x>|<l|<arg|x>>>>>,
 // made a new chain of l (stopped by the guards of the stack) at each of the
-// 3500 levels of the first one, and took 80 s (#1084; as much with
-// <l|<m|a>>, m another macro which calls itself). The recursive applications
-// of a count made while the recursion of another count is under way are
-// also counted together, until no recursion is under way, each as its depth
-// in its count (with the weights above): an argument passed down a chain
-// is looked for through all its frames, at each level (Typeset/Env/env_exec.cpp
+// thousands of levels of the first one, and took 80 s (#1084; as much with
+// <l|<m|a>>, m another macro which calls itself). An application (a tree,
+// compared by pointer) which starts a count while a recursion is under way,
+// and starts one again before all the recursions have ended, starts it
+// "again": the recursive applications of the counts started again are
+// counted together, until no recursion is under way, each as its depth in
+// its count (with the weights above): an argument passed down a chain is
+// looked for through all its frames, at each level (Typeset/Env/env_exec.cpp
 // exec_arg, concat_macro.cpp typeset_argument), so that the work of such a
 // chain grows as the square of its depth. Past MACRO_NESTED_BUDGET, the
-// counts which recurse are spent, as above ("macro expansion too large"):
-// about 0.5 s in the evaluator, a few seconds in the typesetter. 200 uses of
-// a macro which recurses 150 deep, in the argument of a recursive use of it
-// (2.3e6), stay below; a chain of blocks, in such an argument, is cut at
-// about 200 levels.
+// counts which recurse are spent, as above ("macro expansion too large").
+// Distinct applications in a recursion (a list of uses of a macro which
+// recurses, in the argument of one which calls itself once) are not counted
+// so; a loop in a loop, <rep|n|<rep|n|x>> with rep repeating its second
+// argument n times by recursion, is cut from n = 250 or so. The first chain
+// is not counted: in the typesetter, where it is kept (a footnote, a block
+// whose argument is in a line), it may still take minutes (the lookup above,
+// and the markers it leaves for each frame, #1084 item 2).
 #define MACRO_NESTED_BUDGET 5.0e6
 
 // enter the application of the macro @key (its tree), which counts @weight
@@ -122,8 +127,8 @@ extern char* (*scheme_stack_low) ();
 // is set to the count it belongs to, @deep says if the application is
 // past the budget in a chain (see above: it gives "macro nesting too deep"),
 // and the result says if that count is past the budget otherwise
-bool macro_work_enter (const void* key, int weight, bool& recursive,
-                       int& count, bool& deep);
+bool macro_work_enter (const void* key, const void* site, int weight,
+                       bool& recursive, int& count, bool& deep);
 // has the count @count of the macro @key, being applied, been spent?
 bool macro_work_is_spent (const void* key, int count);
 // leave the application of @key entered with @weight
@@ -136,11 +141,13 @@ struct macro_work_scope {
   int  count;       // the count to which the application belongs
   bool deep;        // do the recursive applications nest too deep?
   bool over;        // is this application past the budget?
-  inline macro_work_scope (const void* key2, int weight2, bool recursive2):
+  // (@site: the tree of the application, see MACRO_NESTED_BUDGET)
+  inline macro_work_scope (const void* key2, const void* site, int weight2,
+                           bool recursive2):
     key (key2), weight (weight2), recursive (recursive2), count (0),
     deep (false),
     over (key2 != nullptr &&
-          macro_work_enter (key2, weight2, recursive, count, deep)) {}
+          macro_work_enter (key2, site, weight2, recursive, count, deep)) {}
   // has the budget of this application been spent, here or within?
   inline bool spent () {
     return key != nullptr && macro_work_is_spent (key, count); }
