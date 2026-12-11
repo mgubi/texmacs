@@ -24,8 +24,8 @@ have the details, and the problems go to the
   stopped. The chains started past the first level of a recursion are
   now counted together (the uses at its first level are free), and past
   a budget the error "macro expansion too large" takes the place of that
-  recursion alone: well under a second in the evaluator and in a line,
-  about 10 seconds as blocks (in a footnote, where the first chain is
+  recursion: about 0.3 s in the evaluator, about a second in a line,
+  about 7 to 12 seconds as blocks (in a footnote, where the first chain is
   kept, the line breaking of that chain may still take minutes, as
   before). A loop in a loop made by recursive macros is cut from about
   125 by 125 repetitions.
