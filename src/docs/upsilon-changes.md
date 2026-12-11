@@ -33,6 +33,19 @@ have the details, and the problems go to the
   documents which have the former one draw it as that. The LaTeX import
   of `\biguplus` gave an unknown macro, and the export of the big ⨄ the
   small `\uplus`; both are `\biguplus` now.
+- **SVG pictures: units of text and of dashes read as the renderer reads
+  them**: in the Qt builds, labels in an SVG image whose
+  `<tspan>`s are moved (gnuplot's superscripts) are placed by TeXmacs
+  itself, which read `pt` as 4/3 of a pixel and `em` as the font size, where
+  QtSvg reads `pt` as 1.25 pixels (as a pixel before Qt 6.2.1) and does
+  not read `em`: in a figure with sizes in points, those labels came out
+  larger than the others. They are now read as QtSvg reads them, a
+  text sized in `em` is left to QtSvg, a text without a size takes the
+  size of the font of the application (as QtSvg, not 16 pixels), and the
+  `dx` and `dy` of a `<text>`, which QtSvg ignores, are ignored. In the browser version and with
+  MuPDF, the dashes and the hatching that TeXmacs draws for MuPDF read
+  `pt` as MuPDF does (one unit, not 4/3), so that a dashed shape is as
+  large as a solid one.
 
 ## 10 December 2026
 

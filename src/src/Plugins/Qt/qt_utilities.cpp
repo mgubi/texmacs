@@ -44,6 +44,8 @@
 
 #include "colors.hpp"
 #include "svg_rewrite.hpp"
+#include <QLibraryInfo>
+#include <QVersionNumber>
 #include "file.hpp"
 
 #include "dictionary.hpp"
@@ -642,7 +644,8 @@ static double
 qt_svg_text_width (string family, double size, string weight, string style,
                    string text) {
   // no fonts without an application (a negative width: left as it is)
-  if (QGuiApplication::instance () == NULL) return -1.0;
+  if (!qobject_cast<QGuiApplication*> (QCoreApplication::instance ()))
+    return -1.0;
   if (text == "") return 0.0;
   char sz[64];
   snprintf (sz, sizeof (sz), "%.10g", size);
@@ -685,8 +688,21 @@ qt_load_svg (QSvgRenderer& r, url image) {
     int i= N(path) - 1;
     while (i >= 0 && path[i] != '/' && path[i] != '\\') i--;
     if (i > 0) dir= path (0, i);
-    string t= svg_rewrite (s, SVG_CURRENT_COLOR | SVG_TEXT_RUNS,
-                           qt_svg_text_width, dir);
+    int what= SVG_CURRENT_COLOR | SVG_TEXT_RUNS;
+    // (QtSvg converts the units of text from 6.2.1 on: the version which
+    // runs, which may be newer than that of the build)
+    if (QLibraryInfo::version () < QVersionNumber (6, 2, 1))
+      what |= SVG_UNITS_AS_NUMBERS;
+    // (QtSvg draws text without a size in the font of the painter, that of
+    // the application, its size in points taken for pixels)
+    // (without a GUI application, in -headless, there are no fonts; a font
+    // in pixels, which TeXmacs does not set, is left at 16)
+    double size= 16.0;
+    if (qobject_cast<QGuiApplication*> (QCoreApplication::instance ())) {
+      double pt= QGuiApplication::font ().pointSizeF ();
+      if (pt > 0) size= pt;
+    }
+    string t= svg_rewrite (s, what, qt_svg_text_width, dir, size);
     if (t != s) {
       c_string cs (t);
       if (r.load (QByteArray ((char*) cs, N(t)))) return true;
