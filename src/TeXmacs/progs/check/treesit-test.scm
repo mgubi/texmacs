@@ -454,6 +454,63 @@
                               "  where g y = y * 2")))
                     (iota n))))
 
+;; the rules of the parts of Haskell do not change those of the other
+;; languages: a C file whose functions all have an error (an unknown macro)
+;; is cut into parts, and typing in a part of OCaml or Julia, cut at
+;; "module" lines, keeps the parts (#1083)
+(define (test-long-regions-not-haskell)
+  (check-group "long regions of other languages, as before")
+  (let ((u (string->url "tmfs://aux/treesit-long-not-haskell"))
+        (old (current-buffer)))
+    (for (x (list (list "c" (append-map
+                             (lambda (i)
+                               (let ((f (string-append "f" (number->string i))))
+                                 (list (string-append "/* " f) "   of a list */"
+                                       (string-append "static int " f " (struct list* l) {")
+                                       "  int n= 0;"
+                                       "  LIST_FOREACH (x, l) {" "    n += x->v;" "  }"
+                                       "  return n;" "}" "")))
+                             (iota 1000)))
+                  (list "ocaml" (append-map
+                                 (lambda (i)
+                                   (let ((k (number->string i)))
+                                     (list (string-append "module M" k " = struct")
+                                           (string-append "  let f" k " x =")
+                                           "    x * 2" "end" "")))
+                                 (iota 2000)))
+                  (list "julia" (append-map
+                                 (lambda (i)
+                                   (let ((k (number->string i)))
+                                     (list (string-append "module M" k)
+                                           (string-append "function f" k "(x)")
+                                           "    x * 2" "end" "end" "")))
+                                 (iota 1600)))))
+      (let ((lan (car x)))
+        (treesit-highlighter-request lan)
+        (buffer-set-body u (stree->tree `(document ,@(cadr x))))
+        (switch-to-buffer u)
+        (let* ((d (buffer-get-body u))
+               (id (tree-sitter-program-language lan))
+               (n (begin (tree-sitter-line-colors lan (tree-ref d 0))
+                         (length (syntax-region-statistics d id))))
+               (parts (length (syntax-region-statistics d id)))
+               (full (car (syntax-region-statistics d id))))
+          (check-true (> n 2))
+          (for (k (iota 3))
+            (tree-insert! (tree-ref d 4002) 1 "x")
+            (tree-sitter-line-colors lan (tree-ref d 4002)))
+          (check= (length (syntax-region-statistics d id)) parts)
+          ;; (and the keys parse the part again incrementally only: no part
+          ;; joined and cut again)
+          (check= (car (syntax-region-statistics d id)) full)
+          (when (> parts 2)
+            (check= (caddr (syntax-region-statistics d id))
+                    (begin (syntax-region-forget d)
+                           (tree-sitter-line-colors lan (tree-ref d 0))
+                           (caddr (syntax-region-statistics d id))))))))
+    (buffer-close u)
+    (check-restore-buffer old)))
+
 ;; the long regions of the languages whose syntax trees hold the nodes of
 ;; the top level in a node of their own (the declarations of Haskell) are
 ;; cut there into parts too: Haskell was never cut, and parsed whole at
@@ -531,11 +588,44 @@
           ;; the part alone would read as the header of a module
           (tree-assign (tree-ref d c) s)
           (tree-sitter-line-colors "haskell" (tree-ref d c))
+          ;; (also after a comment: the part reads a header of a module)
           (let ((c (part-start 4500)))
-            (tree-insert! d c '("module X where"))
+            (tree-insert! d c '("-- c" "module X where"))
             (tree-sitter-line-colors "haskell" (tree-ref d c))
             (check= (syntax-region-errors d id)
-                    (fresh d (lambda (e) (syntax-region-errors e id)))))))
+                    (fresh d (lambda (e) (syntax-region-errors e id))))
+            (tree-remove! d c 2)
+            (tree-sitter-line-colors "haskell" (tree-ref d c)))
+          (noop)))
+      ;; a declaration typed on a blank line at the end of a part, which
+      ;; the lines after it make an error (an empty do block, followed by a
+      ;; pragma and the signature which starts the next part)
+      (buffer-set-body u (stree->tree
+                          `(document
+                            "module Main where"
+                            ,@(append-map
+                               (lambda (i)
+                                 (let ((k (number->string i)))
+                                   (list "" (string-append "data T" k " = A" k)
+                                         "  deriving (Show, Eq)" ""
+                                         (string-append "{-# INLINE f" k " #-}")
+                                         (string-append "f" k " :: Int -> Int")
+                                         (string-append "f" k " x = x"))))
+                               (iota 1300)))))
+      (switch-to-buffer u)
+      (let* ((d (buffer-get-body u))
+             (id (tree-sitter-program-language "haskell")))
+        (tree-sitter-line-colors "haskell" (tree-ref d 0))
+        (let* ((l (syntax-region-node-at d id 4500 0))
+               (c (car (caddr (list-ref l (- (length l) 1))))))
+          ;; (the part ends with a blank line and the pragma of the
+          ;; signature at which the next part starts)
+          (check= (tree->string (tree-ref d (- c 2))) "")
+          (check= (syntax-region-errors d id) '())
+          (for (k (iota 6))
+            (tree-assign (tree-ref d (- c 2)) (substring "f = do" 0 (+ k 1)))
+            (tree-sitter-line-colors "haskell" (tree-ref d (- c 2))))
+          (check-true (pair? (syntax-region-errors d id)))))
       ;; a block comment at the end of a part, in which "{-" is typed: the
       ;; comments of Haskell nest, so that it goes on to the end of the
       ;; text, and the lexer read beyond the part (its token starts before
@@ -2126,6 +2216,7 @@
   (test-long-regions)
   (test-long-region-comments)
   (test-long-regions-other)
+  (test-long-regions-not-haskell)
   (test-long-uncut-region)
   (test-scan)
   (test-edit)

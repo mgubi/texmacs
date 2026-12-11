@@ -647,6 +647,9 @@ slice_lines (tree root, int first, int count) {
 extern "C" uint32_t ts_tree_read_past (const TSTree* t, uint32_t a, uint32_t c,
                                        uint32_t b, const char* text, uint32_t n);
 
+static int error_count (TSTree* t);
+static bool container_tree (TSTree* t);
+
 static int
 read_past (syntax_region_rep* r, int row) {
   // how far the lexer read (one past the last byte, 0 if not there) for
@@ -682,6 +685,16 @@ read_past (syntax_region_rep* r, int row) {
     after << l;
   }
   if (first < 0) return 0;
+  // (in Haskell, more lines: the end of the part may be read otherwise
+  // with the declarations after it, an empty do block for instance, which
+  // the errors of the parse with them tell)
+  bool container= container_tree (r->ts_tree);
+  if (container) {
+    int i= r->first + n;
+    for (int j= 0; j < N(after); j++) if (after[j] == '\n') i++;
+    for (int k= 0; k < 12 && i < N(root); k++, i++)
+      after << "\n" << line_string (root[i]);
+  }
   int end= r->offsets[n] - 1;
   TSTree* t= ts_tree_copy (r->ts_tree);
   TSInputEdit e;
@@ -703,6 +716,17 @@ read_past (syntax_region_rep* r, int row) {
   if (u == NULL) return 0;
   int v= (int) ts_tree_read_past (u, 0, (uint32_t) (end + 1),
                                   (uint32_t) (end + first + 1), NULL, 0);
+  if (container && v == 0) {
+    // (the errors of the part followed by the next lines, against those of
+    // the part and of the next lines alone)
+    // (the bytes of Cork are read as such: only the counts of errors are
+    // compared)
+    TSTree* w= ts_parser_parse_string (r->parser, NULL, &after[1],
+                                       (uint32_t) (N(after) - 1));
+    int alone= error_count (r->ts_tree) + (w == NULL? 0: error_count (w));
+    if (w != NULL) ts_tree_delete (w);
+    if (error_count (u) > alone) v= 1;
+  }
   ts_tree_delete (u);
   return v;
 }
@@ -806,17 +830,35 @@ starts_module (string& s) {
 }
 
 static bool
+container_tree (TSTree* t) {
+  // a tree with a part_container at its top level (Haskell): the rules of
+  // the parts which are particular to such languages apply to it only
+  TSNode top= ts_tree_root_node (t);
+  uint32_t k= ts_node_child_count (top);
+  for (uint32_t i= 0; i < k; i++)
+    if (part_container (ts_node_child (top, i))) return true;
+  return false;
+}
+
+static bool
 part_start_ok (syntax_region_rep* r) {
   // does the first line of r which is not blank start at its first column,
   // as the node at which it was cut? An edit which indents it makes it the
   // continuation of the end of the previous part in the whole text (the
   // layout of Haskell), which the part, parsed alone, does not see
-  // (nor with module, which the part reads as the header of a module of
-  // Haskell, see starts_module)
+  // A part which the parse reads with the header of a module (a line
+  // "module X where", also after comments and pragmas) is not one either:
+  // in the whole text, it is in the declarations. (Haskell only: a tree
+  // with a part_container)
+  if (!container_tree (r->ts_tree)) return true;
+  TSNode top= ts_tree_root_node (r->ts_tree);
+  uint32_t k= ts_node_child_count (top);
+  for (uint32_t i= 0; i < k; i++)
+    if (strcmp (ts_node_type (ts_node_child (top, i)), "header") == 0)
+      return false;
   for (int i= 0; i < N(r->lines); i++)
     if (!is_blank_line (r->lines[i]))
-      return r->lines[i][0] != ' ' && r->lines[i][0] != '\t' &&
-             !starts_module (r->lines[i]);
+      return r->lines[i][0] != ' ' && r->lines[i][0] != '\t';
   return true;
 }
 
@@ -849,8 +891,8 @@ cut_rows (syntax_region_rep* r, int target) {
       // "module X where" in the declarations of Haskell, and no line which
       // starts with module there)
       if (!error && !after_signature &&
-          !ts_node_has_error (ch) && !ts_node_is_error (ch) &&
-          !(depth > 0 && starts_module (r->lines[row])) &&
+          !(depth > 0 && (ts_node_has_error (ch) || ts_node_is_error (ch) ||
+                          starts_module (r->lines[row]))) &&
           row >= last + target && row <= n - target / 2 &&
           ts_node_start_point (ch).column == 0 &&
           read <= r->offsets[row] + 1 && (read= read_past (r, row)) == 0) {
