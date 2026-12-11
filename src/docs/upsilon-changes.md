@@ -12,6 +12,25 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 11 December 2026
+
+- **Agents, propose mode: a deleted proposal no longer moves to the
+  paragraph next to it**: when the person deleted the paragraph of a
+  pending proposal while a paragraph next to it held a pasted copy of its
+  difference, the proposal counted that paragraph as its own: it stayed
+  pending there, and Tools > Agents or the agent's withdrawal resolved the
+  copy. The proposal now recognises its paragraph by the notes of its
+  differences: after the deletion (of its paragraph alone, or with the
+  ones around it) it is resolved, the copies stay as they are, and
+  undoing the deletion makes it pending again. Also, after two
+  paragraphs of proposals joined by hand and the join undone, the second
+  proposal is found again in its own paragraph, and so is a proposal after
+  Return at the start of its paragraph (before, it was resolved). A
+  pending paragraph wrapped as a whole (made bold, italic or coloured,
+  centred) is now resolved (its markup stays, for the Version tools) until
+  that is undone: it can no longer be told from another paragraph put at
+  its place.
+
 ## 10 December 2026
 
 - **Windows: the navigation panel keeps its lists while one types**
