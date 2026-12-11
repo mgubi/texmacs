@@ -348,8 +348,7 @@
 (define (find-buffer u)
   ;; the buffer with the url @u. (buffer-exists? takes a name with a
   ;; wildcard, as a*b.tm, for a pattern.)
-  (let ((name (url->string u)))
-    (list-find (buffer-list) (lambda (b) (== (url->string b) name)))))
+  (name->buffer (url->string u)))
 
 (define (open-doc! path)
   ;; The file that is checked is the file that is loaded: the canonical path
