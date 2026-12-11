@@ -806,6 +806,9 @@
 (define compat-environment #f)
 (define-public (defined? sym)
   (or (top-level-bound? sym)
+      ;; a private name of the module being loaded from source (boot-chez.scm)
+      (and (top-level-bound? 'tm-source-private-bound?)
+           ((top-level-value 'tm-source-private-bound?) sym))
       (begin
         (unless compat-environment
           (set! compat-environment

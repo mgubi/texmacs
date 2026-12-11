@@ -18,13 +18,14 @@
 - **Hand-kept lists.** The compiler relies on several lists, which a change
   upstream can make wrong, breaking only Chez:
   - the modules and their order (`compile-inventory.scm`): a new module is
-    loaded from source until it is added, where its private definitions are
-    global and a `tm-define` of the same name elsewhere replaces them (the
-    navigation panel, #1039); the `tm-define` suite fails for a module of
-    `progs` which has no compiled file. The modules of the plug-ins
-    (`plugins/*/progs`) are always loaded from source, with the same
-    problem: `standard-indent?` of `r-edit.scm` replaces that of
-    `mmx-indent.scm`;
+    loaded from source until it is added, slowly; the `tm-define` suite
+    fails for a module of `progs` which has no compiled file. A module
+    loaded from source keeps its private definitions as a compiled one
+    ([03](03-runtime.md#32-loading-code), #1079; before, they were global
+    and a definition of the same name elsewhere replaced them: the
+    navigation panel, #1039, and `standard-indent?` of `r-edit.scm` and
+    `mmx-indent.scm`), except the names which its macros use, which stay
+    global;
   - the private helpers that macros of other modules call
     (`chez-promoted-names`): a missing one fails when the macro is used;
   - the private names reached by the tests (`chez-global-names`);

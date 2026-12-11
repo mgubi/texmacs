@@ -526,6 +526,134 @@
           '()))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The private names of the modules of the plug-ins
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; r-edit (plug-in r) and mmx-indent (plug-in mathemagix) both define the
+;; private helpers standard-indent? and reference-row-bis, with different
+;; indenters. Each module keeps its own: on Chez, the modules of the
+;; plug-ins are loaded from source, whose plain definitions were global, so
+;; that the module loaded last replaced the helpers of the other (#1079).
+;; (femtolisp has one global environment for all the modules: left out)
+
+(define (plugin-private m name)
+  ;; the private name of the module m, loaded by resolve-module
+  (module-ref (resolve-module m) name))
+
+(define (plugin-reference-rows m lines)
+  ;; reference-row-bis of m for the rows after the first, with lines as the
+  ;; rows of the program
+  (with n (length lines)
+    (with-global program-row (lambda (r) (and (>= r 0) (< r n) (list-ref lines r)))
+      (map (plugin-private m 'reference-row-bis) (cdr (iota n))))))
+
+;; Chez: the private names of a module loaded from source behave as on Guile
+;; and s7 (the audit of #1079): before its definition a name is the global
+;; one, defined? and eval in the module see the private names, a private
+;; procedure keeps its name, a name declared by lazy-define stays global
+;; also when lazy-define-force loads the module, and so do the names of the
+;; functions which a macro calls
+(define source-module-lines
+  '("(texmacs-module (define-test-src))"
+    "(define original-string-upcase string-upcase)"
+    "(define (string-upcase s) (string-append \"<\" (original-string-upcase s) \">\"))"
+    "(define (dts-up) (string-upcase \"a\"))"
+    "(define (dts-q) 1)"
+    "(define dts-seen (defined? 'dts-q))"
+    "(define dts-eval (eval '(dts-q) (current-module)))"
+    "(define (dts-even? n) (if (= n 0) #t (dts-odd? (- n 1))))"
+    "(define (dts-odd? n) (if (= n 0) #f (dts-even? (- n 1))))"
+    "(define (dts-lazy) 'lazy)"
+    "(define (dts-wrap-helper x) (list 'wrapped x))"
+    "(define (dts-build x) `(dts-wrap-helper ,x))"
+    "(define-macro (dts-wrap x) (dts-build x))"
+    "(define dts-wrapped (dts-wrap 5))"
+    "(define dts-lam (lambda (x) x))"
+    "(define (dts-use-time) (time 5))"
+    "(define (time x) (* x 2))"
+    "(define (dts-late) 'late)"
+    "(define (dts-h4 x) (* x 10))"
+    "(tm-define (dts-build4 x) `(dts-h4 ,x))"
+    "(define-macro (dts-mac4 x) (dts-build4 x))"
+    "(define dts-use4 (dts-mac4 4))"
+    "(define (in-dts-priv?) #t)"
+    "(texmacs-modes (in-dts% #t in-dts-priv%))"
+    "(define dts-mode (in-dts?))"
+    "(define dts-cl (case-lambda ((x) x) ((x y) y)))"
+    "(define dts-ev (eval 'dts-use4))"))
+
+(define (test-source-module)
+  (check-group "a module loaded from source (Chez)")
+  (let* ((dir (url-append (url-temp-dir) "define-test"))
+         (f (url-append dir "define-test-src.scm"))
+         (m '(define-test-src))
+         (private (lambda (name) (module-ref m name))))
+    (system-mkdir dir)
+    (string-save (string-append (string-recompose source-module-lines "\n") "\n") f)
+    (eval '(lazy-define (define-test-src) dts-lazy))
+    (lazy-define-force 'dts-lazy)
+    ((eval 'tm-load-file) (url->system f) #t)
+    (check= ((private 'dts-up)) "<A>")
+    (check= (string-upcase "a") "A")
+    (check= (private 'dts-seen) #t)
+    (check= (private 'dts-eval) 1)
+    (check= ((private 'dts-even?) 10) #t)
+    (check= (procedure-name (private 'dts-even?)) 'dts-even?)
+    (check-false (defined? 'dts-even?))
+    (check= (eval '(dts-lazy)) 'lazy)
+    ;; (a function which builds the expansion of a macro: its names stay
+    ;; global, as those of the macro)
+    (check= (private 'dts-wrapped) '(wrapped 5))
+    (check= (procedure-name (private 'dts-lam)) 'dts-lam)
+    ;; a private name which is a keyword elsewhere (time of Chez), used
+    ;; before its definition
+    (check= ((private 'dts-use-time)) 10)
+    ;; a lazy-define of a private name after the module was loaded
+    (eval '(lazy-define (define-test-src) dts-late))
+    (check= (eval '(dts-late)) 'late)
+    ;; names which a macro puts in a form: a tm-define which builds the
+    ;; expansion of a macro, a predicate of texmacs-modes
+    (check= (private 'dts-use4) 40)
+    (check= (private 'dts-mode) #t)
+    (check= (procedure-name (private 'dts-cl)) 'dts-cl)
+    ;; eval while the module is loaded, as on Guile in the current module
+    (check= (private 'dts-ev) 40)
+    (system-remove f)))
+
+(define (run-plugin-privates)
+  ;; an error is a failure
+  (with r (check-run test-plugin-privates)
+    (when (and (pair? r) (== (car r) 'error))
+      (check-report #f "the group" (object->string r)))))
+
+(define (run-source-module)
+  (with r (check-run test-source-module)
+    (when (and (pair? r) (== (car r) 'error))
+      (check-report #f "the group" (object->string r)))))
+
+(define (test-plugin-privates)
+  (check-group "the private names of the modules of the plug-ins")
+  (when (and (url-exists? (url-unix "$TEXMACS_PATH" "plugins/r/progs/r-edit.scm"))
+             (url-exists? (url-unix "$TEXMACS_PATH"
+                                    "plugins/mathemagix/progs/mmx-indent.scm")))
+    (let ((mmx '(mmx-indent)) (r '(r-edit)))
+      ;; (mmx-indent first: r-edit, loaded after it, replaced its helpers)
+      (resolve-module mmx)
+      (resolve-module r)
+      (check= ((plugin-private mmx 'standard-indent?) "x :=") #t)
+      (check= ((plugin-private mmx 'standard-indent?) "x <-") #f)
+      (check= ((plugin-private r 'standard-indent?) "x <-") #t)
+      (check= ((plugin-private r 'standard-indent?) "x :=") #f)
+      ;; the other private functions of each module call its own helper
+      (check= (plugin-reference-rows mmx '("x :=" "y <-" "z")) '(0 2))
+      (check= (plugin-reference-rows r '("x :=" "y <-" "z")) '(1 1))
+      ;; and they are not global (on Chez the names of the modules loaded
+      ;; from source; Guile and s7 keep them in their modules)
+      (when (chez-scheme?)
+        (check-false (defined? 'standard-indent?))
+        (check-false (defined? 'reference-row-bis))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -610,7 +738,9 @@
   (test-modes)
   (test-lazy)
   (test-modules)
-  (when (chez-scheme?) (test-chez-compiled))
+  (when (chez-scheme?) (test-chez-compiled) (run-source-module))
+  (when (not (femtolisp-scheme?))
+    (run-plugin-privates))
   (test-delayed)
   (test-lazy-initialize)
   (test-remote-control-mode)

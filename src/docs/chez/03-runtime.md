@@ -35,6 +35,46 @@ crossing.
   and evaluates their forms in the user environment; a top-level conditional
   with definitions inside goes through `tm-eval-toplevel`. The files written
   for Chez itself (`tm-chez-sources`) are read with Chez's reader.
+- **Modules loaded from source** (those of the plug-ins and of the user,
+  a module of `progs` not compiled yet; `load-module-file`): their private
+  names are their own, as in a compiled module, on Guile and on s7
+  (#1079). `tm-eval-module` makes each name `x` of a plain `define` at the
+  top level the global `(m)x` of the module `m`, and evaluates each form
+  of `m` in `(let-syntax ((x (identifier-syntax ...))) form)`, whose body
+  is spliced into the top level, so that its other definitions
+  (`tm-define`, `define-public`...) stay global. A name stays global when
+  the module also defines it otherwise, when a `lazy-define` declares it
+  for the module, or when a definition of a macro of the module uses it
+  (the body of a `define-macro` is evaluated where the macro is used, and
+  a template of `define-syntax` would refer to the binding of the
+  `let-syntax` out of its context), and so the names which the plain
+  definitions of these names use (a function which builds the expansion
+  of a macro). Before the form which defines it, a
+  name is the global one while the private one is not defined
+  (`(define original-f f) (define (f) ...)`), as on Guile and s7, when
+  there is a global variable of that name (else, or for a keyword such as
+  `time`, it is the private one, without a test at each use). Each form
+  sees all the private names of its module, also those which a macro puts
+  in it (`texmacs-modes` makes `in-x?` of `in-x%`), except a definition of
+  a macro, which sees only the names written in it (global); the aliases
+  are made once per module, and above `tm-module-scope-limit` (private
+  names times forms) a form sees only the names written in it. A
+  `syntax-rules` template which writes a `define-macro` keyword (as
+  `tm-define`) gives its expansion the context of the template: the private
+  names are then those of the user module (Chez-only code). Two more
+  limits: a `define` of a private name made by a macro (not named
+  `define...` or `tm-...`) or by `eval` stops the module ("definition not
+  permitted": only a `define` written at the top level is renamed), and a
+  file loaded by `load` inside a module does not see its private names
+  (Guile and s7 load it in the current module). A
+  private procedure keeps its name (`procedure-name`). `module-ref`,
+  `module-defined?`, `(eval form m)` and, while the module is loaded,
+  `defined?` and `(eval form)` (the names written in the form) see the
+  private names (`tm-source-privates`), and the module
+  is `tm-current-module-name` while it is loaded. A name declared by
+  `lazy-define` for the module is recorded apart (`tm-lazy-declare!`),
+  since `lazy-define-force` removes it from `lazy-define-table` before it
+  loads the module.
 - `tm-load-init` loads `init-kernel` and `init-texmacs`, compiled or else
   from source.
 
