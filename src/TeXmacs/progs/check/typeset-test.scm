@@ -3972,6 +3972,55 @@
       (check= (cAr r) (make-string 16384 #\x)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; A macro which starts again in its argument
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A use of a macro in the argument of an application has a count of its own
+;; (see above); when that argument is expanded at each level of a recursion,
+;; as in <l|<l|a>>, a new chain of l is made at each of the levels of the
+;; first one: it took 80 s (#1084). The applications counted within the
+;; recursion of another count are bounded together (MACRO_NESTED_BUDGET,
+;; stack_guard.hpp).
+
+(define (test-macro-restarting-in-argument)
+  (check-group "macro which starts again in its argument")
+  (let ((l '(assign "l" (macro "x" (concat (arg "x") (l (arg "x"))))))
+        (m '(assign "m" (macro "x" (concat (arg "x") (m (arg "x"))))))
+        (lb '(assign "lb" (macro "x" (document (arg "x") (lb (arg "x")))))))
+    (define (timed thunk)
+      (let* ((t0 (texmacs-time)) (r (thunk)))
+        (cons (- (texmacs-time) t0) r)))
+    ;; the evaluator: the error in place of the outermost application, in
+    ;; less than a second (20 s here, for slow machines)
+    (for (body (list '(l (l "a")) '(l (m "a"))))
+      (with r (timed (lambda ()
+                       (tree->stree (texmacs-expand `(concat ,l ,m ,body)))))
+        (check-true (< (car r) 20000))
+        (check= (cdr r) `(concat ,l ,m (error "macro expansion too large")))))
+    ;; the typesetter, as blocks
+    (with r (timed (lambda ()
+                     (with-typeset-body `(document ,lb (lb (lb "a")) "end")
+                       (lambda ()
+                         (check-false (typeset-failed-buffer? (current-buffer)))
+                         (check-true (< 0 (get-page-count) 100))))))
+      (check-true (< (car r) 20000))))
+  ;; nor are 200 uses of a macro which recurses 150 deep, in the argument of
+  ;; one more use which recurses once, cut (see the check of r2 above): a
+  ;; recursion in the argument of one whose depth is small
+  (let ((r3 '(assign "r3" (macro "n" "body"
+                                 (if (greater (arg "n") "0")
+                                     (concat "x" (r3 (minus (arg "n") "1")
+                                                     (arg "body")))
+                                     (arg "body"))))))
+    (with r (tree->stree
+             (texmacs-expand
+              `(concat ,r3 (r3 "3" (concat ,@(make-list 200 '(r3 "150" "y")))))))
+      (check= (cAr r) (string-append
+                       "xxx" (apply string-append
+                                    (make-list 200 (string-append
+                                                    (make-string 150 #\x) "y"))))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Very deep nesting in the typesetter
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -4664,6 +4713,7 @@
   (test-included-files)
   (test-runaway-macro-recursion)
   (test-doubling-macro)
+  (test-macro-restarting-in-argument)
   (test-deep-nesting)
   (test-beamer-overflow)
   (test-beamer-overflow-steps)

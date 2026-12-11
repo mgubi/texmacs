@@ -98,6 +98,24 @@ extern char* (*scheme_stack_low) ();
 // about 40 KB) counts as MACRO_WORK_BLOCK, for the budget and for the depth.
 #define MACRO_WORK_BUDGET 20000L
 #define MACRO_WORK_BLOCK 16
+// A count starts again where a macro is used in the argument of an
+// application, and that argument may be expanded at each level of a
+// recursion: <l|<l|a>>, with <assign|l|<macro|x|<concat|<arg|x>|<l|<arg|x>>>>>,
+// made a new chain of l (stopped by the guards of the stack) at each of the
+// 3500 levels of the first one, and took 80 s (#1084; as much with
+// <l|<m|a>>, m another macro which calls itself). The recursive applications
+// of a count made while the recursion of another count is under way are
+// also counted together, until no recursion is under way, each as its depth
+// in its count (with the weights above): an argument passed down a chain
+// is looked for through all its frames, at each level (Typeset/Env/env_exec.cpp
+// exec_arg, concat_macro.cpp typeset_argument), so that the work of such a
+// chain grows as the square of its depth. Past MACRO_NESTED_BUDGET, the
+// counts which recurse are spent, as above ("macro expansion too large"):
+// about 0.5 s in the evaluator, a few seconds in the typesetter. 200 uses of
+// a macro which recurses 150 deep, in the argument of a recursive use of it
+// (2.3e6), stay below; a chain of blocks, in such an argument, is cut at
+// about 200 levels.
+#define MACRO_NESTED_BUDGET 5.0e6
 
 // enter the application of the macro @key (its tree), which counts @weight
 // if it is @recursive (set to false if it gets a count of its own); @count
