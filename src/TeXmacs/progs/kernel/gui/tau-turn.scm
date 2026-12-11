@@ -113,12 +113,15 @@
 
 ;; The compact interface of the page (?ui=compact, which the page says with
 ;; the message "compact"): the strip of texmacs/menus/compact-menu.scm in
-;; the place of the mode icon bar, and no main icon bar
+;; the place of the mode icon bar, no main icon bar, and in the place of
+;; the focus bar the menu of the panel (the page shows it in its panel,
+;; with the tools at the right, which the format dialogs open there)
 (define tau-compact? #f)
 
 (define (tau-compact)
   (when (not tau-compact?)
     (set! tau-compact? #t)
+    (set-compact-side-tools! #t)
     (tau-forget-parts)
     (update-menus)))
 
@@ -126,6 +129,9 @@
   (cond ((not tau-compact?) menu)
         ((== which 0) "(horizontal)")
         ((== which 1) "(horizontal (link tau-compact-strip))")
+        ;; (the panel of the properties: the sections and the Focus menu,
+        ;; whose entries have names, in the place of the focus bar)
+        ((== which 2) "(vertical (link tau-compact-panel))")
         (else menu)))
 
 (tm-define (tau-describe-part which menu* place)

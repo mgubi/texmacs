@@ -103,3 +103,17 @@
   (if (in-math?) (link compact-math-icons))
   (if (in-prog?) (link prog-icons))
   (if (in-graphics?) (link graphics-icons)))
+
+;; The panel of the properties at the right of the views: the sections,
+;; which open the tools of TeXmacs below them (the dialogs of the format
+;; open there too: side-tools?, tm-modes.scm), then the Focus menu of the
+;; tag at the cursor, its entries named.
+(menu-bind tau-compact-panel
+  (horizontal
+    ("Paragraph" (tool-select :right 'format-paragraph-tool))
+    ("Page" (tool-select :right 'document-page-tool))
+    (if (inside? 'table)
+        ("Cell" (tool-select :right 'cell-properties-tool))
+        ("Table" (tool-select :right 'table-properties-tool))))
+  ---
+  (link focus-menu))

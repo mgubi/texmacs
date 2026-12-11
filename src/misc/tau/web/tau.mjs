@@ -117,8 +117,18 @@ if (compact) {
 	const panel = el("div", "tau-panel");
 	panel.id = "tau-panel";
 	panel.hidden = true;
-	panel.append(el("div", "tau-panel-title", "Properties"), document.getElementById("tau-icons-2"));
+	// (the menu of the panel, then the tools at the right, which the format
+	// dialogs open there in the compact interface: tm-modes.scm; the panel
+	// opens when one comes)
+	const tools0 = document.getElementById("tau-side-0");
+	panel.append(el("div", "tau-panel-title", "Properties"), document.getElementById("tau-icons-2"), tools0);
 	document.getElementById("tau-middle").append(panel);
+	new MutationObserver(() => {
+		if (!tools0.hidden && tools0.firstElementChild && panel.hidden) {
+			panel.hidden = false;
+			toggle.setAttribute("aria-pressed", "true");
+		}
+	}).observe(tools0, { attributes: true, childList: true });
 	commands.init({ send, afterAction: () => active && focusView(active) });
 	toggle.addEventListener("click", () => {
 		panel.hidden = !panel.hidden;

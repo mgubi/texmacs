@@ -69,8 +69,12 @@ export function handle(m) {
 		// (the strip of the compact interface: its buttons show their short
 		// names beside their icons, compact-menu.scm)
 		const strip = m.part === "icons-1" && document.body.classList.contains("tau-compact");
-		bar.replaceChildren(...renderItems(m.items, tool ? { dialog: true, row: false } : { bar: true, footer, strip }));
-		if (!tool && m.part !== "footer-path") fit(bar);
+		// (the panel of the compact interface: the Focus menu, as the
+		// entries of a menu, its submenus opening at the side)
+		const panel = m.part === "icons-2" && document.body.classList.contains("tau-compact");
+		bar.replaceChildren(...renderItems(m.items, tool ? { dialog: true, row: false }
+			: panel ? { bar: false, depth: 0, panel: true } : { bar: true, footer, strip }));
+		if (!tool && !panel && m.part !== "footer-path") fit(bar);
 		return true;
 	}
 	case "footer-menus":

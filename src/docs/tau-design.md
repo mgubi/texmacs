@@ -2501,6 +2501,22 @@ named clipboards of Emacs, PostScript, the physical text bar of TeXmacs 1).
    formula".
 4. The panel: the menus of the tags as labelled controls, then the dialogs
    Paragraph, Page, Cell, Table and Font as its sections.
+   First part done (2026-12-11): in the compact interface the core
+   describes the menu `tau-compact-panel` (`compact-menu.scm`) in the
+   place of the focus bar, and the page shows it in the panel as the
+   entries of a menu: buttons for the sections (Paragraph, Page, and Cell
+   and Table in a table), then the Focus menu of the tag at the cursor,
+   its entries named (the variants, Numbered, moving, inserting and
+   removing, the label...), its submenus opening at the side. A section
+   opens a tool of TeXmacs (`tm-tool`: `format-paragraph-tool`,
+   `document-page-tool`, `cell-properties-tool`...) in the column of the
+   tools at the right, which the page puts in the panel under the menu;
+   `side-tools?` (`tm-modes.scm`) is true in the compact interface, so
+   Format > Paragraph and the other dialogs of the format open there too,
+   and the panel opens when a tool comes. Tests "the panel of the
+   properties", "the sections of the panel". Left: the tabs of the
+   sections of a tool (`section-tabs`, Format, Breaking... of the page)
+   are cramped at the width of the panel; the Font dialog.
 5. The right click and the footer.
 6. The preferences as a page.
 7. The compact interface by default, the present one behind a preference;

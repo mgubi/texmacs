@@ -2564,6 +2564,59 @@ test("the strip of the compact interface in a formula", async p => {
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
+// The panel of the compact interface: the Focus menu of the tag at the
+// cursor, its entries named; an entry of it acts on the tag
+test("the panel of the properties", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	await p.scheme("(make 'theorem)");
+	await p.page.click(".tau-panel-toggle");
+	const names = () => p.page.$$eval("#tau-panel .tau-entry", l => l.map(e => e.textContent.replace(/[▸▾▴✓●]/g, "").trim()));
+	await p.until("the menu of the theorem in the panel", async () => (await names()).some(n => /Theorem/.test(n)));
+	const panel = await names();
+	check("entries with names, not icons only", panel.filter(n => n.length > 1).length >= 3, panel);
+	// the variants of the theorem: Lemma
+	const variant = await p.page.evaluateHandle(() => [...document.querySelectorAll("#tau-panel .tau-entry")].find(e => /^Theorem/.test(e.textContent.trim())));
+	await variant.hover();
+	await p.until("the variants", async () => (await p.page.$$eval(".tau-popup .tau-entry", l => l.map(e => e.textContent.trim()))).some(t => /^Lemma/.test(t)));
+	await p.forget();
+	const lemma = await p.page.evaluateHandle(() => [...document.querySelectorAll(".tau-popup .tau-entry")].find(e => /^Lemma/.test(e.textContent.trim())));
+	await lemma.click();
+	await p.until("the theorem became a lemma", async () => {
+		await p.forget();
+		await p.scheme('(set-message (object->string (tree->stree (buffer-get-body (current-buffer)))) "")');
+		await sleep(300);
+		return (await p.got("footer")).some(m => /\(lemma /.test(m.text));
+	}, 15000);
+	await p.until("the panel follows the lemma", async () => (await names()).some(n => /Lemma/.test(n)));
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The sections of the panel: Paragraph opens the tool of the paragraph in
+// the panel, under its menu; the dialog of the format of a paragraph opens
+// there too, not as a dialog
+test("the sections of the panel", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	await p.page.click(".tau-panel-toggle");
+	const button = name => p.page.evaluateHandle(n => [...document.querySelectorAll("#tau-panel #tau-icons-2 .tau-entry")].find(e => e.textContent.trim() === n), name);
+	await p.until("the sections in the panel", async () => !!(await (await button("Paragraph")).asElement()));
+	await (await button("Paragraph")).click();
+	await p.until("the tool of the paragraph in the panel", async () => p.page.evaluate(() => {
+		const t = document.querySelector("#tau-panel #tau-side-0");
+		return t && !t.hidden && /Alignment|Justif|Left margin|Indent/i.test(t.textContent);
+	}), 15000);
+	check("not a dialog", (await p.count(".tau-dialog")) === 0);
+	// the page tool
+	await (await button("Page")).click();
+	await p.until("the tool of the page in the panel", async () => p.page.evaluate(() => /Margins|Breaking|Format/.test(document.querySelector("#tau-panel #tau-side-0").textContent)), 15000);
+	// Format > Paragraph from the command search opens there too
+	await p.scheme("(open-paragraph-format)");
+	await sleep(1500);
+	check("Format > Paragraph is no dialog", (await p.count(".tau-dialog")) === 0);
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;

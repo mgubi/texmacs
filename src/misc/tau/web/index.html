@@ -227,7 +227,7 @@ img.tau-symbol { display: block; margin: auto; }
 /* (the strip: an icon and its short name, compact-menu.scm) */
 .tau-compact #tau-icons-1 .tau-entry { gap: 5px; padding: 3px 7px; }
 .tau-strip-label { font-size: 12px; white-space: nowrap; }
-.tau-panel { flex: none; width: 260px; max-width: 45vw; display: flex; flex-direction: column; overflow: auto;
+.tau-panel { flex: none; width: 320px; max-width: 45vw; display: flex; flex-direction: column; overflow: auto;
 	background: var(--popup); border-left: 1px solid var(--bar-border); }
 .tau-panel[hidden] { display: none; }
 .tau-panel-title { font-weight: 600; padding: 6px 10px 2px; opacity: 0.75; }
@@ -235,6 +235,12 @@ img.tau-symbol { display: block; margin: auto; }
 	overflow: visible; padding: 4px 6px; gap: 2px; }
 .tau-panel #tau-icons-2 .tau-entry { justify-content: flex-start; }
 .tau-panel #tau-icons-2 .tau-vsep { width: auto; height: 1px; margin: 4px 0; }
+/* (the parts of the panel keep their height: the panel scrolls, a menu
+   squeezed in it spilled over the tool under it) */
+.tau-panel > * { flex: none; }
+/* (the tools at the right, in the panel of the compact interface) */
+.tau-panel #tau-side-0 { width: auto; max-width: none; border-left: 0; border-top: 1px solid var(--bar-border); }
+.tau-panel #tau-icons-2 .tau-menu-row { flex-wrap: wrap; gap: 4px; padding: 2px 4px 6px; }
 /* The command search of the compact interface (commands.mjs): a field in
    the top row, and the entries found under it */
 .tau-cmd { position: relative; flex: 0 1 420px; min-width: 120px; margin: 3px 8px; }

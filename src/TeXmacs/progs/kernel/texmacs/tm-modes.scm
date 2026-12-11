@@ -127,9 +127,16 @@
 (define-public (supports-db?)
   (== (get-preference "database tool") "on"))
 
+;; (the compact interface of Tau has the tools in its panel at the right,
+;; whatever the preferences: tau-turn.scm)
+(define compact-side-tools #f)
+(define-public (set-compact-side-tools! on?)
+  (set! compact-side-tools on?))
+
 (define-public (side-tools?)
-  (and (== (get-preference "side tools") "on")
-       (== (get-preference "developer tool") "on")))
+  (or compact-side-tools
+      (and (== (get-preference "side tools") "on")
+           (== (get-preference "developer tool") "on"))))
 
 (define-public (left-tools?)
   (and (== (get-preference "left tools") "on")

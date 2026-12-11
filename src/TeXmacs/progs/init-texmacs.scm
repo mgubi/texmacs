@@ -105,7 +105,7 @@
 (lazy-menu (texmacs menus preferences-widgets)
            open-preferences open-plugin-preferences open-plugins-preferences)
 (use-modules (texmacs menus main-menu))
-(lazy-menu (texmacs menus compact-menu) tau-compact-strip)
+(lazy-menu (texmacs menus compact-menu) tau-compact-strip tau-compact-panel)
 (lazy-define (texmacs menus file-menu) recent-file-list recent-directory-list)
 (lazy-define (texmacs menus view-menu) set-bottom-bar test-bottom-bar?)
 (lazy-tool (texmacs menus preferences-tools) preferences-tool)
