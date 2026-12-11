@@ -526,7 +526,71 @@
           (tree-sitter-line-colors "haskell" (tree-ref d c))
           (check= (syntax-region-errors d id)
                   (fresh d (lambda (e) (syntax-region-errors e id))))
-          (check= (colors d) (fresh d colors)))))
+          (check= (colors d) (fresh d colors))))
+      ;; a block comment at the end of a part, in which "{-" is typed: the
+      ;; comments of Haskell nest, so that it goes on to the end of the
+      ;; text, and the lexer read beyond the part (its token starts before
+      ;; the line typed in, and ended at the end of the part before)
+      (buffer-set-body u (stree->tree
+                          `(document
+                            ,@(map (lambda (l)
+                                     (if (string-starts? l "-- | ") "{- c\n   b\n-}" l))
+                                   (long-haskell-lines 1300)))))
+      (with d (buffer-get-body u)
+        ;; (each comment of a line made three lines)
+        (buffer-set-body u (stree->tree
+                            `(document
+                              ,@(append-map (lambda (l) (string-decompose l "\n"))
+                                            (map tree->string (tree-children d)))))))
+      (switch-to-buffer u)
+      (let* ((d (buffer-get-body u))
+             (id (tree-sitter-program-language "haskell"))
+             (_ (tree-sitter-line-colors "haskell" (tree-ref d 0)))
+             (l (syntax-region-node-at d id 2500 0))
+             (c (car (caddr (list-ref l (- (length l) 1))))))
+        ;; (the cut at a signature, after the comment)
+        (check= (tree->string (tree-ref d (- c 1))) "-}")
+        (tree-assign (tree-ref d (- c 2)) "   b {-")
+        (tree-sitter-line-colors "haskell" (tree-ref d (- c 2)))
+        (let* ((rows (list c (+ c 1) (+ c 6) (+ c 3000)))
+               (cols (lambda (d)
+                       (map (lambda (i)
+                              (tree-sitter-line-colors "haskell" (tree-ref d i)))
+                            rows)))
+               (a (cols d))
+               (v (string->url "tmfs://aux/treesit-long-other-copy")))
+          ;; (the lines in the comment have no colour, as in a fresh copy)
+          (check= (cadddr a) '())
+          (buffer-set-body v (stree->tree (tree->stree d)))
+          (switch-to-buffer v)
+          (with e (buffer-get-body v)
+            (tree-sitter-line-colors "haskell" (tree-ref e 0))
+            (check= a (cols e)))
+          (switch-to-buffer u)
+          (buffer-close v)))
+      ;; no cut at a line which the start of a part reads otherwise: a
+      ;; line "module Z" in the declarations (the header of a module at the
+      ;; start of a part), and declarations between braces, which the
+      ;; grammar reads with an error at the brace
+      (for (x (list (append (sublist (long-haskell-lines 1300) 0 2004)
+                            '("module Z")
+                            (list-tail (long-haskell-lines 1300) 2005))
+                    (cons "module Main where {"
+                          (append
+                           (append-map (lambda (i)
+                                        (let ((f (string-append "f" (number->string i))))
+                                          (list (string-append f " :: Int -> Int;")
+                                                (string-append f " x = x + 1;") "")))
+                                      (iota 3000))
+                           '("}")))))
+        (buffer-set-body u (stree->tree `(document ,@x)))
+        (switch-to-buffer u)
+        (let ((d (buffer-get-body u))
+              (id (tree-sitter-program-language "haskell")))
+          (tree-sitter-line-colors "haskell" (tree-ref d 0))
+          (check= (syntax-region-errors d id)
+                  (syntax-region-errors (stree->tree `(document ,@(sublist x 0 5000)))
+                                        id)))))
     (buffer-close u)
     (check-restore-buffer old)))
 

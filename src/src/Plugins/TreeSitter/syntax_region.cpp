@@ -756,6 +756,14 @@ end_may_read_past (syntax_region_rep* r, int e0) {
   if (r->changed_end >= lb) return true;
   int a= r->offsets[max (0, min (r->changed_start, n - 1))];
   int c= r->offsets[min (r->changed_end + 1, n)];
+  // (from the start of a token which holds the first changed line: a block
+  // comment of Haskell, which nests, read to the end of the part after a
+  // "{-" typed inside it, though the comment had ended there before)
+  TSNode leaf= ts_node_descendant_for_byte_range (ts_tree_root_node (r->ts_tree),
+                                                  (uint32_t) a, (uint32_t) a);
+  if (!ts_node_is_null (leaf) && ts_node_child_count (leaf) == 0 &&
+      (int) ts_node_start_byte (leaf) < a)
+    a= (int) ts_node_start_byte (leaf);
   int end= r->offsets[n] - 1;
   const std::string& text= region_text (r);
   return ts_tree_read_past (r->ts_tree, (uint32_t) a, (uint32_t) c,
@@ -801,6 +809,14 @@ part_start_ok (syntax_region_rep* r) {
   return true;
 }
 
+static bool
+starts_module (string& s) {
+  // does the line start with the word module? At the start of a part of
+  // Haskell, it would be the header of the module, which it is not in the
+  // declarations of the whole text (a splice "module Z")
+  return starts (s, "module") && (N(s) == 6 || s[6] == ' ' || s[6] == '\t');
+}
+
 static array<int>
 cut_rows (syntax_region_rep* r, int target) {
   // the lines (local) where r may be cut into parts of some target lines:
@@ -817,13 +833,21 @@ cut_rows (syntax_region_rep* r, int target) {
   if (ts_tree_cursor_goto_first_child (&c))
     while (true) {
       TSNode ch= ts_tree_cursor_current_node (&c);
-      if (depth == 0 && part_container (ch) &&
+      // (not after a node with an error: a module whose declarations are
+      // between braces, which the grammar reads with an error at the brace)
+      if (depth == 0 && !error && part_container (ch) &&
           ts_tree_cursor_goto_first_child (&c)) {
         depth++;
         continue;
       }
       int row= (int) ts_node_start_point (ch).row;
+      // (a node without error at the cut too: a line which the whole text
+      // reads as an error may be read otherwise at the start of a part, as
+      // "module X where" in the declarations of Haskell, and no line which
+      // starts with module there)
       if (!error && !after_signature &&
+          !ts_node_has_error (ch) && !ts_node_is_error (ch) &&
+          !(depth > 0 && starts_module (r->lines[row])) &&
           row >= last + target && row <= n - target / 2 &&
           ts_node_start_point (ch).column == 0 &&
           read <= r->offsets[row] + 1 && (read= read_past (r, row)) == 0) {
