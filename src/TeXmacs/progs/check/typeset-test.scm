@@ -837,6 +837,11 @@
                  (height (math '(frac "a" "c")))))
   (check-true (< (width (math '(frac "a" "b")))
                  (width (math '(frac "aaa" "b")))))
+  ;; the double-struck digits which the bbm fonts lack (all but 1 and 2)
+  ;; are drawn, by the emulation (#1082)
+  (for (d '("0" "3" "9"))
+    (check-true (> (width (math (string-append "<bbb-" d ">")))
+                   (/ (width (math "<bbb-1>")) 2))))
   ;; a script given as the argument of a macro is placed as the same script
   ;; written out: its box is narrowed back by the italic corrections by
   ;; which it was widened, although the markers of width zero around the
