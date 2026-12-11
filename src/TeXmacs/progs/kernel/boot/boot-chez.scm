@@ -741,7 +741,8 @@
 (define (module-defined? m sym)
   ;; a module (its name): what it exports, or a global definition
   (or (top-level-bound? sym)
-      (and (hashtable-ref tm-source-privates (cons m sym) #f) #t)
+      (let ((g (hashtable-ref tm-source-privates (cons m sym) #f)))
+        (and g (top-level-bound? g) #t))
       (and (pair? m) (not (equal? m '(texmacs-user)))
            (guard (e (#t #f))
              (eval `(let () (import ,(module-spec->symbol m)) ,sym)
@@ -1184,7 +1185,12 @@
         `(let-syntax
              ,(map (lambda (p)
                      (let ((x (car p)) (g (cadr p)))
-                       (if (hashtable-ref ready x #f)
+                       ;; (the global is read before the definition only
+                       ;; when there is one, a variable: else the name can
+                       ;; only be the private one, without a test at each
+                       ;; use; a keyword, as time, is not top-level-bound?)
+                       (if (or (hashtable-ref ready x #f)
+                               (not (top-level-bound? x tm-user-env)))
                            `(,x (identifier-syntax
                                   (_ ,g)
                                   ((set! _ v) (set! ,g v))))

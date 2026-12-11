@@ -568,7 +568,10 @@
     "(define (dts-build x) `(dts-wrap-helper ,x))"
     "(define-macro (dts-wrap x) (dts-build x))"
     "(define dts-wrapped (dts-wrap 5))"
-    "(define dts-lam (lambda (x) x))"))
+    "(define dts-lam (lambda (x) x))"
+    "(define (dts-use-time) (time 5))"
+    "(define (time x) (* x 2))"
+    "(define (dts-late) 'late)"))
 
 (define (test-source-module)
   (check-group "a module loaded from source (Chez)")
@@ -593,6 +596,12 @@
     ;; global, as those of the macro)
     (check= (private 'dts-wrapped) '(wrapped 5))
     (check= (procedure-name (private 'dts-lam)) 'dts-lam)
+    ;; a private name which is a keyword elsewhere (time of Chez), used
+    ;; before its definition
+    (check= ((private 'dts-use-time)) 10)
+    ;; a lazy-define of a private name after the module was loaded
+    (eval '(lazy-define (define-test-src) dts-late))
+    (check= (eval '(dts-late)) 'late)
     (system-remove f)))
 
 (define (run-plugin-privates)
