@@ -162,11 +162,14 @@
 (tm-define (tau-popup menu view)
   (:synopsis "The context menu @menu (a name) of the view @view")
   ;; (a part as the others, which the page shows under the pointer)
-  (tau-post "popup" (number->string view)
-            (serialized "popup"
-                        `(vertical (link ,(if (string? menu)
-                                              (string->symbol menu)
-                                              menu))))))
+  ;; (the compact interface has a menu of its own there, compact-menu.scm)
+  (with name (if (string? menu) (string->symbol menu) menu)
+    (tau-post "popup" (number->string view)
+              (serialized "popup"
+                          `(vertical (link ,(if (and tau-compact?
+                                                     (== name 'texmacs-popup-menu))
+                                                'tau-compact-popup
+                                                name)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The footer
@@ -192,7 +195,9 @@
 
 (tm-define (tau-footer-menus)
   (:synopsis "Describe the menus of the footer again when they changed")
-  (if (not (and (== (get-preference "interactive footer") "on")
+  ;; (the compact interface has the interactive footer, whatever the
+  ;; preference)
+  (if (not (and (or tau-compact? (== (get-preference "interactive footer") "on"))
                 (footer-environment?)))
       (begin
         (when footer-on? (tau-post "footer-menus" "" '((on . #f))))

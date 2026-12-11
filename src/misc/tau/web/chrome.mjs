@@ -682,11 +682,22 @@ function labelled(node, control) {
 function renderDialogItem(node, context, out) {
 	const row = { ...context, row: true }, column = { ...context, row: false };
 	switch (node.kind) {
-	case "horizontal": case "hlist": case "minibar": case "class":
+	case "class":
+		// the tab which is shown, among the tabs of the sections of a tool
+		// (section-tabs, menu-define.scm): in the row of the others, marked
+		if (node.name === "section-active-tab") {
+			const items = renderItems(node.items, row);
+			for (const e of items) e.classList.add("tau-section-current");
+			out.push(...items);
+			break;
+		}
+		out.push(box("tau-h", node.items, row));
+		break;
+	case "horizontal": case "hlist": case "minibar":
 		out.push(box("tau-h", node.items, row));
 		break;
 	case "vertical": case "vlist": case "division":
-		out.push(box("tau-v", node.items, column));
+		out.push(box("tau-v" + (node.name === "section-tabs" ? " tau-section-tabs" : ""), node.items, column));
 		break;
 	case "hsplit": out.push(box("tau-h tau-split", node.items, row)); break;
 	case "vsplit": out.push(box("tau-v tau-split", node.items, column)); break;
@@ -1009,11 +1020,14 @@ function showDialog(m) {
 		drag(d, bar);
 	}
 	d.tauSubmit = !!m.submit;
+	// (a dialog which is a page, the preferences of the compact interface:
+	// over the whole of the views, not moved)
+	if (m.page) d.classList.add("tau-dialog-page");
 	d.style.zIndex = ++dialogTop;
 	d.querySelector(".tau-dialog-name").textContent = m.title;
 	const body = d.querySelector(".tau-dialog-body");
 	body.replaceChildren(...renderItems(m.items, { dialog: true, row: false }));
-	keepDialogInWindow(d);
+	if (!m.page) keepDialogInWindow(d);
 	// (the keyboard goes to a dialog when it comes, not when it is sent
 	// again: the field which the user types in keeps it)
 	if (!made) return;

@@ -110,10 +110,21 @@
 ;; tag at the cursor, its entries named.
 (menu-bind tau-compact-panel
   (horizontal
+    ("Font" (open-font-selector))
     ("Paragraph" (tool-select :right 'format-paragraph-tool))
     ("Page" (tool-select :right 'document-page-tool))
     (if (inside? 'table)
         ("Cell" (tool-select :right 'cell-properties-tool))
         ("Table" (tool-select :right 'table-properties-tool))))
+  ---
+  (link focus-menu))
+
+;; The right click: the clipboard, then the Focus menu of the tag, then
+;; the panel of its properties
+(menu-bind tau-compact-popup
+  (when (selection-active-any?)
+    ("Cut" (kbd-cut))
+    ("Copy" (kbd-copy)))
+  ("Paste" (tau-paste))
   ---
   (link focus-menu))

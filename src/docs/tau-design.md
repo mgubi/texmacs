@@ -2517,10 +2517,35 @@ named clipboards of Emacs, PostScript, the physical text bar of TeXmacs 1).
    properties", "the sections of the panel". Left: the tabs of the
    sections of a tool (`section-tabs`, Format, Breaking... of the page)
    are cramped at the width of the panel; the Font dialog.
+   Done after (2026-12-11): the tabs of the sections of a tool are a row
+   of tabs, the one shown marked (`section-tabs` of `menu-define.scm`
+   gives a division "section-tabs" and a class "section-active-tab",
+   `chrome.mjs`); a section Font opens the tool of the font
+   (`open-font-selector`, which asks `side-tools?` as the others).
 5. The right click and the footer.
+   Done (2026-12-11): the right click shows `tau-compact-popup`
+   (`compact-menu.scm`, in the place of `texmacs-popup-menu`, `tau-popup`):
+   Cut and Copy (with a selection), Paste, then the Focus menu of the tag.
+   The footer is the interactive one (the document, the language, the
+   font, its size, shape and colour as menus, the tags around the cursor
+   as menus), whatever the preference "interactive footer". Not done: the
+   number of words and the zoom in the footer. Test "the right click and
+   the footer of the compact interface".
 6. The preferences as a page.
+   Done (2026-12-11): `open-preferences` asks `compact-ui?`
+   (`tm-modes.scm`) first and opens the dialog of the preferences as a
+   page (`tau-dialog-as-page`, `menu-serial.scm`: the dialog says
+   `page`), which the page shows over the whole window, its contents
+   centered. Test "the preferences as a page".
 7. The compact interface by default, the present one behind a preference;
    the browser tests and these notes.
+   Done (2026-12-11): the page is compact unless the menu of Tau chose the
+   classic interface (kept in the storage of the browser, `tau-interface`)
+   or the address asks for one (`?ui=classic`, `?ui=compact`); the choice
+   is the page's, which lays itself out before the core starts. The
+   browser tests open the classic interface unless a test asks for one,
+   and so do the benchmarks. Test "the compact interface by default, the
+   classic one in the menu of Tau".
 
 ## Order of the work
 

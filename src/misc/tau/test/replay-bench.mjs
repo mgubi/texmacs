@@ -66,7 +66,7 @@ const direct = args.includes("--direct");
 // whose round trips would have that wait, 2 to 3 ms, which nothing else has)
 const nosync = args.includes("--nosync");
 const useGL = args.includes("--gl"), coreGL = args.includes("--core") || direct, native = args.includes("--native") || (coreGL && !nosync);
-const url = `http://127.0.0.1:${port}/index.html?debug&nohome${nosync ? "" : "&gpusync"}${useGL ? "&gl" : ""}${coreGL ? "&coregl" : ""}${direct ? "&direct" : ""}`;
+const url = `http://127.0.0.1:${port}/index.html?debug&nohome&ui=classic${nosync ? "" : "&gpusync"}${useGL ? "&gl" : ""}${coreGL ? "&coregl" : ""}${direct ? "&direct" : ""}`;
 let ev, open, close;
 if (which === "safari") {
 	const driverPort = await freePort();

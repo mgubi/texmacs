@@ -65,6 +65,9 @@ class Page {
 		// (nothing is kept from a test to the next, unless the test asks: "home")
 		const home = /(^|&)home($|&)/.test(query);
 		query = query.replace(/(^|&)home($|&)/, "$2");
+		// (the interface of TeXmacs, its menu bar and its icon bars, unless
+		// the test asks for one: the compact one is the default of the page)
+		if (!/(^|&)ui=/.test(query)) query = "ui=classic" + (query ? "&" + query : "");
 		await this.page.goto(this.base + "?debug" + (home ? "" : "&nohome") + (query ? "&" + query : ""), { waitUntil: "load" });
 		await this.until("the page starts", () => this.page.evaluate(() => !!(window.tau && tau.state.started)), 90000);
 		// what goes to the core and what comes from it
@@ -2599,7 +2602,8 @@ test("the sections of the panel", async p => {
 	await p.open("ui=compact");
 	await p.newDocument();
 	await p.page.click(".tau-panel-toggle");
-	const button = name => p.page.evaluateHandle(n => [...document.querySelectorAll("#tau-panel #tau-icons-2 .tau-entry")].find(e => e.textContent.trim() === n), name);
+	// (a section which asks something has dots: Font…)
+	const button = name => p.page.evaluateHandle(n => [...document.querySelectorAll("#tau-panel #tau-icons-2 .tau-entry")].find(e => e.textContent.trim().replace(/(…|\.\.\.)$/, "") === n), name);
 	await p.until("the sections in the panel", async () => !!(await (await button("Paragraph")).asElement()));
 	await (await button("Paragraph")).click();
 	await p.until("the tool of the paragraph in the panel", async () => p.page.evaluate(() => {
@@ -2610,11 +2614,75 @@ test("the sections of the panel", async p => {
 	// the page tool
 	await (await button("Page")).click();
 	await p.until("the tool of the page in the panel", async () => p.page.evaluate(() => /Margins|Breaking|Format/.test(document.querySelector("#tau-panel #tau-side-0").textContent)), 15000);
+	// the tabs of the sections of the page tool: a row of tabs, one marked
+	await p.until("the tabs of the page tool", async () => p.page.evaluate(() => {
+		const t = document.querySelector("#tau-panel #tau-side-0 .tau-section-tabs");
+		return t && t.querySelectorAll(".tau-entry").length >= 4 && t.querySelectorAll(".tau-section-current").length === 1;
+	}));
+	// the font tool
+	await (await button("Font")).click();
+	await p.until("the tool of the font in the panel", async () => p.page.evaluate(() => /Family|Shape|Size|Font/.test(document.querySelector("#tau-panel #tau-side-0").textContent)), 15000);
+	check("the font tool is no dialog", (await p.count(".tau-dialog")) === 0);
 	// Format > Paragraph from the command search opens there too
 	await p.scheme("(open-paragraph-format)");
 	await sleep(1500);
 	check("Format > Paragraph is no dialog", (await p.count(".tau-dialog")) === 0);
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The right click and the footer of the compact interface: the clipboard
+// then the menu of the tag; the footer interactive, the tags around the
+// cursor as menus
+test("the right click and the footer of the compact interface", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	await p.scheme("(make 'theorem)");
+	await p.until("the footer of menus", async () => p.page.evaluate(() => document.body.classList.contains("tau-footer-menus")), 15000);
+	await p.until("the tags around the cursor in the footer", async () => (await p.page.$$eval("#tau-footer-path .tau-entry", l => l.map(e => e.textContent))).some(t => /theorem/i.test(t)), 15000);
+	const c = await p.box(".tau-pane .tau-canvas");
+	await p.page.mouse.click(c.x + c.w / 2, c.y + 200, { button: "right" });
+	await p.until("the menu of the right click", async () => (await p.page.$$eval(".tau-popup .tau-entry", l => l.map(e => e.textContent.trim()))).some(t => /^Paste/.test(t)), 15000);
+	const items = await p.page.$$eval(".tau-popup .tau-entry", l => l.map(e => e.textContent.trim()));
+	check("Cut and Copy too, without a selection disabled", items.some(t => /^Cut/.test(t)) && items.some(t => /^Copy/.test(t)), items);
+	check("the menu of the tag after", items.some(t => /Theorem|Numbered/.test(t)), items);
+	await p.page.keyboard.press("Escape");
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The preferences of the compact interface: a page over the views, not a
+// dialog moved about nor a tool of the panel
+test("the preferences as a page", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	await p.scheme("(open-preferences)");
+	await p.until("the page of the preferences", async () => (await p.count(".tau-dialog.tau-dialog-page")) === 1, 15000);
+	const r = await p.box(".tau-dialog.tau-dialog-page");
+	const size = await p.page.evaluate(() => [window.innerWidth, window.innerHeight]);
+	check("over the whole window", r.x <= 1 && r.y <= 1 && r.w >= size[0] - 2 && r.h >= size[1] - 2, [r, size]);
+	check("not in the panel", await p.page.$eval("#tau-panel", e => e.hidden));
+	await p.page.click(".tau-dialog-page .tau-dialog-close");
+	await p.until("closed", async () => (await p.count(".tau-dialog")) === 0);
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The compact interface is the default of the page; the menu of Tau
+// switches to the classic one (the menu bar and the icon bars) and back,
+// kept in the storage of the browser
+test("the compact interface by default, the classic one in the menu of Tau", async p => {
+	await p.open("ui="); // (an address which asks for no interface)
+	check("compact by default", await p.page.evaluate(() => document.body.classList.contains("tau-compact")));
+	const choose = async label => {
+		await p.page.click("#tau-app");
+		await p.until("the menu of Tau", async () => (await p.page.$$eval(".tau-app-menu .tau-entry", l => l.map(e => e.textContent))).some(t => t.startsWith(label)));
+		const b = await p.page.evaluateHandle(l => [...document.querySelectorAll(".tau-app-menu .tau-entry")].find(e => e.textContent.startsWith(l)), label);
+		await Promise.all([p.page.waitForNavigation({ waitUntil: "load" }), b.click()]);
+		await p.until("the page starts again", () => p.page.evaluate(() => !!(window.tau && tau.state.started)), 90000);
+	};
+	await choose("Use the classic interface");
+	check("the classic interface", await p.page.evaluate(() => !document.body.classList.contains("tau-compact") && getComputedStyle(document.getElementById("tau-menu")).display !== "none"));
+	check("no ui in the address", !/[?&]ui=/.test(await p.page.evaluate(() => location.search)));
+	await choose("Use the compact interface");
+	check("compact again", await p.page.evaluate(() => document.body.classList.contains("tau-compact")));
 });
 
 if (shots) fs.mkdirSync(shots, { recursive: true });

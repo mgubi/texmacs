@@ -70,6 +70,15 @@ let leaving = false;   // the page is left on purpose: nothing is asked
 // loading (app.mjs)
 let homeKept = false;
 app.initApp({
+	compact: () => compact,
+	switchInterface: () => {
+		try { localStorage.setItem(UI_KEY, compact ? "classic" : "compact"); } catch (e) {}
+		// (an address which asks for one interface asks no more)
+		const u = new URL(location.href);
+		u.searchParams.delete("ui");
+		leaving = true;
+		location.replace(u.href);
+	},
 	homeKept: () => homeKept,
 	nothingKept: params.has("nohome"),
 	reload: () => { leaving = true; location.reload(); },
@@ -95,7 +104,15 @@ chrome.init({ send, afterAction: () => active && focusView(active), makeView: no
 // interface"), being made step by step: the menu bar behind one button,
 // the main and the mode icon bars in one row, the bar of the focus in a
 // panel at the right of the views, opened on demand
-const compact = params.get("ui") === "compact";
+// (the compact interface is the default; the present one of TeXmacs, with
+// its menu bar and icon bars, is chosen in the menu of Tau, kept in the
+// storage of the browser, or asked for by ?ui=classic; ?ui=compact too)
+const UI_KEY = "tau-interface";
+const compact = (() => {
+	const asked = params.get("ui");
+	if (asked === "compact" || asked === "classic") return asked === "compact";
+	try { return localStorage.getItem(UI_KEY) !== "classic"; } catch (e) { return true; }
+})();
 if (compact) {
 	document.body.classList.add("tau-compact");
 	const top = document.getElementById("tau-top");

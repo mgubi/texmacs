@@ -967,6 +967,16 @@
       (opening-set old)
       r)))
 
+;; (a dialog shown as a page of its own: the preferences in the compact
+;; interface, tau-dialog-as-page)
+(define dialog-as-page #f)
+
+(tm-define (tau-dialog-as-page thunk)
+  (:synopsis "Run @thunk, the dialogs it opens shown as pages")
+  (set! dialog-as-page #t)
+  (catch #t thunk (lambda err (set! dialog-as-page #f) (apply throw err)))
+  (set! dialog-as-page #f))
+
 (tm-define (tau-dialog-show id menu name quit . props)
   (:synopsis "Show the dialog @id with the contents @menu and the title @name")
   (with part (dialog-part id)
@@ -981,6 +991,7 @@
       (tau-post "dialog" part
                 `((id . ,id)
                   (title . ,(serial-text (translate name)))
+                  ,@(if dialog-as-page '((page . #t)) '())
                   ,@props
                   (items . ,(list->vector items)))))))
 

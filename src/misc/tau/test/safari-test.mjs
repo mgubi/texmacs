@@ -73,7 +73,7 @@ async function firstLine() {
 
 try {
 	session = (await wd("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari" } } })).sessionId;
-	await wd("POST", `/session/${session}/url`, { url: `http://127.0.0.1:${port}/index.html?debug&nohome` });
+	await wd("POST", `/session/${session}/url`, { url: `http://127.0.0.1:${port}/index.html?debug&nohome&ui=classic` });
 	await watchErrors();
 	let started = false;
 	for (let i = 0; i < 120 && !started; i++) { await sleep(1000); started = await run("return !!(window.tau && tau.state.started)"); }

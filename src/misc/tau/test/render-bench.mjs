@@ -115,7 +115,7 @@ async function run(doc, density) {
 	const page = await browser.newPage();
 	await page.setViewport({ width: +opt("--width", "1280"), height: +opt("--height", "860"), deviceScaleFactor: density });
 	const env = opt("--env", "");
-	await page.goto(`http://127.0.0.1:${port}/index.html?debug&nohome&profile&gpusync` + (env ? "&env=" + encodeURIComponent(env) : ""), { waitUntil: "load" });
+	await page.goto(`http://127.0.0.1:${port}/index.html?debug&nohome&ui=classic&profile&gpusync` + (env ? "&env=" + encodeURIComponent(env) : ""), { waitUntil: "load" });
 	const until = async (test, timeout = 90000) => {
 		for (const end = Date.now() + timeout; Date.now() < end; await sleep(100)) { try { const r = await test(); if (r) return r; } catch (error) {} }
 		throw new Error("waited in vain (" + doc.name + ")");

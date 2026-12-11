@@ -138,12 +138,16 @@ function openMenu(button, options) {
 			if (menu) kept.textContent = "Kept in this browser: your documents and preferences (" + human(e.usage || 0) + " used).";
 		}).catch(() => {});
 	text("In the address of the page: ?bars=top or left (the icon bars), ?nohome (nothing is kept), " +
-		"?trace-keys (the keys in the console), ?arg=… (a document of TeXmacs to open).");
+		"?trace-keys (the keys in the console), ?arg=… (a document of TeXmacs to open), " +
+		"?ui=classic or compact (the interface).");
 	sep();
 	item("Files in this browser…", () => options.files());
 	item("Save a backup", () => options.backup());
 	item("Restore a backup…", () => options.restore());
 	sep();
+	if (options.switchInterface)
+		item(options.compact() ? "Use the classic interface (menu bar, icon bars)" : "Use the compact interface",
+			() => options.switchInterface());
 	item("Start Tau again", () => options.reload());
 	item("Forget everything kept in this browser…", () => {
 		if (!confirm("Delete the documents and the preferences which Tau keeps in this browser?")) return;

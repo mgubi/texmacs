@@ -132,6 +132,8 @@
 (define compact-side-tools #f)
 (define-public (set-compact-side-tools! on?)
   (set! compact-side-tools on?))
+(define-public (compact-ui?)
+  compact-side-tools)
 
 (define-public (side-tools?)
   (or compact-side-tools
