@@ -764,16 +764,6 @@ end_may_read_past (syntax_region_rep* r, int e0) {
 }
 
 static bool
-tail_has_error (syntax_region_rep* r) {
-  // is there an error in the last node at the top level of r?
-  TSNode top= ts_tree_root_node (r->ts_tree);
-  uint32_t k= ts_node_child_count (top);
-  if (!ts_node_has_error (top) || k == 0) return false;
-  TSNode last= ts_node_child (top, k - 1);
-  return ts_node_has_error (last) || ts_node_is_error (top);
-}
-
-static bool
 part_container (TSNode n) {
   // a node at the top level which holds the nodes of the top level of its
   // language, one after the other, and nothing else: its children are the
@@ -783,6 +773,32 @@ part_container (TSNode n) {
   // (A node with delimiters, as a namespace of C++ or an object of JSON,
   // is not one: a part which starts or ends inside it would be an error.)
   return ts_node_is_named (n) && strcmp (ts_node_type (n), "declarations") == 0;
+}
+
+static bool
+tail_has_error (syntax_region_rep* r) {
+  // is there an error in the last node at the top level of r?
+  TSNode top= ts_tree_root_node (r->ts_tree);
+  uint32_t k= ts_node_child_count (top);
+  if (!ts_node_has_error (top) || k == 0) return false;
+  TSNode last= ts_node_child (top, k - 1);
+  // (in a part_container, its last node: an error anywhere in the
+  // declarations of Haskell is not at the end of the part)
+  if (part_container (last) && ts_node_child_count (last) > 0)
+    last= ts_node_child (last, ts_node_child_count (last) - 1);
+  return ts_node_has_error (last) || ts_node_is_error (top);
+}
+
+static bool
+part_start_ok (syntax_region_rep* r) {
+  // does the first line of r which is not blank start at its first column,
+  // as the node at which it was cut? An edit which indents it makes it the
+  // continuation of the end of the previous part in the whole text (the
+  // layout of Haskell), which the part, parsed alone, does not see
+  for (int i= 0; i < N(r->lines); i++)
+    if (!is_blank_line (r->lines[i]))
+      return r->lines[i][0] != ' ' && r->lines[i][0] != '\t';
+  return true;
 }
 
 static array<int>
@@ -797,7 +813,7 @@ cut_rows (syntax_region_rep* r, int target) {
   TSNode top= ts_tree_root_node (r->ts_tree);
   TSTreeCursor c= ts_tree_cursor_new (top);
   int n= N(r->lines), last= 0, read= 0, depth= 0;
-  bool error= false;
+  bool error= false, after_signature= false;
   if (ts_tree_cursor_goto_first_child (&c))
     while (true) {
       TSNode ch= ts_tree_cursor_current_node (&c);
@@ -807,13 +823,18 @@ cut_rows (syntax_region_rep* r, int target) {
         continue;
       }
       int row= (int) ts_node_start_point (ch).row;
-      if (!error && row >= last + target && row <= n - target / 2 &&
+      if (!error && !after_signature &&
+          row >= last + target && row <= n - target / 2 &&
           ts_node_start_point (ch).column == 0 &&
           read <= r->offsets[row] + 1 && (read= read_past (r, row)) == 0) {
         cuts << row;
         last= row;
       }
       error= ts_node_has_error (ch) || ts_node_is_error (ch);
+      // (not between a signature of Haskell and its function, which the
+      // query of the colours takes together: the signature is coloured as
+      // a function when a function follows it)
+      after_signature= depth > 0 && strcmp (ts_node_type (ch), "signature") == 0;
       // the next node: the next sibling, else that of the container
       bool more= true;
       while (!ts_tree_cursor_goto_next_sibling (&c))
@@ -941,6 +962,13 @@ group_update (syntax_group_rep* g) {
     group_join (g, ka, min (ka + more, N(g->parts) - 1), 0);
     more *= 2;
     check_end= true;
+  }
+  // the part of the edit, when its first line which is not blank does not
+  // start at the first column any more (part_start_ok), goes with the
+  // previous one (the lines of the other parts did not change)
+  if (ka > 0 && !part_start_ok (g->parts[ka])) {
+    group_join (g, ka - 1, ka, 0);
+    ka--;
   }
   // a part which is too long is cut again (when it is no longer in error,
   // and when its tree has a place to cut at: cut_rows reads the tree which
