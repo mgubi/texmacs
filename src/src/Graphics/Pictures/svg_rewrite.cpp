@@ -1954,7 +1954,8 @@ xml_escape (string s) {
 }
 
 string
-svg_rewrite (string s, int what, svg_text_measure measure, string base) {
+svg_rewrite (string s, int what, svg_text_measure measure, string base,
+             double size) {
   if (N(s) > SVG_MAX_SIZE) return s;
   string l= locase_all (s);
   // (CSS may set the colour, which is not read here: such a file is left
@@ -1987,7 +1988,7 @@ svg_rewrite (string s, int what, svg_text_measure measure, string base) {
     f.weight= "400";
     f.style= "normal";
     f.anchor= "start";
-    f.size= 16.0;
+    f.size= (size > 0? size: 16.0);
     f.unknown= false;
     f.size_unknown= false;
     text_runs (doc, f, measure, false, changed);
