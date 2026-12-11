@@ -21,11 +21,12 @@ have the details, and the problems go to the
   such macro in the argument), made a new chain of applications at each
   level of the first one, each with a budget of its own: it took 80 s in
   the evaluator and more than 5 minutes in the typesetter before it was
-  stopped. The recursive applications made within the recursion of
-  another one are now counted together, each by its depth, and past a
+  stopped. The chains started again by the same use within a recursion
+  are now counted together, each application by its depth, and past a
   budget the error "macro expansion too large" takes the place of the
   macro: about half a second in the evaluator, a few seconds in the
-  typesetter.
+  typesetter in a line or as blocks (in a footnote, where the first chain
+  is kept, the line breaking of that chain may still take minutes).
 
 ## 10 December 2026
 
