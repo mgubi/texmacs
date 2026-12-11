@@ -1684,6 +1684,13 @@
   (check= (utf8->cork (u8 #x211D #x1D538)) "<bbb-R><bbb-A>")
   (check= (cork->utf8 "<less><gtr>") "<>")
   (check= (utf8->cork "<>&") "<less><gtr>&")
+  ;; symbols of no character of their own, one way only (#1082)
+  (check= (cork->utf8 "<leadsto><wasyleadsto>") (u8 #x219D #x219D))
+  (check= (cork->utf8 "<nleqslant><nsubseteqq>")
+          (u8 #x2A7D #x338 #x2AC5 #x338))
+  (check= (utf8->cork (u8 #x219D)) "<rightsquigarrow>")
+  (check= (utf8->cork (u8 #x2A7D #x338 #x2AC5 #x338 #x2A7D))
+          "<nleqslant><nsubseteqq><leqslant>")
   ;; an unknown symbol is kept
   (check= (cork->utf8 "<unknownsym>") "<unknownsym>"))
 

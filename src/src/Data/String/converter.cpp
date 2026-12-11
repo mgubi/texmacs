@@ -339,6 +339,15 @@ utf8_to_cork (string input) {
   for (i=0; i<n; ) {
     start= i;
     unsigned int code= decode_from_utf8 (input, i);
+    // a symbol and the combining long solidus overlay U+0338: the negation
+    // of no character of its own, as exported (#1082), when there is one
+    if (i+1 < n && input[i] == '\xcc' && input[i+1] == '\xb8') {
+      string ns= input (start, i+2);
+      string nr= apply (conv, ns);
+      if (nr != ns && starts (nr, "<") && N(nr) > 2 && nr[N(nr)-1] == '>' &&
+          search_forwards ("<", 1, nr) < 0) {
+        output << nr; i += 2; continue; }
+    }
     string s= input (start, i);
     string r= apply (conv, s);
     if (r == s && (code >= 256 || (code >= 128 && N(s) > 1)))
