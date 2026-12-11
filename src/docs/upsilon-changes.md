@@ -12,6 +12,15 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 11 December 2026
+
+- **Long Haskell files are parsed by parts**: tree-sitter parses a long
+  source file (more than 6000 lines) in parts of about 2000 lines, so that
+  a key parses only its part again; a Haskell file was never cut, since its
+  syntax tree holds all its declarations in one node, and was parsed whole
+  at each key. It is now cut between its declarations, as the other
+  languages are between their definitions.
+
 ## 10 December 2026
 
 - **Windows: the navigation panel keeps its lists while one types**

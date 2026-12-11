@@ -442,6 +442,167 @@
                         "}")))
               (iota n)))
 
+(define (long-haskell-lines n)
+  ;; a module of Haskell of 1 + 7n lines
+  (cons "module Main where"
+        (append-map (lambda (i)
+                      (let ((f (string-append "f" (number->string i))))
+                        (list "" (string-append "-- | " f)
+                              (string-append f " :: Int -> Int")
+                              (string-append f " x")
+                              "  | x > 0 = g x" "  | otherwise = 0"
+                              "  where g y = y * 2")))
+                    (iota n))))
+
+;; the long regions of the languages whose syntax trees hold the nodes of
+;; the top level in a node of their own (the declarations of Haskell) are
+;; cut there into parts too: Haskell was never cut, and parsed whole at
+;; each key (#1083); the trees of the parts are those of the whole text.
+;; Shell code is highlighted by tree-sitter as the program language shell
+;; (with the grammar bash, which is not a program language of TeXmacs)
+(define (test-long-regions-other)
+  (check-group "long regions of Haskell and shell code")
+  (let ((u (string->url "tmfs://aux/treesit-long-other"))
+        (old (current-buffer)))
+    (for (x (list (list "haskell" (long-haskell-lines 1300)
+                        "))(haskell declarations: (declarations " " ")
+                  (list "shell"
+                        (append-map (lambda (i)
+                                      (list (string-append "f" (number->string i) " () {")
+                                            "  echo $1" "}"))
+                                    (iota 3000))
+                        ")(program " " ")))
+      (let ((lan (car x)))
+        (treesit-highlighter-request lan)
+        (buffer-set-body u (stree->tree `(document ,@(cadr x))))
+        (switch-to-buffer u)
+        (let ((d (buffer-get-body u))
+              (id (tree-sitter-program-language lan)))
+          (tree-sitter-line-colors lan (tree-ref d 0))
+          (check-true (>= id 0))
+          (check-true (> (length (syntax-region-statistics d id)) 2))
+          (check= (string-replace (syntax-region-sexp d id) (caddr x) (cadddr x))
+                  (tree-sitter-parse-sexp id (region-text d)))
+          (check= (syntax-region-errors d id) '()))))
+    ;; Haskell: an error inside a part is not at its end (the last node of
+    ;; the root is the declarations), so the part keeps its place and the
+    ;; others theirs; the first line of a part indented continues the end
+    ;; of the previous part, which goes with it: the errors and the colours
+    ;; are those of a fresh copy
+    (let ((v (string->url "tmfs://aux/treesit-long-other-copy"))
+          (rows '(1999 2000 2001 2002 2003 2004 2005 2006 2007 2008 4000)))
+      (buffer-set-body u (stree->tree `(document ,@(long-haskell-lines 1300))))
+      (switch-to-buffer u)
+      (let* ((d (buffer-get-body u))
+             (id (tree-sitter-program-language "haskell"))
+             (colors (lambda (d)
+                       (map (lambda (i) (tree-sitter-line-colors "haskell" (tree-ref d i)))
+                            rows)))
+             (fresh (lambda (d f)
+                      (buffer-set-body v (stree->tree (tree->stree d)))
+                      (switch-to-buffer v)
+                      (let* ((e (buffer-get-body v))
+                             (r (begin (tree-sitter-line-colors "haskell" (tree-ref e 0))
+                                       (f e))))
+                        (switch-to-buffer u)
+                        (buffer-close v)
+                        r)))
+             (part-start (lambda (row)
+                           ;; the first line of the part of row
+                           (let* ((l (syntax-region-node-at d id row 0))
+                                  (top (list-ref l (- (length l) 1))))
+                             (car (caddr top))))))
+        (tree-sitter-line-colors "haskell" (tree-ref d 0))
+        (let ((n (caddr (syntax-region-statistics d id))))
+          (tree-insert! d 2600 '("zz = )"))
+          (tree-sitter-line-colors "haskell" (tree-ref d 2600))
+          (check= (caddr (syntax-region-statistics d id)) n)
+          (tree-remove! d 2600 1)
+          (tree-sitter-line-colors "haskell" (tree-ref d 2600)))
+        (let* ((c (part-start 2500))
+               (s (tree->string (tree-ref d c))))
+          (check-true (> c 0))
+          (tree-assign (tree-ref d c) (string-append "  " s))
+          (tree-sitter-line-colors "haskell" (tree-ref d c))
+          (check= (syntax-region-errors d id)
+                  (fresh d (lambda (e) (syntax-region-errors e id))))
+          (check= (colors d) (fresh d colors))
+          ;; and a line "module X where" at the start of a part, which
+          ;; the part alone would read as the header of a module
+          (tree-assign (tree-ref d c) s)
+          (tree-sitter-line-colors "haskell" (tree-ref d c))
+          (let ((c (part-start 4500)))
+            (tree-insert! d c '("module X where"))
+            (tree-sitter-line-colors "haskell" (tree-ref d c))
+            (check= (syntax-region-errors d id)
+                    (fresh d (lambda (e) (syntax-region-errors e id)))))))
+      ;; a block comment at the end of a part, in which "{-" is typed: the
+      ;; comments of Haskell nest, so that it goes on to the end of the
+      ;; text, and the lexer read beyond the part (its token starts before
+      ;; the line typed in, and ended at the end of the part before)
+      (buffer-set-body u (stree->tree
+                          `(document
+                            ,@(map (lambda (l)
+                                     (if (string-starts? l "-- | ") "{- c\n   b\n-}" l))
+                                   (long-haskell-lines 1300)))))
+      (with d (buffer-get-body u)
+        ;; (each comment of a line made three lines)
+        (buffer-set-body u (stree->tree
+                            `(document
+                              ,@(append-map (lambda (l) (string-decompose l "\n"))
+                                            (map tree->string (tree-children d)))))))
+      (switch-to-buffer u)
+      (let* ((d (buffer-get-body u))
+             (id (tree-sitter-program-language "haskell"))
+             (_ (tree-sitter-line-colors "haskell" (tree-ref d 0)))
+             (l (syntax-region-node-at d id 2500 0))
+             (c (car (caddr (list-ref l (- (length l) 1))))))
+        ;; (the cut at a signature, after the comment)
+        (check= (tree->string (tree-ref d (- c 1))) "-}")
+        (tree-assign (tree-ref d (- c 2)) "   b {-")
+        (tree-sitter-line-colors "haskell" (tree-ref d (- c 2)))
+        (let* ((rows (list c (+ c 1) (+ c 6) (+ c 3000)))
+               (cols (lambda (d)
+                       (map (lambda (i)
+                              (tree-sitter-line-colors "haskell" (tree-ref d i)))
+                            rows)))
+               (a (cols d))
+               (v (string->url "tmfs://aux/treesit-long-other-copy")))
+          ;; (the lines in the comment have no colour, as in a fresh copy)
+          (check= (cadddr a) '())
+          (buffer-set-body v (stree->tree (tree->stree d)))
+          (switch-to-buffer v)
+          (with e (buffer-get-body v)
+            (tree-sitter-line-colors "haskell" (tree-ref e 0))
+            (check= a (cols e)))
+          (switch-to-buffer u)
+          (buffer-close v)))
+      ;; no cut at a line which the start of a part reads otherwise: a
+      ;; line "module Z" in the declarations (the header of a module at the
+      ;; start of a part), and declarations between braces, which the
+      ;; grammar reads with an error at the brace
+      (for (x (list (append (sublist (long-haskell-lines 1300) 0 2004)
+                            '("module Z")
+                            (list-tail (long-haskell-lines 1300) 2005))
+                    (cons "module Main where {"
+                          (append
+                           (append-map (lambda (i)
+                                        (let ((f (string-append "f" (number->string i))))
+                                          (list (string-append f " :: Int -> Int;")
+                                                (string-append f " x = x + 1;") "")))
+                                      (iota 3000))
+                           '("}")))))
+        (buffer-set-body u (stree->tree `(document ,@x)))
+        (switch-to-buffer u)
+        (let ((d (buffer-get-body u))
+              (id (tree-sitter-program-language "haskell")))
+          (tree-sitter-line-colors "haskell" (tree-ref d 0))
+          (check= (syntax-region-errors d id)
+                  (syntax-region-errors (stree->tree `(document ,@(sublist x 0 5000)))
+                                        id)))))
+    (buffer-close u)
+    (check-restore-buffer old)))
+
 (define (test-long-regions)
   (check-group "long regions")
   (let* ((u (string->url "tmfs://aux/treesit-long"))
@@ -609,7 +770,21 @@
         (other "python" py '((5000 . "\"\"\"") (1000 . "x = \"\"\""))
                '(999 1000 1001 3000 4999 5000 5001 7000))
         (other "python" py '((1000 . "x = \"\"\""))
-               '(999 1000 1001 3000 5000 7000))))
+               '(999 1000 1001 3000 5000 7000)))
+      ;; a here-document of shell code opened in a part and closed in a
+      ;; later one, and a block comment of Haskell, whose declarations are
+      ;; cut into parts too (#1083)
+      (with sh (append-map (lambda (i)
+                             (list (string-append "f" (number->string i) " () {")
+                                   "  echo $1" "}"))
+                           (iota 3000))
+        (other "shell" sh '((5000 . "EOF") (1000 . "cat <<EOF"))
+               '(999 1000 1001 3000 4999 5000 5001 7000)))
+      (with hs (long-haskell-lines 1000)
+        (other "haskell" hs '((1000 . "{-"))
+               '(999 1000 1001 3000 5000 7000))
+        (other "haskell" hs '((5000 . "-}") (1000 . "{-"))
+               '(999 1000 1001 3000 4999 5000 5001 7000))))
     ;; (the places to cut at are those of before: a file of functions with
     ;; comments, blank lines and comments at the end of each, is cut in
     ;; parts)
@@ -1950,6 +2125,7 @@
   (test-highlight-edits)
   (test-long-regions)
   (test-long-region-comments)
+  (test-long-regions-other)
   (test-long-uncut-region)
   (test-scan)
   (test-edit)

@@ -159,7 +159,9 @@ changes.
 
 Tree-sitter's parts: a long region is parsed by parts of about 2000 lines,
 cut at the nodes of the top level which start a line
-(`Plugins/TreeSitter/syntax_region.cpp`). A file without such nodes (e.g.
+(`Plugins/TreeSitter/syntax_region.cpp`), or at the nodes inside a node of
+the top level which only holds them (`part_container`: the `declarations`
+of Haskell, whose files were never cut before, #1083). A file without such nodes (e.g.
 200000 statements indented at the top level of a C file, which are errors)
 is one part, which an edit parses again incrementally (about 0.4 s for
 200000 lines), and which `group_update` tried to cut again at each key,

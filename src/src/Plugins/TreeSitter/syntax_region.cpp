@@ -609,7 +609,8 @@ new_region (tree root, int language, array<string> lines, int first) {
 
 /* A region of many lines (a long source file) is cut into parts, each a
    region of its own over a slice of the lines (from its first line), cut
-   where a node at the top level of the syntax tree starts: an edit
+   where a node at the top level of the syntax tree starts (or a node in a
+   part_container at the top level, the declarations of Haskell): an edit
    reparses its part only (the cost of an incremental parse of tree-sitter
    grows with the nodes at the top level: 13 ms for 100000 lines of C).
    A part is joined to the next when an edit leaves an error in its last
@@ -755,11 +756,31 @@ end_may_read_past (syntax_region_rep* r, int e0) {
   if (r->changed_end >= lb) return true;
   int a= r->offsets[max (0, min (r->changed_start, n - 1))];
   int c= r->offsets[min (r->changed_end + 1, n)];
+  // (from the start of a token which holds the first changed line: a block
+  // comment of Haskell, which nests, read to the end of the part after a
+  // "{-" typed inside it, though the comment had ended there before)
+  TSNode leaf= ts_node_descendant_for_byte_range (ts_tree_root_node (r->ts_tree),
+                                                  (uint32_t) a, (uint32_t) a);
+  if (!ts_node_is_null (leaf) && ts_node_child_count (leaf) == 0 &&
+      (int) ts_node_start_byte (leaf) < a)
+    a= (int) ts_node_start_byte (leaf);
   int end= r->offsets[n] - 1;
   const std::string& text= region_text (r);
   return ts_tree_read_past (r->ts_tree, (uint32_t) a, (uint32_t) c,
                             (uint32_t) end, text.data (),
                             (uint32_t) text.size ()) > 0;
+}
+
+static bool
+part_container (TSNode n) {
+  // a node at the top level which holds the nodes of the top level of its
+  // language, one after the other, and nothing else: its children are the
+  // places to cut at, as those of the root. The root of Haskell holds the
+  // header of the module, its imports and then all its declarations in one
+  // node declarations, so that a file of Haskell was never cut (#1083).
+  // (A node with delimiters, as a namespace of C++ or an object of JSON,
+  // is not one: a part which starts or ends inside it would be an error.)
+  return ts_node_is_named (n) && strcmp (ts_node_type (n), "declarations") == 0;
 }
 
 static bool
@@ -769,33 +790,88 @@ tail_has_error (syntax_region_rep* r) {
   uint32_t k= ts_node_child_count (top);
   if (!ts_node_has_error (top) || k == 0) return false;
   TSNode last= ts_node_child (top, k - 1);
+  // (in a part_container, its last node: an error anywhere in the
+  // declarations of Haskell is not at the end of the part)
+  if (part_container (last) && ts_node_child_count (last) > 0)
+    last= ts_node_child (last, ts_node_child_count (last) - 1);
   return ts_node_has_error (last) || ts_node_is_error (top);
+}
+
+static bool
+starts_module (string& s) {
+  // does the line start with the word module? At the start of a part of
+  // Haskell, it would be the header of the module, which it is not in the
+  // declarations of the whole text (a splice "module Z")
+  return starts (s, "module") && (N(s) == 6 || s[6] == ' ' || s[6] == '\t');
+}
+
+static bool
+part_start_ok (syntax_region_rep* r) {
+  // does the first line of r which is not blank start at its first column,
+  // as the node at which it was cut? An edit which indents it makes it the
+  // continuation of the end of the previous part in the whole text (the
+  // layout of Haskell), which the part, parsed alone, does not see
+  // (nor with module, which the part reads as the header of a module of
+  // Haskell, see starts_module)
+  for (int i= 0; i < N(r->lines); i++)
+    if (!is_blank_line (r->lines[i]))
+      return r->lines[i][0] != ' ' && r->lines[i][0] != '\t' &&
+             !starts_module (r->lines[i]);
+  return true;
 }
 
 static array<int>
 cut_rows (syntax_region_rep* r, int target) {
   // the lines (local) where r may be cut into parts of some target lines:
-  // the starts of nodes at the top level, after a node without error, and
-  // where no token before was read beyond the first character of the
-  // line (read_past: a row before the end of what was read is not asked
-  // again, so that a comment which does not end is asked about once)
+  // the starts of nodes at the top level (or in a part_container there),
+  // after a node without error, and where no token before was read beyond
+  // the first character of the line (read_past: a row before the end of
+  // what was read is not asked again, so that a comment which does not end
+  // is asked about once)
   array<int> cuts;
   TSNode top= ts_tree_root_node (r->ts_tree);
   TSTreeCursor c= ts_tree_cursor_new (top);
-  int n= N(r->lines), last= 0, read= 0;
-  bool error= false;
+  int n= N(r->lines), last= 0, read= 0, depth= 0;
+  bool error= false, after_signature= false;
   if (ts_tree_cursor_goto_first_child (&c))
-    do {
+    while (true) {
       TSNode ch= ts_tree_cursor_current_node (&c);
+      // (not after a node with an error: a module whose declarations are
+      // between braces, which the grammar reads with an error at the brace)
+      if (depth == 0 && !error && part_container (ch) &&
+          ts_tree_cursor_goto_first_child (&c)) {
+        depth++;
+        continue;
+      }
       int row= (int) ts_node_start_point (ch).row;
-      if (!error && row >= last + target && row <= n - target / 2 &&
+      // (a node without error at the cut too: a line which the whole text
+      // reads as an error may be read otherwise at the start of a part, as
+      // "module X where" in the declarations of Haskell, and no line which
+      // starts with module there)
+      if (!error && !after_signature &&
+          !ts_node_has_error (ch) && !ts_node_is_error (ch) &&
+          !(depth > 0 && starts_module (r->lines[row])) &&
+          row >= last + target && row <= n - target / 2 &&
           ts_node_start_point (ch).column == 0 &&
           read <= r->offsets[row] + 1 && (read= read_past (r, row)) == 0) {
         cuts << row;
         last= row;
       }
       error= ts_node_has_error (ch) || ts_node_is_error (ch);
-    } while (ts_tree_cursor_goto_next_sibling (&c));
+      // (not between a signature of Haskell and its function, which the
+      // query of the colours takes together: the signature is coloured as
+      // a function when a function follows it)
+      after_signature= depth > 0 && strcmp (ts_node_type (ch), "signature") == 0;
+      // the next node: the next sibling, else that of the container
+      bool more= true;
+      while (!ts_tree_cursor_goto_next_sibling (&c))
+        if (depth == 0 || !ts_tree_cursor_goto_parent (&c)) {
+          more= false;
+          break;
+        }
+        else depth--;
+      if (!more) break;
+    }
   ts_tree_cursor_delete (&c);
   return cuts;
 }
@@ -913,6 +989,13 @@ group_update (syntax_group_rep* g) {
     group_join (g, ka, min (ka + more, N(g->parts) - 1), 0);
     more *= 2;
     check_end= true;
+  }
+  // the part of the edit, when its first line which is not blank does not
+  // start at the first column any more (part_start_ok), goes with the
+  // previous one (the lines of the other parts did not change)
+  if (ka > 0 && !part_start_ok (g->parts[ka])) {
+    group_join (g, ka - 1, ka, 0);
+    ka--;
   }
   // a part which is too long is cut again (when it is no longer in error,
   // and when its tree has a place to cut at: cut_rows reads the tree which
