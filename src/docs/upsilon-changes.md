@@ -21,14 +21,14 @@ have the details, and the problems go to the
   such macro in the argument), made a new chain of applications at each
   level of the first one, each with a budget of its own: it took 80 s in
   the evaluator and more than 5 minutes in the typesetter before it was
-  stopped. The chains started within a recursion are now counted
-  together, more at each level of that recursion (the uses at its first
-  level are free), and past a budget the error "macro expansion too
-  large" takes the place of the macro: about half a second in the
-  evaluator, a few seconds in the typesetter in a line or as blocks (in a
-  footnote, where the first chain is kept, the line breaking of that
-  chain may still take minutes). A loop in a loop made by recursive
-  macros is cut from about 55 by 55 repetitions.
+  stopped. The chains started past the first level of a recursion are
+  now counted together (the uses at its first level are free), and past
+  a budget the error "macro expansion too large" takes the place of that
+  recursion alone: well under a second in the evaluator and in a line,
+  about 10 seconds as blocks (in a footnote, where the first chain is
+  kept, the line breaking of that chain may still take minutes, as
+  before). A loop in a loop made by recursive macros is cut from about
+  125 by 125 repetitions.
 
 ## 10 December 2026
 

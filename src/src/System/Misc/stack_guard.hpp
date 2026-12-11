@@ -103,28 +103,29 @@ extern char* (*scheme_stack_low) ();
 // recursion: <l|<l|a>>, with <assign|l|<macro|x|<concat|<arg|x>|<l|<arg|x>>>>>,
 // made a new chain of l (stopped by the guards of the stack) at each of the
 // thousands of levels of the first one, and took 80 s (#1084; as much with
-// <l|<m|a>>, m another macro which calls itself). A count started while a
-// recursion is under way, at the level L (the number of recursive
-// applications under way), charges each of its recursive applications, as
-// its depth in its count times L - 1, to a meter shared until no recursion
-// is under way. The depth: an argument passed down a chain is looked for
-// through all its frames, at each level (Typeset/Env/env_exec.cpp exec_arg,
-// concat_macro.cpp typeset_argument), so that the work of a chain grows as
-// the square of its depth; L - 1: the uses at the first level of a recursion
-// (the content of a macro which calls itself once, to fill in a default)
-// are free, whatever their number, and a use expanded again at each level
-// of a recursion costs more at each. (Uses could not be told apart by their
-// trees: the typesetter copies the bodies of macros, and distinct uses of
-// a macro share its body.) Past MACRO_NESTED_BUDGET, the counts which
-// recurse are spent, as above ("macro expansion too large"). A loop in a
-// loop, <rep|n|<rep|n|x>> with rep repeating its second argument n times by
-// recursion, costs about n^4 / 4 and is cut from n = 55 or so (n = 50 is
-// whole; the base took 2.7 s for n = 250). The first
-// chain, at the first level, is not counted: in the typesetter, where it is
-// kept (a footnote, a block whose argument is in a line), it may still take
+// <l|<m|a>>, m another macro which calls itself, or <l|<v>> with v a macro
+// whose body is <l|a>). A count started while more than MACRO_FREE_LEVELS
+// recursive applications are under way charges each of its recursive
+// applications, as its depth in its count (with the weights above), to a
+// meter which is emptied when the recursion is back to MACRO_FREE_LEVELS:
+// an argument passed down a chain is looked for through all its frames, at
+// each level (Typeset/Env/env_exec.cpp exec_arg, concat_macro.cpp
+// typeset_argument), so that the work of a chain grows as the square of its
+// depth. Past MACRO_NESTED_BUDGET, the recursive applications are spent
+// until the recursion is back to MACRO_FREE_LEVELS ("macro expansion too
+// large" in place of the outermost of them); what follows is typeset. The
+// uses at the first levels of a recursion (in the content of a macro which
+// calls itself once, to fill in a default) are free, whatever their
+// number. (Uses could not be told apart by their trees: the typesetter
+// copies the bodies of macros, and distinct uses of a macro share its
+// body.) A loop in a loop, <rep|n|<rep|m|x>>, costs about n m^2 / 2: it is
+// cut from n = m = 125 or so (300 by 11 is whole). The first chains, at the
+// free levels, are not counted: in the typesetter, where they are kept (a
+// footnote, a block whose argument is in a line), they may still take
 // minutes and gigabytes (the lookup above, and the markers it leaves for
 // each frame, #1084 item 2).
-#define MACRO_NESTED_BUDGET 2.5e6
+#define MACRO_FREE_LEVELS 1
+#define MACRO_NESTED_BUDGET 1.0e6
 
 // enter the application of the macro @key (its tree), which counts @weight
 // if it is @recursive (set to false if it gets a count of its own); @count
