@@ -168,6 +168,8 @@
           '(m:mrow (m:mi "a") (m:mo "&Sum;") (m:mi "b")))
   (check= (texmacs->mathml '(big-around "<sum>" "x"))
           '(m:mrow (m:mo "&Sum;") (m:mi "x")))
+  ;; the big uplus of the documents made before is pluscup (#1078)
+  (check= (texmacs->mathml '(big "uplus")) (texmacs->mathml '(big "pluscup")))
   ;; brackets
   (check= (texmacs->mathml '(concat (left "(") "x" (right ")")))
           '(m:mrow (m:mo (@ (form "prefix")) "(") (m:mi "x")
