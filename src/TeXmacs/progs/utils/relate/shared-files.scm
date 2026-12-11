@@ -2185,6 +2185,9 @@
                        ;; to the next block, puts back its differences with
                        ;; their notes, not the note of the block)
                        (and (prop-get pr 'lost)
+                            ;; (none can come back when all of them stayed)
+                            (list-or (map (lambda (n) (not (member n (prop-get pr 'lost))))
+                                          (or (prop-get pr 'dnotes) '())))
                             (let ((d (or diffs (begin (set! diffs (diff-blocks sf)) diffs))))
                               (list-or
                                (map (lambda (n)

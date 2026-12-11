@@ -532,7 +532,10 @@ process hosts, or only headless ones), the agent edits directly, as before.
   was lost, by a block with its own markup holding a difference that was
   not in the document when it was lost (the undo of a join puts back the
   differences with their notes, not the note of the block; an unrelated
-  undo, or one that puts back a difference that stayed, does not). A lost block
+  undo, or one that puts back a difference that stayed, does not; after
+  an undo or a redo, while such a proposal could come back, the notes of
+  the differences of the document are collected once, a pass over its
+  blocks). A lost block
   keeps the index where it was, for the agent.
 
   Known limits, and why they stay:
