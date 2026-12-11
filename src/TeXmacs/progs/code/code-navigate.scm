@@ -79,8 +79,8 @@
 (tm-define (code-go-to buffer p)
   (:synopsis "Goes to the place @p of the buffer @buffer")
   (:secure #t)
-  (with u (string->url buffer)
-    (when (buffer-exists? u)
+  (with u (name->buffer buffer)
+    (when u
       (switch-to-buffer u)
       (go-to p))))
 
