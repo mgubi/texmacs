@@ -160,7 +160,7 @@
                       ((and (pair? env) (pair? (car env)))
                        (tm-module-form (car env) form))
                       ((and (null? env) (pair? tm-module-stack))
-                       (tm-module-form (car tm-module-stack) form))
+                       (tm-module-form (car tm-module-stack) form #t))
                       (else form))))
       (cond
         ;; 1. Bound symbols (fast variable lookup)
@@ -1250,21 +1250,28 @@
                                     (cons (cadr p) l)))))
               privates)
     (hashtable-set! tm-source-modules m ctx)
-    (dynamic-wind
-      (lambda () (tm-module-start! m))
-      (lambda ()
-        (for-each (lambda (x)
-                    (tm-bind-form-keywords x)
-                    (tm-eval-toplevel x ctx))
-                  forms))
-      (lambda () (tm-module-end!)))))
+    ;; (the stack of before restored: a compiled module whose import failed
+    ;; while m was loaded does not pop its name)
+    (let ((saved tm-module-stack))
+      (dynamic-wind
+        (lambda () (tm-module-start! m))
+        (lambda ()
+          (for-each (lambda (x)
+                      (tm-bind-form-keywords x)
+                      (tm-eval-toplevel x ctx))
+                    forms))
+        (lambda () (set! tm-module-stack saved))))))
 
 ;; (eval form m) in a module m loaded from source sees its private names
-(define (tm-module-form m form)
+(define (tm-module-form m form . written)
+  ;; (written: only the names written in form, for the evaluations without
+  ;; an environment while m is loaded, which may be many)
   (let ((ctx (hashtable-ref tm-source-modules m #f)))
-    (if (and ctx (> (hashtable-size (vector-ref ctx 0)) 0))
-        (tm-module-scope ctx form)
-        form)))
+    (cond ((not (and ctx (> (hashtable-size (vector-ref ctx 0)) 0))) form)
+          ((pair? written)
+           (tm-module-scope (vector (vector-ref ctx 0) (vector-ref ctx 1) #f)
+                            form))
+          (else (tm-module-scope ctx form)))))
 
 ;; is sym a private name of the module being loaded, already defined?
 ;; (defined? of chez-compat.scm, as Guile's in the current module)

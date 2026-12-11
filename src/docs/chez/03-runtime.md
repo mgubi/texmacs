@@ -61,10 +61,16 @@ crossing.
   names times forms) a form sees only the names written in it. A
   `syntax-rules` template which writes a `define-macro` keyword (as
   `tm-define`) gives its expansion the context of the template: the private
-  names are then those of the user module (Chez-only code). A
+  names are then those of the user module (Chez-only code). Two more
+  limits: a `define` of a private name made by a macro (not named
+  `define...` or `tm-...`) or by `eval` stops the module ("definition not
+  permitted": only a `define` written at the top level is renamed), and a
+  file loaded by `load` inside a module does not see its private names
+  (Guile and s7 load it in the current module). A
   private procedure keeps its name (`procedure-name`). `module-ref`,
   `module-defined?`, `(eval form m)` and, while the module is loaded,
-  `defined?` and `(eval form)` see the private names (`tm-source-privates`), and the module
+  `defined?` and `(eval form)` (the names written in the form) see the
+  private names (`tm-source-privates`), and the module
   is `tm-current-module-name` while it is loaded. A name declared by
   `lazy-define` for the module is recorded apart (`tm-lazy-declare!`),
   since `lazy-define-force` removes it from `lazy-define-table` before it
