@@ -833,11 +833,21 @@ static bool
 container_tree (TSTree* t) {
   // a tree with a part_container at its top level (Haskell): the rules of
   // the parts which are particular to such languages apply to it only
+  // (the declarations of Haskell come after its header and its imports:
+  // the first nodes only, not all the nodes at the top level of a long C
+  // file at each key)
   TSNode top= ts_tree_root_node (t);
   uint32_t k= ts_node_child_count (top);
+  if (k > 4) k= 4;
   for (uint32_t i= 0; i < k; i++)
     if (part_container (ts_node_child (top, i))) return true;
   return false;
+}
+
+static bool
+comment_node (TSNode n) {
+  const char* t= ts_node_type (n);
+  return strstr (t, "comment") != NULL || strcmp (t, "haddock") == 0;
 }
 
 static bool
@@ -856,9 +866,21 @@ part_start_ok (syntax_region_rep* r) {
   for (uint32_t i= 0; i < k; i++)
     if (strcmp (ts_node_type (ts_node_child (top, i)), "header") == 0)
       return false;
-  for (int i= 0; i < N(r->lines); i++)
-    if (!is_blank_line (r->lines[i]))
-      return r->lines[i][0] != ' ' && r->lines[i][0] != '\t';
+  // (the first node which is not a comment, also in the declarations: a
+  // line commented out at the start of the part leaves the lines after it)
+  for (uint32_t i= 0; i < k; i++) {
+    TSNode ch= ts_node_child (top, i);
+    if (comment_node (ch)) continue;
+    if (part_container (ch)) {
+      uint32_t m= ts_node_child_count (ch);
+      for (uint32_t j= 0; j < m; j++) {
+        TSNode d= ts_node_child (ch, j);
+        if (!comment_node (d)) return ts_node_start_point (d).column == 0;
+      }
+      continue;
+    }
+    return ts_node_start_point (ch).column == 0;
+  }
   return true;
 }
 

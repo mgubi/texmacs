@@ -626,6 +626,43 @@
             (tree-assign (tree-ref d (- c 2)) (substring "f = do" 0 (+ k 1)))
             (tree-sitter-line-colors "haskell" (tree-ref d (- c 2))))
           (check-true (pair? (syntax-region-errors d id)))))
+      ;; the first lines of a part commented out, one by one: the indented
+      ;; lines after them continue the declaration before the part
+      (buffer-set-body u (stree->tree
+                          `(document
+                            "module Main where"
+                            ,@(append-map
+                               (lambda (i)
+                                 (let ((f (string-append "calc" (number->string i))))
+                                   (list "" (string-append f " :: Int -> Int")
+                                         (string-append f " x = x") "  + 1" "  + 2")))
+                               (iota 1900)))))
+      (switch-to-buffer u)
+      (let* ((d (buffer-get-body u))
+             (id (tree-sitter-program-language "haskell")))
+        (tree-sitter-line-colors "haskell" (tree-ref d 0))
+        (let* ((l (syntax-region-node-at d id 4500 0))
+               (c (car (caddr (list-ref l (- (length l) 1)))))
+               (rows (list c (+ c 1) (+ c 2) (+ c 3) (+ c 4)))
+               (v (string->url "tmfs://aux/treesit-long-other-copy"))
+               (cols (lambda (d)
+                       (map (lambda (i)
+                              (tree-sitter-line-colors "haskell" (tree-ref d i)))
+                            rows))))
+          (for (i (list c (+ c 1)))
+            (tree-assign (tree-ref d i)
+                         (string-append "-- " (tree->string (tree-ref d i))))
+            (tree-sitter-line-colors "haskell" (tree-ref d i)))
+          (check= (syntax-region-errors d id) '())
+          (let ((a (cols d)))
+            (buffer-set-body v (stree->tree (tree->stree d)))
+            (switch-to-buffer v)
+            (with e (buffer-get-body v)
+              (tree-sitter-line-colors "haskell" (tree-ref e 0))
+              (check= (syntax-region-errors e id) '())
+              (check= a (cols e)))
+            (switch-to-buffer u)
+            (buffer-close v))))
       ;; a block comment at the end of a part, in which "{-" is typed: the
       ;; comments of Haskell nest, so that it goes on to the end of the
       ;; text, and the lexer read beyond the part (its token starts before
