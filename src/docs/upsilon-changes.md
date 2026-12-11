@@ -24,7 +24,7 @@ have the details, and the problems go to the
   when a font draws them with one glyph) read U+FFFD, now ↝ and ⩽̸. The PDFs written without tagging gave the
   codes of the TeX fonts for the glyphs of no character, and the Type 3
   fonts (the fonts made by Metafont) theirs for all glyphs (`�quotes��`
-  for “quotes” –); they now give their characters, or none. The
+  for “quotes” –); they now give their characters, or U+FFFD. The
   double-struck digits 0 and 3 to 9 were not drawn at all with the
   default fonts, whose bbm font has only 1 and 2, and now are; and the
   ligature ff of the font Almendra, whose glyph is an fh, drew `ofhice`
