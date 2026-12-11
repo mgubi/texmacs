@@ -12,6 +12,16 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 11 December 2026
+
+- **Big uplus** ([#1078](https://github.com/mgubi/texmacs/issues/1078)):
+  `\biguplus` typed in a formula inserted a big operator which no font
+  has, drawn as its name `<big-uplus-2>` with every font but STIX. It
+  now inserts the big ⨄ of the Mathematical symbols menu (`pluscup`), and
+  documents which have the former one draw it as that. The LaTeX import
+  of `\biguplus` gave an unknown macro, and the export of the big ⨄ the
+  small `\uplus`; both are `\biguplus` now.
+
 ## 10 December 2026
 
 - **Windows: the navigation panel keeps its lists while one types**
