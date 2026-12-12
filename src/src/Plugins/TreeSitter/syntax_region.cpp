@@ -719,10 +719,9 @@ read_past (syntax_region_rep* r, int row) {
   if (container && v == 0) {
     // (the errors of the part followed by the next lines, against those of
     // the part and of the next lines alone)
-    // (the bytes of Cork are read as such: only the counts of errors are
-    // compared)
-    TSTree* w= ts_parser_parse_string (r->parser, NULL, &after[1],
-                                       (uint32_t) (N(after) - 1));
+    // (decoded as the part: Cork writes -> as -<gtr>, which read as such
+    // gave errors which the lines do not have)
+    TSTree* w= parse_text (r->language, after (1, N(after)), NULL);
     int alone= error_count (r->ts_tree) + (w == NULL? 0: error_count (w));
     if (w != NULL) ts_tree_delete (w);
     if (error_count (u) > alone) v= 1;
@@ -861,8 +860,11 @@ container_tree (TSTree* t) {
 
 static bool
 comment_node (TSNode n) {
+  // (also the pragmas and the lines of CPP of Haskell, which are not
+  // declarations)
   const char* t= ts_node_type (n);
-  return strstr (t, "comment") != NULL || strcmp (t, "haddock") == 0;
+  return strstr (t, "comment") != NULL || strcmp (t, "haddock") == 0 ||
+         strcmp (t, "pragma") == 0 || strcmp (t, "cpp") == 0;
 }
 
 static bool
