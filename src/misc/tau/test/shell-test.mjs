@@ -72,10 +72,10 @@ function script(lines, waitFirst = 30) {
 }
 
 // the shell, started for a test
-function start({ lines = [], scheme = null, coreProgram = core, debug = false, waitFirst } = {}) {
+function start({ lines = [], scheme = null, coreProgram = core, debug = false, waitFirst, env: more = {} } = {}) {
 	logStart = fs.existsSync(log) ? fs.statSync(log).size : 0;
 	const env = { ...process.env, TEXMACS_PATH: texmacs, TEXMACS_HOME_PATH: home, TAU_CORE: coreProgram,
-		TEXMACS_VUE_SCRIPT: script(lines, waitFirst) };
+		TEXMACS_VUE_SCRIPT: script(lines, waitFirst), ...more };
 	delete env.TAU_SHELL_EVAL;
 	if (scheme) env.TAU_SHELL_EVAL = scheme;
 	if (debug) env.TAU_SHELL_DEBUG = "1";
@@ -185,6 +185,23 @@ test("a document runs nothing", async () => {
 		check("both are refused", said().includes("Not a module") && said().includes("Not a plugin"), said().slice(-400));
 		check("a module by its name is taken", !said().includes("Not a module: (doc tmdoc-markup)"));
 	} finally { s.stop(); }
+});
+
+test("the colour around the pages follows the theme of the window", async () => {
+	// (the core draws it: the shell tells it the theme of its widgets,
+	// tau-theme, at the start and when the theme changes)
+	for (const [theme, dark] of [["dark", 1], ["light", 0]]) {
+		const mark = out("theme-" + theme);
+		const s = start({ debug: true, env: { TEXMACS_VUE_THEME: theme },
+			scheme: `(delayed (:pause 4000) (string-save (if (defined? 'tau-theme) "yes" "no") (system->url "${mark}")))` });
+		try {
+			await until("the shell tells the core, " + theme, () => said().includes("> scheme (tau-theme " + dark + ")"), 40000);
+			await until("the core has tau-theme", () => read(mark) !== null, 20000);
+			check("the core has tau-theme", read(mark) === "yes", read(mark));
+			check("told once", said().split("> scheme (tau-theme ").length === 2, said().slice(-400));
+			check("no error of the core", !/Unbound variable|Error:/.test(said()), said().slice(-400));
+		} finally { s.stop(); }
+	}
 });
 
 test("the scroll bar", async () => {

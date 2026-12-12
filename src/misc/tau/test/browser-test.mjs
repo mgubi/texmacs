@@ -1329,7 +1329,9 @@ test("a balloon of the document", async p => {
 });
 
 test("the boldness of the glyphs", async p => {
-	await p.open();
+	// (light: in the dark, the colour around the pages is darker than the
+	// text's threshold, tau_theme)
+	await p.open("theme=light");
 	await p.newDocument();
 	await p.scheme('(begin (do ((i 0 (+ i 1))) ((= i 12)) (insert "The quick brown fox jumps over the lazy dog.") (insert-return)))');
 	await sleep(1500);

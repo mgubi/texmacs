@@ -205,6 +205,20 @@ footer_budget () {
   core_say ("scheme (footer-set-budget " + std::to_string (budget) + ")");
 }
 
+// the colour around the pages, which the core draws, follows the theme of
+// the widgets (set_vue_theme sets tm_background here: at the start, when the
+// preference changes, when the system changes its appearance)
+static void
+surround_theme () {
+  static int told= -1;
+  int r, g, b, a;
+  get_rgb_color (tm_background, r, g, b, a);
+  int dark= (r + g + b < 3 * 100)? 1: 0;
+  if (dark == told) return;
+  told= dark;
+  core_say ("scheme (tau-theme " + std::to_string (dark) + ")");
+}
+
 /******************************************************************************
 * What the core says, at each turn of the loop of Vue
 ******************************************************************************/
@@ -274,6 +288,7 @@ shell_turn () {
   exec_pending_commands ();
   busy_check ();
   footer_budget ();
+  surround_theme ();
   if (focus_pending) {
     tau_view_rep* v= shell_current_view ();
     if (v == NULL) focus_pending= false;

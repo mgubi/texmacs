@@ -63,8 +63,19 @@ tau_apply_icon_set_tm () {
   return TMSCM_UNSPECIFIED;
 }
 
+// (tau-theme dark): the colour around the pages, dark or light (the shell
+// says it when the theme of its widgets changes; the page calls tau_theme)
+extern "C" void tau_theme (int dark);
+static tmscm
+tau_theme_tm (tmscm dark) {
+  TMSCM_ASSERT (tmscm_is_int (dark), dark, TMSCM_ARG1, "tau-theme");
+  tau_theme (tmscm_to_int (dark));
+  return TMSCM_UNSPECIFIED;
+}
+
 void
 tau_install_glue () {
+  tmscm_install_procedure ("tau-theme", tau_theme_tm, 1, 0, 0);
   tmscm_install_procedure ("tau-apply-icon-set", tau_apply_icon_set_tm, 0, 0, 0);
   tmscm_install_procedure ("tau-view-number", tau_view_number_tm, 1, 0, 0);
   tmscm_install_procedure ("tau-picture-size", tau_picture_size_tm, 1, 0, 0);

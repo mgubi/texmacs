@@ -2564,6 +2564,15 @@ update of the menus. (Not `update-menus` there: the preferences are said
 at the start too, when there is no view, and the core stopped.) Test "the
 icon set changes the icons at once".
 
+In the desktop program the core draws the views too, and the shell tells
+it the theme of its widgets (2026-12-12): \`surround_theme\` in
+\`tau_shell_main.cpp\`, at each turn, says \`(tau-theme 0|1)\` when the
+colour which \`set_vue_theme\` chose changes (at the start, a change of the
+preference, a change of the appearance of the system). The icon set needs
+nothing more: the shell has the preference from the core and its loop of
+Vue follows it (\`vue_follow_icon_set\`). Test of the shell "the colour
+around the pages follows the theme of the window".
+
 One row above the views (2026-12-11): the button of the menus, the strip
 (moved into the top row, between the menus and the search), the search,
 which is a button until it is used (then a field over the end of the
