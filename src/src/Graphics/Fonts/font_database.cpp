@@ -565,8 +565,11 @@ font_database_discover (string family) {
     tree im= font_table [key];
     before (key)= im;
     for (int i=0; i<N(im); i++)
-      if (is_func (im[i], TUPLE, 3))
-        known->insert (as_string (im[i][0]) * " " * as_string (im[i][2]));
+      if (is_func (im[i], TUPLE, 3)) {
+        // (a file read by an earlier lookup may hold this family too)
+        string k= as_string (im[i][0]) * " " * as_string (im[i][2]);
+        if (!discovered_files->contains (k)) known->insert (k);
+      }
   }
   array<url> todo;
   for (int i=0; i<N(files); i++)
