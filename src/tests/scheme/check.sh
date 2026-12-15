@@ -33,7 +33,7 @@ export TEXMACS_PATH="$top/TeXmacs"
 export TEXMACS_HOME_PATH="${TM_TEST_HOME:-$out/home}"
 # the fonts of the tests, as fonts installed by the user which the font
 # database does not know (fonts-test.scm, #1098)
-export TEXMACS_FONT_PATH="$top/tests/fonts"
+export TEXMACS_FONT_PATH="$top/tests/fonts${TEXMACS_FONT_PATH:+:$TEXMACS_FONT_PATH}"
 # the Cocoa build: the copies of the runs with a window go to a pasteboard of
 # their own, not to the clipboard of the user (#708); the Vue build keeps
 # them inside TeXmacs (#894)
