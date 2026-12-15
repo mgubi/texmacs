@@ -12,6 +12,22 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 15 December 2026
+
+- **A part of a formula is pasted as a formula**
+  ([#1099](https://github.com/mgubi/texmacs/issues/1099), the Vue interface
+  and the browser version): copying `g(x)` out of `g(x)+1` and pasting it
+  into a text gave the plain text `g(x)`, outside math mode. The copy came
+  back from the clipboard of the system, whose TeXmacs format has the tree
+  but not the mode it was copied in; TeXmacs now recognizes its own copy
+  there (by the TeXmacs format and the process which copied), as the Qt and
+  Cocoa interfaces do, and pastes the selection it kept, with its mode; as
+  there, a text copied into a formula is refused ("invalid paste of text
+  into a formula") rather than pasted as symbols. A copy exported as LaTeX,
+  HTML or Markdown (Edit > Copy to) no longer offers its text as the TeXmacs
+  format, which pasted `$\frac{a}{b}$` back as `$frac{a}{b}$`: it is pasted
+  as the text it is.
+
 ## 11 December 2026
 
 - **Windows: the outline of program code goes to its definitions, and a

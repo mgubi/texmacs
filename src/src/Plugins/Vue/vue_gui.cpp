@@ -7770,12 +7770,22 @@ static hashmap<string,string> selection_s ("");
 // - with TEXMACS_VUE_CLIPBOARD=private, a testing aid which the test
 //   runners set for their runs with a window (as TEXMACS_NS_PASTEBOARD=
 //   private for Cocoa), so that their copies never replace the user's.
+// TEXMACS_VUE_CLIPBOARD=emulated, another testing aid, is the opposite: the
+// clipboard of the system is emulated inside TeXmacs (the formats a copy
+// offers, given back as SDL would give them, see emulated_clipboard), even
+// under -headless, so that the suites check the paths of the system
+// clipboard without a window and without touching the user's clipboard.
+// The variable is read at each use: a test sets it for its own checks.
+static bool
+emulated_clipboard () {
+  return get_env ("TEXMACS_VUE_CLIPBOARD") == "emulated";
+}
+
 static bool
 private_clipboard () {
+  if (emulated_clipboard ()) return false;
   if (script_pump || is_headless ()) return true;
-  static int env= -1;
-  if (env < 0) env= (get_env ("TEXMACS_VUE_CLIPBOARD") == "private")? 1: 0;
-  return env == 1;
+  return get_env ("TEXMACS_VUE_CLIPBOARD") == "private";
 }
 
 // the clipboard of a script (its command "clipboard"): the text as a paste
@@ -7881,12 +7891,14 @@ web_clipboard_text () {
 // Structure to hold clipboard data for the callback
 struct clipboard_data {
   string texmacs_data;    // TeXmacs native format
+  string pid;             // the process which copied (default format only)
   string plain_text;      // Plain text (verbatim)
   string html_text;       // HTML format
   string format_type;     // Format type (default, verbatim, html, latex)
 
   // C string versions (owned by this structure, must persist until cleanup)
   c_string c_texmacs_data;
+  c_string c_pid;
   c_string c_plain_text;
   c_string c_html_text;
 
@@ -7901,11 +7913,16 @@ struct clipboard_data {
 // callback reads only this one, which TeXmacs owns
 static clipboard_data* clipboard_current= NULL;
 
+// the copy on the emulated clipboard (emulated_clipboard): its own, so that
+// the emulation never changes what the system gets from clipboard_current
+static clipboard_data* emulated_current= NULL;
+
 // Clipboard data callback - called when the OS requests clipboard data
 static const void* SDLCALL
 clipboard_data_callback (void *userdata, const char *mime_type, size_t *size) {
-  (void) userdata;
-  clipboard_data* data = clipboard_current;
+  // the emulated clipboard reads its copy through here, as the system does
+  clipboard_data* data = userdata == (void*) &emulated_current?
+                         emulated_current: clipboard_current;
   if (!data || !mime_type) {
     *size = 0;
     return NULL;
@@ -7913,6 +7930,11 @@ clipboard_data_callback (void *userdata, const char *mime_type, size_t *size) {
 
   string mime_str (mime_type);
 
+  // the process which made the copy (see get_selection)
+  if (mime_str == "application/x-texmacs-pid") {
+    *size = N(data->pid);
+    return N(data->pid) > 0 ? (const void*) data->c_pid : NULL;
+  }
   // TeXmacs native format
   if (mime_str == "application/x-texmacs-clipboard") {
     *size = N(data->texmacs_data);
@@ -7947,6 +7969,48 @@ clipboard_data_callback (void *userdata, const char *mime_type, size_t *size) {
 static void SDLCALL
 clipboard_cleanup_callback (void *userdata) {
   (void) userdata;
+}
+
+// The clipboard of the system, or its emulation (emulated_clipboard): the
+// formats which set_selection offered, read through clipboard_data_callback
+// as the system reads them
+static array<string> emulated_mimes;
+
+static bool
+clip_has (const char* mime) {
+  if (!emulated_clipboard ()) return SDL_HasClipboardData (mime);
+  if (emulated_current == NULL) return false;
+  for (int i= 0; i < N(emulated_mimes); i++)
+    if (emulated_mimes[i] == string (mime)) return true;
+  return false;
+}
+
+static void*
+clip_get (const char* mime, size_t* size) {
+  if (!emulated_clipboard ()) return SDL_GetClipboardData (mime, size);
+  *size= 0;
+  if (!clip_has (mime)) return NULL;
+  const void* p= clipboard_data_callback ((void*) &emulated_current, mime, size);
+  if (p == NULL) { *size= 0; return NULL; }
+  char* r= (char*) SDL_malloc (*size + 1);
+  memcpy (r, p, *size);
+  r[*size]= '\0';
+  return r;
+}
+
+static char*
+clip_text () {
+  if (!emulated_clipboard ()) return SDL_GetClipboardText ();
+  size_t n= 0;
+  return (char*) clip_get ("text/plain", &n);
+}
+
+static void
+clip_clear () {
+  if (!emulated_clipboard ()) { SDL_ClearClipboardData (); return; }
+  if (emulated_current) delete emulated_current;
+  emulated_current= NULL;
+  emulated_mimes= array<string> ();
 }
 
 // a text in Latin-1 as UTF-8 (the clipboard of SDL is in UTF-8)
@@ -8033,6 +8097,10 @@ bool set_selection (string key, tree t,
 
   // Initialize c_string versions (these will persist until cleanup callback)
   clip_data->c_texmacs_data = c_string (clip_data->texmacs_data);
+  if (format == "default") {
+    clip_data->pid = as_string ((int) getpid ());
+    clip_data->c_pid = c_string (clip_data->pid);
+  }
   if (N(clip_data->plain_text) > 0) {
     clip_data->c_plain_text = c_string (clip_data->plain_text);
   }
@@ -8041,11 +8109,16 @@ bool set_selection (string key, tree t,
   }
 
   // Build list of MIME types to offer
-  const char* mime_types[8];
+  const char* mime_types[10];
   size_t num_mime_types = 0;
 
-  // Always offer TeXmacs native format
-  mime_types[num_mime_types++] = "application/x-texmacs-clipboard";
+  // The TeXmacs format and the process which copied, only for a copy in
+  // that format, as Qt does: the text of an export (Copy to > LaTeX...) is
+  // no TeXmacs snippet, and is pasted back as what it is
+  if (format == "default") {
+    mime_types[num_mime_types++] = "application/x-texmacs-clipboard";
+    mime_types[num_mime_types++] = "application/x-texmacs-pid";
+  }
 
   // Offer HTML if available
   if (N(clip_data->html_text) > 0) {
@@ -8065,11 +8138,21 @@ bool set_selection (string key, tree t,
     mime_types[num_mime_types++] = "TEXT";
   }
 
+  if (emulated_clipboard ()) {
+    emulated_mimes= array<string> ();
+    for (size_t i= 0; i < num_mime_types; i++)
+      emulated_mimes << string (mime_types[i]);
+    clipboard_data* former= emulated_current;
+    emulated_current= clip_data;
+    if (former) delete former;
+    return true;
+  }
+
 #ifdef __EMSCRIPTEN__
   string plain= N(clip_data->plain_text) > 0 ? clip_data->plain_text
                                              : clip_data->texmacs_data;
   web_clip_plain  = plain;
-  web_clip_texmacs= clip_data->texmacs_data;
+  web_clip_texmacs= format == "default" ? clip_data->texmacs_data : string ("");
   c_string c_plain (plain), c_html (clip_data->html_text), c_tm (web_clip_texmacs);
   vue_web_clipboard_write (c_plain, c_html, c_tm, N(web_clip_texmacs));
   delete clip_data;
@@ -8125,8 +8208,8 @@ image_clipboard_cleanup (void *userdata) {
 bool
 vue_put_graphics_on_clipboard (url file) {
   // no image is put on a private clipboard (as without a pasteboard in
-  // Cocoa and without a clipboard in Qt)
-  if (private_clipboard ()) return false;
+  // Cocoa and without a clipboard in Qt), nor on an emulated one
+  if (private_clipboard () || emulated_clipboard ()) return false;
   string ext= locase_all (suffix (file));
   string mime;
   if (ext == "png") mime= "image/png";
@@ -8181,6 +8264,41 @@ bool get_selection (string key, tree& t, string& s, string format) {
     return true;
   }
 
+  // Our own copy, still on the clipboard of the system: the selection kept
+  // with it, which knows the mode it was copied in (a part of a formula is
+  // pasted into a text as a formula, #1099), as Qt (the pid it offers) and
+  // Cocoa (owns_pasteboard) do. The TeXmacs format of the clipboard is only
+  // the serialization of the tree, without its mode. Both are offered only
+  // for a copy in the TeXmacs format (set_selection). The copy is ours when
+  // it has our pid and the TeXmacs format set_selection gave: a copy made
+  // since by another program, or another TeXmacs, has replaced them. The
+  // browser has no pid on the clipboard of the page: web_clipboard_get
+  // gives our TeXmacs format only while the text of the clipboard is the
+  // one copied with it. This is for a paste in the TeXmacs format only:
+  // the other imports (Paste from > Verbatim, the input fields of the
+  // interface, which ask for "verbatim") want the text of the clipboard.
+  if (format == "default" &&
+      selection_t->contains ("primary") && N(selection_s ["primary"]) > 0) {
+    bool ours= true;
+#ifndef __EMSCRIPTEN__
+    size_t m= 0;
+    void* q= clip_get ("application/x-texmacs-pid", &m);
+    ours= (q != NULL) && string ((char*) q, (int) m) == as_string ((int) getpid ());
+    if (q != NULL) SDL_free (q);
+#endif
+    size_t n= 0;
+    void* p= ours? clip_get ("application/x-texmacs-clipboard", &n): NULL;
+    if (p != NULL) {
+      ours= (string ((char*) p, (int) n) == selection_s ["primary"]);
+      SDL_free (p);
+      if (ours) {
+        t = copy (selection_t ["primary"]);
+        s = copy (selection_s ["primary"]);
+        return true;
+      }
+    }
+  }
+
   // Try to get clipboard data from SDL
   string input_format = "";
   size_t data_size = 0;
@@ -8189,8 +8307,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
   // Try different formats based on what's requested and available
   if (format == "default") {
     // Try TeXmacs native format first
-    if (SDL_HasClipboardData ("application/x-texmacs-clipboard")) {
-      data_ptr = SDL_GetClipboardData ("application/x-texmacs-clipboard", &data_size);
+    if (clip_has ("application/x-texmacs-clipboard")) {
+      data_ptr = clip_get ("application/x-texmacs-clipboard", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8198,8 +8316,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
       }
     }
     // an image (a screenshot...), inserted as a PNG, as in the Qt port
-    else if (SDL_HasClipboardData ("image/png")) {
-      data_ptr = SDL_GetClipboardData ("image/png", &data_size);
+    else if (clip_has ("image/png")) {
+      data_ptr = clip_get ("image/png", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8207,8 +8325,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
       }
     }
     // Try HTML format
-    else if (SDL_HasClipboardData ("text/html")) {
-      data_ptr = SDL_GetClipboardData ("text/html", &data_size);
+    else if (clip_has ("text/html")) {
+      data_ptr = clip_get ("text/html", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8216,8 +8334,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
       }
     }
     // Try UTF-8 plain text
-    else if (SDL_HasClipboardData ("text/plain;charset=utf-8")) {
-      data_ptr = SDL_GetClipboardData ("text/plain;charset=utf-8", &data_size);
+    else if (clip_has ("text/plain;charset=utf-8")) {
+      data_ptr = clip_get ("text/plain;charset=utf-8", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8225,8 +8343,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
       }
     }
     // Fall back to plain text
-    else if (SDL_HasClipboardData ("text/plain")) {
-      data_ptr = SDL_GetClipboardData ("text/plain", &data_size);
+    else if (clip_has ("text/plain")) {
+      data_ptr = clip_get ("text/plain", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8235,7 +8353,7 @@ bool get_selection (string key, tree& t, string& s, string format) {
     }
     // Last resort: use simple text
     else {
-      char* text = SDL_GetClipboardText ();
+      char* text = clip_text ();
       if (text) {
         s = string (text);
         SDL_free (text);
@@ -8247,7 +8365,7 @@ bool get_selection (string key, tree& t, string& s, string format) {
     // For verbatim, always get plain text
     if (get_preference ("verbatim->texmacs:encoding") == "utf-8" ||
         get_preference ("verbatim->texmacs:encoding") == "auto") {
-      char* text = SDL_GetClipboardText ();
+      char* text = clip_text ();
       if (text) {
         s = string (text);
         SDL_free (text);
@@ -8255,17 +8373,17 @@ bool get_selection (string key, tree& t, string& s, string format) {
     }
     else {
       // Try to get with specific encoding if needed
-      data_ptr = SDL_GetClipboardData ("text/plain", &data_size);
+      data_ptr = clip_get ("text/plain", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
       }
     }
   }
-  else if (format == "html" && SDL_HasClipboardData ("text/html")) {
+  else if (format == "html" && clip_has ("text/html")) {
     // the HTML of the clipboard, when it has some (a page of a browser):
     // its text would lose the markup the import is asked for
-    data_ptr = SDL_GetClipboardData ("text/html", &data_size);
+    data_ptr = clip_get ("text/html", &data_size);
     if (data_ptr) {
       s = string ((char*)data_ptr, data_size);
       SDL_free (data_ptr);
@@ -8274,7 +8392,7 @@ bool get_selection (string key, tree& t, string& s, string format) {
   }
   else {
     // For other formats, get plain text
-    char* text = SDL_GetClipboardText ();
+    char* text = clip_text ();
     if (text) {
       s = string (text);
       SDL_free (text);
@@ -8327,11 +8445,13 @@ void clear_selection (string key) {
 
 #ifdef __EMSCRIPTEN__
   web_clip_texmacs= ""; // the clipboard of the system stays as it is
+  if (emulated_clipboard ()) clip_clear ();
 #else
   // Clear the SDL clipboard, if it holds what we put there: the contents
   // copied by another application stay (as in qt_gui.cpp)
-  if (SDL_HasClipboardData ("application/x-texmacs-clipboard"))
-    SDL_ClearClipboardData ();
+  // (the emulated clipboard holds only copies of TeXmacs)
+  if (emulated_clipboard () || clip_has ("application/x-texmacs-clipboard"))
+    clip_clear ();
 #endif
 }
 
