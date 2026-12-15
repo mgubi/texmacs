@@ -793,9 +793,12 @@
   (:synopsis "Selects word @w in tree @t, more or less around column @col")
   (let* ((st (tree->string t))
          (pos (- col (string-length w)))
-         ;; the index of @w in @st, or #f (the search gives -1, #1100)
+         ;; the index of @w in @st, or #f: the search gives -1, and an
+         ;; empty @w is found at any start, also after the end (#1100)
          (beg (with i (string-search-forwards w (max 0 pos) st)
-                (and (>= i 0) i))))
+                (and (>= i 0)
+                     (<= (+ i (string-length w)) (string-length st))
+                     i))))
     (if beg
         (with p (tree->path t)
           (go-to (rcons p beg))

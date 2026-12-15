@@ -3477,7 +3477,8 @@
 ;; select-word selects the word @w found from about the column @col on,
 ;; and returns its index, or #f when it is not there: the search gives -1
 ;; then, which was taken for an index, and the selection went to -1
-;; (#1100). Navigation to a definition and the API documentation use it.
+;; (#1100); an empty word was found after the end of the line.
+;; Navigation to a definition and the API documentation use it.
 (define (test-select-word)
   (check-group "select-word")
   (with-buffer-body '(document "foo bar foo")
@@ -3495,6 +3496,8 @@
         (tree-go-to t 5)
         (check-false (select-word "zz" t 5))
         (check-false (select-word "bar" t 10))
+        ;; an empty word, as link-navigate gives, after the end of the line
+        (check-false (select-word "" t 50))
         (check-false (selection-active-any?))
         (check= (cursor) '(0 5))))))
 

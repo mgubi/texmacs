@@ -19,8 +19,10 @@ have the details, and the problems go to the
   Tab after `(scheme-` in `(scheme-)` offered no completion. Since the
   Scheme code was ported to s7, the symbol under the cursor was cut at a
   wrong place when a delimiter (a parenthesis, a space) followed it, so
-  that Tab, F1 (go to the definition) and Alt+F1 (help) on a symbol failed
-  or used a wrong word, in a Scheme session and in Scheme programs. The
+  that Tab on a symbol, the entries "Help with" and "Definition of" of the
+  Scheme menu, and in developer mode Ctrl+F1 (Cmd+F1 on macOS, go to the
+  definition) and Alt+F1 (help), failed or used a wrong word, in a Scheme
+  session and in Scheme programs. The
   same port made a jump to a definition or to the API documentation,
   when the symbol was not found on its line, select a wrong piece near
   the start of the line instead of leaving the cursor where it was.
