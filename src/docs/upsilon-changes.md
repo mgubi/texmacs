@@ -22,7 +22,8 @@ have the details, and the problems go to the
   but not the mode it was copied in; TeXmacs now recognizes its own copy
   there (by the TeXmacs format and the process which copied), as the Qt
   and Cocoa interfaces do, and pastes the selection it kept, with its
-  mode. A copy exported as LaTeX, HTML or Markdown (Edit > Copy to) no
+  mode; as there, a text copied into a formula is refused ("invalid paste
+  of text into a formula") rather than pasted as symbols. A copy exported as LaTeX, HTML or Markdown (Edit > Copy to) no
   longer offers its text as the TeXmacs format, which pasted
   `$\frac{a}{b}$` back as `$frac{a}{b}$`: it is pasted as the text it is.
 

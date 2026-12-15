@@ -8274,8 +8274,11 @@ bool get_selection (string key, tree& t, string& s, string format) {
   // since by another program, or another TeXmacs, has replaced them. The
   // browser has no pid on the clipboard of the page: web_clipboard_get
   // gives our TeXmacs format only while the text of the clipboard is the
-  // one copied with it.
-  if (selection_t->contains ("primary") && N(selection_s ["primary"]) > 0) {
+  // one copied with it. This is for a paste in the TeXmacs format only:
+  // the other imports (Paste from > Verbatim, the input fields of the
+  // interface, which ask for "verbatim") want the text of the clipboard.
+  if (format == "default" &&
+      selection_t->contains ("primary") && N(selection_s ["primary"]) > 0) {
     bool ours= true;
 #ifndef __EMSCRIPTEN__
     size_t m= 0;
@@ -8446,7 +8449,8 @@ void clear_selection (string key) {
 #else
   // Clear the SDL clipboard, if it holds what we put there: the contents
   // copied by another application stay (as in qt_gui.cpp)
-  if (clip_has ("application/x-texmacs-clipboard"))
+  // (the emulated clipboard holds only copies of TeXmacs)
+  if (emulated_clipboard () || clip_has ("application/x-texmacs-clipboard"))
     clip_clear ();
 #endif
 }

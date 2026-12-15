@@ -1636,6 +1636,16 @@
     (let ((old (or (getenv "TEXMACS_VUE_CLIPBOARD") "")))
       (system-setenv "TEXMACS_VUE_CLIPBOARD" "emulated")
       (check-run (lambda () (check-clipboard-math "primary")))
+      ;; a paste as verbatim (and the input fields, which paste so) gets the
+      ;; text of the clipboard, not the kept tree
+      (with-buffer-body '(document (math "g(x)+1") "text ")
+        (lambda ()
+          (edit (selection-set (at 0 0 0) (at 0 0 4))
+                (clipboard-copy "primary"))
+          (edit (selection-cancel) (go-to (at 1 5))
+                (clipboard-paste-import "verbatim" "primary"))
+          (check= (body) '(document (math "g(x)+1") "text g(x)"))
+          (edit (clipboard-clear "primary"))))
       ;; an export (Copy to > LaTeX) is pasted back as the text it is
       (with-buffer-body '(document (math "g(x)+1") "text ")
         (lambda ()
