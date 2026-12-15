@@ -12,6 +12,23 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 15 December 2026
+
+- **Fonts installed by the user, used without a scan of the disk**
+  ([#1098](https://github.com/mgubi/texmacs/issues/1098), desktop
+  applications): a family installed on the system which the font database
+  of the home directory did not know, as Doulos SIL in
+  `<with|font|Doulos SIL|...>`, was silently set in the nearest family known
+  (Times New Roman), on the screen and in the PDF, while the status bar
+  named Doulos SIL. The database only knows the files listed by the
+  database which TeXmacs ships, under the names they had then
+  (`DoulosSILR.ttf`, `DoulosSIL-Regular.ttf` now), and those of the last
+  Tools > Fonts > Scan disk for fonts, made in the home directory: the new
+  home of TeXmacs Upsilon (`~/.TeXmacs_Upsilon`) has none of the scans
+  made for TeXmacs 2.1. A family asked for by name which the database does
+  not know is now looked for in the font files whose names are those of
+  the family, once per session, and added to the database.
+
 ## 11 December 2026
 
 - **Windows: the outline of program code goes to its definitions, and a

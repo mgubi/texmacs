@@ -398,6 +398,26 @@
     (system-remove dir)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; A family which the font database does not know (#1098)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (test-user-fonts)
+  ;; A font installed by the user, as Doulos SIL, which no scan of the disk
+  ;; has put into the database: <with|font|Doulos SIL|...> was set in the
+  ;; nearest family known, Times New Roman, on the screen and in the PDF.
+  ;; tests/scheme/check.sh puts tests/fonts on the font path, with the
+  ;; family "TeXmacs Discovery Test", whose letter x is two em wide.
+  ;; (In a home of the tests which has run them before, the family is
+  ;; already in the database and the checks pass without looking for it.)
+  (check-group "a family installed which the font database does not know")
+  (if (not (font-exists-in-tt? "TeXmacsDiscoveryTest-Regular"))
+      (display "  (tests/fonts is not on the font path: skipped)\n")
+      (let ((fam "TeXmacs Discovery Test"))
+        (check-true (> (width `(with "font" ,fam "x")) (* 1.8 (em))))
+        (check= (font-database-styles fam) (list "Regular"))
+        (check-true (in? fam (font-database-families))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; All
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -413,5 +433,6 @@
      (test-windows-fonts)
      (test-stix-two)
      (test-math-fonts)
-     (test-type1-embedding)))
+     (test-type1-embedding)
+     (test-user-fonts)))
   (check-end))

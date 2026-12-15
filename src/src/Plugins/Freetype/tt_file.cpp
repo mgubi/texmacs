@@ -15,6 +15,7 @@
 #include "boot.hpp"
 #include "analyze.hpp"
 #include "hashmap.hpp"
+#include "iterator.hpp"
 #include "Metafont/tex_files.hpp"
 #include "tm_timer.hpp"
 #include "data_cache.hpp"
@@ -143,15 +144,19 @@ tt_index_add (url dirs) {
       tt_index (a[i])= as_string (dirs * url (a[i]));
 }
 
+static void
+tt_index_make () {
+  if (tt_indexed) return;
+  tt_indexed= true;
+  tt_index= hashmap<string,string> ("");
+  bench_start ("tt font index");
+  tt_index_add (tt_font_path ());
+  bench_cumul ("tt font index");
+}
+
 static url
 tt_index_find (string name) {
-  if (!tt_indexed) {
-    tt_indexed= true;
-    tt_index= hashmap<string,string> ("");
-    bench_start ("tt font index");
-    tt_index_add (tt_font_path ());
-    bench_cumul ("tt font index");
-  }
+  tt_index_make ();
   if (!tt_index->contains (name)) {
     // the file systems of macOS store the names in decomposed Unicode, and
     // find a file by any form of its name, unlike the index: the names
@@ -164,6 +169,53 @@ tt_index_find (string name) {
   }
   url u= url_system (tt_index[name]);
   return exists (u)? u: url_none ();
+}
+
+// Whether the name of a font file may be that of a file of the family: the
+// letters and digits of the family, in any case, start the name of the
+// file, whatever comes between them ("Doulos SIL" for DoulosSIL-Regular.ttf,
+// Doulos_SIL_Regular.ttf and DoulosSILR.ttf), and are followed by a new
+// word, not by more of the same word ("Roman" is not the family of
+// Romande.ttf).
+static bool
+tt_file_of_family (string file, string family) {
+  string stem;
+  if (ends (file, ".ttf") || ends (file, ".otf") || ends (file, ".ttc"))
+    stem= file (0, N(file) - 4);
+  else return false;
+  int i= 0, j= 0, n= N(stem), m= N(family);
+  while (j < m) {
+    while (j < m && !is_alpha (family[j]) && !is_digit (family[j])) j++;
+    if (j == m) break;
+    while (i < n && !is_alpha (stem[i]) && !is_digit (stem[i])) i++;
+    if (i == n) return false;
+    if (locase (stem[i]) != locase (family[j])) return false;
+    i++; j++;
+  }
+  if (i == 0) return false;
+  return i == n || !is_locase (stem[i]);
+}
+
+// The files of the font path which may hold a family that the font
+// database does not know, the user having installed it after the database
+// was made (see font_database_discover)
+array<url>
+tt_font_files_of_family (string family) {
+  array<url> r;
+  int letters= 0;
+  for (int i=0; i<N(family); i++)
+    if (is_alpha (family[i]) || is_digit (family[i])) letters++;
+  if (letters < 3) return r;
+  tt_index_make ();
+  iterator<string> it= iterate (tt_index);
+  while (it->busy ()) {
+    string name= it->next ();
+    if (tt_file_of_family (name, family)) {
+      url u= url_system (tt_index[name]);
+      if (is_regular (u)) r << u;
+    }
+  }
+  return r;
 }
 
 static url
