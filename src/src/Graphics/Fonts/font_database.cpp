@@ -519,6 +519,36 @@ font_database_extend_local (url u) {
 static void font_database_analyze (tree key, bool force);
 extern hashmap<string,tree> font_conversion;
 
+// The entries of the files of the local database whose keys are given
+// replace or join those of the file, which is then written whole again: a
+// discovery only adds its own family, and keeps what another session sharing
+// the home directory saved meanwhile (a scan, an import, another family),
+// nor does it save what this session loaded besides (the global database,
+// which family_to_master loads for a family it does not know)
+static void
+font_database_update_file (url u, array<tree> entries) {
+  hashmap<tree,tree> h= hashmap<tree,tree> (UNINIT);
+  if (exists (u)) {
+    string s;
+    if (!load_string (u, s, false)) {
+      tree t= block_to_scheme_tree (s);
+      for (int i=0; i<N(t); i++)
+        if (is_tuple (t[i]) && N(t[i]) >= 2) h (t[i][0])= t[i];
+    }
+  }
+  for (int i=0; i<N(entries); i++) h (entries[i][0])= entries[i];
+  array<scheme_tree> r;
+  iterator<tree> it= iterate (h);
+  while (it->busy ()) r << h [it->next ()];
+  merge_sort_leq<scheme_tree,font_less_eq_operator> (r);
+  url tmp= glue (u, ".new");
+  if (save_string (tmp, scheme_tree_to_block (tree (TUPLE, r)), false)) {
+    remove (tmp);
+    return;
+  }
+  move (tmp, u);
+}
+
 bool
 font_database_discover (string family) {
   static hashset<string> tried;
@@ -542,16 +572,14 @@ font_database_discover (string family) {
   }
   array<url> files= tt_font_files_of_family (family);
   if (N(files) == 0) return false;
-  // what another session saved meanwhile (a scan, an import, another family
-  // found) is read again first, else the save below would drop it
-  font_database_load_database (LOCAL_DATABASE);
-  font_database_load_features (LOCAL_FEATURES);
-  font_database_load_characteristics (LOCAL_CHARACTERISTICS);
   // the files already in the database are not opened again
   hashset<string> known;
-  iterator<tree> kt= iterate (font_table);
-  while (kt->busy ()) {
-    tree im= font_table [kt->next ()];
+  hashmap<tree,tree> before= hashmap<tree,tree> (UNINIT);
+  iterator<tree> it= iterate (font_table);
+  while (it->busy ()) {
+    tree key= it->next ();
+    tree im= font_table [key];
+    before (key)= im;
     for (int i=0; i<N(im); i++)
       if (is_func (im[i], TUPLE, 3))
         known->insert (as_string (im[i][0]) * " " * as_string (im[i][2]));
@@ -563,48 +591,65 @@ font_database_discover (string family) {
       todo << files[i];
   if (N(todo) == 0) return false;
   files= todo;
-  hashset<tree> old_keys;
-  iterator<tree> it= iterate (font_table);
-  while (it->busy ()) old_keys->insert (it->next ());
   font_database_init_scanned ();
   for (int i=0; i<N(files); i++)
     font_database_build (files[i]);
   // only the styles of the family asked for are kept: a file of another
-  // family whose name starts the same (TeXGyrePagellaX for TeX) is left to
-  // the scans, so that one document does not change the fonts of others
+  // family whose name starts the same (TeXGyrePagellaX for TeX), or another
+  // copy of a family known, is left to the scans, so that one document does
+  // not change the fonts of others
   array<tree> new_keys, other_keys;
   it= iterate (font_table);
   while (it->busy ()) {
     tree key= it->next ();
-    if (old_keys->contains (key)) continue;
-    if (is_func (key, TUPLE, 2) && key[0] == tree (family)) new_keys << key;
+    if (before->contains (key)) {
+      if (font_table [key] != before [key]) other_keys << key;
+    }
+    else if (is_func (key, TUPLE, 2) && key[0] == tree (family))
+      new_keys << key;
     else other_keys << key;
   }
-  for (int i=0; i<N(other_keys); i++) font_table->reset (other_keys[i]);
+  for (int i=0; i<N(other_keys); i++)
+    if (before->contains (other_keys[i]))
+      font_table (other_keys[i])= before [other_keys[i]];
+    else font_table->reset (other_keys[i]);
   if (N(new_keys) == 0) return false;
   for (int i=0; i<N(new_keys); i++)
-    if (is_func (new_keys[i], TUPLE, 2) &&
-        !font_characteristics->contains (new_keys[i]))
+    if (!font_characteristics->contains (new_keys[i]))
       font_database_analyze (new_keys[i], false);
-  font_database_guess_features ();
-  // the masters of the new families, which are only read from the features
-  // when the database is loaded (master_to_families)
-  for (int i=0; i<N(new_keys); i++) {
-    tree f= new_keys[i][0];
-    if (!font_features->contains (f)) continue;
-    tree t= font_features [f];
-    if (!is_func (t, TUPLE) || N(t) == 0) continue;
-    tree vars (TUPLE);
-    if (font_variants->contains (t[0])) vars= font_variants [t[0]];
-    tuple_insert (vars, f);
-    font_variants (t[0])= vars;
+  tree fam (family);
+  if (!font_features->contains (fam)) {
+    array<string> a= guessed_features (family, false);
+    tree t (TUPLE);
+    for (int j=0; j<N(a); j++) t << tree (encode_feature (a[j]));
+    font_features (fam)= t;
   }
-  font_database_save ();
-  bool found= N (font_database_styles (family, font_table)) != 0;
-  cout << "TeXmacs] font family '" << family << "' "
-       << (found? "found": "not found") << " in " << N(files)
-       << " new font file(s) of its name\n";
-  return found;
+  // the master of the new family, which is only read from the features
+  // when the database is loaded (master_to_families)
+  tree feats= font_features [fam];
+  if (is_func (feats, TUPLE) && N(feats) > 0) {
+    tree vars (TUPLE);
+    if (font_variants->contains (feats[0])) vars= font_variants [feats[0]];
+    tuple_insert (vars, fam);
+    font_variants (feats[0])= vars;
+  }
+  // only the new family goes into the files of the home directory
+  array<tree> db, chs, fts;
+  for (int i=0; i<N(new_keys); i++) {
+    db << tuple (new_keys[i], font_table [new_keys[i]]);
+    if (font_characteristics->contains (new_keys[i]))
+      chs << tuple (new_keys[i], font_characteristics [new_keys[i]]);
+  }
+  tree fe (TUPLE);
+  fe << fam << A (feats);
+  fts << fe;
+  font_database_update_file (LOCAL_DATABASE, db);
+  font_database_update_file (LOCAL_FEATURES, fts);
+  font_database_update_file (LOCAL_CHARACTERISTICS, chs);
+  font_database_generation++;
+  cout << "TeXmacs] font family '" << family << "' found in "
+       << N(files) << " font file(s) of its name\n";
+  return true;
 }
 
 void
