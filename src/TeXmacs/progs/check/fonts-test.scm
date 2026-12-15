@@ -409,7 +409,14 @@
          (let ((fam "TeXmacs Discovery Test"))
            (check-true (> (width `(with "font" ,fam "x")) (* 1.8 (em))))
            (check= (font-database-styles fam) (list "Regular"))
-           (check-true (in? fam (font-database-families)))))
+           (check-true (in? fam (font-database-families)))
+           ;; an empty and a truncated file of the names of two other
+           ;; families, which crashed TeXmacs when their names were read
+           (check-true (> (width '(with "font" "TeXmacs Discovery Empty" "x"))
+                          0))
+           (check-true (> (width '(with "font" "TeXmacs Discovery Cut" "x"))
+                          0))
+           (check= (font-database-styles "TeXmacs Discovery Cut") '())))
         ((string-contains? (or (getenv "TEXMACS_FONT_PATH") "") "tests")
          ;; tests/scheme/check.sh gave the folder, which was not found
          (check-true (font-exists-in-tt? "TeXmacsDiscoveryTest-Regular")))
