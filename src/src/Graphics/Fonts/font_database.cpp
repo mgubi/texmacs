@@ -408,6 +408,11 @@ static hashset<string> scanned_files;
 static bool scanned_files_ready= false;
 static int  scan_new= 0, scan_skipped= 0;
 
+// The files read by font_database_discover, which keeps only one of the
+// families of a file (a collection .ttc may have several): a scan or an
+// import reads them again, for the others
+static hashset<string> discovered_files;
+
 static void
 font_database_init_scanned () {
   scanned_files= hashset<string> ();
@@ -415,9 +420,10 @@ font_database_init_scanned () {
   while (it->busy ()) {
     tree im= font_table[it->next ()];
     for (int i=0; i<N(im); i++)
-      if (is_func (im[i], TUPLE, 3))
-        scanned_files->insert (as_string (im[i][0]) * " " *
-                               as_string (im[i][2]));
+      if (is_func (im[i], TUPLE, 3)) {
+        string k= as_string (im[i][0]) * " " * as_string (im[i][2]);
+        if (!discovered_files->contains (k)) scanned_files->insert (k);
+      }
   }
   scanned_files_ready= true;
   scan_new= scan_skipped= 0;
@@ -564,6 +570,9 @@ font_database_discover (string family) {
       todo << files[i];
   if (N(todo) == 0) return false;
   files= todo;
+  for (int i=0; i<N(files); i++)
+    discovered_files->insert (as_string (tail (files[i])) * " " *
+                              as_string (file_size (files[i])));
   font_database_init_scanned ();
   for (int i=0; i<N(files); i++)
     font_database_build (files[i]);
