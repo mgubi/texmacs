@@ -12,6 +12,16 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 15 December 2026
+
+- **Tab completion inside parentheses in a Scheme session**
+  ([#1100](https://github.com/mgubi/texmacs/issues/1100)): Tab after
+  `(scheme-` in `(scheme-)` offered no completion. Since the Scheme code
+  was ported to s7, the symbol under the cursor was cut at a wrong place
+  when a delimiter (a parenthesis, a space) followed it, so that Tab,
+  F1 (go to the definition) and Alt+F1 (help) on a symbol failed or used
+  a wrong word, in a Scheme session and in Scheme programs.
+
 ## 11 December 2026
 
 - **Windows: the outline of program code goes to its definitions, and a

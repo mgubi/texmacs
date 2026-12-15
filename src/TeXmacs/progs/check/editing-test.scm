@@ -3400,6 +3400,57 @@
         (check= (body) '(document "xy"))
         (check= (buffer-modified? (current-buffer)) m)))))
 
+;; Tab in the input of a Scheme session completes the symbol before the
+;; cursor (#1100). cursor-word took the end of the word counted from the
+;; cursor for an index in the input, so that inside parentheses, a
+;; delimiter after the cursor, (scheme-|), it asked for a substring which
+;; ends before it starts, and Tab did nothing.
+(define (scheme-session-input text)
+  `(document (session "scheme" "default"
+               (document (input "Scheme] " (document ,text))))))
+
+(define (check-scheme-session-tab text pos expected)
+  ;; Tab pressed with the cursor at @pos of @text gives @expected
+  (with-buffer-body (scheme-session-input text)
+    (lambda ()
+      (with t (tree-ref (buffer-tree) 0 2 0 1 0)
+        (tree-go-to t pos)
+        (update-forced)
+        (check= (cursor-word) "scheme-completions-rebui")
+        (edit (keyboard-press "tab" 0))
+        (check= (tree->stree t) expected)))))
+
+(define (test-scheme-session-completion)
+  (check-group "Tab completion in a Scheme session")
+  ;; inside parentheses, before the closing one
+  (check-scheme-session-tab "(scheme-completions-rebui)" 25
+                            "(scheme-completions-rebuild)")
+  ;; before a closing parenthesis and something else
+  (check-scheme-session-tab "(f (scheme-completions-rebui) 1)" 28
+                            "(f (scheme-completions-rebuild) 1)")
+  ;; after an opening parenthesis without the closing one
+  (check-scheme-session-tab "(scheme-completions-rebui" 25
+                            "(scheme-completions-rebuild")
+  ;; at the top level
+  (check-scheme-session-tab "scheme-completions-rebui" 24
+                            "scheme-completions-rebuild")
+  ;; a prefix of several symbols: the first Tab starts the completion,
+  ;; the next ones go through the symbols, the parenthesis kept after them
+  (with-buffer-body (scheme-session-input "(scheme-completions-)")
+    (lambda ()
+      (with t (tree-ref (buffer-tree) 0 2 0 1 0)
+        (tree-go-to t 20)
+        (update-forced)
+        (check= (cursor-word) "scheme-completions-")
+        (edit (keyboard-press "tab" 0))
+        (check-true (complete-mode?))
+        (edit (keyboard-press "tab" 0))
+        (with s (tree->stree t)
+          (check-true (string-starts? s "(scheme-completions-"))
+          (check-true (> (string-length s) 21))
+          (check-true (string-ends? s ")")))
+        (edit (keyboard-press "escape" 0))))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3455,5 +3506,6 @@
   (test-copy-as-text)
   (test-far-cursor)
   (test-drop-text)
+  (test-scheme-session-completion)
   (remove-tmp-files)
   (check-end))
