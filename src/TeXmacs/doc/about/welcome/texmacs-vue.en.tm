@@ -301,6 +301,13 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|15 December 2026>
+
+  <\itemize>
+    <item>A part of a formula copied and pasted into a text is pasted as a
+    formula, not as plain text.
+  </itemize>
+
   <paragraph|11 December 2026>
 
   <\itemize>

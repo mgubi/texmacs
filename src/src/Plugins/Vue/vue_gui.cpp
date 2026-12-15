@@ -7770,12 +7770,22 @@ static hashmap<string,string> selection_s ("");
 // - with TEXMACS_VUE_CLIPBOARD=private, a testing aid which the test
 //   runners set for their runs with a window (as TEXMACS_NS_PASTEBOARD=
 //   private for Cocoa), so that their copies never replace the user's.
+// TEXMACS_VUE_CLIPBOARD=emulated, another testing aid, is the opposite: the
+// clipboard of the system is emulated inside TeXmacs (the formats a copy
+// offers, given back as SDL would give them, see emulated_clipboard), even
+// under -headless, so that the suites check the paths of the system
+// clipboard without a window and without touching the user's clipboard.
+// The variable is read at each use: a test sets it for its own checks.
+static bool
+emulated_clipboard () {
+  return get_env ("TEXMACS_VUE_CLIPBOARD") == "emulated";
+}
+
 static bool
 private_clipboard () {
+  if (emulated_clipboard ()) return false;
   if (script_pump || is_headless ()) return true;
-  static int env= -1;
-  if (env < 0) env= (get_env ("TEXMACS_VUE_CLIPBOARD") == "private")? 1: 0;
-  return env == 1;
+  return get_env ("TEXMACS_VUE_CLIPBOARD") == "private";
 }
 
 // the clipboard of a script (its command "clipboard"): the text as a paste
@@ -7949,6 +7959,48 @@ clipboard_cleanup_callback (void *userdata) {
   (void) userdata;
 }
 
+// The clipboard of the system, or its emulation (emulated_clipboard): the
+// formats which set_selection offered, read through clipboard_data_callback
+// as the system reads them
+static array<string> emulated_mimes;
+
+static bool
+clip_has (const char* mime) {
+  if (!emulated_clipboard ()) return SDL_HasClipboardData (mime);
+  if (clipboard_current == NULL) return false;
+  for (int i= 0; i < N(emulated_mimes); i++)
+    if (emulated_mimes[i] == string (mime)) return true;
+  return false;
+}
+
+static void*
+clip_get (const char* mime, size_t* size) {
+  if (!emulated_clipboard ()) return SDL_GetClipboardData (mime, size);
+  *size= 0;
+  if (!clip_has (mime)) return NULL;
+  const void* p= clipboard_data_callback (NULL, mime, size);
+  if (p == NULL) { *size= 0; return NULL; }
+  char* r= (char*) SDL_malloc (*size + 1);
+  memcpy (r, p, *size);
+  r[*size]= '\0';
+  return r;
+}
+
+static char*
+clip_text () {
+  if (!emulated_clipboard ()) return SDL_GetClipboardText ();
+  size_t n= 0;
+  return (char*) clip_get ("text/plain", &n);
+}
+
+static void
+clip_clear () {
+  if (!emulated_clipboard ()) { SDL_ClearClipboardData (); return; }
+  if (clipboard_current) delete clipboard_current;
+  clipboard_current= NULL;
+  emulated_mimes= array<string> ();
+}
+
 // a text in Latin-1 as UTF-8 (the clipboard of SDL is in UTF-8)
 static string
 latin1_to_utf8 (string s) {
@@ -8065,6 +8117,16 @@ bool set_selection (string key, tree t,
     mime_types[num_mime_types++] = "TEXT";
   }
 
+  if (emulated_clipboard ()) {
+    emulated_mimes= array<string> ();
+    for (size_t i= 0; i < num_mime_types; i++)
+      emulated_mimes << string (mime_types[i]);
+    clipboard_data* former= clipboard_current;
+    clipboard_current= clip_data;
+    if (former) delete former;
+    return true;
+  }
+
 #ifdef __EMSCRIPTEN__
   string plain= N(clip_data->plain_text) > 0 ? clip_data->plain_text
                                              : clip_data->texmacs_data;
@@ -8125,8 +8187,8 @@ image_clipboard_cleanup (void *userdata) {
 bool
 vue_put_graphics_on_clipboard (url file) {
   // no image is put on a private clipboard (as without a pasteboard in
-  // Cocoa and without a clipboard in Qt)
-  if (private_clipboard ()) return false;
+  // Cocoa and without a clipboard in Qt), nor on an emulated one
+  if (private_clipboard () || emulated_clipboard ()) return false;
   string ext= locase_all (suffix (file));
   string mime;
   if (ext == "png") mime= "image/png";
@@ -8181,6 +8243,28 @@ bool get_selection (string key, tree& t, string& s, string format) {
     return true;
   }
 
+  // Our own copy, still on the clipboard of the system: the selection kept
+  // with it, which knows the mode it was copied in (a part of a formula is
+  // pasted into a text as a formula, #1099), as Qt (the pid it offers) and
+  // Cocoa (owns_pasteboard) do. The TeXmacs format of the clipboard is only
+  // the serialization of the tree, without its mode; it is ours when it is
+  // the one set_selection gave (a copy made since by another program has
+  // replaced it; in the browser, web_clipboard_get gives it only while the
+  // text of the clipboard is the one copied with it).
+  if (selection_t->contains ("primary") && N(selection_s ["primary"]) > 0) {
+    size_t n= 0;
+    void* p= clip_get ("application/x-texmacs-clipboard", &n);
+    if (p != NULL) {
+      bool ours= (string ((char*) p, (int) n) == selection_s ["primary"]);
+      SDL_free (p);
+      if (ours) {
+        t = copy (selection_t ["primary"]);
+        s = copy (selection_s ["primary"]);
+        return true;
+      }
+    }
+  }
+
   // Try to get clipboard data from SDL
   string input_format = "";
   size_t data_size = 0;
@@ -8189,8 +8273,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
   // Try different formats based on what's requested and available
   if (format == "default") {
     // Try TeXmacs native format first
-    if (SDL_HasClipboardData ("application/x-texmacs-clipboard")) {
-      data_ptr = SDL_GetClipboardData ("application/x-texmacs-clipboard", &data_size);
+    if (clip_has ("application/x-texmacs-clipboard")) {
+      data_ptr = clip_get ("application/x-texmacs-clipboard", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8198,8 +8282,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
       }
     }
     // an image (a screenshot...), inserted as a PNG, as in the Qt port
-    else if (SDL_HasClipboardData ("image/png")) {
-      data_ptr = SDL_GetClipboardData ("image/png", &data_size);
+    else if (clip_has ("image/png")) {
+      data_ptr = clip_get ("image/png", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8207,8 +8291,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
       }
     }
     // Try HTML format
-    else if (SDL_HasClipboardData ("text/html")) {
-      data_ptr = SDL_GetClipboardData ("text/html", &data_size);
+    else if (clip_has ("text/html")) {
+      data_ptr = clip_get ("text/html", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8216,8 +8300,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
       }
     }
     // Try UTF-8 plain text
-    else if (SDL_HasClipboardData ("text/plain;charset=utf-8")) {
-      data_ptr = SDL_GetClipboardData ("text/plain;charset=utf-8", &data_size);
+    else if (clip_has ("text/plain;charset=utf-8")) {
+      data_ptr = clip_get ("text/plain;charset=utf-8", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8225,8 +8309,8 @@ bool get_selection (string key, tree& t, string& s, string format) {
       }
     }
     // Fall back to plain text
-    else if (SDL_HasClipboardData ("text/plain")) {
-      data_ptr = SDL_GetClipboardData ("text/plain", &data_size);
+    else if (clip_has ("text/plain")) {
+      data_ptr = clip_get ("text/plain", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
@@ -8235,7 +8319,7 @@ bool get_selection (string key, tree& t, string& s, string format) {
     }
     // Last resort: use simple text
     else {
-      char* text = SDL_GetClipboardText ();
+      char* text = clip_text ();
       if (text) {
         s = string (text);
         SDL_free (text);
@@ -8247,7 +8331,7 @@ bool get_selection (string key, tree& t, string& s, string format) {
     // For verbatim, always get plain text
     if (get_preference ("verbatim->texmacs:encoding") == "utf-8" ||
         get_preference ("verbatim->texmacs:encoding") == "auto") {
-      char* text = SDL_GetClipboardText ();
+      char* text = clip_text ();
       if (text) {
         s = string (text);
         SDL_free (text);
@@ -8255,17 +8339,17 @@ bool get_selection (string key, tree& t, string& s, string format) {
     }
     else {
       // Try to get with specific encoding if needed
-      data_ptr = SDL_GetClipboardData ("text/plain", &data_size);
+      data_ptr = clip_get ("text/plain", &data_size);
       if (data_ptr) {
         s = string ((char*)data_ptr, data_size);
         SDL_free (data_ptr);
       }
     }
   }
-  else if (format == "html" && SDL_HasClipboardData ("text/html")) {
+  else if (format == "html" && clip_has ("text/html")) {
     // the HTML of the clipboard, when it has some (a page of a browser):
     // its text would lose the markup the import is asked for
-    data_ptr = SDL_GetClipboardData ("text/html", &data_size);
+    data_ptr = clip_get ("text/html", &data_size);
     if (data_ptr) {
       s = string ((char*)data_ptr, data_size);
       SDL_free (data_ptr);
@@ -8274,7 +8358,7 @@ bool get_selection (string key, tree& t, string& s, string format) {
   }
   else {
     // For other formats, get plain text
-    char* text = SDL_GetClipboardText ();
+    char* text = clip_text ();
     if (text) {
       s = string (text);
       SDL_free (text);
@@ -8327,11 +8411,12 @@ void clear_selection (string key) {
 
 #ifdef __EMSCRIPTEN__
   web_clip_texmacs= ""; // the clipboard of the system stays as it is
+  if (emulated_clipboard ()) clip_clear ();
 #else
   // Clear the SDL clipboard, if it holds what we put there: the contents
   // copied by another application stay (as in qt_gui.cpp)
-  if (SDL_HasClipboardData ("application/x-texmacs-clipboard"))
-    SDL_ClearClipboardData ();
+  if (clip_has ("application/x-texmacs-clipboard"))
+    clip_clear ();
 #endif
 }
 
