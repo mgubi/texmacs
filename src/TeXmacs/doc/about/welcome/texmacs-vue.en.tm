@@ -301,6 +301,13 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|15 December 2026>
+
+  <\itemize>
+    <item>In a Scheme session, <key|Tab> completes a symbol followed by a
+    closing parenthesis, as in <verbatim|(scheme-)>; it did nothing there.
+  </itemize>
+
   <paragraph|11 December 2026>
 
   <\itemize>
