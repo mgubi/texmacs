@@ -128,6 +128,9 @@ tt_font_path () {
 // a directory imported meanwhile (tt_extend_font_path) makes it again
 static hashmap<string,string> tt_index ("");
 
+// the place of each file in the order of the font path
+static hashmap<string,int> tt_index_rank (0);
+
 static void
 tt_index_add (url dirs) {
   if (is_none (dirs)) return;
@@ -140,8 +143,10 @@ tt_index_add (url dirs) {
   array<string> a= read_directory (dirs, err);
   if (err) return;
   for (int i= 0; i < N(a); i++)
-    if (N(a[i]) > 0 && a[i][0] != '.' && !tt_index->contains (a[i]))
+    if (N(a[i]) > 0 && a[i][0] != '.' && !tt_index->contains (a[i])) {
       tt_index (a[i])= as_string (dirs * url (a[i]));
+      tt_index_rank (a[i])= N(tt_index_rank);
+    }
 }
 
 static void
@@ -149,6 +154,7 @@ tt_index_make () {
   if (tt_indexed) return;
   tt_indexed= true;
   tt_index= hashmap<string,string> ("");
+  tt_index_rank= hashmap<string,int> (0);
   bench_start ("tt font index");
   tt_index_add (tt_font_path ());
   bench_cumul ("tt font index");
@@ -205,6 +211,7 @@ tt_file_of_family (string file, string family) {
 array<url>
 tt_font_files_of_family (string family) {
   array<url> r;
+  array<int> ranks;
   int letters= 0;
   for (int i=0; i<N(family); i++)
     if (is_alpha (family[i]) || is_digit (family[i])) letters++;
@@ -215,9 +222,16 @@ tt_font_files_of_family (string family) {
     string name= it->next ();
     if (tt_file_of_family (name, family)) {
       url u= url_system (tt_index[name]);
-      if (is_regular (u)) r << u;
+      if (is_regular (u)) { r << u; ranks << tt_index_rank[name]; }
     }
   }
+  // in the order of the font path, as a scan has them: the first file of a
+  // style is the one used, the user's own copy before that of TeX Live
+  for (int i=1; i<N(r); i++)
+    for (int j=i; j>0 && ranks[j-1] > ranks[j]; j--) {
+      int k= ranks[j]; ranks[j]= ranks[j-1]; ranks[j-1]= k;
+      url v= r[j]; r[j]= r[j-1]; r[j-1]= v;
+    }
   return r;
 }
 

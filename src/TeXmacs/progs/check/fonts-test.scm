@@ -407,8 +407,8 @@
   ;; nearest family known, Times New Roman, on the screen and in the PDF.
   ;; tests/scheme/check.sh puts tests/fonts on the font path, with the
   ;; family "TeXmacs Discovery Test", whose letter x is two em wide.
-  ;; (In a home of the tests which has run them before, the family is
-  ;; already in the database and the checks pass without looking for it.)
+  ;; The family found is not saved in the home (font_database_discover):
+  ;; each run looks for it again.
   (check-group "a family installed which the font database does not know")
   (cond ((font-exists-in-tt? "TeXmacsDiscoveryTest-Regular")
          (let ((fam "TeXmacs Discovery Test"))

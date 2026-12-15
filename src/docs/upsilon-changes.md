@@ -27,7 +27,8 @@ have the details, and the problems go to the
   home of TeXmacs Upsilon (`~/.TeXmacs_Upsilon`) has none of the scans
   made for TeXmacs 2.1. A family asked for by name which the database does
   not know is now looked for in the font files whose names are those of
-  the family, once per session, and added to the database.
+  the family, in the order of the font path, once per session (a scan
+  still saves the fonts found in the home directory).
 
 ## 11 December 2026
 
