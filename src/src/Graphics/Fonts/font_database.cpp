@@ -388,17 +388,44 @@ font_database_discover (string family) {
   }
   array<url> files= tt_font_files_of_family (family);
   if (N(files) == 0) return false;
+  // what another session saved meanwhile (a scan, an import, another family
+  // found) is read again first, else the save below would drop it
+  font_database_load_database (LOCAL_DATABASE);
+  font_database_load_features (LOCAL_FEATURES);
+  font_database_load_characteristics (LOCAL_CHARACTERISTICS);
+  // the files already in the database are not opened again
+  hashset<string> known;
+  iterator<tree> kt= iterate (font_table);
+  while (kt->busy ()) {
+    tree im= font_table [kt->next ()];
+    for (int i=0; i<N(im); i++)
+      if (is_func (im[i], TUPLE, 3))
+        known->insert (as_string (im[i][0]) * " " * as_string (im[i][2]));
+  }
+  array<url> todo;
+  for (int i=0; i<N(files); i++)
+    if (!known->contains (as_string (tail (files[i])) * " " *
+                          as_string (file_size (files[i]))))
+      todo << files[i];
+  if (N(todo) == 0) return false;
+  files= todo;
   hashset<tree> old_keys;
   iterator<tree> it= iterate (font_table);
   while (it->busy ()) old_keys->insert (it->next ());
   for (int i=0; i<N(files); i++)
     font_database_build (files[i]);
-  array<tree> new_keys;
+  // only the styles of the family asked for are kept: a file of another
+  // family whose name starts the same (TeXGyrePagellaX for TeX) is left to
+  // the scans, so that one document does not change the fonts of others
+  array<tree> new_keys, other_keys;
   it= iterate (font_table);
   while (it->busy ()) {
     tree key= it->next ();
-    if (!old_keys->contains (key)) new_keys << key;
+    if (old_keys->contains (key)) continue;
+    if (is_func (key, TUPLE, 2) && key[0] == tree (family)) new_keys << key;
+    else other_keys << key;
   }
+  for (int i=0; i<N(other_keys); i++) font_table->reset (other_keys[i]);
   if (N(new_keys) == 0) return false;
   for (int i=0; i<N(new_keys); i++)
     if (is_func (new_keys[i], TUPLE, 2) &&

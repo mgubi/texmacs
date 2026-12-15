@@ -32,7 +32,7 @@ export TEXMACS_PATH="$top/TeXmacs"
 export TEXMACS_HOME_PATH="${TM_TEST_HOME:-$out/home}"
 # the fonts of the tests, as fonts installed by the user which the font
 # database does not know (fonts-test.scm, #1098)
-export TEXMACS_FONT_PATH="$top/tests/fonts"
+export TEXMACS_FONT_PATH="$top/tests/fonts${TEXMACS_FONT_PATH:+:$TEXMACS_FONT_PATH}"
 mkdir -p "$out" "$TEXMACS_HOME_PATH"
 timeout=${TM_TEST_TIMEOUT:-600}
 sentinel="check.sh: the suite returned"
