@@ -393,6 +393,40 @@
     (system-remove dir)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; A family which the font database does not know (#1098)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (test-user-fonts)
+  ;; A font installed by the user, as Doulos SIL, which no scan of the disk
+  ;; has put into the database: <with|font|Doulos SIL|...> was set in the
+  ;; nearest family known, Times New Roman, on the screen and in the PDF.
+  ;; tests/scheme/check.sh puts tests/fonts on the font path, with the
+  ;; family "TeXmacs Discovery Test", whose letter x is two em wide.
+  ;; The family found is not saved in the home (font_database_discover):
+  ;; each run looks for it again.
+  (check-group "a family installed which the font database does not know")
+  (cond ((font-exists-in-tt? "TeXmacsDiscoveryTest-Regular")
+         (let ((fam "TeXmacs Discovery Test"))
+           (check-true (> (width `(with "font" ,fam "x")) (* 1.8 (em))))
+           (check= (font-database-styles fam) (list "Regular"))
+           (check-true (in? fam (font-database-families)))
+           ;; an empty, a truncated and a zeroed file (no name table) of
+           ;; the names of other families, which crashed TeXmacs when their
+           ;; names were read
+           (check-true (> (width '(with "font" "TeXmacs Discovery Empty" "x"))
+                          0))
+           (check-true (> (width '(with "font" "TeXmacs Discovery Cut" "x"))
+                          0))
+           (check-true (> (width '(with "font" "TeXmacs Discovery Zeroed" "x"))
+                          0))
+           (check= (font-database-styles "TeXmacs Discovery Cut") '())))
+        ((string-contains? (or (getenv "TEXMACS_FONT_PATH") "") "tests")
+         ;; tests/scheme/check.sh gave the folder, which was not found
+         (check-true (font-exists-in-tt? "TeXmacsDiscoveryTest-Regular")))
+        (else
+         (display "  (tests/fonts is not on the font path: skipped)\n"))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; All
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -408,5 +442,6 @@
      (test-windows-fonts)
      (test-stix-two)
      (test-math-fonts)
-     (test-type1-embedding)))
+     (test-type1-embedding)
+     (test-user-fonts)))
   (check-end))

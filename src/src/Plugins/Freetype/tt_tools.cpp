@@ -321,11 +321,53 @@ move_to_shape (string& fam, string& shape, string what, string by) {
   else shape= by * " " * shape;
 }
 
+// Whether the headers, the table directories and the name tables of the
+// fonts of a file lie within the file, and each font has a name table, so
+// that tt_font_name can read them (the other tables are not checked: a font
+// whose hmtx ends past the file, as HEJI2Text.otf of TeX Live, is drawn):
+// the functions above do not check their offsets, and a truncated or empty
+// file crashed TeXmacs, which reads the names of a font file named after a
+// family it does not know while it typesets (#1098)
+static bool
+tt_names_readable (string tt) {
+  long long n= N(tt);
+  if (n < 12) return false;
+  long long nf= 1;
+  if (tt_is_collection (tt)) {
+    nf= get_U32 (tt, 8);
+    if (nf < 1 || 12 + 4 * nf > n) return false;
+  }
+  for (long long i=0; i<nf; i++) {
+    long long h= tt_is_collection (tt)? (long long) get_U32 (tt, 12 + 4*i): 0;
+    if (h + 12 > n) return false;
+    if (!tt_correct_version (tt, (int) i)) continue;
+    long long nt= get_U16 (tt, h + 4);
+    if (h + 12 + 16 * nt > n) return false;
+    // only the name table is read (its strings by get_sub, which clamps)
+    bool named= false;
+    for (long long k=0; k<nt; k++) {
+      if (get_tag (tt, h + 12 + 16 * k) != "name") continue;
+      long long start= get_U32 (tt, h + 20 + 16 * k);
+      long long len  = get_U32 (tt, h + 24 + 16 * k);
+      if (start + len > n || len < 6) return false;
+      if (6 + 12 * (long long) get_U16 (tt, start + 2) > len) return false;
+      named= true;
+      break;
+    }
+    if (!named) return false;
+  }
+  return true;
+}
+
 scheme_tree
 tt_font_name (url u) {
   string tt;
   tree r (TUPLE);
   if (load_string (u, tt, false)) return r;
+  if (!tt_names_readable (tt)) {
+    cout << "TeXmacs] ignoring the damaged font file " << u << "\n";
+    return r;
+  }
   for (int i=0; i < tt_nr_fonts (tt); i++) {
     if (!tt_correct_version (tt, i)) return tree (TUPLE);
     string nt = tt_table (tt, i, "name");

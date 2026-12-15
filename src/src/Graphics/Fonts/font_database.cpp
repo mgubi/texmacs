@@ -11,6 +11,7 @@
 
 #include "font.hpp"
 #include "iterator.hpp"
+#include "hashset.hpp"
 #include "file.hpp"
 #include "convert.hpp"
 #include "merge_sort.hpp"
@@ -340,14 +341,137 @@ font_database_build_local () {
   font_database_save ();
 }
 
+// The files read by font_database_discover, which keeps only one of the
+// families of a file (a collection .ttc may have several): an import, which
+// saves the whole database, reads them again for the others
+static hashset<string> discovered_files;
+static array<url> discovered_urls;
+
 void
 font_database_extend_local (url u) {
   tt_extend_font_path (u);
   font_database_load ();
   font_database_build (u);
+  for (int i=0; i<N(discovered_urls); i++)
+    font_database_build (discovered_urls[i]);
   font_database_build_characteristics (false);
   font_database_guess_features ();
   font_database_save ();
+}
+
+// A family asked for by name, as <with|font|Doulos SIL|...>, which the
+// database does not know, although the user installed it. The local
+// database is made from the database TeXmacs ships, which lists the files
+// of the fonts as they were named when it was made (DoulosSILR.ttf, which is
+// DoulosSIL-Regular.ttf now), and from the scans of Tools > Fonts > Scan
+// disk for fonts, which are kept in the home directory: a new home
+// directory, or a font installed after the last scan, left the family
+// unknown, and the text was silently set in the nearest family known
+// instead (#1098). The files of the font path whose names may be those of
+// the family are read then, once per family and session, and the styles of
+// that family are added to the database of the session. They are not saved:
+// the files of the home directory are shared by the sessions, and are only
+// written by a scan or an import, as before; the next session finds the
+// family again, which costs a few milliseconds.
+static void font_database_analyze (tree key, bool force);
+extern hashmap<string,tree> font_conversion;
+
+bool
+font_database_discover (string family) {
+  static hashset<string> tried;
+  if (N(family) == 0 || occurs ("=", family) || occurs (",", family))
+    return false;
+  if (tried->contains (family)) return false;
+  tried->insert (family);
+  // the names of the rules of the fonts of TeX (times, roman...), which do
+  // not name the families of the files of the same names (Times.ttc)
+  if (font_conversion->contains (family)) return false;
+  font_database_load ();
+  if (N (font_database_styles (family, font_table)) != 0) return false;
+  // a master which is no family of its own (Fira, DejaVu), whose families
+  // are not looked for
+  if (font_variants->contains (tree (family))) {
+    tree vars= font_variants [tree (family)];
+    bool own= false;
+    for (int i=0; i<N(vars); i++)
+      if (vars[i] == tree (family)) own= true;
+    if (!own) return false;
+  }
+  array<url> files= tt_font_files_of_family (family);
+  if (N(files) == 0) return false;
+  // the files already in the database are not opened again
+  hashset<string> known;
+  hashmap<tree,tree> before= hashmap<tree,tree> (UNINIT);
+  iterator<tree> it= iterate (font_table);
+  while (it->busy ()) {
+    tree key= it->next ();
+    tree im= font_table [key];
+    before (key)= im;
+    for (int i=0; i<N(im); i++)
+      if (is_func (im[i], TUPLE, 3)) {
+        // (a file read by an earlier lookup may hold this family too)
+        string k= as_string (im[i][0]) * " " * as_string (im[i][2]);
+        if (!discovered_files->contains (k)) known->insert (k);
+      }
+  }
+  array<url> todo;
+  for (int i=0; i<N(files); i++)
+    if (!known->contains (as_string (tail (files[i])) * " " *
+                          as_string (file_size (files[i]))))
+      todo << files[i];
+  if (N(todo) == 0) return false;
+  files= todo;
+  for (int i=0; i<N(files); i++) {
+    discovered_files->insert (as_string (tail (files[i])) * " " *
+                              as_string (file_size (files[i])));
+    discovered_urls << files[i];
+  }
+  for (int i=0; i<N(files); i++)
+    font_database_build (files[i]);
+  // only the styles of the family asked for are kept: a file of another
+  // family whose name starts the same (TeXGyrePagellaX for TeX), or another
+  // copy of a family known, is left to the scans, so that one document does
+  // not change the fonts of others
+  array<tree> new_keys, other_keys;
+  it= iterate (font_table);
+  while (it->busy ()) {
+    tree key= it->next ();
+    if (before->contains (key)) {
+      if (font_table [key] != before [key]) other_keys << key;
+    }
+    else if (is_func (key, TUPLE, 2) && key[0] == tree (family))
+      new_keys << key;
+    else other_keys << key;
+  }
+  for (int i=0; i<N(other_keys); i++)
+    if (before->contains (other_keys[i]))
+      font_table (other_keys[i])= before [other_keys[i]];
+    else font_table->reset (other_keys[i]);
+  if (N(new_keys) == 0) return false;
+  for (int i=0; i<N(new_keys); i++)
+    if (!font_characteristics->contains (new_keys[i]))
+      font_database_analyze (new_keys[i], false);
+  tree fam (family);
+  if (!font_features->contains (fam)) {
+    array<string> a= guessed_features (family, false);
+    tree t (TUPLE);
+    for (int j=0; j<N(a); j++) t << tree (encode_feature (a[j]));
+    font_features (fam)= t;
+  }
+  // the master of the new family, which is only read from the features
+  // when the database is loaded (master_to_families)
+  tree feats= font_features [fam];
+  if (is_func (feats, TUPLE) && N(feats) > 0) {
+    tree vars (TUPLE);
+    if (font_variants->contains (feats[0])) vars= font_variants [feats[0]];
+    tuple_insert (vars, fam);
+    font_variants (feats[0])= vars;
+  }
+  font_database_generation++;
+  if (DEBUG_VERBOSE)
+    debug_fonts << "Family '" << family << "' found in "
+                << N(files) << " font file(s) of its name\n";
+  return true;
 }
 
 void
@@ -574,37 +698,42 @@ font_database_filter_characteristics () {
 * Additional font characteristics (automatically generated)
 ******************************************************************************/
 
+static void
+font_database_analyze (tree key, bool force) {
+  tree im = font_table[key];
+  cout << "Analyzing " << key[0] << " " << key[1] << "\n";
+  for (int i=0; i<N(im); i++)
+    if (force || !font_characteristics->contains (key))
+      if (is_func (im[i], TUPLE, 3)) {
+        string name= as_string (im[i][0]);
+        string nr  = as_string (im[i][1]);
+        cout << "| Processing " << name << ", " << nr << "\n";
+        if (ends (name, ".ttc"))
+          name= (name (0, N(name)-4) * "." * nr * ".ttf");
+        if (ends (name, ".ttf") ||
+            ends (name, ".otf") ||
+            ends (name, ".tfm")) {
+          name= name (0, N(name)-4);
+          if (!tt_font_exists (name) && ends (name, "10"))
+            name= name (0, N(name)-2);
+          if (tt_font_exists (name)) {
+            array<string> a= tt_analyze (name);
+            cout << name << " ~> " << a << "\n";
+            tree t (TUPLE, N(a));
+            for (int j=0; j<N(a); j++) t[j]= a[j];
+            font_characteristics (key)= t;
+          }
+        }
+      }
+}
+
 void
 font_database_build_characteristics (bool force) {
   iterator<tree> it= iterate (font_table);
   while (it->busy ()) {
     tree key= it->next ();
-    tree im = font_table[key];
     if (!(is_func (key, TUPLE) && N(key) >= 2)) continue;
-    cout << "Analyzing " << key[0] << " " << key[1] << "\n";
-    for (int i=0; i<N(im); i++)
-      if (force || !font_characteristics->contains (key))
-        if (is_func (im[i], TUPLE, 3)) {
-          string name= as_string (im[i][0]);
-          string nr  = as_string (im[i][1]);
-          cout << "| Processing " << name << ", " << nr << "\n";
-          if (ends (name, ".ttc"))
-            name= (name (0, N(name)-4) * "." * nr * ".ttf");
-          if (ends (name, ".ttf") ||
-              ends (name, ".otf") ||
-              ends (name, ".tfm")) {
-            name= name (0, N(name)-4);
-            if (!tt_font_exists (name) && ends (name, "10"))
-              name= name (0, N(name)-2);
-            if (tt_font_exists (name)) {
-              array<string> a= tt_analyze (name);
-              cout << name << " ~> " << a << "\n";
-              tree t (TUPLE, N(a));
-              for (int j=0; j<N(a); j++) t[j]= a[j];
-              font_characteristics (key)= t;
-            }
-          }
-        }
+    font_database_analyze (key, force);
   }
 }
 

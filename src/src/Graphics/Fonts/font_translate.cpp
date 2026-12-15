@@ -235,7 +235,10 @@ shape_features (string s) {
 array<string>
 logical_font (string family, string variant, string series, string shape) {
   array<string> r;
-  r << upgrade_family_name (family);
+  family= upgrade_family_name (family);
+  // a family installed by the user which the database does not know yet
+  font_database_discover (family);
+  r << family;
   r << variant_features (variant);
   r << series_features (series);
   r << shape_features (shape);

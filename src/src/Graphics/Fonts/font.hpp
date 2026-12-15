@@ -249,6 +249,7 @@ void font_database_extend_local (url u);
 void font_database_build_global ();
 void font_database_build_global (url u);
 void font_database_build_characteristics (bool force);
+bool font_database_discover (string family);
 void font_database_load ();
 void font_database_global_load ();
 void font_database_save ();
