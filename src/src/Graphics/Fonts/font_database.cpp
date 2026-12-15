@@ -412,6 +412,7 @@ static int  scan_new= 0, scan_skipped= 0;
 // families of a file (a collection .ttc may have several): a scan or an
 // import reads them again, for the others
 static hashset<string> discovered_files;
+static array<url> discovered_urls;
 
 static void
 font_database_init_scanned () {
@@ -506,6 +507,10 @@ font_database_extend_local (url u) {
   font_database_load ();
   font_database_init_scanned ();
   font_database_build (u);
+  // the whole database is saved below: the files read by a lookup are read
+  // again, for the families of a collection which it did not keep
+  for (int i=0; i<N(discovered_urls); i++)
+    font_database_build (discovered_urls[i]);
   font_database_build_characteristics (false);
   font_database_guess_features ();
   font_database_save ();
@@ -570,9 +575,11 @@ font_database_discover (string family) {
       todo << files[i];
   if (N(todo) == 0) return false;
   files= todo;
-  for (int i=0; i<N(files); i++)
+  for (int i=0; i<N(files); i++) {
     discovered_files->insert (as_string (tail (files[i])) * " " *
                               as_string (file_size (files[i])));
+    discovered_urls << files[i];
+  }
   font_database_init_scanned ();
   for (int i=0; i<N(files); i++)
     font_database_build (files[i]);
