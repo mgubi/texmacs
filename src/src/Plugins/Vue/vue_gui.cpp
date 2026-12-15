@@ -7891,12 +7891,14 @@ web_clipboard_text () {
 // Structure to hold clipboard data for the callback
 struct clipboard_data {
   string texmacs_data;    // TeXmacs native format
+  string pid;             // the process which copied (default format only)
   string plain_text;      // Plain text (verbatim)
   string html_text;       // HTML format
   string format_type;     // Format type (default, verbatim, html, latex)
 
   // C string versions (owned by this structure, must persist until cleanup)
   c_string c_texmacs_data;
+  c_string c_pid;
   c_string c_plain_text;
   c_string c_html_text;
 
@@ -7911,11 +7913,16 @@ struct clipboard_data {
 // callback reads only this one, which TeXmacs owns
 static clipboard_data* clipboard_current= NULL;
 
+// the copy on the emulated clipboard (emulated_clipboard): its own, so that
+// the emulation never changes what the system gets from clipboard_current
+static clipboard_data* emulated_current= NULL;
+
 // Clipboard data callback - called when the OS requests clipboard data
 static const void* SDLCALL
 clipboard_data_callback (void *userdata, const char *mime_type, size_t *size) {
-  (void) userdata;
-  clipboard_data* data = clipboard_current;
+  // the emulated clipboard reads its copy through here, as the system does
+  clipboard_data* data = userdata == (void*) &emulated_current?
+                         emulated_current: clipboard_current;
   if (!data || !mime_type) {
     *size = 0;
     return NULL;
@@ -7923,6 +7930,11 @@ clipboard_data_callback (void *userdata, const char *mime_type, size_t *size) {
 
   string mime_str (mime_type);
 
+  // the process which made the copy (see get_selection)
+  if (mime_str == "application/x-texmacs-pid") {
+    *size = N(data->pid);
+    return N(data->pid) > 0 ? (const void*) data->c_pid : NULL;
+  }
   // TeXmacs native format
   if (mime_str == "application/x-texmacs-clipboard") {
     *size = N(data->texmacs_data);
@@ -7967,7 +7979,7 @@ static array<string> emulated_mimes;
 static bool
 clip_has (const char* mime) {
   if (!emulated_clipboard ()) return SDL_HasClipboardData (mime);
-  if (clipboard_current == NULL) return false;
+  if (emulated_current == NULL) return false;
   for (int i= 0; i < N(emulated_mimes); i++)
     if (emulated_mimes[i] == string (mime)) return true;
   return false;
@@ -7978,7 +7990,7 @@ clip_get (const char* mime, size_t* size) {
   if (!emulated_clipboard ()) return SDL_GetClipboardData (mime, size);
   *size= 0;
   if (!clip_has (mime)) return NULL;
-  const void* p= clipboard_data_callback (NULL, mime, size);
+  const void* p= clipboard_data_callback ((void*) &emulated_current, mime, size);
   if (p == NULL) { *size= 0; return NULL; }
   char* r= (char*) SDL_malloc (*size + 1);
   memcpy (r, p, *size);
@@ -7996,8 +8008,8 @@ clip_text () {
 static void
 clip_clear () {
   if (!emulated_clipboard ()) { SDL_ClearClipboardData (); return; }
-  if (clipboard_current) delete clipboard_current;
-  clipboard_current= NULL;
+  if (emulated_current) delete emulated_current;
+  emulated_current= NULL;
   emulated_mimes= array<string> ();
 }
 
@@ -8085,6 +8097,10 @@ bool set_selection (string key, tree t,
 
   // Initialize c_string versions (these will persist until cleanup callback)
   clip_data->c_texmacs_data = c_string (clip_data->texmacs_data);
+  if (format == "default") {
+    clip_data->pid = as_string ((int) getpid ());
+    clip_data->c_pid = c_string (clip_data->pid);
+  }
   if (N(clip_data->plain_text) > 0) {
     clip_data->c_plain_text = c_string (clip_data->plain_text);
   }
@@ -8093,11 +8109,16 @@ bool set_selection (string key, tree t,
   }
 
   // Build list of MIME types to offer
-  const char* mime_types[8];
+  const char* mime_types[10];
   size_t num_mime_types = 0;
 
-  // Always offer TeXmacs native format
-  mime_types[num_mime_types++] = "application/x-texmacs-clipboard";
+  // The TeXmacs format and the process which copied, only for a copy in
+  // that format, as Qt does: the text of an export (Copy to > LaTeX...) is
+  // no TeXmacs snippet, and is pasted back as what it is
+  if (format == "default") {
+    mime_types[num_mime_types++] = "application/x-texmacs-clipboard";
+    mime_types[num_mime_types++] = "application/x-texmacs-pid";
+  }
 
   // Offer HTML if available
   if (N(clip_data->html_text) > 0) {
@@ -8121,8 +8142,8 @@ bool set_selection (string key, tree t,
     emulated_mimes= array<string> ();
     for (size_t i= 0; i < num_mime_types; i++)
       emulated_mimes << string (mime_types[i]);
-    clipboard_data* former= clipboard_current;
-    clipboard_current= clip_data;
+    clipboard_data* former= emulated_current;
+    emulated_current= clip_data;
     if (former) delete former;
     return true;
   }
@@ -8131,7 +8152,7 @@ bool set_selection (string key, tree t,
   string plain= N(clip_data->plain_text) > 0 ? clip_data->plain_text
                                              : clip_data->texmacs_data;
   web_clip_plain  = plain;
-  web_clip_texmacs= clip_data->texmacs_data;
+  web_clip_texmacs= format == "default" ? clip_data->texmacs_data : string ("");
   c_string c_plain (plain), c_html (clip_data->html_text), c_tm (web_clip_texmacs);
   vue_web_clipboard_write (c_plain, c_html, c_tm, N(web_clip_texmacs));
   delete clip_data;
@@ -8247,15 +8268,25 @@ bool get_selection (string key, tree& t, string& s, string format) {
   // with it, which knows the mode it was copied in (a part of a formula is
   // pasted into a text as a formula, #1099), as Qt (the pid it offers) and
   // Cocoa (owns_pasteboard) do. The TeXmacs format of the clipboard is only
-  // the serialization of the tree, without its mode; it is ours when it is
-  // the one set_selection gave (a copy made since by another program has
-  // replaced it; in the browser, web_clipboard_get gives it only while the
-  // text of the clipboard is the one copied with it).
+  // the serialization of the tree, without its mode. Both are offered only
+  // for a copy in the TeXmacs format (set_selection). The copy is ours when
+  // it has our pid and the TeXmacs format set_selection gave: a copy made
+  // since by another program, or another TeXmacs, has replaced them. The
+  // browser has no pid on the clipboard of the page: web_clipboard_get
+  // gives our TeXmacs format only while the text of the clipboard is the
+  // one copied with it.
   if (selection_t->contains ("primary") && N(selection_s ["primary"]) > 0) {
+    bool ours= true;
+#ifndef __EMSCRIPTEN__
+    size_t m= 0;
+    void* q= clip_get ("application/x-texmacs-pid", &m);
+    ours= (q != NULL) && string ((char*) q, (int) m) == as_string ((int) getpid ());
+    if (q != NULL) SDL_free (q);
+#endif
     size_t n= 0;
-    void* p= clip_get ("application/x-texmacs-clipboard", &n);
+    void* p= ours? clip_get ("application/x-texmacs-clipboard", &n): NULL;
     if (p != NULL) {
-      bool ours= (string ((char*) p, (int) n) == selection_s ["primary"]);
+      ours= (string ((char*) p, (int) n) == selection_s ["primary"]);
       SDL_free (p);
       if (ours) {
         t = copy (selection_t ["primary"]);
