@@ -341,11 +341,19 @@ font_database_build_local () {
   font_database_save ();
 }
 
+// The files read by font_database_discover, which keeps only one of the
+// families of a file (a collection .ttc may have several): an import, which
+// saves the whole database, reads them again for the others
+static hashset<string> discovered_files;
+static array<url> discovered_urls;
+
 void
 font_database_extend_local (url u) {
   tt_extend_font_path (u);
   font_database_load ();
   font_database_build (u);
+  for (int i=0; i<N(discovered_urls); i++)
+    font_database_build (discovered_urls[i]);
   font_database_build_characteristics (false);
   font_database_guess_features ();
   font_database_save ();
@@ -400,8 +408,11 @@ font_database_discover (string family) {
     tree im= font_table [key];
     before (key)= im;
     for (int i=0; i<N(im); i++)
-      if (is_func (im[i], TUPLE, 3))
-        known->insert (as_string (im[i][0]) * " " * as_string (im[i][2]));
+      if (is_func (im[i], TUPLE, 3)) {
+        // (a file read by an earlier lookup may hold this family too)
+        string k= as_string (im[i][0]) * " " * as_string (im[i][2]);
+        if (!discovered_files->contains (k)) known->insert (k);
+      }
   }
   array<url> todo;
   for (int i=0; i<N(files); i++)
@@ -410,6 +421,11 @@ font_database_discover (string family) {
       todo << files[i];
   if (N(todo) == 0) return false;
   files= todo;
+  for (int i=0; i<N(files); i++) {
+    discovered_files->insert (as_string (tail (files[i])) * " " *
+                              as_string (file_size (files[i])));
+    discovered_urls << files[i];
+  }
   for (int i=0; i<N(files); i++)
     font_database_build (files[i]);
   // only the styles of the family asked for are kept: a file of another
