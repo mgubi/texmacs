@@ -14,13 +14,16 @@ have the details, and the problems go to the
 
 ## 15 December 2026
 
-- **Tab completion inside parentheses in a Scheme session**
-  ([#1100](https://github.com/mgubi/texmacs/issues/1100)): Tab after
-  `(scheme-` in `(scheme-)` offered no completion. Since the Scheme code
-  was ported to s7, the symbol under the cursor was cut at a wrong place
-  when a delimiter (a parenthesis, a space) followed it, so that Tab,
-  F1 (go to the definition) and Alt+F1 (help) on a symbol failed or used
-  a wrong word, in a Scheme session and in Scheme programs.
+- **Tab completion inside parentheses in a Scheme session, and the
+  symbol under the cursor** ([#1100](https://github.com/mgubi/texmacs/issues/1100)):
+  Tab after `(scheme-` in `(scheme-)` offered no completion. Since the
+  Scheme code was ported to s7, the symbol under the cursor was cut at a
+  wrong place when a delimiter (a parenthesis, a space) followed it, so
+  that Tab, F1 (go to the definition) and Alt+F1 (help) on a symbol failed
+  or used a wrong word, in a Scheme session and in Scheme programs. The
+  same port made a jump to a definition or to the API documentation,
+  when the symbol was not found on its line, select a wrong piece near
+  the start of the line instead of leaving the cursor where it was.
 
 ## 11 December 2026
 

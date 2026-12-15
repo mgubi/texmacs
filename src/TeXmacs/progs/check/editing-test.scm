@@ -3451,6 +3451,53 @@
           (check-true (string-ends? s ")")))
         (edit (keyboard-press "escape" 0))))))
 
+;; The word under the cursor ends at the next delimiter after the cursor,
+;; counted in the whole line: it was counted from the cursor, which cut
+;; (abc def) at the cursor after a or gave an error (#1100).
+(define (check-cursor-word text pos expected)
+  (with-buffer-body `(document (scheme-code (document ,text)))
+    (lambda ()
+      (tree-go-to (tree-ref (buffer-tree) 0 0 0) pos)
+      (update-forced)
+      (check= (cursor-word) expected))))
+
+(define (test-cursor-word)
+  (check-group "the word under the cursor")
+  (check-cursor-word "abc def" 1 "abc")
+  (check-cursor-word "abc def" 0 "abc")
+  (check-cursor-word "abc def" 3 "abc")
+  (check-cursor-word "abc def" 4 "def")
+  (check-cursor-word "abc def" 7 "def")
+  (check-cursor-word "(f (abc-d) 1)" 5 "abc-d")
+  (check-cursor-word "(f (abc-d) 1)" 9 "abc-d")
+  (check-cursor-word "(f (abc-d) 1)" 4 "abc-d")
+  (check-cursor-word "(f (abc-d) 1)" 3 "")
+  (check-cursor-word "" 0 ""))
+
+;; select-word selects the word @w found from about the column @col on,
+;; and returns its index, or #f when it is not there: the search gives -1
+;; then, which was taken for an index, and the selection went to -1
+;; (#1100). Navigation to a definition and the API documentation use it.
+(define (test-select-word)
+  (check-group "select-word")
+  (with-buffer-body '(document "foo bar foo")
+    (lambda ()
+      (with t (tree-ref (buffer-tree) 0)
+        (check= (select-word "bar" t 7) 4)
+        (check-true (selection-active-any?))
+        (check= (list (rel (selection-get-start)) (rel (selection-get-end)))
+                '((0 4) (0 7)))
+        (check= (select-word "foo" t 11) 8)
+        (check= (list (rel (selection-get-start)) (rel (selection-get-end)))
+                '((0 8) (0 11)))
+        (check= (select-word "foo" t 2) 0)
+        (selection-cancel)
+        (tree-go-to t 5)
+        (check-false (select-word "zz" t 5))
+        (check-false (select-word "bar" t 10))
+        (check-false (selection-active-any?))
+        (check= (cursor) '(0 5))))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3507,5 +3554,7 @@
   (test-far-cursor)
   (test-drop-text)
   (test-scheme-session-completion)
+  (test-cursor-word)
+  (test-select-word)
   (remove-tmp-files)
   (check-end))
