@@ -1,7 +1,8 @@
 # usage: python3 tests/fonts/make-test-font.py tests/fonts/TeXmacsDiscoveryTest-Regular.ttf
 # (needs fontTools)
 # A tiny TrueType font for the test of the discovery of fonts (#1098)
-# (tests/fonts also has an empty and a truncated copy, made by hand):
+# (tests/fonts also has an empty, a truncated and a zeroed copy, made by
+# hand):
 # family "TeXmacs Discovery Test", whose letter x is two em wide.
 import sys
 from fontTools.fontBuilder import FontBuilder

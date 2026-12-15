@@ -415,11 +415,14 @@
            (check-true (> (width `(with "font" ,fam "x")) (* 1.8 (em))))
            (check= (font-database-styles fam) (list "Regular"))
            (check-true (in? fam (font-database-families)))
-           ;; an empty and a truncated file of the names of two other
-           ;; families, which crashed TeXmacs when their names were read
+           ;; an empty, a truncated and a zeroed file (no name table) of
+           ;; the names of other families, which crashed TeXmacs when their
+           ;; names were read
            (check-true (> (width '(with "font" "TeXmacs Discovery Empty" "x"))
                           0))
            (check-true (> (width '(with "font" "TeXmacs Discovery Cut" "x"))
+                          0))
+           (check-true (> (width '(with "font" "TeXmacs Discovery Zeroed" "x"))
                           0))
            (check= (font-database-styles "TeXmacs Discovery Cut") '())))
         ((string-contains? (or (getenv "TEXMACS_FONT_PATH") "") "tests")

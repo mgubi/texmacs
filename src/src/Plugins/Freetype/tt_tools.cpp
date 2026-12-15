@@ -325,7 +325,9 @@ move_to_shape (string& fam, string& shape, string what, string by) {
 }
 
 // Whether the headers, the table directories and the name tables of the
-// fonts of a file lie within the file, so that tt_font_name can read them:
+// fonts of a file lie within the file, and each font has a name table, so
+// that tt_font_name can read them (the other tables are not checked: a font
+// whose hmtx ends past the file, as HEJI2Text.otf of TeX Live, is drawn):
 // the functions above do not check their offsets, and a truncated or empty
 // file crashed TeXmacs, which reads the names of a font file named after a
 // family it does not know while it typesets (#1098)
@@ -344,21 +346,18 @@ tt_names_readable (string tt) {
     if (!tt_correct_version (tt, (int) i)) continue;
     long long nt= get_U16 (tt, h + 4);
     if (h + 12 + 16 * nt > n) return false;
+    // only the name table is read (its strings by get_sub, which clamps)
+    bool named= false;
     for (long long k=0; k<nt; k++) {
+      if (get_tag (tt, h + 12 + 16 * k) != "name") continue;
       long long start= get_U32 (tt, h + 20 + 16 * k);
       long long len  = get_U32 (tt, h + 24 + 16 * k);
-      if (start + len > n) return false;
-      if (get_tag (tt, h + 12 + 16 * k) != "name") continue;
-      if (len < 6) return false;
-      long long nr = get_U16 (tt, start + 2);
-      long long off= get_U16 (tt, start + 4);
-      if (6 + 12 * nr > len) return false;
-      for (long long j=0; j<nr; j++) {
-        long long rec= start + 6 + 12 * j;
-        long long l= get_U16 (tt, rec + 8), o= get_U16 (tt, rec + 10);
-        if (off + o + l > len) return false;
-      }
+      if (start + len > n || len < 6) return false;
+      if (6 + 12 * (long long) get_U16 (tt, start + 2) > len) return false;
+      named= true;
+      break;
     }
+    if (!named) return false;
   }
   return true;
 }
