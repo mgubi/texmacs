@@ -142,8 +142,10 @@ tt_locate (string name) {
 // letters and digits of the family, in any case, start the name of the
 // file, whatever comes between them ("Doulos SIL" for DoulosSIL-Regular.ttf,
 // Doulos_SIL_Regular.ttf and DoulosSILR.ttf), and are followed by a new
-// word, not by more of the same word ("Roman" is not the family of
-// Romande.ttf).
+// word ("Roman" is not the family of Romanesque.ttf), or by the one or two
+// letters of a style of the names of Windows (arialbd.ttf, georgiaz.ttf).
+// A file which matches wrongly (Romande.ttf) is only read: what it holds is
+// not kept (font_database_discover).
 static bool
 tt_file_of_family (string file, string family) {
   string stem;
@@ -160,7 +162,8 @@ tt_file_of_family (string file, string family) {
     i++; j++;
   }
   if (i == 0) return false;
-  return i == n || !is_locase (stem[i]);
+  if (i == n || !is_locase (stem[i])) return true;
+  return n - i <= 2 && is_locase (stem[n-1]);
 }
 
 // The font files of the directories of the font path, by name: the place

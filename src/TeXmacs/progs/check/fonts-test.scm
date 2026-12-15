@@ -405,12 +405,16 @@
   ;; (In a home of the tests which has run them before, the family is
   ;; already in the database and the checks pass without looking for it.)
   (check-group "a family installed which the font database does not know")
-  (if (not (font-exists-in-tt? "TeXmacsDiscoveryTest-Regular"))
-      (display "  (tests/fonts is not on the font path: skipped)\n")
-      (let ((fam "TeXmacs Discovery Test"))
-        (check-true (> (width `(with "font" ,fam "x")) (* 1.8 (em))))
-        (check= (font-database-styles fam) (list "Regular"))
-        (check-true (in? fam (font-database-families))))))
+  (cond ((font-exists-in-tt? "TeXmacsDiscoveryTest-Regular")
+         (let ((fam "TeXmacs Discovery Test"))
+           (check-true (> (width `(with "font" ,fam "x")) (* 1.8 (em))))
+           (check= (font-database-styles fam) (list "Regular"))
+           (check-true (in? fam (font-database-families)))))
+        ((string-contains? (or (getenv "TEXMACS_FONT_PATH") "") "tests")
+         ;; tests/scheme/check.sh gave the folder, which was not found
+         (check-true (font-exists-in-tt? "TeXmacsDiscoveryTest-Regular")))
+        (else
+         (display "  (tests/fonts is not on the font path: skipped)\n"))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; All
