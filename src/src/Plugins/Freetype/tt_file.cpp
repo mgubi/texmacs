@@ -15,6 +15,7 @@
 #include "boot.hpp"
 #include "analyze.hpp"
 #include "hashmap.hpp"
+#include "iterator.hpp"
 #include "Metafont/tex_files.hpp"
 #include "tm_timer.hpp"
 #include "data_cache.hpp"
@@ -135,6 +136,78 @@ tt_locate (string name) {
   url tt_path= tt_font_path ();
   //cout << "Resolve " << name << " in " << tt_path << "\n";
   return resolve (tt_path * name);
+}
+
+// Whether the name of a font file may be that of a file of the family: the
+// letters and digits of the family, in any case, start the name of the
+// file, whatever comes between them ("Doulos SIL" for DoulosSIL-Regular.ttf,
+// Doulos_SIL_Regular.ttf and DoulosSILR.ttf), and are followed by a new
+// word, not by more of the same word ("Roman" is not the family of
+// Romande.ttf).
+static bool
+tt_file_of_family (string file, string family) {
+  string stem;
+  if (ends (file, ".ttf") || ends (file, ".otf") || ends (file, ".ttc"))
+    stem= file (0, N(file) - 4);
+  else return false;
+  int i= 0, j= 0, n= N(stem), m= N(family);
+  while (j < m) {
+    while (j < m && !is_alpha (family[j]) && !is_digit (family[j])) j++;
+    if (j == m) break;
+    while (i < n && !is_alpha (stem[i]) && !is_digit (stem[i])) i++;
+    if (i == n) return false;
+    if (locase (stem[i]) != locase (family[j])) return false;
+    i++; j++;
+  }
+  if (i == 0) return false;
+  return i == n || !is_locase (stem[i]);
+}
+
+// The font files of the directories of the font path, by name: the place
+// of the file in the first directory which has it. The directories are read
+// once, at the first family looked for.
+static hashmap<string,string> tt_files ("");
+static bool tt_files_ready= false;
+
+static void
+tt_files_add (url dirs) {
+  if (is_none (dirs)) return;
+  if (is_or (dirs)) {
+    tt_files_add (dirs[1]);
+    tt_files_add (dirs[2]);
+    return;
+  }
+  bool err= false;
+  array<string> a= read_directory (dirs, err);
+  if (err) return;
+  for (int i=0; i<N(a); i++)
+    if (N(a[i]) > 0 && a[i][0] != '.' && !tt_files->contains (a[i]))
+      tt_files (a[i])= as_string (dirs * url (a[i]));
+}
+
+// The files of the font path which may hold a family that the font
+// database does not know, the user having installed it after the database
+// was made (see font_database_discover)
+array<url>
+tt_font_files_of_family (string family) {
+  array<url> r;
+  int letters= 0;
+  for (int i=0; i<N(family); i++)
+    if (is_alpha (family[i]) || is_digit (family[i])) letters++;
+  if (letters < 3) return r;
+  if (!tt_files_ready) {
+    tt_files_ready= true;
+    tt_files_add (tt_font_path ());
+  }
+  iterator<string> it= iterate (tt_files);
+  while (it->busy ()) {
+    string name= it->next ();
+    if (tt_file_of_family (name, family)) {
+      url u= url_system (tt_files[name]);
+      if (is_regular (u)) r << u;
+    }
+  }
+  return r;
 }
 
 url
