@@ -2544,6 +2544,10 @@ named clipboards of Emacs, PostScript, the physical text bar of TeXmacs 1).
    page (`tau-dialog-as-page`, `menu-serial.scm`: the dialog says
    `page`), which the page shows over the whole window, its contents
    centered. Test "the preferences as a page".
+   Undone (2026-12-16): the maintainer wants dialogs of their size, not
+   over the whole window; the preferences are an ordinary dialog in the
+   compact interface too (`tau-dialog-as-page` and the `page` of a
+   dialog removed). Test "the preferences in a dialog of their size".
 7. The compact interface by default, the present one behind a preference;
    the browser tests and these notes.
    Done (2026-12-11): the page is compact unless the menu of Tau chose the
@@ -2563,6 +2567,14 @@ forgets the files of the icons found before (`tau-forget-icon-files`,
 update of the menus. (Not `update-menus` there: the preferences are said
 at the start too, when there is no view, and the core stopped.) Test "the
 icon set changes the icons at once".
+Fixed (2026-12-16): nothing else may update the menus after a change made
+in the dialog of the preferences, and the bars kept their icons; the
+dialog kept its own too (its tabs). After the change, delayed and when
+there is a view (`current-view-url`), `update-menus` and the dialogs which
+are open described again (`tau-dialogs-again`, `menu-serial.scm`; not a
+dialog with fields, `texmacs-input`, which would be made again and lose
+what is typed: `window-has-fields?`). Test "the icon set chosen in the
+preferences changes the icons of the dialog".
 
 In the desktop program the core draws the views too, and the shell tells
 it the theme of its widgets (2026-12-12): \`surround_theme\` in

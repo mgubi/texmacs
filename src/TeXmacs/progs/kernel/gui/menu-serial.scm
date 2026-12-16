@@ -953,6 +953,7 @@
 ;; (tau-dialog-closed), and takes it away when the core says so.
 
 (define dialog-quits (make-ahash-table)) ;; number -> what is done on closing
+(define dialog-shown (make-ahash-table)) ;; number -> (menu name . props)
 
 (define (dialog-part id)
   (string-append "dialog-" (number->string id)))
@@ -971,21 +972,12 @@
       (opening-set old)
       r)))
 
-;; (a dialog shown as a page of its own: the preferences in the compact
-;; interface, tau-dialog-as-page)
-(define dialog-as-page #f)
-
-(tm-define (tau-dialog-as-page thunk)
-  (:synopsis "Run @thunk, the dialogs it opens shown as pages")
-  (set! dialog-as-page #t)
-  (catch #t thunk (lambda err (set! dialog-as-page #f) (apply throw err)))
-  (set! dialog-as-page #f))
-
 (tm-define (tau-dialog-show id menu name quit . props)
   (:synopsis "Show the dialog @id with the contents @menu and the title @name")
   (with part (dialog-part id)
     (serial-forget part)
     (ahash-set! dialog-quits id quit)
+    (ahash-set! dialog-shown id (cons* menu name props))
     ;; (the fields of the dialog are made as it is described)
     (let ((items (in-dialog-opening id
                    (lambda ()
@@ -995,7 +987,6 @@
       (tau-post "dialog" part
                 `((id . ,id)
                   (title . ,(serial-text (translate name)))
-                  ,@(if dialog-as-page '((page . #t)) '())
                   ,@props
                   (items . ,(list->vector items)))))))
 
@@ -1005,8 +996,19 @@
   (window-end id)
   (when (ahash-ref dialog-quits id)
     (ahash-remove! dialog-quits id)
+    (ahash-remove! dialog-shown id)
     (serial-forget (dialog-part id))
     (tau-post "close" (dialog-part id) `((id . ,id)))))
+
+(tm-define (tau-dialogs-again)
+  (:synopsis "Describe the dialogs which are open again (the icon set changed)")
+  ;; (not those with fields, texmacs-input: they would be made again, and
+  ;; what is typed in them lost; those keep their icons)
+  (for (x (ahash-table->list dialog-shown))
+    (let ((id (car x)) (menu (cadr x)) (name (caddr x)) (props (cdddr x)))
+      (when (and (ahash-ref dialog-quits id) (not (window-has-fields? id)))
+        (apply tau-dialog-show
+               (cons* id menu name (ahash-ref dialog-quits id) props))))))
 
 (tm-define (tau-dialog-closed id)
   (:synopsis "The user closed the dialog @id")

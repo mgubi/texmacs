@@ -1400,7 +1400,8 @@
 
 (tm-define (open-preferences)
   (:interactive #t)
-  ;; (the compact interface of Tau shows them as a page: menu-serial.scm)
-  (cond ((compact-ui?) (tau-dialog-as-page open-preferences-window))
+  ;; (the compact interface of Tau shows them in a dialog of their size,
+  ;; not as a tool of its panel)
+  (cond ((compact-ui?) (open-preferences-window))
         ((side-tools?) (tool-select :right 'preferences-tool))
         (else (open-preferences-window))))

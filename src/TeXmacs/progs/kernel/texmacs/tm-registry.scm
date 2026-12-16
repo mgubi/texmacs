@@ -501,6 +501,11 @@
   (ahash-set! windows-ended win #t)
   (opening-end win))
 
+(tm-define (window-has-fields? win)
+  (:synopsis "Whether the window @win has fields (texmacs-input) which live")
+  (nnull? (list-filter (ahash-table->list fields)
+                       (lambda (place) (== (caddr (cdr place)) win)))))
+
 (tm-define (window-delete win)
   (:synopsis "Delete the window @win (alt-window-delete)")
   (window-end win)

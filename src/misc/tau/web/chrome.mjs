@@ -1027,14 +1027,11 @@ function showDialog(m) {
 		drag(d, bar);
 	}
 	d.tauSubmit = !!m.submit;
-	// (a dialog which is a page, the preferences of the compact interface:
-	// over the whole of the views, not moved)
-	if (m.page) d.classList.add("tau-dialog-page");
 	d.style.zIndex = ++dialogTop;
 	d.querySelector(".tau-dialog-name").textContent = m.title;
 	const body = d.querySelector(".tau-dialog-body");
 	body.replaceChildren(...renderItems(m.items, { dialog: true, row: false }));
-	if (!m.page) keepDialogInWindow(d);
+	keepDialogInWindow(d);
 	// (the keyboard goes to a dialog when it comes, not when it is sent
 	// again: the field which the user types in keeps it)
 	if (!made) return;

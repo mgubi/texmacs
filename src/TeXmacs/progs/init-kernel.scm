@@ -66,7 +66,7 @@
 (lazy-define (kernel gui menu-serial)
              tau-serialize-part tau-serialize-part* tau-expand tau-invoke
   tau-answer tau-refresh tau-outbox tau-dialog-new tau-dialog-show
-  tau-dialog-close tau-dialog-closed tau-interactive)
+  tau-dialog-close tau-dialog-closed tau-dialogs-again tau-interactive)
 ;; Tau: what the core decides for the page (src/Tau calls it)
 (lazy-define (kernel gui tau-turn)
              tau-get-visible tau-set-visible tau-fullscreen tau-part-name

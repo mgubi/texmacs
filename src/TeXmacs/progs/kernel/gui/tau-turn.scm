@@ -151,13 +151,19 @@
   (:synopsis "The icons of the bars and the menus in the icon set chosen")
   ;; (the set in front of the path of the icons, the files of the icons
   ;; found again, all the parts described again)
-  ;; (not before the glue of Tau is there, gui_open; the parts are described
-  ;; at the next update of the menus, after the change: no update-menus here,
-  ;; which needs a view, and the preferences are said at the start too)
+  ;; (not before the glue of Tau is there, gui_open; the parts and the
+  ;; dialogs which are open, the preferences, are described after the
+  ;; change, and only when there is a view: update-menus needs one, and the
+  ;; preferences are said at the start too)
   (when (defined? 'tau-apply-icon-set)
     (tau-apply-icon-set)
     (tau-forget-icon-files)
-    (tau-forget-parts)))
+    (tau-forget-parts)
+    (exec-delayed
+      (lambda ()
+        (when (not (url-none? (current-view-url)))
+          (update-menus)
+          (tau-dialogs-again))))))
 
 (define (compact-part which menu)
   (cond ((not tau-compact?) menu)

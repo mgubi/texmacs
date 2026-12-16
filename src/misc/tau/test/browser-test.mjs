@@ -2655,18 +2655,19 @@ test("the right click and the footer of the compact interface", async p => {
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
-// The preferences of the compact interface: a page over the views, not a
-// dialog moved about nor a tool of the panel
-test("the preferences as a page", async p => {
+// The preferences of the compact interface: a dialog of their size (not
+// the whole window, nor a tool of the panel)
+test("the preferences in a dialog of their size", async p => {
 	await p.open("ui=compact");
 	await p.newDocument();
 	await p.scheme("(open-preferences)");
-	await p.until("the page of the preferences", async () => (await p.count(".tau-dialog.tau-dialog-page")) === 1, 15000);
-	const r = await p.box(".tau-dialog.tau-dialog-page");
+	await p.dialog("User preferences");
+	const r = await p.box(".tau-dialog");
 	const size = await p.page.evaluate(() => [window.innerWidth, window.innerHeight]);
-	check("over the whole window", r.x <= 1 && r.y <= 1 && r.w >= size[0] - 2 && r.h >= size[1] - 2, [r, size]);
+	check("not the whole window", r.w < 0.8 * size[0] && r.h < size[1] - 40, [r, size]);
+	check("inside the window", r.x >= 0 && r.y >= 0 && r.x + r.w <= size[0] && r.y + r.h <= size[1], [r, size]);
 	check("not in the panel", await p.page.$eval("#tau-panel", e => e.hidden));
-	await p.page.click(".tau-dialog-page .tau-dialog-close");
+	await p.page.click(".tau-dialog-close");
 	await p.until("closed", async () => (await p.count(".tau-dialog")) === 0);
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
@@ -2739,6 +2740,49 @@ test("the icon set changes the icons at once", async p => {
 		return now.length > 5 && now.join() !== lucide.join();
 	}, 20000);
 	await p.scheme('(set-preference "icon set" "neo-classical")');
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The icon set chosen in the dialog of the preferences: the icons of the
+// strip change, and those of the dialog too, which is described again
+// (tau-dialogs-again, menu-serial.scm)
+test("the icon set chosen in the preferences changes the icons of the dialog", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	const icons = sel => p.page.evaluate(sel => [...document.querySelectorAll(sel)].map(i => i.getAttribute("src") || "").join(), sel);
+	await p.until("the icons of the strip", async () => (await icons("#tau-icons-1 img")).length > 0);
+	const strip = await icons("#tau-icons-1 img");
+	await p.scheme("(open-preferences)");
+	await p.dialog("User preferences");
+	await p.until("the icons of the tabs", async () => (await icons(".tau-dialog .tau-tab img")).length > 0);
+	const tabs = await icons(".tau-dialog .tau-tab img");
+	const pick = value => p.page.evaluate(value => {
+		const cell = Array.from(document.querySelectorAll(".tau-dialog .tau-aligned-left")).find(e => e.textContent.includes("Icon set"));
+		const select = cell && cell.nextElementSibling.querySelector("select");
+		if (!select) return null;
+		if (value === null) return select.value;
+		select.value = value; select.dispatchEvent(new Event("change", { bubbles: true }));
+		return select.value;
+	}, value);
+	// (another set than the one of the home, which a test before may have
+	// changed)
+	const was = await pick(null);
+	const other = was === "Lucide" ? "Monochrome" : "Lucide";
+	check("the icon set in the dialog", (await pick(other)) === other, was);
+	await p.until("other icons in the strip", async () => (await icons("#tau-icons-1 img")) !== strip, 20000);
+	await p.until("other icons in the dialog", async () => {
+		const now = await icons(".tau-dialog .tau-tab img");
+		return now.length > 0 && now !== tabs;
+	}, 20000);
+	check("one dialog", (await p.count(".tau-dialog")) === 1);
+	check("the choice shown", await p.page.evaluate(() => {
+		const cell = Array.from(document.querySelectorAll(".tau-dialog .tau-aligned-left")).find(e => e.textContent.includes("Icon set"));
+		return cell.nextElementSibling.querySelector("select").value;
+	}) === other);
+	await pick(was);
+	await sleep(1000);
+	await p.page.click(".tau-dialog-close");
+	await p.until("closed", async () => (await p.count(".tau-dialog")) === 0);
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
