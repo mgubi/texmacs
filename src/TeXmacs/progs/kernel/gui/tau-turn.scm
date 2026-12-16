@@ -121,9 +121,31 @@
 (define (tau-compact)
   (when (not tau-compact?)
     (set! tau-compact? #t)
+    (set! footer-doc-last #f)
     (set-compact-side-tools! #t)
     (tau-forget-parts)
     (update-menus)))
+
+;; The style which the editor typesets with on the screen when the paper is
+;; dark (screen_dark_paper, edit_typeset.cpp): the theme of dark documents
+;; added at the end, unless the document has a theme of its own, or is a
+;; presentation or a poster (their themes are other packages). The document
+;; and what is printed keep the style of the document.
+(define tau-dark-paper-themes
+  '("dark-mode" "blackboard" "bluish" "boring-white" "dark-vador" "granite"
+    "ice" "manila-paper" "metal" "pale-blue" "parchment" "pine" "programmer"
+    "reddish" "ridged-paper" "rough-paper" "xperiment"))
+
+(tm-define (tau-screen-style style)
+  (:synopsis "The style @style with the dark theme on a dark screen")
+  (with l (tree->stree style)
+    (if (or (not (func? l 'tuple))
+            (null? (cdr l))
+            (not (list-and (map string? (cdr l))))
+            (in? (cadr l) '("beamer" "poster"))
+            (nnull? (list-intersection (cdr l) tau-dark-paper-themes)))
+        style
+        (stree->tree (append l '("dark-mode"))))))
 
 (tm-define (tau-follow-icon-set)
   (:synopsis "The icons of the bars and the menus in the icon set chosen")
@@ -234,7 +256,23 @@
   (:synopsis "The text @text of the footer at the side @side")
   (tau-post "footer" side `((text . ,(cork->utf8 text))))
   ;; (the editor sends the left footer first, then the right one)
-  (when (== side "right") (tau-footer-menus)))
+  (when (== side "right")
+    (tau-footer-menus)
+    (tau-footer-doc)))
+
+;; The end of the footer of the compact interface: the words and the zoom
+;; (compact-menu.scm, tau-compact-footer), described again when they change
+(define footer-doc-menu '(horizontal (link tau-compact-footer)))
+(define footer-doc-last #f)
+
+(tm-define (tau-footer-doc)
+  (:synopsis "Describe the end of the footer again when it changed")
+  (when tau-compact?
+    (with x (menu-expand footer-doc-menu)
+      (when (!= x footer-doc-last)
+        (set! footer-doc-last x)
+        (tau-post "chrome" "footer-doc"
+                  (serialized "footer-doc" footer-doc-menu))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The buffers and the places, for the tabs and the panes of the page

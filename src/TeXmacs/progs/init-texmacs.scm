@@ -105,7 +105,8 @@
 (lazy-menu (texmacs menus preferences-widgets)
            open-preferences open-plugin-preferences open-plugins-preferences)
 (use-modules (texmacs menus main-menu))
-(lazy-menu (texmacs menus compact-menu) tau-compact-strip tau-compact-panel tau-compact-popup)
+(lazy-menu (texmacs menus compact-menu) tau-compact-strip tau-compact-panel tau-compact-popup
+           tau-compact-footer)
 (lazy-define (texmacs menus file-menu) recent-file-list recent-directory-list)
 (lazy-define (texmacs menus view-menu) set-bottom-bar test-bottom-bar?)
 (lazy-tool (texmacs menus preferences-tools) preferences-tool)
@@ -446,7 +447,7 @@
 (lazy-define (client client-tmfs) remote-home-directory)
 (lazy-menu (server server-menu) server-start-menu server-menu)
 (lazy-menu (client client-menu) client-start-menu client-menu
-           remote-menu remote-icons)
+           remote-menu remote-icons compact-remote-icons)
 (lazy-tmfs-handler (client client-tmfs) remote-file)
 ;(display* "time: " (- (texmacs-time) boot-start) "\n")
 ;(display* "memory: " (texmacs-memory) " bytes\n")

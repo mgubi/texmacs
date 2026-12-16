@@ -58,6 +58,9 @@
   (cond ((== (gui-version) "tau") (tau-follow-icon-set))
         ((not (or (vue-gui?) (ns-gui?))) (notify-restart var val))))
 
+(define (notify-dark-paper var val)
+  (when (defined? 'tau-dark-paper-follow) (tau-dark-paper-follow)))
+
 (define (notify-gui-scaling var val)
   ;; the Vue interface follows the scaling at once
   ;; (vue_follow_interface_scale); Qt reads it at its start
@@ -174,6 +177,8 @@
   ("language" (get-locale-language) notify-language)
   ("gui theme" "default" notify-gui-theme)
   ("icon set" "neo-classical" notify-icon-set)
+  ;; (Tau: the paper of the documents dark on the screen in the dark)
+  ("dark paper" "on" notify-dark-paper)
   ;; the Vue interface reads it at each layout; at the left by default in
   ;; a web browser, above the document on the desktop
   ("icon bars" (if (in-desktop?) "top" "left") noop)

@@ -2742,6 +2742,156 @@ test("the icon set changes the icons at once", async p => {
 	check("no error of the core", (await p.errors()).length === 0, await p.errors());
 });
 
+// The strip of the compact interface in a drawing, a session and the
+// source: the buttons of each, the panel of a drawing with its properties
+test("the strips of the compact interface in a drawing, a session and the source", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	const labels = () => p.page.$$eval("#tau-icons-1 .tau-strip-label", l => l.map(e => e.textContent));
+	const strip = async (what, names, absent) => {
+		await p.until("the strip " + what, async () => {
+			const l = await labels();
+			return names.every(n => l.includes(n)) && !absent.some(n => l.includes(n));
+		}, 15000).catch(async e => { throw new Error(e.message + ": " + JSON.stringify(await labels())); });
+	};
+	await strip("of text", ["Section"], []);
+	// a drawing
+	await p.scheme("(make-graphics)");
+	await strip("of a drawing", ["Line", "Polygon", "Curve", "Circle", "Text", "Shapes", "Select", "Arrange", "Grid", "Canvas", "Done"], ["Section"]);
+	await p.page.click(".tau-panel-toggle").catch(() => {});
+	await p.until("the properties of the drawing in the panel", async () => p.page.evaluate(() => {
+		const panel = document.getElementById("tau-panel");
+		return panel && !panel.hidden && /Snap/.test(panel.innerText);
+	}), 15000).catch(async e => { throw new Error(e.message + ": " + await p.page.evaluate(() => (document.getElementById("tau-panel") || {}).innerText)); });
+	await p.page.click(".tau-panel-toggle").catch(() => {});
+	// Done: back in text
+	await p.scheme("(graphics-exit-right)");
+	await strip("of text after the drawing", ["Section"], ["Line"]);
+	// a session of Scheme
+	await p.scheme('(make-session "scheme" "default")');
+	await strip("of a session", ["Run all", "Session", "Options"], ["Section"]);
+	check("no Stop for Scheme", !(await labels()).includes("Stop"));
+	// the source (of a style or a package: the mode src of the document)
+	await p.scheme('(begin (go-end) (insert-return) (init-env "mode" "src"))');
+	await strip("of the source", ["Macro", "Variable", "Flow", "Operation", "Activate", "Layout"], ["Run all"]);
+	// the remote tool: one button, Remote, which opens the Remote menu
+	await p.scheme('(init-env "mode" "text")');
+	await strip("of text again", ["Section"], ["Remote"]);
+	await p.scheme('(set-preference "remote tool" "on")');
+	await strip("with Remote", ["Section", "Remote"], []);
+	const remote = await p.page.evaluateHandle(() => [...document.querySelectorAll("#tau-icons-1 .tau-entry")].find(b => (b.textContent || "").includes("Remote")));
+	await remote.click();
+	await p.until("the Remote menu", async () => (await p.page.$$eval(".tau-popup .tau-entry", l => l.map(e => e.textContent.trim()))).some(t => /^Login/.test(t)), 15000)
+		.catch(async e => { throw new Error(e.message + ": " + JSON.stringify(await p.page.$$eval(".tau-popup .tau-entry", l => l.map(e => e.textContent.trim())))); });
+	await p.page.keyboard.press("Escape");
+	await p.scheme('(set-preference "remote tool" "off")');
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The end of the footer of the compact interface: the words of the
+// document (counted when the core is idle) or of the selection, and the
+// zoom, with its buttons and its menu
+test("the words and the zoom in the footer of the compact interface", async p => {
+	await p.open("ui=compact");
+	await p.newDocument();
+	const doc = () => p.page.$$eval("#tau-footer-doc .tau-entry", l => l.map(e => e.textContent.replace(/[▸▾▴]/g, "").trim()));
+	await p.until("the end of the footer", async () => (await doc()).some(t => /^\d+%$/.test(t)), 20000)
+		.catch(async e => { throw new Error(e.message + ": " + JSON.stringify(await doc())); });
+	check("in view", await p.page.$eval("#tau-footer-doc", e => e.getBoundingClientRect().width > 40));
+	await p.type("one two three four five");
+	await p.until("five words", async () => (await doc()).includes("5 words"), 15000)
+		.catch(async e => { throw new Error(e.message + ": " + JSON.stringify(await doc())); });
+	await p.type(" six");
+	await p.until("six words", async () => (await doc()).includes("6 words"), 15000)
+		.catch(async e => { throw new Error(e.message + ": " + JSON.stringify(await doc())); });
+	await p.scheme("(select-all)");
+	await p.until("the words of the selection", async () => (await doc()).includes("6 words selected"), 15000)
+		.catch(async e => { throw new Error(e.message + ": " + JSON.stringify(await doc())); });
+	await p.scheme("(selection-cancel)");
+	// the zoom: + and - and the menu
+	const zoom = async () => (await doc()).find(t => /^\d+%$/.test(t));
+	const before = await zoom();
+	const click = async text => {
+		const b = await p.page.evaluateHandle(t => [...document.querySelectorAll("#tau-footer-doc .tau-entry")].find(e => e.textContent.trim() === t), text);
+		await b.click();
+	};
+	await click("+");
+	await p.until("zoomed in", async () => { const z = await zoom(); return z && parseInt(z) > parseInt(before); }, 15000);
+	await click("-");
+	await p.until("zoomed back", async () => (await zoom()) === before, 15000);
+	// a menu of a tag stays open when the room of the tags changes (the
+	// words at the right of the footer change it, when they are counted):
+	// the room is told to the core, which sends the tags again, only when
+	// the menu closes (chrome.mjs)
+	await p.scheme("(begin (make 'strong) (insert \"bold\"))");
+	await footerMenu(p, "#tau-footer-path .tau-submenu", "strong", 2);
+	await p.page.evaluate(() => {
+		const w = window.tau.worker, post = w.postMessage.bind(w);
+		window.budgets = [];
+		w.postMessage = (m, ...r) => { if (m && m.t === "footer-budget") window.budgets.push(m.n); return post(m, ...r); };
+	});
+	const room = () => p.page.$eval("#tau-footer-path", e => e.clientWidth);
+	const narrow = await room();
+	await p.page.$eval("#tau-footer-env", e => { e.style.display = "none"; });
+	await p.until("more room for the tags", async () => (await room()) > narrow + 100, 5000)
+		.catch(async e => { throw new Error(e.message + ": " + narrow + " " + await room()); });
+	await sleep(1500);
+	check("the menu of the tag stays open", (await p.count(".tau-popup")) > 0);
+	check("the room is not told while it is open", (await p.page.evaluate(() => window.budgets.length)) === 0, await p.page.evaluate(() => window.budgets));
+	await p.key("Escape");
+	await p.until("the room told when the menu closes", () => p.page.evaluate(() => window.budgets.length === 1), 5000);
+	await p.page.$eval("#tau-footer-env", e => { e.style.display = ""; });
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
+// The paper of the documents in the dark: dark on the screen (the theme of
+// dark documents added to the style which the editor typesets with), not
+// in the document nor in what is exported; the preference "dark paper"
+// turns it off; in the light, the paper is white
+test("the paper is dark on the screen in the dark", async p => {
+	const paper = async () => {
+		const c = await p.box(".tau-pane .tau-canvas");
+		const png = await p.page.screenshot({ clip: { x: c.x + c.w / 2, y: c.y + 50, width: 6, height: 6 }, encoding: "base64" });
+		return p.page.evaluate(async png => {
+			const b = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
+			const cv = new OffscreenCanvas(b.width, b.height), g = cv.getContext("2d");
+			g.drawImage(b, 0, 0);
+			const d = g.getImageData(1, 1, 1, 1).data;
+			return (d[0] + d[1] + d[2]) / 3;
+		}, png);
+	};
+	const said = async expr => {
+		await p.forget();
+		await p.scheme(`(set-message (object->string ${expr}) "")`);
+		await sleep(400);
+		return (await p.got("footer")).map(m => m.text).join(" ");
+	};
+	// in the light, a white paper (first: a document with text keeps the
+	// page from going elsewhere)
+	await p.open("theme=light");
+	await p.newDocument();
+	await p.until("a white paper in the light", async () => (await paper()) > 200, 20000)
+		.catch(async e => { throw new Error(e.message + ": " + await paper()); });
+	await p.open("theme=dark");
+	await p.newDocument();
+	await p.type("Some text on the paper.");
+	await p.until("a dark paper", async () => (await paper()) < 80, 20000)
+		.catch(async e => { throw new Error(e.message + ": " + await paper()); });
+	check("the document keeps its style", !/dark-mode/.test(await said("(get-style-list)")), await said("(get-style-list)"));
+	// an export: the screen stays dark
+	await p.scheme('(print-to-file (url-append (url-temp-dir) "dark-paper.pdf"))');
+	await sleep(2000);
+	await p.until("still a dark paper after an export", async () => (await paper()) < 80, 20000)
+		.catch(async e => { throw new Error(e.message + ": " + await paper()); });
+	// the preference off: white paper
+	await p.scheme('(set-preference "dark paper" "off")');
+	await p.until("a white paper with the preference off", async () => (await paper()) > 200, 20000)
+		.catch(async e => { throw new Error(e.message + ": " + await paper()); });
+	await p.scheme('(set-preference "dark paper" "on")');
+	await p.until("dark again", async () => (await paper()) < 80, 20000);
+	check("no error of the core", (await p.errors()).length === 0, await p.errors());
+});
+
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 let failed = 0, ran = 0;

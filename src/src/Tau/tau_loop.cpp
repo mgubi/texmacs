@@ -236,15 +236,43 @@ tau_record (int on) {
 // The colour around the pages follows the colours of the page, light or
 // dark (those of the system, or ?theme=): that of the Vue port in each
 // (vue_widget.cpp); the views are drawn again
+static int theme_dark= 0;
+
+// The paper of the documents follows too, on the screen, unless the
+// preference "dark paper" says no (screen_dark_paper, edit_typeset.cpp):
+// when it changes, every document is typeset again with its style
+static bool
+dark_paper_follow () {
+  extern bool screen_dark_paper;
+  bool on= theme_dark != 0 &&
+           get_user_preference ("dark paper", "on") == "on";
+  if (on == screen_dark_paper) return false;
+  screen_dark_paper= on;
+  array<url> vs= get_all_views ();
+  for (int i=0; i<N(vs); i++) {
+    editor ed= view_to_editor (vs[i]);
+    if (!is_nil (ed)) ed->notify_change (THE_ENVIRONMENT);
+  }
+  return true;
+}
+
 EMSCRIPTEN_KEEPALIVE
 void
 tau_theme (int dark) {
+  theme_dark= dark;
+  bool paper= dark_paper_follow ();
   color bg= dark != 0? rgb_color (30, 30, 32): rgb_color (160, 160, 160);
-  if (bg == tm_background) return;
+  if (bg == tm_background && !paper) return;
   tm_background= bg;
   iterator<pointer> it= iterate (simple_widget_rep::all_widgets);
   while (it->busy ()) ((simple_widget_rep*) it->next ())->invalid_all= true;
   tau_turn ();
+}
+
+// (the preference "dark paper" changed: tau-dark-paper-follow)
+void
+tau_dark_paper_changed () {
+  if (dark_paper_follow ()) tau_turn ();
 }
 
 // A benchmark: with on, the views are not drawn, their drawing commands

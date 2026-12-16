@@ -324,10 +324,24 @@ hides_info_flags (hashmap<string,tree> init) {
          init ["full-screen-mode"] == "true";
 }
 
+// The paper of the documents dark on the screen (Tau, when its page is
+// dark: tau_theme): the theme of dark documents added to the style which
+// the editor typesets with, by Scheme (tau-screen-style: not to a document
+// which has a theme of its own). Never in what is printed or exported
+// (print_doc), nor in the document: its style is unchanged.
+bool screen_dark_paper= false;
+bool printing_preamble= false;
+
+static tree
+screen_style (tree style) {
+  if (!screen_dark_paper || printing_preamble) return style;
+  return as_tree (call ("tau-screen-style", object (style)));
+}
+
 void
 edit_typeset_rep::typeset_preamble () {
   env->write_default_env ();
-  typeset_style_use_cache (the_style);
+  typeset_style_use_cache (screen_style (the_style));
   env->update ();
   env->read_env (stydef);
   env->patch_env (init);

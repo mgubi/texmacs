@@ -73,8 +73,17 @@ tau_theme_tm (tmscm dark) {
   return TMSCM_UNSPECIFIED;
 }
 
+// (tau-dark-paper-follow): the preference "dark paper" changed
+extern "C" void tau_dark_paper_changed ();
+static tmscm
+tau_dark_paper_follow_tm () {
+  tau_dark_paper_changed ();
+  return TMSCM_UNSPECIFIED;
+}
+
 void
 tau_install_glue () {
+  tmscm_install_procedure ("tau-dark-paper-follow", tau_dark_paper_follow_tm, 0, 0, 0);
   tmscm_install_procedure ("tau-theme", tau_theme_tm, 1, 0, 0);
   tmscm_install_procedure ("tau-apply-icon-set", tau_apply_icon_set_tm, 0, 0, 0);
   tmscm_install_procedure ("tau-view-number", tau_view_number_tm, 1, 0, 0);

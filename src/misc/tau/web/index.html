@@ -417,7 +417,11 @@ body.tau-busy .tau-canvas { cursor: progress; }
 #status { color: var(--dim); }
 /* the interactive footer (chrome.mjs): the properties at the cursor as menus
    at the left, the tags around it at the right, in the place of the texts */
-#tau-footer-env, #tau-footer-path { display: none; }
+#tau-footer-env, #tau-footer-path, #tau-footer-doc { display: none; }
+/* (the words and the zoom, at the end of the footer of the compact
+   interface, also while the footer says a message) */
+.tau-compact #tau-footer-doc { display: flex; flex: none; align-items: center; margin-left: auto;
+  padding-left: 8px; border-left: 1px solid var(--bar-border); }
 .tau-footer-menus #tau-footer { align-items: center; padding-top: 1px; padding-bottom: 1px; }
 .tau-footer-menus #tau-footer-left, .tau-footer-menus #tau-footer-right { display: none; }
 .tau-footer-menus #tau-footer-env { display: flex; flex: 0 1 auto; min-width: 0; }
@@ -453,7 +457,7 @@ body.tau-busy .tau-canvas { cursor: progress; }
 </div>
 </div>
 <div id="tau-busy-bar" hidden></div>
-<div id="tau-footer"><span id="tau-working" role="status" aria-live="polite" hidden>Working…</span><span id="tau-footer-left"></span><div id="tau-footer-env" class="tau-bar tau-footer-bar" role="toolbar" aria-label="Properties at the cursor"></div><span id="status" role="status" aria-live="polite"></span><span id="tau-footer-right"></span><div id="tau-footer-path" class="tau-bar tau-footer-bar" role="toolbar" aria-label="Tags around the cursor"></div></div>
+<div id="tau-footer"><span id="tau-working" role="status" aria-live="polite" hidden>Working…</span><span id="tau-footer-left"></span><div id="tau-footer-env" class="tau-bar tau-footer-bar" role="toolbar" aria-label="Properties at the cursor"></div><span id="status" role="status" aria-live="polite"></span><span id="tau-footer-right"></span><div id="tau-footer-path" class="tau-bar tau-footer-bar" role="toolbar" aria-label="Tags around the cursor"></div><div id="tau-footer-doc" class="tau-bar tau-footer-bar" role="toolbar" aria-label="Words and zoom"></div></div>
 <script type="module" src="tau.mjs"></script>
 </body>
 </html>

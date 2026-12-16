@@ -151,6 +151,10 @@
       ("Other" (interactive other-zoom-factor)))
 
   ("Snap to pages" (toggle-snap-to-pages))
+  ;; (Tau: the paper of the documents dark on the screen when the page is
+  ;; dark, not in what is printed: tau-screen-style)
+  (if (== (gui-version) "tau")
+      ("Dark paper in the dark" (toggle-preference "dark paper")))
   ---
   ("Header bars" (toggle-visible-header))
   (when (visible-header?)

@@ -306,3 +306,46 @@
   (assuming (server-started?)
     (=> (balloon (icon "tm_cloud_server.xpm") "Local server")
         (link server-menu))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The remote icons of the compact interface of Tau (compact-menu.scm)
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; One button, Remote, whose cloud says how the connection is (as above)
+;; and which opens the Remote menu; while connected, the file or the
+;; directory of the server which is shown, and the messages. (Short names:
+;; the strip shows them beside the icons.)
+(tm-menu (compact-remote-subicons server)
+  (=> (balloon (eval (connection-icon server
+                                      (if (server-connection-admin? server)
+                                          "tm_cloud_admin" "tm_cloud")))
+               "Remote")
+      (link remote-menu))
+  (if (and (remote-file-name (current-buffer))
+           (not (remote-directory? (current-buffer))))
+      (=> (balloon (icon "tm_cloud_file.xpm") "Remote file")
+          (dynamic (remote-file-menu server #t))))
+  (if (and (remote-file-name (current-buffer))
+           (remote-directory? (current-buffer)))
+      (=> (balloon (icon "tm_cloud_dir.xpm") "Remote directory")
+          (dynamic (remote-dir-menu server #t))))
+  (=> (balloon (eval (notifiable-icon server 'message
+                                      "tm_cloud_mail.xpm"
+                                      "tm_cloud_mail_new.xpm"))
+               (eval (notif-count-label server 'message "Messages")))
+      (dynamic (remote-mail-menu server))))
+
+(menu-bind compact-remote-icons
+  (invisible (client-active-servers))
+  (invisible (get-current-server))
+  (invisible (connection-states))
+  (assuming (and (null? (client-active-servers))
+                 (null? (client-lost-connections)))
+    (=> (balloon (icon "tm_cloud.xpm") "Remote")
+        (link remote-menu)))
+  (assuming (and (null? (client-active-servers))
+                 (nnull? (client-lost-connections)))
+    (=> (balloon (icon "tm_cloud_lost.xpm") "Remote")
+        (link remote-menu)))
+  (assuming (get-current-server)
+    (dynamic (compact-remote-subicons (get-current-server)))))

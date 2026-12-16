@@ -468,7 +468,13 @@ edit_main_rep::print_doc (url name, bool conform, int first, int last) {
   // loaded (texmacs -c) has not been typeset yet
   typeset_forced ();
 
+  // (the style of the document, without what the screen adds to it: see
+  // screen_dark_paper; the preamble of the screen comes back afterwards)
+  extern bool screen_dark_paper, printing_preamble;
+  printing_preamble= true;
   typeset_preamble ();
+  printing_preamble= false;
+  if (screen_dark_paper) notify_change (THE_ENVIRONMENT);
     // FIXME: when printing several files via aux buffers,
     // it seems that the style can be corrupted.  Why?
   

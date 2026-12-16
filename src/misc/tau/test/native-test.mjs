@@ -11,7 +11,7 @@
 // (misc/tau/native/Makefile: make native-check.) The home directory is
 // made for the run and thrown away after it (--keep keeps it).
 
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -147,6 +147,29 @@ try {
 	// the file chosen for no question: the core goes on
 	say("chosen 12345 /no/such/file.tm");
 	check("a file for no question", !!(await settle()) && !ended);
+
+	// the paper dark on the screen (tau-theme 1, screen_dark_paper), not in
+	// a PDF: its page is white (drawn by mutool, when there is one)
+	const pdf = path.join(root, "dark-paper.pdf");
+	say("scheme (tau-theme 1)");
+	say(`scheme (begin (insert "Some text on the paper.") (print-to-file (system->url "${pdf}")))`);
+	await settle();
+	check("a PDF exported with the paper dark on the screen", fs.existsSync(pdf));
+	let mutool = null;
+	try { mutool = execFileSync("which", ["mutool"], { encoding: "utf8" }).trim(); } catch (e) {}
+	if (mutool && fs.existsSync(pdf)) {
+		const pgm = path.join(root, "dark-paper.pgm");
+		execFileSync(mutool, ["draw", "-q", "-r", "20", "-c", "gray", "-o", pgm, pdf, "1"]);
+		// (P5, the width, the height, the maximum, then a byte a pixel)
+		const b = fs.readFileSync(pgm);
+		const head = b.toString("latin1", 0, 40).split(/\s+/);
+		const w = +head[1], h = +head[2];
+		const start = b.length - w * h;
+		const at = (x, y) => b[start + y * w + x];
+		check("the paper of the PDF is white", at(Math.floor(w / 2), Math.floor(h * 0.9)) > 230, at(Math.floor(w / 2), Math.floor(h * 0.9)));
+	}
+	say("scheme (tau-theme 0)");
+	await settle();
 }
 catch (error) {
 	check("the test ran to its end", false, String(error && error.stack || error));

@@ -2573,6 +2573,40 @@ nothing more: the shell has the preference from the core and its loop of
 Vue follows it (\`vue_follow_icon_set\`). Test of the shell "the colour
 around the pages follows the theme of the window".
 
+The rest of the compact interface (2026-12-15):
+- **The strips of the other modes** (`compact-menu.scm`): in a drawing the
+  shapes used most (Line, Polygon, Curve, Circle, Text), the others in
+  Shapes, Select, Arrange (move, resize, rotate, group, animate), Grid,
+  Canvas and Done, the properties of the mode (colours, widths, snapping)
+  in the panel (`graphics-focus-menu`); in a session Run all, Stop (not
+  for Scheme), Session and Options, before the strip of the mode of the
+  input; in a program the insertions; in the source Macro, Variable, Flow,
+  Operation, Activate and Layout. Their menus are in modules loaded when
+  first used: declared with `lazy-menu`.
+- **The words and the zoom** at the end of the footer (`tau-compact-footer`,
+  part "footer-doc", also while the footer says a message). The words of
+  the document, or of the selection, are counted when the core is idle,
+  and only when the buffer, the undo steps, the cursor or the selection
+  changed (about 30 ms for 7000 words); the zoom with - and + and a menu.
+  When the count changes the width, the room of the tags changes: it is
+  told to the core (which sends the tags again, closing their menu) only
+  once no menu of the footer is open (`footerRoom`, chrome.mjs).
+- **Remote** in the strip, with the remote tool: one button, whose cloud
+  says how the connection is, opening the Remote menu; while connected,
+  the remote file or directory shown and the messages
+  (`compact-remote-icons`, `client-menu.scm`).
+- **The paper dark in the dark**, on the screen only: when the page is
+  dark (`tau_theme`, also from the shell) and the preference "dark paper"
+  is on (View > Dark paper in the dark), the editor typesets with the
+  theme of dark documents added to the style of the document
+  (`screen_dark_paper`, `edit_typeset.cpp`; `tau-screen-style` adds
+  "dark-mode" unless the document has a theme of its own, or is a
+  presentation or a poster). The document keeps its style, and what is
+  printed or exported as PDF is typeset with it (`print_doc`:
+  `printing_preamble`, then the preamble of the screen again). Tests "the
+  paper is dark on the screen in the dark" (browser) and "the paper of the
+  PDF is white" (native, a control without `printing_preamble` fails).
+
 One row above the views (2026-12-11): the button of the menus, the strip
 (moved into the top row, between the menus and the search), the search,
 which is a button until it is used (then a field over the end of the

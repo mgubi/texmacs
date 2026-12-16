@@ -457,6 +457,7 @@ function closePopups(depth) {
 		p.element.remove();
 		p.button.classList.remove("tau-open");
 	}
+	if (footerRoomLater && !popups.length) { footerRoomLater = false; footerRoom(); }
 }
 
 async function openPopup(button, node, depth, below) {
@@ -616,7 +617,7 @@ function place(popup, button, below) {
 // room is told again when it changes. What is still too wide is clipped
 // on its left (the tags near the cursor stay in view).
 const FOOTER_CHAR = 7;
-let footerBudget = 0;
+let footerBudget = 0, footerRoomLater = false;
 
 function footerRoom() {
 	const path = document.getElementById("tau-footer-path");
@@ -625,6 +626,11 @@ function footerRoom() {
 	if (room <= 0) return;
 	const n = Math.max(12, Math.floor(room / FOOTER_CHAR));
 	if (n === footerBudget) return;
+	// (not while a menu of the footer is open: the core would send the
+	// footer again, which closes it; the room is told when it closes. The
+	// room changes with the words at the right of the footer, counted
+	// when the core is idle, compact-menu.scm)
+	if (popups.length && popups[0].button.closest("#tau-footer")) { footerRoomLater = true; return; }
 	footerBudget = n;
 	send({ t: "footer-budget", n });
 }
