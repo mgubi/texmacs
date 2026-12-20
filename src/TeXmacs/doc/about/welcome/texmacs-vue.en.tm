@@ -304,6 +304,8 @@
   <paragraph|15 December 2026>
 
   <\itemize>
+    <item>In a Scheme session, <key|Tab> completes a symbol followed by a
+    closing parenthesis, as in <verbatim|(scheme-)>; it did nothing there.
     <item>A part of a formula copied and pasted into a text is pasted as a
     formula, not as plain text; a text copied into a formula is refused, as
     in the desktop versions. A copy made with <menu|Edit|Copy to> (LaTeX,
