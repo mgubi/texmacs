@@ -1608,6 +1608,54 @@
       (edit (clipboard-clear "editing-test"))
       (check= (tree->stree (clipboard-get "editing-test")) "none"))))
 
+;; A part of a formula, copied and pasted into a text, stays a formula
+;; (#1099), and pasted into a formula, it is not wrapped. The copy keeps the
+;; mode it was made in; the TeXmacs format of the clipboard of the system
+;; has no room for it, so that the Vue build pasted the copy as text when
+;; it came back from there. That path is checked with the clipboard of the
+;; system emulated inside TeXmacs (TEXMACS_VUE_CLIPBOARD=emulated, which
+;; never touches the clipboard of the user).
+(define (check-clipboard-math key)
+  (with-buffer-body '(document (math "g(x)+1") "text ")
+    (lambda ()
+      (edit (selection-set (at 0 0 0) (at 0 0 4)) (clipboard-copy key))
+      (check= (tree->stree (tm-ref (clipboard-get key) 1)) "g(x)")
+      (check= (tree->stree (tm-ref (clipboard-get key) 2)) "math")
+      (edit (selection-cancel) (go-to (at 1 5)) (clipboard-paste key))
+      (check= (body) '(document (math "g(x)+1") (concat "text " (math "g(x)"))))
+      (edit (go-to (at 0 0 6)) (clipboard-paste key))
+      (check= (body) '(document (math "g(x)+1g(x)")
+                                (concat "text " (math "g(x)"))))
+      (edit (clipboard-clear key)))))
+
+(define (test-clipboard-math)
+  (check-group "clipboard math")
+  (check-clipboard-math "editing-test")
+  (when (vue-gui?)
+    (check-group "clipboard math, the system clipboard emulated")
+    (let ((old (or (getenv "TEXMACS_VUE_CLIPBOARD") "")))
+      (system-setenv "TEXMACS_VUE_CLIPBOARD" "emulated")
+      (check-run (lambda () (check-clipboard-math "primary")))
+      ;; a paste as verbatim (and the input fields, which paste so) gets the
+      ;; text of the clipboard, not the kept tree
+      (with-buffer-body '(document (math "g(x)+1") "text ")
+        (lambda ()
+          (edit (selection-set (at 0 0 0) (at 0 0 4))
+                (clipboard-copy "primary"))
+          (edit (selection-cancel) (go-to (at 1 5))
+                (clipboard-paste-import "verbatim" "primary"))
+          (check= (body) '(document (math "g(x)+1") "text g(x)"))
+          (edit (clipboard-clear "primary"))))
+      ;; an export (Copy to > LaTeX) is pasted back as the text it is
+      (with-buffer-body '(document (math "g(x)+1") "text ")
+        (lambda ()
+          (edit (selection-set (at 0 0 0) (at 0 0 4))
+                (clipboard-copy-export "latex" "primary"))
+          (edit (selection-cancel) (go-to (at 1 5)) (clipboard-paste "primary"))
+          (check= (body) '(document (math "g(x)+1") "text $g (x)$"))
+          (edit (clipboard-clear "primary"))))
+      (system-setenv "TEXMACS_VUE_CLIPBOARD" old))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Structured editing
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3530,6 +3578,7 @@
   (test-mouse-long)
   (test-incomplete-cork)
   (test-selection)
+  (test-clipboard-math)
   (test-remove)
   (test-structure)
   (test-environment)
