@@ -2378,10 +2378,10 @@
          (body    (filter-enunciation-body t)))
   `((!begin ,s ,@option*) ,(tmtex body))))
 
-(define (find-label x)
-  (cond ((npair? x) #f)
-        ((func? x 'label) x)
-        (else (or (find-label (car x)) (find-label (cdr x))))))
+(define (section-labels x)
+  (cond ((npair? x) '())
+        ((func? x 'label) (list x))
+        (else (append-map section-labels (cdr x)))))
 
 (define (remove-labels x)
   (cond ((npair? x) x)
@@ -2389,10 +2389,10 @@
         (else (cons (remove-labels (car x)) (remove-labels (cdr x))))))
 
 (define (tmtex-sectional s l)
-  (let* ((lab (find-label (car l)))
-         (tit (if lab (remove-labels (car l)) (car l)))
+  (let* ((labs (section-labels (car l)))
+         (tit (if (null? labs) (car l) (remove-labels (car l))))
          (sec (list (string->symbol s) (tmtex tit))))
-    (if lab (list '!concat sec lab) sec)))
+    (tex-concat (cons sec (map-in-order tmtex labs)))))
 
 (define (tmtex-appendix s l)
   (with app (list (if (latex-book-style?) 'chapter 'section) (tmtex (car l)))
