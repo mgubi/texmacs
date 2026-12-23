@@ -522,6 +522,36 @@
                        (foo "y")))
           "\\newcommand{\\foo}[1]{[#1]}{\\foo{y}}"))
 
+(define (test-export-diagrams)
+  (define (export-diagrams enabled . folds)
+    (texmacs->latex-document
+      `(document (TeXmacs "2.1") (style "article") (body (document ,@folds)))
+      (cons (cons "texmacs->latex:diagram-source" enabled) std-opts)))
+  (define (fold lang src) `(script-output ,lang "default" ,src "PREVIEW"))
+  (check-group "export: diagram source")
+  (let* ((simple (fold "quiver"
+                   '(document "% https://q.uiver.app/#q=example"
+                      "\\begin{tikzcd} A \\arrow[r, \"curve\"] & B \\end{tikzcd}")))
+         (curved (fold "quiver" (string-append "\\begin{tikzcd} A "
+                    "\\arrow[r, curve={height=6pt}] & B \\end{tikzcd}")))
+         (drawing (fold "tikz" "\\draw[-Stealth] (0,0) -- (1,1);")))
+    (with s (export-diagrams "on" simple)
+      (check-true (string-contains? s "\n\\usepackage{tikz-cd}"))
+      (check-true (string-contains? s "% https://q.uiver.app/#q=example"))
+      (check-true (string-contains? s "\\arrow[r, \"curve\"]"))
+      (check-false (string-contains? s "PREVIEW")))
+    (with s (export-diagrams "on" simple curved drawing)
+      (check-true (string-contains? s "\n\\usepackage{quiver}"))
+      (check-false (string-contains? s "\n\\usepackage{tikz-cd}"))
+      (check-true (string-contains? s "\n\\usetikzlibrary{arrows.meta}"))
+      (check-true (string-contains? s "\\begin{tikzpicture}")))
+    (with s (export-diagrams "on" (fold "quiver" "unknown"))
+      (check-true (string-contains? s "PREVIEW"))
+      (check-false (string-contains? s "% Diagram packages")))
+    (with s (export-diagrams "off" simple)
+      (check-true (string-contains? s "PREVIEW"))
+      (check-false (string-contains? s "% Diagram packages")))))
+
 ;; whole documents: class, babel, the preamble with the TeXmacs macros
 ;; and theorem environments which the body uses, the title
 (define (test-export-documents)
@@ -2061,6 +2091,7 @@
   (test-export-verbatim)
   (test-export-macros)
   (test-export-documents)
+  (test-export-diagrams)
   (test-import-special)
   (test-import-styles)
   (test-import-sections)
