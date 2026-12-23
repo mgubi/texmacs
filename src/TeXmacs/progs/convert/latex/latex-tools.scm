@@ -55,7 +55,42 @@
   (set! latex-packages ps)
   (latex-set-dependencies))
 
+;; #f denotes a document without source diagrams.  The empty list means
+;; a diagram was exported but no additional TikZ library is required.
+(define diagram-libraries #f)
+
+(tm-define (latex-register-diagram pkg libs)
+  (latex-add-extra pkg)
+  (set! diagram-libraries
+        (list-remove-duplicates (append libs (or diagram-libraries '())))))
+
+(define diagram-packages '("quiver" "tikz-cd" "tikz"))
+
+(define (diagram-preamble packages)
+  (let* ((main (list-find diagram-packages (lambda (p) (in? p packages))))
+         (others (list-difference diagram-libraries
+                    '("decorations.pathmorphing" "nfold" "arrows.meta")))
+         (package (lambda (p help)
+                    (string-append (if (== p main) "" "% ")
+                                   "\\usepackage{" p "} % " help "\n")))
+         (library (lambda (lib help)
+                    (string-append (if (in? lib diagram-libraries) "" "% ")
+                                   "\\usetikzlibrary{" lib "} % " help "\n"))))
+    (string-append
+      "\n% Diagram packages\n"
+      "% Enable one package for the whole document. Comment out the other two.\n"
+      (package "tikz" "Basic drawings in tikzpicture.")
+      (package "tikz-cd" "Standard commutative diagrams. Includes TikZ.")
+      (package "quiver" "Adds curve, between and other styles to tikz-cd.")
+      "% Enable the libraries below as needed. Libraries can be combined.\n"
+      (library "decorations.pathmorphing" "Squiggly arrows.")
+      (library "nfold" "Parallel arrows using nfold or scaling nfold.")
+      (library "arrows.meta" "Modern arrow tips such as Stealth and Latex.")
+      (if (null? others) ""
+          (string-append "\\usetikzlibrary{" (string-recompose others ",") "}\n")))))
+
 (tm-define (latex-set-extra ps)
+  (set! diagram-libraries #f)
   (set! latex-extra-packages ps)
   (latex-set-dependencies))
 
@@ -509,11 +544,13 @@
   (latex-use-which-package doc)
   (for (p (ahash-table->list latex-packages-option))
     (ahash-set! latex-uses-table (car p) #t))
-  (let* ((l1 latex-all-packages)
+  (let* ((omit (if diagram-libraries diagram-packages '()))
+         (l1 (list-difference latex-all-packages omit))
          (s1 (latex-as-use-package (list-difference l1 '("amsthm"))))
          (l2 (map car (ahash-table->list latex-uses-table)))
-         (s2 (latex-as-use-package (list-difference l2 l1))))
-    (string-append s1 s2)))
+         (s2 (latex-as-use-package (list-difference l2 (append l1 omit)))))
+    (string-append s1 s2
+      (if diagram-libraries (diagram-preamble (append latex-all-packages l2)) ""))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Page size settings

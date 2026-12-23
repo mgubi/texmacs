@@ -129,6 +129,8 @@
 ;; Initialization from options
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(define tmtex-diagram-source? #f)
+
 (define (tmtex-image-target? opts)
   ;; the images go next to the file which is written, if it is in LaTeX, which
   ;; is not the case of the formulas for MathJax in an HTML file
@@ -144,6 +146,12 @@
   (set! tmtex-auto-produce 0)
   (set! tmtex-auto-consume 0)
   (set! tmtex-mathjax? #f)
+  ;; Embedded TeX will run when the exported file is compiled. Only
+  ;; include it when the user explicitly opts in for trusted documents.
+  (set! tmtex-diagram-source?
+        (and (!= (assoc-ref opts "texmacs->latex:mathjax") "on")
+             (== (or (assoc-ref opts "texmacs->latex:diagram-source")
+                     (get-preference "texmacs->latex:diagram-source")) "on")))
   (set! tmtex-image-loose? (not (tmtex-image-target? opts)))
   (if (not tmtex-image-loose?)
       (begin
@@ -2804,7 +2812,162 @@
 (define (tmtex-jump-in s l)
   (list (list '!begin "tmjumpin") (tmtex (car l))))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Embedded diagrams
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Inspect keys in \arrow[...] and \ar[...], not prose or labels.
+;; This recognises the subset used by the Quiver exporter, not arbitrary TeX.
+(define (diagram-arrow-keys src cd?)
+  ;; For TikZ paths, also inspect the arrow tips in the leading options.
+  (define (arrow-key item)
+    (let ((k (tm-string-trim-both (car (string-decompose item "=")))))
+      (cond (cd? k)
+            ((or (in? k '(">" "<" "arrows" "tips")) (string-occurs? "-" k))
+             (if (or (string-occurs? "Stealth" item)
+                     (string-occurs? "Latex" item)) "arrows.meta" ""))
+            (else ""))))
+  ;; Treat the picture options like path options, e.g. [>=Stealth].
+  (when (not cd?)
+    (set! src (string-append "\\path" (string-drop src (string-length "\\begin{tikzpicture}")))))
+  (let ((n (string-length src)))
+    (let scan ((i 0) (start #f) (depth 0) (quoted? #f) (keys '()))
+      (cond
+        ((>= i n) (and (not start) keys))
+        (else
+          (let ((c (string-ref src i)))
+            (cond
+              ((== c #\%)
+               (let skip ((j (+ i 1)))
+                 (if (and (< j n) (!= (string-ref src j) #\newline))
+                     (skip (+ j 1))
+                     (scan j (if (and start (== (tm-string-trim-both (substring src start i)) ""))
+                                 j start) depth quoted? keys))))
+              ((== c #\\)
+               (let word ((j (+ i 1)))
+                 (cond ((and (< j n) (char-alphabetic? (string-ref src j)))
+                        (word (+ j 1)))
+                       ((and (not start) (in? (substring src i j)
+                             (if cd? '("\\arrow" "\\ar")
+                                 '("\\draw" "\\path" "\\filldraw"))))
+                        (let space ((k j))
+                          (cond ((and (< k n) (tm-char-whitespace? (string-ref src k)))
+                                 (space (+ k 1)))
+                                ((and (< k n) (== (string-ref src k) #\[))
+                                 (scan (+ k 1) (+ k 1) 0 #f keys))
+                                (else (scan k #f 0 #f keys)))))
+                       (else (scan (max j (+ i 2)) start depth quoted? keys)))))
+              ((not start) (scan (+ i 1) #f 0 #f keys))
+              ((== c #\{) (scan (+ i 1) start (+ depth 1) quoted? keys))
+              ((== c #\}) (and (> depth 0) (scan (+ i 1) start (- depth 1) quoted? keys)))
+              ((and (zero? depth) (== c #\"))
+               (scan (+ i 1) start depth (not quoted?) keys))
+              ((and (zero? depth) (not quoted?) (or (== c #\,) (== c #\])))
+               (let* ((item (substring src start i))
+                      (key (arrow-key item)))
+                 (scan (+ i 1) (and (== c #\,) (+ i 1)) 0 #f (cons key keys))))
+              (else (scan (+ i 1) start depth quoted? keys)))))))))
+
+(define (diagram-cd-package keys)
+  (if (list-find keys
+        (lambda (k)
+          (in? k '("curve" "between" "tail reversed" "2tail" "2tail reversed"
+                   "no body" "coil" "coil'" "multimap"))))
+      "quiver" "tikz-cd"))
+
+;; Strip one redundant math wrapper only inside an existing math context.
+;; Leave numbered environments and their labels to the ordinary converter.
+(define (diagram-unwrap src)
+  (let loop ((pairs '(("\\[" "\\]") ("\\(" "\\)") ("$$" "$$") ("$" "$")
+                       ("\\begin{equation*}" "\\end{equation*}")
+                       ("\\begin{displaymath}" "\\end{displaymath}"))))
+    (if (null? pairs) src
+        (let* ((left (caar pairs)) (right (cadar pairs))
+               (i (string-length left))
+               (j (- (string-length src) (string-length right))))
+          (if (and (< i j) (string-starts? src left) (string-ends? src right))
+              (tm-string-trim-both (substring src i j))
+              (loop (cdr pairs)))))))
+
+(define (diagram-name? name)
+  (and (!= name "")
+       (not (list-find (string->list name)
+              (lambda (c)
+                (not (or (char-alphabetic? c) (char-numeric? c)
+                         (in? c '(#\- #\.)))))))))
+
+;; Only move simple, option-free declarations at the head of the snippet.
+(define (diagram-declaration line prefix)
+  (and (string-starts? line prefix) (string-ends? line "}")
+       (let* ((s (substring line (string-length prefix) (- (string-length line) 1)))
+              (names (map tm-string-trim-both (string-decompose s ","))))
+         (and (not (list-find names (lambda (name) (not (diagram-name? name)))))
+              names))))
+
+(define (diagram-environment? body name)
+  (and (string-starts? body (string-append "\\begin{" name "}"))
+       (string-ends? body (string-append "\\end{" name "}"))))
+
+(define (diagram-export body comments packages libraries)
+  (let* ((inner (diagram-unwrap body))
+         (cd? (diagram-environment? inner "tikzcd"))
+         (picture? (diagram-environment? inner "tikzpicture"))
+         (keys (and (or cd? picture?) (diagram-arrow-keys inner cd?))))
+    (and keys
+         (not (string-occurs? "\\documentclass" inner))
+         (not (string-occurs? "\\begin{document}" inner))
+         (not (string-occurs? "\\end{document}" inner))
+         (let* ((pkg (if cd? (diagram-cd-package keys) "tikz"))
+                (libs (append (if cd? (list-difference libraries '("cd")) libraries)
+                        (if (or (in? "nfold" keys) (in? "scaling nfold" keys))
+                            '("nfold") '())
+                        (if (in? "squiggly" keys) '("decorations.pathmorphing") '())
+                        (if (in? "arrows.meta" keys) '("arrows.meta") '())))
+                (src (if (tmtex-math-mode?) inner body)))
+           ;; Only register dependencies once the snippet has been accepted.
+           (for-each latex-add-extra packages)
+           (latex-register-diagram pkg libs)
+           (list '!unindent (list '!verbatim* (string-append comments src)))))))
+
+(define (diagram-body lines tikz?)
+  (let ((src (tm-string-trim-both (string-recompose lines "\n"))))
+    ;; GNU TikZ also accepts paths without an explicit picture environment.
+    (if (and tikz? (string-ends? src ";")
+             (list-find '("\\draw" "\\path" "\\filldraw" "\\node" "\\coordinate")
+               (lambda (cmd)
+                 (and (string-starts? src cmd)
+                      (not (char-alphabetic? (string-ref src (string-length cmd))))))))
+        (string-append "\\begin{tikzpicture}\n" src "\n\\end{tikzpicture}")
+        src)))
+
+(define (diagram-snippet lines tikz?)
+  (let loop ((ls lines) (comments "") (packages '()) (libs '()))
+    (and (pair? ls)
+         (let ((line (tm-string-trim-both (car ls))))
+           (cond ((== line "") (loop (cdr ls) comments packages libs))
+                 ((string-starts? line "%")
+                  (loop (cdr ls) (string-append comments (car ls) "\n") packages libs))
+                 ((diagram-declaration line "\\usepackage{")
+                  => (lambda (ps) (loop (cdr ls) comments (append packages ps) libs)))
+                 ((diagram-declaration line "\\usetikzlibrary{")
+                  => (lambda (xs) (loop (cdr ls) comments packages (append libs xs))))
+                 (else (diagram-export (diagram-body ls tikz?)
+                                       comments packages libs)))))))
+
+(define (tmtex-diagram s l)
+  (and tmtex-diagram-source? (== s "script-output")
+       (in? (car l) '("quiver" "tikz" "graph"))
+       (let* ((src (texmacs->code (stree->tree (caddr l)) "SourceCode"))
+              (lines (string-decompose (tm-string-trim-both src) "\n")))
+         (if (== (car l) "graph")
+             (and (pair? lines) (== (tm-string-trim-both (car lines)) "%tikz")
+                  (diagram-snippet (cdr lines) #t))
+             (diagram-snippet lines (== (car l) "tikz"))))))
+
 (define (tmtex-script-inout s l)
+  (or (tmtex-diagram s l) (tmtex-script-default s l)))
+
+(define (tmtex-script-default s l)
   (let ((name  (string->symbol (string-append "tm" (string-replace s "-" ""))))
         (lang  (car l))
         (lang* (session-name (car l)))
