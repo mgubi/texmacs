@@ -325,6 +325,13 @@
   (check= (tl '(math "<bbb-R>")) "$\\mathbb{R}$")
   (check= (tl '(math "<cal-A>")) "$\\mathcal{A}$")
   (check= (tl '(math "<b-x>")) "$\\tmmathbf{x}$")
+  ;; A local math level must not affect the rest of the formula.
+  (check= (tl '(math (concat "A+" (with "math-level" "1" "B") "+D")))
+          "$A + {\\scriptstyle B} + D$")
+  (check= (tl '(equation* (document
+                           (concat "A+" (with "math-level" "2" "C") "+D"))))
+          "\\[ A + {\\scriptscriptstyle C} + D \\]")
+  (check= (tl '(with "math-level" "1" "text")) "text")
   ;; an underscore in a formula is a character, not a subscript
   (check= (tl '(math "a_b")) "$a\\_b$")
   (check= (tl '(math (frac "a" "b"))) "$\\frac{a}{b}$")
