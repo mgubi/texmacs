@@ -27,11 +27,13 @@ have the details, and the problems go to the
   to it, as a click on its header.
   In Contents and the other lists, the item of the cursor is on a
   background, not only in bold.
-- **No ghosts when a preview or a field is scrolled** (Cocoa and Vue,
-  drawn by the GPU): what a scroll uncovers held the picture of the scroll
-  before, and an editor which paints no background of its own (the
-  previews of the navigation panel, the fields of the dialogs) drew its
-  text over it, shifted: dotted remains of the lines around the text.
+- **No ghosts or lines when a preview or a field is scrolled** (Cocoa,
+  drawn by the GPU): the strip which a small step of a trackpad uncovers,
+  one or two rows of pixels, lost its edge rows when it was repainted, and
+  they kept the picture of an earlier scroll: dotted remains of the lines
+  of text, or thin lines across the previews of the navigation panel. The
+  rows beside the strip are repainted too, and what a scroll uncovers is
+  cleared first (Cocoa and Vue).
 - **macOS: an application made with the libraries of Homebrew**
   (`packages/macos/build-ns-app.sh` without `--deps`): the libraries found
   by a relative rpath (`@loader_path`, libbrotli of Homebrew) are bundled

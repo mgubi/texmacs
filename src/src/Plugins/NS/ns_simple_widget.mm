@@ -1371,15 +1371,19 @@ ns_simple_widget_rep::repaint_invalid_regions_bis () {
     invalid_regions = invalid & rectangles (rectangle (0,0,
                                                       sz.width,sz.height));
     
+    // (what is uncovered, and a few rows of pixels beside it: a strip of
+    // one or two rows, the step of a trackpad, lost its edge rows in the
+    // coordinates of TeXmacs, which kept the pixels of the scroll before)
+    const int m= 4;
     if (dy<0)
-      invalidate_rect (0,0,sz.width,mmin (sz.height,-dy));
+      invalidate_rect (0,0,sz.width,mmin (sz.height,-dy+m));
     else if (dy>0)
-      invalidate_rect (0,mmax (0,sz.height-dy),sz.width,sz.height);
+      invalidate_rect (0,mmax (0,sz.height-dy-m),sz.width,sz.height);
     
     if (dx<0)
-      invalidate_rect (0,0,mmin (-dx,sz.width),sz.height);
+      invalidate_rect (0,0,mmin (-dx+m,sz.width),sz.height);
     else if (dx>0)
-      invalidate_rect (mmax (0,sz.width-dx),0,sz.width,sz.height);
+      invalidate_rect (mmax (0,sz.width-dx-m),0,sz.width,sz.height);
     
     // we call update now to allow repainting of invalid regions
     // this cannot be done directly since interpose_handler needs
