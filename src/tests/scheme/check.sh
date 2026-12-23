@@ -36,6 +36,10 @@ export TEXMACS_HOME_PATH="${TM_TEST_HOME:-$out/home}"
 # them inside TeXmacs (#894)
 export TEXMACS_NS_PASTEBOARD=private
 export TEXMACS_VUE_CLIPBOARD=private
+# the Cocoa build in the light appearance, whatever that of the system: a
+# document in the Plain theme is typeset in the Dark mode theme on a dark
+# interface (edit_typeset_rep::screen_style), which the checks do not expect
+export TEXMACS_NS_THEME="${TEXMACS_NS_THEME:-light}"
 # the configurations of Git of the user are not used (Git 2.32 or newer)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$out" "$TEXMACS_HOME_PATH"

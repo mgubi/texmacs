@@ -172,6 +172,10 @@
   ("interactive questions" (get-default-interactive-questions) noop)
   ("language" (get-locale-language) notify-language)
   ("gui theme" "default" notify-gui-theme)
+  ;; a document in the Plain theme shown in the Dark mode theme while the
+  ;; interface is dark (tools/theme/theme-edit.scm); the editors see the
+  ;; change at their next update (edit_typeset_rep::check_screen_style)
+  ("plain theme follows dark interface" "on" noop)
   ("icon set" "neo-classical" notify-icon-set)
   ;; the Vue interface reads it at each layout; at the left by default in
   ;; a web browser

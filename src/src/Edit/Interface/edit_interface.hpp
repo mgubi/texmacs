@@ -62,6 +62,8 @@ protected:
   SI            start_x, start_y;
   SI            end_x, end_y;
   SI            last_scx, last_scy;
+  path          tooltip_tp;    // the cursor when the balloons were last kept
+  bool          tooltip_focus; // and whether the editor had the focus
   int           tremble_count;
   bool          tremble_right;
   bool          table_selection;

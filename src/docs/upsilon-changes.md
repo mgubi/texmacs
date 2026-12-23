@@ -12,6 +12,42 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 23 December 2026
+
+- **A document in the Plain theme is dark on a dark interface** (desktop
+  applications): while the interface is dark (View > Preferences, or the
+  appearance of the system), a document whose theme is Plain (Document >
+  Theme) is shown in the Dark mode theme, without any change of the
+  document: it is saved, printed and exported in its own style, and it is
+  white again on a light interface. Slideshows and posters, and the
+  documents with a theme of their own, are not changed. Document > Theme >
+  "Plain is dark on a dark interface" (on by default) turns it off, so that
+  Plain stays white.
+- **The balloons in a document stay while the mouse is on them** (the
+  previews of the references of the package preview-ref, and the other
+  balloons of the mouse): a balloon could close a moment after it opened,
+  more often with the navigation panel open. Whether the cursor had moved,
+  which closes the balloons, was decided from the cursor of the last
+  editor updated, of any window: the update of another editor (the
+  balloon itself, the previews of the navigation panel) looked like a
+  move.
+- **The navigation panel in the Cocoa application** (View > Navigation
+  panel): the tabs (Contents, Equations, Environments, Figures, Labels)
+  stay at the top of the panel, and only the list below them scrolls: the
+  list, or the typeset previews of the equations and the environments,
+  takes the height of the window, where the whole panel used to scroll
+  away with a long list, and the previews stopped at a fixed height. The
+  tabs are the segmented control of macOS, and the entries of the lists
+  are plain lines, highlighted under the mouse, cut with an ellipsis when
+  they are long, rather than rounded push buttons of every width; the
+  panel keeps the same width on every tab. More generally, in the Cocoa
+  application a button of a dialog or a tool is a push button only when it
+  is an explicit one (`explicit-buttons`, the bottom buttons of a dialog),
+  as in the Qt interface; the others are flat. In all the interfaces, a
+  side tool whose menu has a `class` (the active tab of `section-tabs`)
+  was made again at each update of the menus, since the name of a class
+  was compared as a procedure, a new one each time.
+
 ## 15 December 2026
 
 - **Tab completion inside parentheses in a Scheme session, and the

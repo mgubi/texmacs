@@ -503,6 +503,9 @@ assigns_include (tree t) {
 bool
 edit_main_rep::print_doc (url name, bool conform, int first, int last) {
   // true when the file was written (#705)
+  // (the document is printed with its own style, without the theme added
+  // for the screen, see edit_typeset_rep::screen_style)
+  plain_style_scope plain (this);
   // The MuPDF renderer writes the file when it is deleted, where a failure
   // (a missing folder) is only a message: it says afterwards whether it
   // saved the file

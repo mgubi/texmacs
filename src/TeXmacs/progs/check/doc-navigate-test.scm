@@ -1137,9 +1137,15 @@
           ;; the bar of the lists, then the sections
           (check= (labels-of x)
                   '("1  Intro" "   1.1  Sub one" "Unnumbered" "2  Second"))
-          ;; the list shown and the item of the cursor are in bold
+          ;; the item of the cursor is in bold, the list shown is the
+          ;; active tab of the bar
           (check= (labels-of (bold-items x)) '("   1.1  Sub one"))
-          (check-true (pair? (bold-items x))))
+          (check-true (pair? (bold-items x)))
+          (check= (map cadr (forms-of x 'class)) '("section-active-tab"))
+          ;; the same panel expands to the same menu: the side tools are
+          ;; not made again at each update (the name of a class was a
+          ;; procedure, a new one at each expansion)
+          (check-true (== x (expand))))
         (check= (map cadr (cDr (doc-navigate-panel-lines 'equation)))
                 '("Equation (1), eq-a: a=b" "Equation (2): e=f"
                   "Equation (3): u=v"))

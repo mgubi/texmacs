@@ -1392,6 +1392,52 @@ ns_ui_element_rep::make_menuitem () {
  * Views (dialogs and other windows)
  ******************************************************************************/
 
+static int
+style_of (widget w) {
+  // the style of a text widget (bold, grey...), or 0
+  if (is_nil (w)) return 0;
+  ns_widget nsw= concrete (w);
+  if (nsw->type == ns_widget_rep::balloon_widget) {
+    typedef pair<widget, widget> T;
+    return style_of (open_box<T> (((ns_ui_element_rep*) nsw.rep)->
+                                    operator blackbox ()).x1);
+  }
+  if (nsw->type != ns_widget_rep::text_widget) return 0;
+  typedef quartet<string, int, color, bool> T;
+  return open_box<T> (((ns_ui_element_rep*) nsw.rep)->operator blackbox ()).x2;
+}
+
+static void
+flat_text_button (NSButton* b, int style) {
+  // As the flat push buttons of Qt (QPushButton::setFlat in qt_ui_element,
+  // for the buttons which are not explicit buttons): no frame, a rounded
+  // highlight under the mouse, the text on the left, bold or grey after
+  // the style; a long text is shortened, rather than widening the tools
+  // (the lists of the navigation panel)
+  [b setBezelStyle: NSBezelStyleAccessoryBarAction];
+  [b setShowsBorderOnlyWhileMouseInside: YES];
+  [b setAlignment: NSTextAlignmentLeft];
+  [[b cell] setLineBreakMode: NSLineBreakByTruncatingTail];
+  [b setContentCompressionResistancePriority: NSLayoutPriorityDefaultLow
+                              forOrientation: NSLayoutConstraintOrientationHorizontal];
+  CGFloat fs= [NSFont systemFontSize];
+  if (style & WIDGET_STYLE_MINI) fs= [NSFont smallSystemFontSize];
+  NSFont* f= (style & WIDGET_STYLE_BOLD) ? [NSFont boldSystemFontOfSize: fs]
+                                         : [NSFont systemFontOfSize: fs];
+  NSColor* c= (style & (WIDGET_STYLE_GREY | WIDGET_STYLE_INERT))
+    ? [NSColor secondaryLabelColor] : [NSColor labelColor];
+  NSMutableParagraphStyle* ps=
+    [[[NSMutableParagraphStyle alloc] init] autorelease];
+  [ps setLineBreakMode: NSLineBreakByTruncatingTail];
+  [ps setAlignment: NSTextAlignmentLeft];
+  NSDictionary* attrs= @{ NSFontAttributeName: f,
+                          NSForegroundColorAttributeName: c,
+                          NSParagraphStyleAttributeName: ps };
+  [b setAttributedTitle: [[[NSAttributedString alloc]
+                            initWithString: [b title] attributes: attrs]
+                           autorelease]];
+}
+
 NSView*
 ns_ui_element_rep::make_nsview () {
   switch (type) {
@@ -1502,6 +1548,8 @@ ns_ui_element_rep::make_nsview () {
       TMCommandButton* b= [[[TMCommandButton alloc] init] autorelease];
       [b setBezelStyle: NSBezelStyleRounded];
       set_button_face (b, concrete (x.x1));
+      if ((x.x5 & WIDGET_STYLE_BUTTON) == 0 && [[b title] length] > 0)
+        flat_text_button (b, x.x5 | style_of (x.x1));
       [b setCommand: x.x2.rep kind: 0];
       [b setEnabled: (x.x5 & WIDGET_STYLE_INERT) == 0];
       return b;
@@ -1685,6 +1733,10 @@ ns_ui_element_rep::make_nsview () {
         NSLayoutConstraint* dh= [v.heightAnchor constraintEqualToConstant: defs.height];
         [dw setPriority: NSLayoutPriorityDefaultLow];
         [dh setPriority: NSLayoutPriorityDefaultLow];
+        // a height without bound: in the side tools, the part which takes
+        // the height that the others leave (see ns_fill_side_tools)
+        if (maxs.height >= 4000 && maxs.height > mins.height)
+          [dh setIdentifier: @"TMFillHeight"];
         [cs addObject: dw];
         [cs addObject: dh];
       }

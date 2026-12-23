@@ -19,6 +19,8 @@
 #include "tm_timer.hpp"
 #include "Bridge/impl_typesetter.hpp"
 #include "new_style.hpp"
+#include "colors.hpp"
+#include "boot.hpp" // get_user_preference, headless_mode
 #include "iterator.hpp"
 #include "merge_sort.hpp"
 #ifdef EXPERIMENTAL
@@ -43,6 +45,8 @@ edit_typeset_rep::edit_typeset_rep ():
   stydef (UNINIT), pre (UNINIT), pre_version (0), prep_version (-1),
   prep_env (UNINIT), init (UNINIT), fin (UNINIT), grefs (UNINIT),
   recording_html (false),
+  screen_dark (false), plain_depth (0), implicit_key (UNINIT),
+  implicit_ok (false),
   env (drd, buf->buf->master,
        buf->data->ref, (buf->prj==NULL? grefs: buf->prj->data->ref),
        buf->data->aux, (buf->prj==NULL? buf->data->aux: buf->prj->data->aux),
@@ -393,10 +397,50 @@ hides_info_flags (hashmap<string,tree> init) {
          init ["full-screen-mode"] == "true";
 }
 
+// Is the Dark mode theme added to the style of the document for the
+// screen? The interface is dark (the surround of the pages, which every
+// interface sets after its theme), the preference allows it, the buffer is
+// a document (not a preview, a balloon, a field: tmfs://aux...) and its
+// theme is Plain (implicit-dark-theme?, asked again when the style changes)
+bool
+edit_typeset_rep::screen_dark_wanted () {
+  // (without a window there is no screen: -headless, the test suites)
+  if (headless_mode) return false;
+  if (get_user_preference ("plain theme follows dark interface", "on") == "off")
+    return false;
+  int r, g, b, a;
+  get_rgb_color (tm_background, r, g, b, a);
+  if (r + g + b >= 3 * 96) return false;
+  if (starts (as_string (buf->buf->name), "tmfs://")) return false;
+  if (!is_tuple (the_style) || N(the_style) == 0) return false;
+  if (implicit_key != the_style) {
+    implicit_key= copy (the_style);
+    implicit_ok= as_bool (call ("implicit-dark-theme?", object (the_style)));
+  }
+  return implicit_ok;
+}
+
+tree
+edit_typeset_rep::screen_style () {
+  screen_dark= plain_depth == 0 && screen_dark_wanted ();
+  if (!screen_dark) return the_style;
+  tree st= copy (the_style);
+  st << tree ("dark-mode");
+  return st;
+}
+
+// The interface became dark or light, or the preference changed: the
+// document is typeset again (edit_interface_rep::apply_changes)
+void
+edit_typeset_rep::check_screen_style () {
+  if (plain_depth == 0 && screen_dark_wanted () != screen_dark)
+    typeset_invalidate_all ();
+}
+
 void
 edit_typeset_rep::typeset_preamble () {
   env->write_default_env ();
-  typeset_style_use_cache (the_style);
+  typeset_style_use_cache (screen_style ());
   env->update ();
   env->read_env (stydef);
   env->patch_env (init);
@@ -1020,6 +1064,7 @@ tree
 edit_typeset_rep::exec_html (tree t, path p) {
   t= convert_OTS1_symbols_to_universal_encoding (t);
   t= expand_includes (t);
+  plain_style_scope plain (this, p == (rp * 0));
   if (p == (rp * 0)) typeset_preamble ();
   typeset_exec_until (p);
   hashmap<string,tree> H= copy (cur[p]);
@@ -1280,6 +1325,7 @@ edit_typeset_rep::exec_html (tree t) {
 tree
 edit_typeset_rep::exec_markdown (tree t, path p) {
   t= convert_OTS1_symbols_to_universal_encoding (t);
+  plain_style_scope plain (this, p == (rp * 0));
   if (p == (rp * 0)) typeset_preamble ();
   typeset_exec_until (p);
   hashmap<string,tree> H= copy (cur[p]);
@@ -1303,6 +1349,7 @@ edit_typeset_rep::exec_markdown (tree t) {
 tree
 edit_typeset_rep::exec_office (tree t, path p) {
   t= convert_OTS1_symbols_to_universal_encoding (t);
+  plain_style_scope plain (this, p == (rp * 0));
   if (p == (rp * 0)) typeset_preamble ();
   typeset_exec_until (p);
   hashmap<string,tree> H= copy (cur[p]);
@@ -1346,6 +1393,7 @@ edit_typeset_rep::exec_latex (tree t, path p) {
       call ("get-preference", "texmacs->latex:expand-user-macros"));
   if (!expand_unknown_macros && !expand_user_macro)
     return t;
+  plain_style_scope plain (this, p == (rp * 0));
   if (p == (rp * 0)) typeset_preamble ();
   typeset_exec_until (p);
   hashmap<string,tree> H= copy (cur[p]);

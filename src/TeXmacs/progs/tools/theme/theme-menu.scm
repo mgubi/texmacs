@@ -35,4 +35,6 @@
   ((check "Alternative colors" "v" (has-style-package? "alt-colors"))
    (toggle-style-package "alt-colors"))
   ((check "Framed theorems" "v" (has-style-package? "framed-theorems"))
-   (toggle-style-package "framed-theorems")))
+   (toggle-style-package "framed-theorems"))
+  ---
+  ("Plain is dark on a dark interface" (toggle-plain-theme-follows-dark)))

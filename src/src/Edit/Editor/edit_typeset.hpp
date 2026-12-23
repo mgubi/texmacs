@@ -32,6 +32,16 @@ protected:
   hashmap<string,tree> fin;               // environment changes w.r.t. doc
   hashmap<string,tree> grefs;             // global references
   bool                 recording_html;    // exec_html records the formulas
+  // a document in the Plain theme is typeset for the screen in the Dark
+  // mode theme while the interface is dark (screen_style): not when it is
+  // printed or exported (plain_depth > 0, see plain_style_scope)
+  bool                 screen_dark;       // dark-mode in the style typeset
+  int                  plain_depth;       // printing or exporting
+  tree                 implicit_key;      // the style last asked to Scheme
+  bool                 implicit_ok;       // and its answer
+  bool                 screen_dark_wanted ();
+  tree                 screen_style ();
+  friend struct plain_style_scope;
   edit_env env;                           // the environment for typesetting
   typesetter ttt;                         // the (not) yet typesetted document
   // the numbers of the nodes of the buffer at the last typesetting (see
@@ -202,6 +212,7 @@ public:
   void     set_pre (hashmap<string,tree> h);
   void     set_pre (string var, tree val);
   void     typeset_preamble ();
+  void     check_screen_style ();
   void     typeset_bind_project ();
   void     typeset_prepare_buffer ();
   void     typeset_prepare ();
@@ -221,6 +232,22 @@ public:
 
   friend class tm_window_rep;
   friend class tm_server_rep;
+};
+
+// The document typeset with its own style, without the theme added for
+// the screen (print_doc, exec_html...); the screen style comes back at the
+// end
+struct plain_style_scope {
+  edit_typeset_rep* ed;
+  bool active;
+  plain_style_scope (edit_typeset_rep* ed2, bool active2= true):
+    ed (ed2), active (active2) { if (active) ed->plain_depth++; }
+  ~plain_style_scope () {
+    if (!active) return;
+    ed->plain_depth--;
+    if (ed->plain_depth == 0 && ed->screen_dark_wanted ())
+      ed->typeset_preamble ();
+  }
 };
 
 #endif // defined EDIT_TYPESET_H

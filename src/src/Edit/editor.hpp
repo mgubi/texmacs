@@ -374,6 +374,7 @@ public:
   virtual void     typeset_forced () = 0;
   virtual void     typeset_invalidate (path p) = 0;
   virtual void     typeset_invalidate_all () = 0;
+  virtual void     check_screen_style () = 0;
   virtual void     typeset_invalidate_labels () = 0;
   virtual void     typeset_invalidate_keep () = 0;
   virtual void     typeset_invalidate_inclusions () = 0;

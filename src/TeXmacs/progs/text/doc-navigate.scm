@@ -1468,7 +1468,7 @@
       (text "Updating..."))
     (assuming r
       (glue #f #f 0 (preview-flip win kind r))
-      (resize '("250px" "350px" "9999px") '("300px" "600px" "9999px")
+      (resize '("350px" "350px" "9999px") '("100px" "600px" "9999px")
         (texmacs-input (car r) (cadr r) (preview-url win kind)))
       (assuming (> (caddr r) 0)
         (text (eval (more-text (caddr r))))))))
@@ -1485,15 +1485,20 @@
         (text "Updating..."))
     (if (and ready? (null? lines))
         (text "None"))
-    (division "plain"
-      (for (x lines)
-        (assuming (caddr x)
-          (bold
-            ((eval `(verbatim ,(cadr x)))
-             (doc-navigate-go-index kind (car x)))))
-        (assuming (not (caddr x))
-          ((eval `(verbatim ,(cadr x)))
-           (doc-navigate-go-index kind (car x))))))
+    ;; (a part which scrolls and takes the height of the panel, below the
+    ;; tabs which stay in view)
+    (assuming (nnull? lines)
+      (resize '("350px" "350px" "9999px") '("100px" "600px" "9999px")
+        (scrollable
+          (division "plain"
+            (for (x lines)
+              (assuming (caddr x)
+                (bold
+                  ((eval `(verbatim ,(cadr x)))
+                   (doc-navigate-go-index kind (car x)))))
+              (assuming (not (caddr x))
+                ((eval `(verbatim ,(cadr x)))
+                 (doc-navigate-go-index kind (car x)))))))))
     (if (> more 0)
         (text (eval (more-text more))))))
 
@@ -1502,14 +1507,15 @@
   ;; their expansion changed: only the list shown is expanded, from the
   ;; lists already made
   (with cur (doc-navigate-tab win)
-    (division "plain"
+    (division "section-tabs"
       (hlist
         (for (k panel-kinds)
           (assuming (== k cur)
-            (bold ((eval (tab-title k)) (doc-navigate-set-tab win k))))
+            (class "section-active-tab"
+              ((eval (tab-title k)) (doc-navigate-set-tab win k))))
           (assuming (!= k cur)
             ((eval (tab-title k)) (doc-navigate-set-tab win k))))
-        >>))
+        >>>))
     ===
     (assuming (and (in? cur '(equation environment)) (doc-navigate-previews?))
       (dynamic (doc-navigation-preview win cur)))
