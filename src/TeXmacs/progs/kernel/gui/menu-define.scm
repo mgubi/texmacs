@@ -281,6 +281,12 @@
   (require-format x '(bold :*))
   `($widget-style ,widget-style-bold ,@(map gui-make (cdr x))))
 
+(define (gui-make-pressed x)
+  ;; the buttons shown as chosen, highlighted (the current item of a list:
+  ;; the navigation panel), as the toggled buttons of the icon bars
+  (require-format x '(pressed :*))
+  `($widget-style ,widget-style-pressed ,@(map gui-make (cdr x))))
+
 (define (gui-make-grey x)
   (require-format x '(grey :*))
   `($widget-style ,widget-style-grey ,@(map gui-make (cdr x))))
@@ -483,6 +489,7 @@
   (inert ,gui-make-inert)
   (explicit-buttons ,gui-make-explicit-buttons)
   (bold ,gui-make-bold)
+  (pressed ,gui-make-pressed)
   (grey ,gui-make-grey)
   (mono ,gui-make-monospaced)
   (verb ,gui-make-verb)

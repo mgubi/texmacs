@@ -49,11 +49,14 @@ function bundle_qt_plugins {
 
 function bundle_lib {
 # $1 lib to pack
+# $2 the directory where it was before it was copied, if it was: the rpaths
+#    @loader_path/... are found from there (Homebrew's libbrotlidec finds
+#    libbrotlicommon by @loader_path/../lib)
 # for rpath location : 
 #  return 11 if framework not found
 #  return 12 if lib not found
 
-  local file=$1
+  local file=$1 origin=${2:-$(dirname "$1")}
   local -i state=0 step=0 setrpath=0
   local -a tlibs trpath
   local lib change
@@ -97,7 +100,7 @@ function bundle_lib {
     then 
       cp "$lib" "$libdest" && chmod u+w "$libdest/$blib" || return 11
       install_name_tool -id @executable_path/../Resources/lib/$blib "$libdest/$blib"
-      bundle_lib "$libdest/$blib" || return $?
+      bundle_lib "$libdest/$blib" "$(dirname "$lib")" || return $?
     fi
     # NOTE: the reference is changed even if the library was already copied
     # (for instance as a dependency of another library)
@@ -124,14 +127,18 @@ function bundle_lib {
     ;;
     @rpath/*) #some extra libs
     for p in "${trpath[@]}" $absLibPath
-    do fullname=${lib/@rpath/$p}
+    do p=${p/#@loader_path/$origin}
+       fullname=${lib/@rpath/$p}
       if test -f "$fullname"
       then 
         local blib=$(basename $lib)
         if test ! -f "$libdest/$blib"
         then 
           cp "$fullname" "$libdest" && chmod u+w "$libdest/$blib" || return 11
-          bundle_lib "$libdest/$blib" || return $?
+          # (its own name too, as for the libraries above: Homebrew's
+          # libraries found by @rpath name themselves by their full path)
+          install_name_tool -id @executable_path/../Resources/lib/$blib "$libdest/$blib"
+          bundle_lib "$libdest/$blib" "$(dirname "$fullname")" || return $?
         fi
         # NOTE: also when the library was already copied (for another one)
         setrpath=$(($setrpath|2))

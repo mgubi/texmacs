@@ -1436,6 +1436,15 @@ flat_text_button (NSButton* b, int style) {
   [b setAttributedTitle: [[[NSAttributedString alloc]
                             initWithString: [b title] attributes: attrs]
                            autorelease]];
+  // a chosen one (the current item of a list, `pressed`): on a background
+  // of the color of the selections, as the toggled buttons of the icon bars
+  if (style & WIDGET_STYLE_PRESSED) {
+    [b setWantsLayer: YES];
+    [[b layer] setCornerRadius: 5];
+    [[b layer] setBackgroundColor:
+      [[[NSColor selectedContentBackgroundColor] colorWithAlphaComponent: 0.35]
+        CGColor]];
+  }
 }
 
 NSView*

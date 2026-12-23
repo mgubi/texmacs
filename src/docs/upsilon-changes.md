@@ -14,6 +14,29 @@ have the details, and the problems go to the
 
 ## 23 December 2026
 
+- **The previews of the navigation panel** (View > Navigation panel,
+  Equations and Environments; desktop applications): smaller, with a small
+  header in a sans serif font which goes to the item, the formulas
+  centered, in the colors of the document: a document shown dark (in the
+  Dark mode theme, or in the Plain theme on a dark interface) has dark
+  previews, and the page of the previews takes the width of the panel. A
+  click on the formula of an equation with a label inserts a reference to
+  it at the cursor of the document (`eqref`, `\eqref{...}` in LaTeX), a
+  click on the text of a theorem, a lemma... with a label a reference to
+  it (`reference`, `\ref{...}`); a click on an item without a label goes
+  to it, as a click on its header.
+  In Contents and the other lists, the item of the cursor is on a
+  background, not only in bold.
+- **No ghosts when a preview or a field is scrolled** (Cocoa and Vue,
+  drawn by the GPU): what a scroll uncovers held the picture of the scroll
+  before, and an editor which paints no background of its own (the
+  previews of the navigation panel, the fields of the dialogs) drew its
+  text over it, shifted: dotted remains of the lines around the text.
+- **macOS: an application made with the libraries of Homebrew**
+  (`packages/macos/build-ns-app.sh` without `--deps`): the libraries found
+  by a relative rpath (`@loader_path`, libbrotli of Homebrew) are bundled
+  too, and named as the other bundled ones.
+
 - **A document in the Plain theme is dark on a dark interface** (desktop
   applications): while the interface is dark (View > Preferences, or the
   appearance of the system), a document whose theme is Plain (Document >
