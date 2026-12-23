@@ -467,6 +467,16 @@
   (check= (tl '(theorem (document "T")))
           "\\begin{theorem}\n  T\n\\end{theorem}")
   (check= (tls '(lemma (document "T"))) "\\begin{lemma} T \\end{lemma}")
+  ;; Each attribution belongs to its own environment.
+  (check= (tls '(lemma (document (concat (dueto "Outer") "A")
+                                 (example (document (concat (dueto "Inner") "B"))))))
+          (string-append "\\begin{lemma}[Outer] A "
+                         "\\begin{example}[Inner] B \\end{example} \\end{lemma}"))
+  (check= (tls '(lemma (document (concat (dueto "A") (dueto "B") "T"))))
+          "\\begin{lemma}[A; B] T \\end{lemma}")
+  (check= (tls '(theorem (document "T" (proof (document (concat (dueto "A") "P"))))))
+          (string-append "\\begin{theorem} T \\begin{proof} "
+                         "{\\dueto{A}}P \\end{proof} \\end{theorem}"))
   (check= (tls '(theorem* (document "T"))) "\\begin{theorem*} T \\end{theorem*}")
   (check= (tl '(proof (document "a" "b")))
           "\\begin{proof}\n  a\n  \n  b\n\\end{proof}")
