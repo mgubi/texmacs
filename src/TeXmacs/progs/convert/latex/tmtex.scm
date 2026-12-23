@@ -1733,6 +1733,11 @@
               ((in? w '(mathrm mathbf mathsf mathit mathtt mathsl))
                (post-process-math-text (list w arg)))
               (w (list w arg))
+              ;; TeX style declarations must end before the next sibling.
+              ((and (tmtex-math-mode?) (== var "math-level")
+                    (in? val '("1" "2")) (!= arg ""))
+               (with cmd (if (== val "1") 'scriptstyle 'scriptscriptstyle)
+                 (list '!group (tex-concat (list (list cmd) " " arg)))))
               (a (list '!group (tex-concat (list (list a) " " arg))))
               ((== "par-left" var)  (tmtex-make-parmod val "0pt" "0pt" arg #t))
               ((== "par-right" var) (tmtex-make-parmod "0pt" val "0pt" arg #t))
