@@ -51,9 +51,15 @@ crossing.
     level (also in `begin`, `if`, `when`, `unless`), made by a `define-macro`
     of a source (such a macro is expanded one step at a time at the top
     level of the module, `tm-source-step`), by an `eval` while the module is
-    loaded, or by a file it loads with `load`. A `define` made by a
-    `syntax-rules` macro is its own when the module also defines that name
-    with a plain `define`.
+    loaded, or by a file it loads with `load`. The forms of such a file, of
+    an `eval`, and the expansion of such a macro are scanned before they are
+    evaluated, as the module itself, so that a name used before its
+    definition is the private one and the names which their macros use stay
+    global. A `define` made by a `syntax-rules` macro is its own when the
+    module also defines that name with a plain `define`. The init files of
+    the plug-ins, which `plugin-initialize` may load while a module is
+    loaded, are loaded outside it (`tm-load-global`). A module loaded again
+    gets the private names of its new source.
   - A name stays global when the module also defines it otherwise
     (`tm-*`, `define*`, `menu-bind`, `provide-public`), when a
     `lazy-define` declares it for the module (`tm-lazy-declare!`, since
@@ -67,8 +73,12 @@ crossing.
     private one is not defined (`(define original-f f) (define (f) ...)`),
     as on Guile and s7, when there is a global variable of that name (else
     it is the private one, without a test at each use). A private name
-    which is a keyword of the global environment (`time`, `assert`) is
-    the private one in the forms which write it (`let-syntax`).
+    which is a keyword of the global environment (`time`, `assert`), or a
+    variable of Chez (`append`, which `expand` writes `($primitive
+    append)`), is the private one in the forms which write it
+    (`let-syntax`), so that the code which the syntax of Chez writes
+    (`append` for a quasiquote, `void` for a `define`) keeps the variables of
+    Chez.
   - `module-ref`, `module-defined?`, `(eval form m)` and, while the module
     is loaded, `defined?`, `(eval form)` and `load` see its private names;
     the module is `tm-current-module-name` while it is loaded. A private
@@ -82,8 +92,12 @@ crossing.
     it loads or an `eval` cannot reach its names afterwards.
   - Limits: a `define` made by a `syntax-rules` macro of a name which the
     module does not also define with a plain `define` is global; a function
-    compiled before a private name is made by a macro or an `eval` reads the
-    global name.
+    compiled before a private name is made by a macro of the module or by
+    an `eval` in another form reads the global name; a variable of Chez
+    which the module redefines, put in a form by a `define-macro` and not
+    written in it, is the one of Chez; a function compiled before the
+    definition of a private name which is also a global variable tests at
+    each use which one is defined.
 - `tm-load-init` loads `init-kernel` and `init-texmacs`, compiled or else
   from source.
 

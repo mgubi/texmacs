@@ -641,12 +641,30 @@
                "(define (dtu-ev-of) dtu-ev)"
                "(define dtu-ev2 #f)"
                (string-append "(eval '(define dtu-ev2 '" v "))")
-               "(define (dtu-ev2-of) dtu-ev2)"))
+               "(define (dtu-ev2-of) dtu-ev2)"
+               ;; (a name used before its definition in the same eval)
+               (string-append "(eval '(begin (define (dtu-e1) (dtu-e2))"
+                              " (define (dtu-e2) '" v ")))")
+               "(define (dtu-e1-of) (dtu-e1))"))
+        ((== what "prim")
+         ;; variables of Chez which the module redefines: its own uses,
+         ;; not the code of the syntax of Chez (append of quasiquote, void
+         ;; of define)
+         (list (string-append "(define (append . l) '" v ")")
+               "(define (void) 'my-void)"
+               "(define (dtu-app) (append '(1) '(2)))"
+               "(define (dtu-qq x) `(q ,@x r))"
+               "(define dtu-after 1)"))
+        ((== what "plugin")
+         ;; the init file of a plug-in, initialized while the module is
+         ;; loaded, defines global names
+         (list "(define dtu-r (begin (reinit-plugin-single \"r\") 'done))"))
         (else
          ;; a file loaded by the module, which defines dtu-extra
          (list (string-append "(define dtu-private '" v ")")
                (string-append "(load " (object->string extra) ")")
-               "(define dtu-loaded (dtu-extra))"))))
+               "(define dtu-loaded (dtu-extra))"
+               "(define dtu-loaded-mac dtu-xm-val)"))))
 
 (define (test-source-user-modules)
   (check-group "user modules loaded from source (Chez)")
@@ -658,7 +676,16 @@
                    (x (url-append dir (string-append name "-extra.scm")))
                    (lines (cons (string-append "(texmacs-module (" name "))")
                                 (user-module-lines what v (url->system x)))))
-              (string-save "(define (dtu-extra) (list dtu-private 'extra))\n" x)
+              ;; (names used before their definitions, a macro which uses
+              ;; a definition of the file)
+              (string-save
+               (string-append
+                "(define (dtu-extra) (list dtu-private (dtu-extra-late)))\n"
+                "(define (dtu-extra-late) 'extra)\n"
+                "(define dtu-xs '(1 2))\n"
+                "(define-macro (dtu-xm) `(quote ,dtu-xs))\n"
+                "(define dtu-xm-val (dtu-xm))\n")
+               x)
               (string-save (string-append (string-recompose lines "\n") "\n") f)
               ((eval 'tm-load-file) (url->system f) #t)
               (system-remove f)
@@ -674,12 +701,27 @@
     (with ms (map (lambda (v) (load-module "ev" v)) '("a" "b"))
       (for-each (lambda (m v)
                   (check= (call m 'dtu-ev-of) v)
-                  (check= (call m 'dtu-ev2-of) v))
+                  (check= (call m 'dtu-ev2-of) v)
+                  (check= (call m 'dtu-e1-of) v))
                 ms '(a b)))
     (with ms (map (lambda (v) (load-module "load" v)) '("a" "b"))
       (for-each (lambda (m v)
-                  (check= (module-ref m 'dtu-loaded) (list v 'extra)))
+                  (check= (module-ref m 'dtu-loaded) (list v 'extra))
+                  (check= (module-ref m 'dtu-loaded-mac) '(1 2)))
                 ms '(a b)))
+    (with ms (map (lambda (v) (load-module "prim" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (call m 'dtu-app) v)
+                  (check= ((module-ref m 'dtu-qq) '(1)) '(q 1 r))
+                  (check= (module-ref m 'dtu-after) 1))
+                ms '(a b)))
+    (check= (append '(1) '(2)) '(1 2))
+    (when (url-exists? (url-unix "$TEXMACS_PATH" "plugins/r/progs/init-r.scm"))
+      (with m (load-module "plugin" "a")
+        (check= (module-ref m 'dtu-r) 'done)
+        ;; (not a private name of the module)
+        (check-true (defined? 'r-serialize))
+        (check-true (eq? (module-ref m 'r-serialize) (eval 'r-serialize)))))
     (check-false (defined? 'dtu-mac))
     (check-false (defined? 'dtu-mac2))
     (check-false (defined? 'dtu-ev))

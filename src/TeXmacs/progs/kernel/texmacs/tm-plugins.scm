@@ -726,8 +726,11 @@
             ;;  (display* name " -> " (- (texmacs-time) start) " ms\n"))
             ;; a plugin which fails (an error in its files) is reported,
             ;; and does not stop the initialization of the others
+            ;; (on Chez outside the module being loaded, if any: an init
+            ;; file defines global names, see tm-load-global in boot-chez)
             (catch #t
-              (lambda () (load fname))
+              (lambda ()
+                (if (chez-scheme?) (tm-load-global fname) (load fname)))
               (lambda err
                 (display* "TeXmacs] the plugin " name
                           " could not be initialized: " err "\n")))))

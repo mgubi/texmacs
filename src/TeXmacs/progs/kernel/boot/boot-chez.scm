@@ -162,7 +162,8 @@
                            (hashtable-ref tm-source-modules (car env) #f))
                           (else #f)))))
       (cond
-        (ctx (tm-source-toplevel ctx form))
+        (ctx (tm-source-prescan! ctx (list form))
+             (tm-source-toplevel ctx form))
         ;; 1. Bound symbols (fast variable lookup)
         ((and (symbol? form) (top-level-bound? form e))
          (top-level-value form e))
@@ -983,6 +984,7 @@
                  ;; loaded while a module loaded from source is loaded: in
                  ;; that module, as Guile and s7 do
                  => (lambda (ctx)
+                      (tm-source-prescan! ctx forms)
                       (for-each (lambda (x) (tm-source-toplevel ctx x))
                                 forms)))
                 (else
@@ -1168,13 +1170,49 @@
       (let* ((m (vector-ref ctx 0))
              (g (tm-private-global m x)))
         (hashtable-set! (vector-ref ctx 1) x g)
-        (when (tm-global-keyword? x)
-          (hashtable-set! (vector-ref ctx 2) x g))
+        ;; (a keyword, or a variable of Chez, which expand writes as
+        ;; ($primitive x): the forms which write x get an alias)
+        (cond ((tm-global-keyword? x)
+               (hashtable-set! (vector-ref ctx 2) x 'keyword))
+              ((tm-chez-variable? x)
+               (hashtable-set! (vector-ref ctx 2) x 'primitive)))
         (hashtable-set! tm-source-privates (cons m x) g)
         (let ((l (hashtable-ref tm-source-private-names x '())))
           (unless (memq g l)
             (hashtable-set! tm-source-private-names x (cons g l))))
         g)))
+
+;; is x a variable of Chez, not redefined? (expand writes it ($primitive x))
+(define (tm-chez-variable? x)
+  (and (top-level-bound? x (scheme-environment))
+       (top-level-bound? x tm-user-env)
+       (eq? (top-level-value x tm-user-env)
+            (top-level-value x (scheme-environment)))))
+
+(define (tm-source-prescan! ctx forms)
+  ;; the private names and the names which stay global of forms, which a
+  ;; module loads (its own, those of a file which it loads, an eval while it
+  ;; is loaded, the expansion of a macro), before they are evaluated: so a
+  ;; name used before its definition is the private one, and the names which
+  ;; a macro of these forms uses stay global
+  (call-with-values (lambda () (tm-module-private-names forms))
+    (lambda (privates kept)
+      (let ((k (vector-ref ctx 3)) (m (vector-ref ctx 0)))
+        (vector-for-each (lambda (n) (hashtable-set! k n #t))
+                         (hashtable-keys kept))
+        (for-each (lambda (x)
+                    (unless (or (hashtable-ref k x #f) (tm-lazy-declared? m x))
+                      (tm-source-private! ctx x)))
+                  privates)))))
+
+(define (tm-source-reset! ctx)
+  ;; a module loaded again: its private names are those of its new source
+  (let ((m (vector-ref ctx 0)))
+    (vector-for-each (lambda (x) (hashtable-delete! tm-source-privates (cons m x)))
+                     (hashtable-keys (vector-ref ctx 1)))
+    (vector-set! ctx 1 (make-eq-hashtable))
+    (vector-set! ctx 2 (make-eq-hashtable))
+    (vector-set! ctx 3 (make-eq-hashtable))))
 
 (define (tm-source-define ctx x)
   ;; a plain definition (define head body ...) in the module of ctx: that of
@@ -1253,11 +1291,10 @@
             ((not (pair? x)) x)
             (else
              (case (car x)
-               ((quote $foreign-procedure $foreign-callable) x)
-               (($primitive)
-                ;; (a variable of Chez which the module redefines)
-                (let* ((s (car (last-pair x))) (g (global s)))
-                  (if g (ref s g x) x)))
+               ;; (a variable of Chez which the module redefines got an
+               ;; alias, tm-source-keywords: a ($primitive x) left is one
+               ;; which a syntax of Chez wrote, as append for quasiquote)
+               ((quote $primitive $foreign-procedure $foreign-callable) x)
                ((lambda) `(lambda ,(cadr x) ,@(map walk (cddr x))))
                ((case-lambda)
                 (cons 'case-lambda
@@ -1283,7 +1320,9 @@
 
 (define (tm-source-keywords ctx x)
   ;; x, where the private names which are keywords of the global environment
-  ;; are those of the module (else Chez would expand the keyword)
+  ;; are those of the module (else Chez would expand the keyword), and so
+  ;; the variables of Chez which the module redefines (else Chez would write
+  ;; them as primitives, as it does for the code of its own syntax)
   (let ((kw (vector-ref ctx 2)))
     (if (zero? (hashtable-size kw)) x
         (let ((used '()))
@@ -1296,9 +1335,17 @@
           (if (null? used) x
               `(let-syntax
                    ,(map (lambda (s)
-                           (let ((g (hashtable-ref kw s #f)))
+                           (let* ((g (hashtable-ref (vector-ref ctx 1) s #f))
+                                  ;; (before its definition, the variable
+                                  ;; of Chez, as tm-source-resolve does)
+                                  (e (if (or (eq? (hashtable-ref kw s #f)
+                                                  'keyword)
+                                             (top-level-bound? g))
+                                         g
+                                         `(if (#%top-level-bound? ',g)
+                                              ,g ($primitive ,s)))))
                              `(,s (identifier-syntax
-                                    (_ ,g) ((set! _ v) (set! ,g v))))))
+                                    (_ ,e) ((set! _ v) (set! ,g v))))))
                          used)
                  ,x))))))
 
@@ -1346,20 +1393,17 @@
         (else
          (let ((y (tm-source-step ctx x)))
            (if y
-               (tm-source-toplevel ctx y)
+               (begin
+                 (tm-source-prescan! ctx (list y))
+                 (tm-source-toplevel ctx y))
                (tm-source-eval ctx x)))))
       (tm-source-eval ctx x)))
 
 (define (tm-eval-module m forms)
   ;; the forms of the module m, loaded from source
   (let ((ctx (tm-source-context m)))
-    (call-with-values (lambda () (tm-module-private-names forms))
-      (lambda (privates kept)
-        (vector-set! ctx 3 kept)
-        (for-each (lambda (x)
-                    (unless (tm-lazy-declared? m x)
-                      (tm-source-private! ctx x)))
-                  privates)))
+    (tm-source-reset! ctx)
+    (tm-source-prescan! ctx forms)
     ;; (the stack of before restored: a compiled module whose import failed
     ;; while m was loaded does not pop its name)
     (let ((saved tm-module-stack) (loading (vector-ref ctx 4)))
@@ -1367,6 +1411,15 @@
         (lambda () (tm-module-start! m) (vector-set! ctx 4 #t))
         (lambda () (for-each (lambda (x) (tm-source-toplevel ctx x)) forms))
         (lambda () (set! tm-module-stack saved) (vector-set! ctx 4 loading))))))
+
+;; (load f) outside the module being loaded, as at start-up: the init files of
+;; the plug-ins, which plugin-initialize may load while a module is loaded
+(define (tm-load-global f)
+  (let ((saved tm-module-stack))
+    (dynamic-wind
+      (lambda () (set! tm-module-stack '()))
+      (lambda () (tm-load-file f))
+      (lambda () (set! tm-module-stack saved)))))
 
 ;; the module loaded from source which is being loaded, if any: eval without
 ;; an environment and load evaluate in it, as Guile in the current module
