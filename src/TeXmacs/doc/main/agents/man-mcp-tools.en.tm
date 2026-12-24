@@ -61,11 +61,12 @@
     you see.
 
     <item*|<verbatim|export>>Writes the document as PDF, <LaTeX>,
-    <name|HTML> or <name|Markdown> to a file (an existing file is replaced
-    only when the agent asks for it, never the file of an open document, never
-    through a symbolic link; the same holds for the images and other files
-    which the <LaTeX>, <name|HTML> and <name|Markdown> exports write next to
-    it).
+    <name|HTML> or <name|Markdown> to a file, never through a symbolic link.
+    A PDF replaces an existing file only when the agent asks for it, never
+    the file of an open document. The <LaTeX>, <name|HTML> and
+    <name|Markdown> exports write images and other files next to their file,
+    so they go into a new folder (which the export makes) or an empty one:
+    they never touch your files.
     Not offered when <verbatim|TEXMACS_MCP_READONLY> is set.
   </description>
 

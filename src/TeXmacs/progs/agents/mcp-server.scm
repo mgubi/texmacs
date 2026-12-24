@@ -1554,6 +1554,20 @@
           ((< k (length args)) (list-ref args k))
           (else #f))))
 
+(define (plain-style-name? s)
+  ;; a style of a bibliography: letters, digits, - _ . (no / or \\), not
+  ;; beginning with a dot, no component `..' even after `csl-'
+  (let ((n (string-length s)))
+    (or (= n 0)
+     (and (< n 200)
+         (not (char=? (string-ref s 0) #\.))
+         (not (>= (string-search-forwards ".." 0 s) 0))
+         (let loop ((i 0))
+           (or (>= i n)
+               (let ((c (string-ref s i)))
+                 (and (or (char-alphabetic? c) (char-numeric? c) (memv c '(#\- #\_ #\.)))
+                      (loop (+ i 1))))))))))
+
 (define (check-file-argument tag a base web?)
   (cond ((string? a)
          (when (not (and (file-name-ok? a base web?)
@@ -1879,6 +1893,13 @@
                                ;; name and the body are text)
                                (and (eq? tag 'bibliography*) (<= i 2)))
                            (string? (car l)))
+                      ;; (the style is a plain name: a CSL style, csl-NAME, is
+                      ;; the file NAME.csl, which the LaTeX export reads and
+                      ;; writes next to its file; csl-../x would leave the folder)
+                      (when (and (= i 1) (not (plain-style-name? (car l))))
+                        (violate! (string-append "the style `" (utf8-prefix (u8 (car l)) 60)
+                                                   "' of a " (symbol->string tag)
+                                                   " is not a plain name (letters, digits, - _ .; not beginning with a dot) (nothing was changed)")))
                       ;; (the files of a bibliography, the style: names; a list
                       ;; of files separated by commas)
                       (for (name (split-commas (car l)))
@@ -4411,6 +4432,8 @@
           ((not (member (path-suffix (path-name path)) (cddr e)))
            (tool-error (string-append "the file of a " fm " export must end in ."
                                       (string-recompose (cddr e) " or ."))))
+          ((!= fm "pdf")
+           (export-folder-target path))
           (else
             (let* ((folder (shared-real-path (path-folder path)))
                    (name (path-name path)))
@@ -4447,54 +4470,61 @@
                        (tool-error (string-append path " exists: give overwrite=true to replace it")))
                       (else (or real target)))))))))
 
+(define (export-folder-target path)
+  ;; The LaTeX, HTML and Markdown exports also write files next to their
+  ;; target (images named after it, a .bib and a .csl for a CSL bibliography,
+  ;; the embedded images of Markdown), whose names depend on what is in the
+  ;; folder, and which the converters write following links. They are not
+  ;; checked one by one: these exports go into a folder of their own, new
+  ;; (made by the export, inside an existing folder) or empty, where nothing
+  ;; of the person's can be replaced and no link can be followed. Gives the
+  ;; canonical path of the target.
+  (let* ((dir (path-folder path))
+         (name (path-name path))
+         (real (let ((r (shared-real-path dir))) (and (string? r) (!= r "") r))))
+    (define (check-place! p)
+      (cond ((not (path-allowed? p))
+             (tool-error (string-append "not allowed: " path " is outside the folders of this server")))
+            ((not (url-faithful? p)) (tool-error unfaithful-message))
+            ((star-in-name? p)
+             (tool-error "the file of an export may not have a `*' in its path"))))
+    (cond (real
+           (check-place! real)
+           (check-place! (string-append real "/" name))
+           (when (not (url-test? (path-url real) "d"))
+             (tool-error (string-append dir " is not a folder")))
+           (when (not (folder-empty? real))
+             (tool-error (string-append "a " (path-suffix name) " export goes into a new or empty folder (it writes images and other files next to its file): "
+                                        dir " is not empty; give a folder that does not exist yet, which the export makes")))
+           (string-append (if (== real "/") "" real) "/" name))
+          (else
+            (let* ((parent (shared-real-path (path-folder dir)))
+                   (sub (path-name dir)))
+              (when (or (not (string? parent)) (== parent ""))
+                (tool-error (if (path-allowed? (resolve-existing dir))
+                                (string-append "no such folder: " (path-folder dir)
+                                               " (the export makes only the last folder of the path)")
+                                (string-append "not allowed: " path " is outside the folders of this server"))))
+              (let ((new (string-append (if (== parent "/") "" parent) "/" sub)))
+                (check-place! new)
+                (check-place! (string-append new "/" name))
+                (when (shared-lexists? new)
+                  (tool-error (string-append dir " is a link")))
+                (system-mkdir (path-url new))
+                (let ((r (shared-real-path new)))
+                  (when (or (not (string? r)) (!= r new))
+                    (tool-error (string-append "the folder " dir " could not be made"))))
+                (string-append new "/" name)))))))
+
 (define (export-to d to fm)
   ;; export @d to the url @to in the format @fm; #t when it failed
   (with-buffer (doc-url d) (buffer-export (doc-url d) to (cadr (assoc fm export-formats)))))
 
-(define (side-file-problem target name overwrite?)
-  ;; why the export may not write the file @name next to @target, or #f
-  (let* ((dest (string-append (path-folder target) "/" name))
-         (real (let ((r (shared-real-path dest))) (and (string? r) (!= r "") r))))
-    (cond ((or (string-ends? name ".tm") (string-ends? name ".ts"))
-           "it would be a TeXmacs file")
-          ((list-find mcp-docs (lambda (x) (or (== (doc-path x) dest) (== (doc-path x) real))))
-           "it is the file of an open document")
-          ((and (shared-lexists? dest) (or (not real) (!= real dest)))
-           "it is a symbolic link (an export does not write through links)")
-          ((and real (url-test? (path-url real) "d"))
-           "it is a folder")
-          ((and real (not overwrite?))
-           "it exists (give overwrite=true to replace it)")
-          (else #f))))
-
-(define (check-side-files! d target fm overwrite?)
-  ;; The LaTeX, HTML and Markdown exports write files next to their target
-  ;; (images, a .bib and a .csl for a CSL bibliography), whose names depend
-  ;; on the target and the document; the converters write them as they are,
-  ;; following links. So the export is first made in a new private folder,
-  ;; to know these names, and each is checked in the folder of the target as
-  ;; the target is. (In the same folder their references are right, which a
-  ;; copy from another folder would not keep: they are relative to it.)
-  (when (!= fm "pdf")
-    (let* ((tmp (url-temp))
-           (dry (url-append tmp (system-literal->url (path-name target)))))
-      (system-mkdir tmp)
-      (let ((names
-             (catch #t
-               (lambda ()
-                 (export-to d dry fm)
-                 (filter-map (lambda (u)
-                               (let ((n (url->system (url-tail u))))
-                                 (and (!= n (path-name target)) n)))
-                             (url-read-directory tmp "*")))
-               (lambda args '()))))
-        (catch #t (lambda () (system-rmdir-recursive tmp)) (lambda args #f))
-        (for (n names)
-          (let ((why (side-file-problem target n overwrite?)))
-            (when why
-              (tool-error (string-append "the export would also write " n " next to "
-                                         (path-name target) ", but " why
-                                         ": nothing was written")))))))))
+(define (folder-empty? folder)
+  ;; has the existing folder @folder no entry at all (hidden ones included)?
+  (let ((u (path-url folder)))
+    (null? (list-filter (append (url-read-directory u "*") (url-read-directory u ".*"))
+                        (lambda (x) (not (in? (url->system (url-tail x)) '("." ".."))))))))
 
 (define (tool-export args)
   (let* ((d (require-doc (opt-string args "document" #f)))
@@ -4508,7 +4538,6 @@
            (to (path-url target)))
       (doc-refresh! d)
       (typeset-doc! d)
-      (check-side-files! d target fm overwrite?)
       (image-write-failures-reset)
       (let* ((failed? (export-to d to fm))
              (images (image-write-failures)))
@@ -5040,7 +5069,7 @@
                  '("path"))
          tool-create-document #t)
    (list "export" "Export a document"
-         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, in an existing folder, with the suffix of the format (.pdf, .tex, .html, .md); an existing file is replaced only with overwrite=true; it may not be the file of an open document. The document is exported as it is (the bibliography and the table of contents are not generated again). The LaTeX, HTML and Markdown exports also write files next to it (images named after the file, as out-1.png; a .bib and a .csl for a CSL bibliography): each is checked as the file is (an existing one is replaced only with overwrite=true; never through a symbolic link), and nothing is written if one is refused."
+         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, with the suffix of the format (.pdf, .tex, .html, .md), never through a symbolic link. A PDF goes into an existing folder; an existing file is replaced only with overwrite=true, never the file of an open document. The LaTeX, HTML and Markdown exports also write images and other files next to their file, so they go into a folder of their own: a folder that does not exist yet (the export makes it, inside an existing folder) or an empty one, e.g. /path/paper-html/paper.html. The document is exported as it is (the bibliography and the table of contents are not generated again)."
          (schema (list (cons "document" document-prop)
                        (cons "format" (prop "string" "pdf, latex, html or markdown."))
                        (cons "path" (prop "string" "Absolute path of the file to write."))

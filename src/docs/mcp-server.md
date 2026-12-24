@@ -810,18 +810,24 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   `open_document` uses for every file), and the cleanup of a failed `create_document`
   removes the one file it made, by a literal url. It is an
   editing tool for `TEXMACS_MCP_READONLY` (not listed, refused) and is marked
-  `destructiveHint`. **Side files**: the LaTeX, HTML and Markdown exports also write
-  files next to the target, named after it or by the document (images, `-refs.bib` and
-  the `.csl` of a CSL bibliography, the embedded images of Markdown), and the
-  converters write them as they are, following links. So these exports are first made
-  in a new private folder (`url-temp`), only to learn the names of those files, and
-  each is checked in the folder of the target as the target is (not a link, not a
-  folder, not a TeXmacs file or an open document, an existing one only with
-  `overwrite`); then the real export is made in the folder of the target, where the
-  references of the files to each other and to the document's images (relative to the
-  target) are right. A refusal names the file, and nothing is written.
+  `destructiveHint`. **A folder of their own for LaTeX, HTML and Markdown**: these
+  exports also write files next to the target, named after it or by the document
+  (images, `-refs.bib` and the `.csl` of a CSL bibliography, the embedded images of
+  Markdown), whose names depend on what is already in the folder (the HTML export does
+  not copy an image that is there, and numbers the others), and which the converters
+  write following links. Predicting them (a first export in a private folder) proved
+  unreliable, so these exports go into a folder that is **new** (the export makes the
+  last folder of the path, inside an existing folder of the roots) or **empty** (no
+  entry, hidden ones included): nothing of the person's is next to them, no link can be
+  followed, and `overwrite` does not apply (an export again goes into another new
+  folder). The references of the files to each other and to the document's images are
+  relative to the target, which stays where it was asked. A PDF export writes one file
+  and keeps the rules above. The content filter keeps the converters inside that
+  folder: the style of a `bibliography` is a plain name (letters, digits, `-`, `_`,
+  `.`; no leading dot, no `..`), so a CSL style `csl-NAME` is the file `NAME.csl` there.
 - Without `TEXMACS_MCP_ROOTS` (the default), `export` with `overwrite` can replace any
-  `.pdf`, `.tex`, `.html` or `.md` file the user can write (a `README.md`, a
+  `.pdf` file the user can write, and the other formats write into any new or empty
+  folder (a `README.md`, a
   `CLAUDE.md`...), as the agent could with a text editor: clients see it as a
   destructive tool, and the roots are the way to limit it.
 - Not done: Cocoa headless for these tools (the design's step 5 also names it; untested

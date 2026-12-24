@@ -23,14 +23,15 @@ have the details, and the problems go to the
   wrong numbers of arguments, broken tables, missing images and included files, the
   warnings of the typesetter), each with the handle of its block; `render` gives a
   PNG image of a page as it prints, or of one node (a formula, a figure) typeset in
-  the style of the document; `export` writes PDF, LaTeX, HTML or Markdown (an
-  existing file only with `overwrite`, never the file of an open document, inside
-  `TEXMACS_MCP_ROOTS`, never through a symbolic link, and the same for the images and
-  other files that the LaTeX, HTML and Markdown exports write next to it; not offered
-  with `TEXMACS_MCP_READONLY`). None of them changes
+  the style of the document; `export` writes PDF, LaTeX, HTML or Markdown (inside
+  `TEXMACS_MCP_ROOTS`, never through a symbolic link; a PDF replaces an existing file
+  only with `overwrite`, never the file of an open document; LaTeX, HTML and Markdown,
+  which write images and other files next to their file, go into a new folder, made
+  by the export, or an empty one; not offered with `TEXMACS_MCP_READONLY`). None of them changes
   the document. The content an agent writes may no longer name files with a `*` (a
   pattern for TeXmacs, which could reach files outside the roots), and the `.bib`
-  file of a bibliography (also `bibliography*`) is checked by its full name. `get_changes` tells what changed since a hash of an earlier answer,
+  file of a bibliography (also `bibliography*`) is checked by its full name; the style
+  of a bibliography is a plain name. `get_changes` tells what changed since a hash of an earlier answer,
   block by block, and who changed it (the agent, or others); the note "the document
   changed" names it. The open documents are MCP resources
   (`texmacs://document/d1`): an agent can read their text and subscribe to them, and
