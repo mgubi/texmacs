@@ -65,6 +65,7 @@ class Mcp:
         self.buf = b""
         self.n = 0
         self.bad_lines = []        # lines of the output which are not JSON-RPC
+        self.notes = []            # notifications of the server, not yet looked at
         self.err = b""
         threading.Thread(target=self._drain_err, daemon=True).start()
 
@@ -107,13 +108,34 @@ class Mcp:
             return self.read_msg(timeout)
 
     def request(self, method, params=None, timeout=40):
+        """the response to the request (the notifications of the server that
+        come before it are kept in self.notes)"""
         self.n += 1
         m = {"jsonrpc": "2.0", "id": self.n, "method": method}
         if params is not None:
             m["params"] = params
         self.send_raw(json.dumps(m) + "\n")
-        r = self.read_msg(timeout)
-        return r
+        while True:
+            r = self.read_msg(timeout)
+            if r is not None and "id" not in r and "method" in r:
+                self.notes.append(r)
+                continue
+            return r
+
+    def wait_note(self, method, timeout=10):
+        """a notification @method of the server (kept, or read within timeout), or None"""
+        end = time.monotonic() + timeout
+        while True:
+            for i, n in enumerate(self.notes):
+                if n.get("method") == method:
+                    return self.notes.pop(i)
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            r = self.read_msg(left)
+            if r is None:
+                return None
+            self.notes.append(r)
 
     def notify(self, method, params=None):
         m = {"jsonrpc": "2.0", "method": method}
@@ -254,6 +276,8 @@ def s_protocol(w):
     check("protocol version echoed", res.get("protocolVersion") == "2025-06-18")
     check("server info", res.get("serverInfo", {}).get("name") == "texmacs")
     check("tools capability", "tools" in res.get("capabilities", {}))
+    check("resources capability (subscribe, listChanged)",
+          res.get("capabilities", {}).get("resources") == {"subscribe": True, "listChanged": True})
     check("id echoed", r is not None and r.get("id") == 1)
     r2 = m.initialize("2024-11-05")
     check("older version echoed", r2["result"]["protocolVersion"] == "2024-11-05")
@@ -269,7 +293,8 @@ def s_protocol(w):
                                            "read", "find", "get_references", "replace", "insert",
                                            "delete", "edit_text", "undo_agent", "save_document",
                                            "close_document", "create_document", "list_proposals",
-                                           "withdraw_proposal"]))
+                                           "withdraw_proposal", "get_changes", "check", "render",
+                                           "export"]))
     check("tools have schemas", all(t.get("inputSchema", {}).get("type") == "object" and
                                     t.get("description") for t in tools))
     r = m.request("nothing/here")
@@ -1013,7 +1038,7 @@ def s_readonly(w):
     m.initialize()
     r = m.request("tools/list")
     names = [t["name"] for t in r["result"]["tools"]]
-    check("read-only: the editing tools are not listed", names == ["list_documents", "open_document", "get_outline", "read", "find", "get_references", "list_proposals"])
+    check("read-only: the editing tools are not listed", names == ["list_documents", "open_document", "get_outline", "read", "find", "get_references", "get_changes", "check", "render", "list_proposals"])
     m.tool("open_document", path=f)
     for tool, args in (("replace", {"document": "d1", "node": "n1", "content": "x"}),
                        ("insert", {"document": "d1", "where": "last", "content": "x"}),
@@ -1021,10 +1046,14 @@ def s_readonly(w):
                        ("edit_text", {"document": "d1", "node": "n1", "old": "a", "new": "b"}),
                        ("undo_agent", {"document": "d1"}), ("save_document", {"document": "d1"}),
                        ("close_document", {"document": "d1"}),
-                       ("create_document", {"path": os.path.join(roots, "n.tm")})):
+                       ("create_document", {"path": os.path.join(roots, "n.tm")}),
+                       ("export", {"document": "d1", "format": "pdf", "path": os.path.join(roots, "n.pdf")})):
         e, v = m.tool(tool, **args)
         check("read-only: %s is refused" % tool, e and "read-only" in str(v))
-    check("read-only: nothing was created", not os.path.exists(os.path.join(roots, "n.tm")))
+    check("read-only: nothing was created", not os.path.exists(os.path.join(roots, "n.tm"))
+          and not os.path.exists(os.path.join(roots, "n.pdf")))
+    e, v = m.tool("check", document="d1")
+    check("read-only: check works", not e and v["total"] == 0)
     check("exit 0", m.close() == 0)
     env2, home2 = make_env(w, "B")
     env2["TEXMACS_MCP_ROOTS"] = roots
@@ -2867,11 +2896,284 @@ def s_gui_host(w):
     check("the second window passed its checks", out == "ok")
 
 
+def render_call(m, **args):
+    """(is_error, image bytes or None, info): the answer of render"""
+    import base64
+    r = m.request("tools/call", {"name": "render", "arguments": args})
+    if r is None or "result" not in r:
+        return (True, None, r)
+    res = r["result"]
+    c = res["content"]
+    img = None
+    if c and c[0].get("type") == "image":
+        img = base64.b64decode(c[0]["data"])
+        info = json.loads(c[1]["text"])
+        return (bool(res.get("isError")), img, dict(info, mimeType=c[0].get("mimeType")))
+    return (bool(res.get("isError")), None, c[0].get("text"))
+
+
+def png_size(b):
+    import struct
+    if not b or b[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return struct.unpack(">II", b[16:24])
+
+
+def s_view(w):
+    """check, render and export (step 5): problems found by typesetting and by a
+    scan of the tree, images of pages and nodes, files in other formats; none of
+    them changes the document"""
+    f = os.path.join(w, "paper.tm")
+    write_paper(f)
+    f = os.path.realpath(f)
+    g = os.path.join(w, "problems.tm")
+    write_tm(g, "  <section|Problems>\n\n"
+                "  A <foo-undefined-tag|x> tag, a <frac|a> fraction and "
+                "<cite-detail|key-one|chapter 14>, <cite|key-one>.\n\n"
+                "  <image|nothere.png|1cm|||>\n\n"
+                "  <\\theorem>\n    The <math|<frac|1|2>> half.\n  </theorem>\n")
+    g = os.path.realpath(g)
+    env, home = make_env(w, "A")
+    m = Mcp(env)
+    m.initialize()
+    e, v = m.tool("open_document", path=f)
+    h0 = v["hash"]
+    # check
+    e, v = m.tool("check", document="d1")
+    check("check: answers", not e and isinstance(v, dict))
+    c = v.get("counts", {}) if isinstance(v, dict) else {}
+    check("check: the broken reference", c.get("undefined-reference") == 1)
+    check("check: the duplicate label", c.get("duplicate-label") == 1)
+    check("check: the citation without bibliography",
+          c.get("undefined-citation") == 1 and
+          any("no bibliography" in p["message"] for p in v["problems"]))
+    check("check: the warnings of the typesetter for the same are not repeated", "message" not in c)
+    check("check: problems have handles and sections",
+          all(p.get("handle") and "section" in p for p in v["problems"] if p["kind"] != "message"))
+    ref = [p for p in v["problems"] if p["kind"] == "undefined-reference"]
+    e2, t = m.tool("read", document="d1", node=ref[0]["handle"], format="text") if ref else (True, None)
+    check("check: the handle is the block of the problem", not e2 and "missing" in t["content"])
+    e, v1 = m.tool("check", document="d1", limit=1)
+    check("check: cut and continued", not e and v1["truncated"] and v1["next_start"] == 1
+          and len(v1["problems"]) == 1 and v1["total"] == v["total"])
+    e, v = m.tool("open_document", path=g)
+    e, v = m.tool("check", document="d2")
+    c = v.get("counts", {})
+    check("check: an undefined tag", c.get("unknown-tag") == 1 and
+          any("foo-undefined-tag" in p["message"] for p in v["problems"]))
+    check("check: a wrong number of arguments", c.get("wrong-arity") == 1 and
+          any("frac" in p["message"] for p in v["problems"] if p["kind"] == "wrong-arity"))
+    check("check: a missing image", c.get("missing-file") == 1 and
+          any("nothere.png" in p["message"] for p in v["problems"]))
+    check("check: the detail of cite-detail is not a key, a key is told once",
+          c.get("undefined-citation") == 1)
+    # render
+    e, img, info = render_call(m, document="d1")
+    sz = png_size(img)
+    check("render: page 1 by default, a PNG", not e and sz is not None and info["mimeType"] == "image/png"
+          and info["page"] == 1 and info["pages"] >= 2)
+    check("render: the size is told, A4 at 100 dpi", sz is not None and tuple(sz) == (info["width"], info["height"])
+          and 820 <= info["width"] <= 830 and 1165 <= info["height"] <= 1175)
+    e, img, info = render_call(m, document="d1", page=2, dpi=50)
+    check("render: page 2 at 50 dpi", not e and png_size(img) is not None and info["page"] == 2
+          and 410 <= info["width"] <= 416)
+    e, img, info = render_call(m, document="d1", page=99)
+    check("render: a page that does not exist", e and "page(s)" in str(info))
+    e, t = m.tool("find", document="d2", query="tag:theorem")
+    th = t["matches"][0]["handle"]
+    e, img, info = render_call(m, document="d2", node=th)
+    check("render: a node", not e and png_size(img) is not None and info["node"] == th
+          and info["tag"] == "theorem" and info["dpi"] == 200)
+    e, t = m.tool("find", document="d2", query="tag:frac")
+    fr = [x["handle"] for x in t["matches"]]
+    e, img, info = render_call(m, document="d2", node=fr[-1], dpi=5000)
+    check("render: a node inside a formula; the dpi is capped", not e and png_size(img) is not None
+          and info["dpi"] == 400)
+    e, img, info = render_call(m, document="d2", node=th, page=1)
+    check("render: page and node together are refused", e and "not both" in str(info))
+    e, img, info = render_call(m, document="d2", node="n99999")
+    check("render: an unknown handle", e and "unknown handle" in str(info))
+    # export
+    pdf = os.path.join(w, "out.pdf")
+    e, v = m.tool("export", document="d1", format="pdf", path=pdf)
+    check("export: pdf", not e and v["status"] == "exported" and open(pdf, "rb").read(5) == b"%PDF-"
+          and v["bytes"] == os.path.getsize(pdf))
+    e, v = m.tool("export", document="d1", format="pdf", path=pdf)
+    check("export: an existing file is not replaced", e and "overwrite" in str(v))
+    e, v = m.tool("export", document="d1", format="pdf", path=pdf, overwrite=True)
+    check("export: overwrite=true replaces it", not e and v["status"] == "exported")
+    tex = os.path.join(w, "out.tex")
+    e, v = m.tool("export", document="d1", format="latex", path=tex)
+    check("export: latex", not e and "\\section" in open(tex).read())
+    html = os.path.join(w, "out.html")
+    e, v = m.tool("export", document="d1", format="html", path=html)
+    check("export: html", not e and "<html" in open(html).read().lower())
+    md = os.path.join(w, "out.md")
+    e, v = m.tool("export", document="d1", format="markdown", path=md)
+    check("export: markdown", not e and "Introduction" in open(md).read())
+    e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(w, "wrong.tex"))
+    check("export: the suffix must be the format's", e and ".pdf" in str(v))
+    e, v = m.tool("export", document="d1", format="docx", path=os.path.join(w, "x.docx"))
+    check("export: an unknown format", e and "unknown format" in str(v))
+    e, v = m.tool("export", document="d1", format="pdf", path="rel.pdf")
+    check("export: a relative path", e and "absolute" in str(v))
+    e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(w, "no", "such", "x.pdf"))
+    check("export: a folder that does not exist", e and "no such folder" in str(v))
+    e, v = m.tool("export", document="d1", format="pdf", path=w + "/sub/../x.pdf")
+    check("export: .. is refused", e and "`..'" in str(v))
+    os.makedirs(os.path.join(w, "adir.pdf"), exist_ok=True)
+    e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(w, "adir.pdf"), overwrite=True)
+    check("export: not over a folder", e and "folder" in str(v))
+    # nothing changed
+    e, v = m.tool("list_documents")
+    d1 = [d for d in v["documents"] if d["document"] == "d1"][0]
+    check("the document did not change (hash, not modified)", d1["hash"] == h0 and not d1["modified"])
+    check("exit 0", m.close() == 0)
+    # roots
+    roots = os.path.join(w, "root")
+    os.makedirs(roots, exist_ok=True)
+    f2 = os.path.join(roots, "r.tm")
+    write_small(f2)
+    env2, home2 = make_env(w, "B")
+    env2["TEXMACS_MCP_ROOTS"] = roots
+    m = Mcp(env2)
+    m.initialize()
+    m.tool("open_document", path=os.path.realpath(f2))
+    e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(w, "outside.pdf"))
+    check("roots: export outside is refused", e and "not allowed" in str(v)
+          and not os.path.exists(os.path.join(w, "outside.pdf")))
+    os.symlink(os.path.join(w, "outside2.pdf"), os.path.join(roots, "lnk.pdf"))
+    e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(roots, "lnk.pdf"), overwrite=True)
+    check("roots: export through a link out is refused", e and not os.path.exists(os.path.join(w, "outside2.pdf")))
+    e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(roots, "in.pdf"))
+    check("roots: export inside", not e and os.path.exists(os.path.join(roots, "in.pdf")))
+    check("exit 0", m.close() == 0)
+
+
+def s_changes(w):
+    """get_changes and the resources (step 6): the states of a document and who
+    changed them, the list and the text of the documents, notifications when the
+    person (a second TeXmacs hosting the file) changes a subscribed document"""
+    f = os.path.join(w, "small.tm")
+    write_small(f)
+    f = os.path.realpath(f)
+    env, home = make_env(w, "A")
+    m = Mcp(env)
+    m.initialize()
+    r = m.request("resources/list")
+    check("resources: none before a document is open", r["result"]["resources"] == [])
+    e, v = m.tool("open_document", path=f)
+    h0 = v["hash"]
+    check("resources: list_changed after an open (the client listed them)",
+          m.wait_note("notifications/resources/list_changed", 5) is not None)
+    r = m.request("resources/list")
+    res = r["result"]["resources"]
+    check("resources: the document is listed", len(res) == 1 and res[0]["uri"] == "texmacs://document/d1"
+          and res[0]["mimeType"] == "text/plain" and res[0]["name"] == "small.tm")
+    r = m.request("resources/read", {"uri": "texmacs://document/d1"})
+    check("resources: read gives the text", "First paragraph." in r["result"]["contents"][0]["text"])
+    r = m.request("resources/read", {"uri": "texmacs://document/d9"})
+    check("resources: an unknown document is an error -32002", r.get("error", {}).get("code") == -32002)
+    r = m.request("resources/subscribe", {"uri": "texmacs://nothing"})
+    check("resources: subscribe to nothing is an error", r.get("error", {}).get("code") == -32002)
+    r = m.request("resources/templates/list")
+    check("resources: no templates", r["result"]["resourceTemplates"] == [])
+    # get_changes in a file nobody else has
+    e, v = m.tool("get_changes", document="d1", since=h0)
+    check("get_changes: nothing since now", not e and v["changed"] is False and v["changes"] == [])
+    e, t = m.tool("read", document="d1", format="text")
+    k = t["children"]
+    e, r = m.tool("edit_text", document="d1", node=k[0]["handle"], old="First", new="Initial")
+    e, r = m.tool("insert", document="d1", where="last", content="A new last one.")
+    e, v = m.tool("get_changes", document="d1", since=h0)
+    ch = v.get("changes", [])
+    check("get_changes: two changes, by you", not e and v["changed"] and v["by"] == ["you"] and len(ch) == 2)
+    check("get_changes: the removed block and the added one",
+          ch and ch[0]["index"] == 0 and ch[0]["removed"][0]["preview"] == "First paragraph."
+          and ch[0]["added"][0]["preview"] == "Initial paragraph." and ch[0]["added"][0]["by"] == "you")
+    check("get_changes: an inserted block", len(ch) == 2 and ch[1]["removed_count"] == 0
+          and ch[1]["added"][0]["preview"] == "A new last one.")
+    e2, t2 = m.tool("read", document="d1", node=ch[0]["added"][0]["handle"], format="text") if ch else (True, None)
+    check("get_changes: the handles of added blocks work", not e2 and t2["content"] == "Initial paragraph.")
+    e, v2 = m.tool("get_changes", document="d1", since=h0, limit=1)
+    check("get_changes: cut by limit", not e and v2["truncated"])
+    e, v = m.tool("get_changes", document="d1", since="000000000000")
+    check("get_changes: an unknown state", e and "unknown state" in str(v))
+    e, v = m.tool("get_changes", document="d1")
+    check("get_changes: since is needed", e and "since" in str(v))
+    for i in range(42):
+        e, t = m.tool("read", document="d1", format="text")
+        m.tool("edit_text", document="d1", node=t["children"][1]["handle"], old="Second", new="Second")
+        m.tool("insert", document="d1", where="last", content="x%d" % i)
+    e, v = m.tool("get_changes", document="d1", since=h0)
+    check("get_changes: states older than the last 40 are forgotten", e and "unknown state" in str(v))
+    e, v = m.tool("close_document", document="d1", discard=True)
+    check("resources: list_changed after a close", m.wait_note("notifications/resources/list_changed", 5) is not None)
+    check("exit 0", m.close() == 0)
+    # with the person's TeXmacs (a second process hosting the file)
+    os.makedirs(os.path.join(w, "sync"), exist_ok=True)
+    os.makedirs(os.path.join(w, "tmp"), exist_ok=True)
+    g = os.path.join(w, "shared.tm")
+    write_small(g)
+    g = os.path.realpath(g)
+    envA, homeA = make_env(w, "SA", "on")
+    envB, homeB = make_env(w, "SB", "on")
+    other = start_other(w, envB, "host-edit.scm", g)
+    check("the host has loaded the file", wait_file(os.path.join(w, "sync", "h-loaded")))
+    m = Mcp(envA)
+    m.initialize()
+    e, v = m.tool("open_document", path=g)
+    check("shared: joined", not e and v["shared"]["role"] == "participant")
+    h0 = v["hash"]
+    st = [0]
+    b0 = host_body(w, st)
+    m.tool("check", document="d1")
+    render_call(m, document="d1")
+    m.tool("export", document="d1", format="pdf", path=os.path.join(w, "s.pdf"))
+    check("shared: check, render and export change nothing at the host", host_body(w, st) == b0)
+    r = m.request("resources/subscribe", {"uri": "texmacs://document/d1"})
+    check("shared: subscribed", r.get("result") == {})
+    hostcmd(w, st, "type-p1 (typed)")
+    check("shared: the person's change is notified",
+          m.wait_note("notifications/resources/updated", 10) is not None)
+    e, v = m.tool("get_changes", document="d1", since=h0)
+    check("shared: get_changes tells the person's change, by others",
+          not e and v["by"] == ["others"] and v["changes"][0]["added"][0]["preview"] == "Second paragraph.(typed)")
+    e, t = m.tool("read", document="d1", format="text")
+    e, r = m.tool("edit_text", document="d1", node=t["children"][0]["handle"], old="First", new="Initial")
+    check("shared: the agent's edit applied", not e and r["status"] == "applied")
+    time.sleep(2.5)
+    check("shared: no notification of the agent's own edit",
+          not any(n.get("method") == "notifications/resources/updated" for n in m.notes))
+    e, v = m.tool("get_changes", document="d1", since=h0)
+    bys = {a["preview"]: a["by"] for c in v["changes"] for a in c["added"]}
+    check("shared: each block has its author", bys.get("Initial paragraph.") == "you"
+          and bys.get("Second paragraph.(typed)") == "others")
+    hostcmd(w, st, "type-p1 !")
+    m.wait_note("notifications/resources/updated", 10)
+    e, t = m.tool("read", document="d1", format="text")
+    check("shared: the note names get_changes and the hash of the last call",
+          "get_changes with since" in t.get("note", ""))
+    r = m.request("resources/unsubscribe", {"uri": "texmacs://document/d1"})
+    m.notes = []
+    hostcmd(w, st, "type-p1 ?")
+    time.sleep(2.5)
+    check("shared: no notification after unsubscribe",
+          not any(n.get("method") == "notifications/resources/updated" for n in m.notes))
+    check("exit 0", m.close() == 0)
+    sync_set(w, "c-done")
+    try:
+        other.wait(timeout=30)
+    except Exception:
+        other.kill()
+
+
 SCENARIOS = {"protocol": s_protocol, "tools": s_tools, "shared": s_shared,
              "mcp-host": s_mcp_host, "unshared": s_unshared,
              "hostdeath": s_hostdeath, "nonascii": s_nonascii, "stalled": s_stalled, "logcap": s_logcap,
              "edit": s_edit, "readonly": s_readonly, "edit-shared": s_edit_shared, "propose": s_propose, "propose-close": s_propose_close, "gui-host": s_gui_host, "not-joined": s_not_joined, "save-guard": s_save_guard,
-             "undo": s_undo, "static": s_static, "recursion": s_recursion, "guard": s_guard, "filter": s_filter, "styles": s_styles, "content": s_content, "launcher": s_launcher, "robust": s_robust, "outputs": s_outputs}
+             "undo": s_undo, "static": s_static, "recursion": s_recursion, "guard": s_guard, "filter": s_filter, "styles": s_styles, "content": s_content, "launcher": s_launcher, "robust": s_robust, "outputs": s_outputs,
+             "view": s_view, "changes": s_changes}
 
 if __name__ == "__main__":
     SCEN = sys.argv[1]

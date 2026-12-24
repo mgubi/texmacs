@@ -34,13 +34,50 @@
     <item*|<verbatim|get_references>>The labels, the references and the
     citations, and the references which point nowhere or the labels which
     are defined twice.
+
+    <item*|<verbatim|get_changes>>What changed in a document since an
+    earlier state of it (every answer gives the <em|hash> of the document),
+    block by block, and who changed it: the agent itself, or others (you,
+    or another program). The server keeps the last 40 states.
   </description>
+
+  <paragraph*|Tools for checking and viewing>
+
+  They run in the agent's <TeXmacs>, not in your window, and change
+  nothing: the bibliography and the table of contents are not generated
+  again (you do it, with <menu|Document|Update>).
+
+  <\description>
+    <item*|<verbatim|check>>Typesets the document and lists its problems:
+    references to labels which do not exist, labels defined twice,
+    citations which are not in the bibliography (and whether they are in
+    its <verbatim|.bib> file), tags which are not defined (shown in red),
+    tags with a wrong number of arguments, broken tables, images and
+    included files which are not found, and the warnings of <TeXmacs>.
+
+    <item*|<verbatim|render>>An image of a page as it prints, or of one
+    node (a formula, a figure, a table) typeset alone: the agent sees what
+    you see.
+
+    <item*|<verbatim|export>>Writes the document as PDF, <LaTeX>,
+    <name|HTML> or <name|Markdown> to a file (an existing file is replaced
+    only when the agent asks for it, never the file of an open document).
+    Not offered when <verbatim|TEXMACS_MCP_READONLY> is set.
+  </description>
+
+  <paragraph*|Resources>
+
+  Each open document is also an MCP <em|resource>
+  (<verbatim|texmacs://document/d1>...), whose text the agent can read. An
+  agent which subscribes to it is told when you change the document, and
+  can then ask <verbatim|get_changes> what you did.
 
   <paragraph*|Tools for editing>
 
   They are not offered when <verbatim|TEXMACS_MCP_READONLY> is set; nor
   are <verbatim|withdraw_proposal>, <verbatim|save_document>,
-  <verbatim|close_document> and <verbatim|create_document>. Each
+  <verbatim|close_document>, <verbatim|create_document> and
+  <verbatim|export>. Each
   call is one step which can be undone, and it is applied entirely or not at
   all. An edit says the hash of the node as the agent read it; if the node
   has changed since, the answer is a <em|conflict> with the current content.

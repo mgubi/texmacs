@@ -2123,6 +2123,22 @@ source code.
   </explain>
 
   <\explain>
+    <scm|(supports-native-image-\<gtr\>pdf?)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|supports_native_image_to_pdf> which returns
+    <scm|bool>.
+  </explain>
+
+  <\explain>
+    <scm|(native-image-\<gtr\>pdf <scm-arg|url> <scm-arg|url>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|native_image_to_pdf> which returns
+    <scm|bool>.
+  </explain>
+
+  <\explain>
     <scm|(anim-control-times <scm-arg|content>)>
 <explain-synopsis|no synopsis>
   <|explain>
@@ -10688,6 +10704,22 @@ source code.
   <|explain>
     Calls the <c++> function <cpp|print_snippet_in> which returns
     <scm|array_SI>.
+  </explain>
+
+  <\explain>
+    <scm|(print-page-image <scm-arg|url> <scm-arg|int> <scm-arg|int>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|print_page_image> which returns
+    <scm|int>.
+  </explain>
+
+  <\explain>
+    <scm|(print-snippet-image <scm-arg|url> <scm-arg|content> <scm-arg|int>)>
+<explain-synopsis|no synopsis>
+  <|explain>
+    Calls the <c++> function <cpp|print_snippet_image> which returns
+    <scm|array_int>.
   </explain>
 
   <\explain>

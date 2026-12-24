@@ -12,6 +12,28 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 24 December 2026
+
+- **AI agents can check, see and export documents, and are told what you change**
+  (`texmacs --mcp`, desktop applications; steps 5 and 6 of the
+  [MCP server design](https://github.com/mgubi/texmacs/wiki/MCP-server-design)).
+  New tools: `check` typesets the document in the agent's TeXmacs and lists its
+  problems (references to missing labels, labels defined twice, citations missing
+  from the bibliography and whether they are in its `.bib` file, undefined tags,
+  wrong numbers of arguments, broken tables, missing images and included files, the
+  warnings of the typesetter), each with the handle of its block; `render` gives a
+  PNG image of a page as it prints, or of one node (a formula, a figure) typeset in
+  the style of the document; `export` writes PDF, LaTeX, HTML or Markdown (an
+  existing file only with `overwrite`, never the file of an open document, inside
+  `TEXMACS_MCP_ROOTS`; not offered with `TEXMACS_MCP_READONLY`). None of them changes
+  the document. `get_changes` tells what changed since a hash of an earlier answer,
+  block by block, and who changed it (the agent, or others); the note "the document
+  changed" names it. The open documents are MCP resources
+  (`texmacs://document/d1`): an agent can read their text and subscribe to them, and
+  is notified (`notifications/resources/updated`) when the person changes one. Help >
+  AI agents and [mcp-server.md](mcp-server.md) describe them; tests in `tests/mcp`
+  (`view`, `changes`).
+
 ## 23 December 2026
 
 - **The previews of the navigation panel** (View > Navigation panel,

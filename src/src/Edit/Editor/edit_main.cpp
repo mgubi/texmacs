@@ -17,6 +17,7 @@
 #include "convert.hpp"
 #include "connect.hpp"
 #include "typesetter.hpp"
+#include "Boxes/construct.hpp"
 
 extern bool typeset_folds;   // Typeset/Bridge/bridge.cpp
 #include "Html_math/html_math.hpp"
@@ -217,6 +218,41 @@ edit_main_rep::get_metadata (string kind) {
 
 string printing_dpi ("600");
 string printing_on ("a4");
+
+// print_page_image: print_doc draws one page into an image at this
+// resolution (0: print_doc prints as usual), and says how many pages
+static int raster_page_dpi  = 0;
+static int raster_page_count= 0;
+
+static bool
+raster_box (url name, box b, SI w, SI h, int dpi, int pdpi, tree bg) {
+  // b, drawn with its top left corner at the origin, into the image name
+  // of w by h (units of the typesetter at pdpi dots per inch) at dpi dots
+  // per inch, on the background bg; true when the image was written
+#if defined (QTTEXMACS) || defined (VUETEXMACS) || defined (AQUATEXMACS)
+  // (as make_raster_image: a pixel of the image is 5*PIXEL/zoom)
+  double zoomf= (5.0 * dpi) / max (pdpi, 1);
+  SI     pixel= 5*PIXEL;
+  double pw   = ceil ((zoomf * w) / pixel);
+  double ph   = ceil ((zoomf * h) / pixel);
+  if (pw < 1 || ph < 1 || pw > 16384 || ph > 16384 || pw * ph > 50.0e6)
+    return false;
+  ::remove (name);
+  picture  pic= native_picture ((int) pw, (int) ph, 0, 0);
+  renderer ren= picture_renderer (pic, zoomf);
+  ren->set_background (bg);
+  ren->clear_pattern (0, -h, w, 0);
+  rectangles rs;
+  b->redraw (ren, path (0), rs);
+  save_picture (name, pic);
+  tm_delete (ren);
+  return exists (name);
+#else
+  (void) name; (void) b; (void) w; (void) h;
+  (void) dpi; (void) pdpi; (void) bg;
+  return false;
+#endif
+}
 
 // Is the native PDF written by the MuPDF renderer rather than PDFHummus?
 // (see docs/pdf-output-with-mupdf.md). Where PDFHummus is built (Qt,
@@ -548,6 +584,13 @@ edit_main_rep::print_doc (url name, bool conform, int first, int last) {
     env->write (PAGE_MEDIUM, "paper");
     env->write (PAGE_PRINTED, "true");
   }
+  if (raster_page_dpi > 0) {
+    // (an image is drawn as on a screen, where the flags of the labels
+    // show, which a printer leaves out: none, as in print_snippet)
+    tree flag= env->read (INFO_FLAG);
+    if (is_compound (flag) || !ends (flag->label, "paper"))
+      env->write (INFO_FLAG, "none");
+  }
 
   // Typeset pages for printing. The typesetter is kept until the pages
   // are drawn, not dropped as typeset_as_document drops it: the links of
@@ -632,6 +675,21 @@ edit_main_rep::print_doc (url name, bool conform, int first, int last) {
     h= env->as_length (bhs);
   }
   
+  // One page into an image (print_page_image)
+  if (raster_page_dpi > 0) {
+    raster_page_count= N(the_box[0]);
+    bool done= false;
+    if (start < end) {
+      the_box[0]->sx(start)= 0;
+      the_box[0]->sy(start)= 0;
+      done= raster_box (name, the_box[0][start], (SI) w, (SI) h,
+                        raster_page_dpi, dpi, env->read (BG_COLOR));
+    }
+    delete_typesetter (ttt);
+    swap.restore ();
+    return done;
+  }
+
   // Print pages
   renderer ren= printer (name, dpi, pages, page_type, landsc, w/cm, h/cm);
   bool ok= ren->is_started ();
@@ -935,8 +993,43 @@ edit_main_rep::html_math_snippet (tree t, int env_nr, bool breakable) {
   return N(r) == 1? r[0]: r;
 }
 
-array<SI>
-edit_main_rep::print_snippet (url name, tree t, bool conserve_preamble) {
+int
+edit_main_rep::print_page_image (url name, int page, int dpi) {
+  // the page (from 1) of the printed document into the image name at dpi
+  // dots per inch: the number of pages when it was written, else minus it
+  if (dpi <= 0 || page < 1) return 0;
+  // (back to printing however print_doc ends, also by an exception)
+  struct raster_scope {
+    raster_scope (int dpi) { raster_page_dpi= dpi; raster_page_count= 0; }
+    ~raster_scope () { raster_page_dpi= 0; }
+  } scope (dpi);
+  bool ok= print_doc (name, false, page, page);
+  return ok? raster_page_count: -raster_page_count;
+}
+
+array<int>
+edit_main_rep::print_snippet_image (url name, tree t, int dpi) {
+  // t, typeset as print_snippet does, into the image name at dpi dots per
+  // inch on white: the size of the image in pixels, empty when not written
+  array<int> r;
+  if (dpi <= 0) return r;
+  int base_size= 10;
+  box b= snippet_box (t, true, base_size);
+  SI w= b->x4 - b->x3, h= b->y4 - b->y3;
+  if (w < 5*PIXEL || h < 5*PIXEL) return r;
+  box m= move_box (b->ip, b, -b->x3, -b->y4);   // (its top left at 0)
+  int pdpi= as_int (printing_dpi);
+  if (!raster_box (name, m, w, h, dpi, pdpi, tree ("white"))) return r;
+  double zoomf= (5.0 * dpi) / max (pdpi, 1);
+  r << ((int) ceil ((zoomf * w) / (5*PIXEL)))
+    << ((int) ceil ((zoomf * h) / (5*PIXEL)));
+  return r;
+}
+
+box
+edit_main_rep::snippet_box (tree t, bool conserve_preamble, int& base_size) {
+  // t typeset apart, at the resolution of printing, in the environment of
+  // the document (with its preamble when conserve_preamble)
   tree buft= subtree (et, rp);
   if (conserve_preamble)
     if (is_document (buft) && is_compound (buft[0], "hide-preamble"))
@@ -957,7 +1050,15 @@ edit_main_rep::print_snippet (url name, tree t, bool conserve_preamble) {
   env->write (INFO_FLAG, old_info_flag);
   env->style_init_env ();
   env->update ();
-  return print_snippet_box (name, b, env->get_int (FONT_BASE_SIZE));
+  base_size= env->get_int (FONT_BASE_SIZE);
+  return b;
+}
+
+array<SI>
+edit_main_rep::print_snippet (url name, tree t, bool conserve_preamble) {
+  int base_size= 10;
+  box b= snippet_box (t, conserve_preamble, base_size);
+  return print_snippet_box (name, b, base_size);
 }
 
 array<SI>
