@@ -992,7 +992,19 @@
                              (tm-bind-form-keywords x)
                              (tm-eval-toplevel x))
                            forms))))
-        (primitive-load f))))
+        (let ((ctx (tm-source-loading)))
+          (if ctx
+              ;; (a file of Chez, loaded while a module loaded from source
+              ;; is loaded: in that module too)
+              (let ((forms (call-with-input-file (tm-os-path f)
+                             (lambda (p)
+                               (let loop ((acc '()))
+                                 (let ((x (read p)))
+                                   (if (eof-object? x) (reverse acc)
+                                       (loop (cons x acc)))))))))
+                (tm-source-prescan! ctx forms)
+                (for-each (lambda (x) (tm-source-toplevel ctx x)) forms))
+              (primitive-load f))))))
 
 ;; The forms of a Scheme source of TeXmacs, read as Guile reads it (the plain
 ;; read of Chez does not know Guile's lexical syntax, "\x05" for instance)
@@ -1201,7 +1213,8 @@
         (vector-for-each (lambda (n) (hashtable-set! k n #t))
                          (hashtable-keys kept))
         (for-each (lambda (x)
-                    (unless (or (hashtable-ref k x #f) (tm-lazy-declared? m x))
+                    (unless (or (gensym? x) (hashtable-ref k x #f)
+                                (tm-lazy-declared? m x))
                       (tm-source-private! ctx x)))
                   privates)))))
 
@@ -1255,6 +1268,27 @@
         (hashtable-set! tm-source-macros
                         (chez:top-level-syntax n tm-user-env) #t)))))
 
+;; (define-macro (name . formals) body ...) of a module loaded from source:
+;; the body of define-macro is evaluated in the global environment when the
+;; macro is used, so here it is a procedure made in the module (it sees its
+;; private names, as on Guile), held by the global "(m)name/macro"
+(define (tm-source-macro-definition ctx x)
+  (let* ((h (and (pair? (cdr x)) (cadr x)))
+         (n (and h (tm-definition-name h)))
+         (proc (cond ((not n) #f)
+                     ((and (pair? h) (symbol? (car h)))
+                      `(lambda ,(cdr h) ,@(cddr x)))
+                     ((and (symbol? h) (pair? (cddr x)) (null? (cdddr x)))
+                      (caddr x))
+                     (else #f))))
+    (if (not proc) x
+        (let ((g (string->symbol
+                   (string-append (symbol->string
+                                    (tm-private-global (vector-ref ctx 0) n))
+                                  "/macro"))))
+          (define-top-level-value g (tm-source-eval ctx proc) tm-user-env)
+          (list (car x) n g)))))
+
 (define (tm-source-step ctx x)
   ;; the expansion of x when it uses such a macro, else #f
   (let ((h (car x)))
@@ -1287,7 +1321,17 @@
           v))
     (define (walk x)
       (cond ((chez:symbol? x)
-             (let ((g (global x))) (if g (ref x g x) x)))
+             (let ((g (global x)))
+               (cond (g (ref x g x))
+                     ((or (gensym? x) (top-level-bound? x)
+                          (memq x tm-core-keywords))
+                      x)
+                     (else
+                      ;; (a name bound nowhere yet: the private one if a
+                      ;; macro or an eval of the module defines it later,
+                      ;; as Guile looks it up at the first call)
+                      (let ((g (tm-private-global (vector-ref ctx 0) x)))
+                        `(if (#%top-level-bound? ',g) ,g ,x))))))
             ((not (pair? x)) x)
             (else
              (case (car x)
@@ -1315,8 +1359,15 @@
                               (if (#%top-level-bound? ',g)
                                   (set! ,g ,t)
                                   (set! ,s ,t))))))))
+               ((begin if pariah profile)
+                (cons (car x) (map walk (cdr x))))
                (else (map walk x))))))
     (walk x)))
+
+;; the keywords of the code which expand writes (tm-source-resolve)
+(define tm-core-keywords
+  '(quote if begin set! lambda case-lambda let letrec letrec* pariah
+    profile $primitive $foreign-procedure $foreign-callable $moi))
 
 (define (tm-source-keywords ctx x)
   ;; x, where the private names which are keywords of the global environment
@@ -1387,7 +1438,7 @@
         ((unless) (if (tm-source-eval ctx (cadr x)) (void) (each (cddr x))))
         ((define) (tm-source-eval ctx (tm-source-define ctx x)))
         ((define-macro define-public-macro)
-         (let ((r (tm-source-eval ctx x)))
+         (let ((r (tm-source-eval ctx (tm-source-macro-definition ctx x))))
            (tm-source-macro! x)
            r))
         (else

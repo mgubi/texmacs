@@ -655,6 +655,21 @@
                "(define (dtu-app) (append '(1) '(2)))"
                "(define (dtu-qq x) `(q ,@x r))"
                "(define dtu-after 1)"))
+        ((== what "late")
+         ;; a name used before a macro defines it, a macro which defines a
+         ;; gensym, a macro of an eval whose body calls a private helper
+         (list "(define (dtu-use-later) (dtu-mx))"
+               "(define-macro (dtu-defthing name val) `(define (,name) ,val))"
+               (string-append "(dtu-defthing dtu-mx '" v ")")
+               "(define dtu-later (dtu-use-later))"
+               (string-append "(define-macro (dtu-counter name) (let ((c (gensym)))"
+                              " `(begin (define ,c 0) (define (,name)"
+                              " (set! ,c (+ ,c 1)) ,c))))")
+               "(dtu-counter dtu-ctr)"
+               "(define dtu-count (begin (dtu-ctr) (dtu-ctr)))"
+               (string-append "(define (dtu-helper) '" v ")")
+               "(eval '(define-macro (dtu-hm) (list 'quote (dtu-helper))))"
+               "(define dtu-hm-val (dtu-hm))"))
         ((== what "plugin")
          ;; the init file of a plug-in, initialized while the module is
          ;; loaded, defines global names
@@ -664,7 +679,11 @@
          (list (string-append "(define dtu-private '" v ")")
                (string-append "(load " (object->string extra) ")")
                "(define dtu-loaded (dtu-extra))"
-               "(define dtu-loaded-mac dtu-xm-val)"))))
+               "(define dtu-loaded-mac dtu-xm-val)"
+               ;; (a file which is not a .scm, read by Chez)
+               (string-append "(load " (object->string
+                                         (string-append extra ".ss")) ")")
+               "(define dtu-ss-val dtu-ss)"))))
 
 (define (test-source-user-modules)
   (check-group "user modules loaded from source (Chez)")
@@ -686,10 +705,13 @@
                 "(define-macro (dtu-xm) `(quote ,dtu-xs))\n"
                 "(define dtu-xm-val (dtu-xm))\n")
                x)
+              (string-save "(define dtu-ss (list 'ss dtu-private))\n"
+                           (url-glue x ".ss"))
               (string-save (string-append (string-recompose lines "\n") "\n") f)
               ((eval 'tm-load-file) (url->system f) #t)
               (system-remove f)
               (system-remove x)
+              (system-remove (url-glue x ".ss"))
               (list (string->symbol name)))))
          (call (lambda (m name) ((module-ref m name)))))
     (system-mkdir dir)
@@ -707,7 +729,14 @@
     (with ms (map (lambda (v) (load-module "load" v)) '("a" "b"))
       (for-each (lambda (m v)
                   (check= (module-ref m 'dtu-loaded) (list v 'extra))
-                  (check= (module-ref m 'dtu-loaded-mac) '(1 2)))
+                  (check= (module-ref m 'dtu-loaded-mac) '(1 2))
+                  (check= (module-ref m 'dtu-ss-val) (list 'ss v)))
+                ms '(a b)))
+    (with ms (map (lambda (v) (load-module "late" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (module-ref m 'dtu-later) v)
+                  (check= (module-ref m 'dtu-count) 2)
+                  (check= (module-ref m 'dtu-hm-val) v))
                 ms '(a b)))
     (with ms (map (lambda (v) (load-module "prim" v)) '("a" "b"))
       (for-each (lambda (m v)
