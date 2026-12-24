@@ -816,18 +816,19 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   Markdown), whose names depend on what is already in the folder (the HTML export does
   not copy an image that is there, and numbers the others), and which the converters
   write following links. Predicting them (a first export in a private folder) proved
-  unreliable, so these exports go into a folder that is **new** (the export makes the
-  last folder of the path, inside an existing folder of the roots) or **empty** (no
-  entry, hidden ones included): nothing of the person's is next to them, no link can be
-  followed, and `overwrite` does not apply (an export again goes into another new
-  folder). The references of the files to each other and to the document's images are
+  unreliable, so these exports go into a **new folder**, which the export makes (the
+  last folder of the path, inside an existing folder of the roots): nothing of the
+  person's is next to them, no link can be followed, and `overwrite` does not apply (an
+  export again goes into another new folder). Not an existing empty folder: a listing
+  of TeXmacs does not show a dangling link or an entry that cannot be read, through
+  which the converters would write. When the export fails, the folder it made is
+  removed with what it holds. The references of the files to each other and to the document's images are
   relative to the target, which stays where it was asked. A PDF export writes one file
   and keeps the rules above. The content filter keeps the converters inside that
   folder: the style of a `bibliography` is a plain name (letters, digits, `-`, `_`,
   `.`; no leading dot, no `..`), so a CSL style `csl-NAME` is the file `NAME.csl` there.
 - Without `TEXMACS_MCP_ROOTS` (the default), `export` with `overwrite` can replace any
-  `.pdf` file the user can write, and the other formats write into any new or empty
-  folder (a `README.md`, a
+  `.pdf` file the user can write, and the other formats write into any new folder (a `README.md`, a
   `CLAUDE.md`...), as the agent could with a text editor: clients see it as a
   destructive tool, and the roots are the way to limit it.
 - Not done: Cocoa headless for these tools (the design's step 5 also names it; untested

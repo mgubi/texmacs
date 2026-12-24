@@ -27,7 +27,7 @@ have the details, and the problems go to the
   `TEXMACS_MCP_ROOTS`, never through a symbolic link; a PDF replaces an existing file
   only with `overwrite`, never the file of an open document; LaTeX, HTML and Markdown,
   which write images and other files next to their file, go into a new folder, made
-  by the export, or an empty one; not offered with `TEXMACS_MCP_READONLY`). None of them changes
+  by the export; not offered with `TEXMACS_MCP_READONLY`). None of them changes
   the document. The content an agent writes may no longer name files with a `*` (a
   pattern for TeXmacs, which could reach files outside the roots), and the `.bib`
   file of a bibliography (also `bibliography*`) is checked by its full name; the style

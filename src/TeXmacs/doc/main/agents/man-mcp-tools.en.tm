@@ -65,8 +65,8 @@
     A PDF replaces an existing file only when the agent asks for it, never
     the file of an open document. The <LaTeX>, <name|HTML> and
     <name|Markdown> exports write images and other files next to their file,
-    so they go into a new folder (which the export makes) or an empty one:
-    they never touch your files.
+    so they go into a new folder, which the export makes: they never touch
+    your files.
     Not offered when <verbatim|TEXMACS_MCP_READONLY> is set.
   </description>
 

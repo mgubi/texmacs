@@ -4475,9 +4475,11 @@
   ;; target (images named after it, a .bib and a .csl for a CSL bibliography,
   ;; the embedded images of Markdown), whose names depend on what is in the
   ;; folder, and which the converters write following links. They are not
-  ;; checked one by one: these exports go into a folder of their own, new
-  ;; (made by the export, inside an existing folder) or empty, where nothing
-  ;; of the person's can be replaced and no link can be followed. Gives the
+  ;; checked one by one: these exports go into a folder of their own, made
+  ;; by the export (the last folder of the path, inside an existing folder),
+  ;; where nothing of the person's can be replaced and no link can be
+  ;; followed. (Not an existing empty folder: a listing of TeXmacs does not
+  ;; show a dangling link or an entry that cannot be read.) Gives the
   ;; canonical path of the target.
   (let* ((dir (path-folder path))
          (name (path-name path))
@@ -4488,15 +4490,12 @@
             ((not (url-faithful? p)) (tool-error unfaithful-message))
             ((star-in-name? p)
              (tool-error "the file of an export may not have a `*' in its path"))))
-    (cond (real
-           (check-place! real)
-           (check-place! (string-append real "/" name))
-           (when (not (url-test? (path-url real) "d"))
-             (tool-error (string-append dir " is not a folder")))
-           (when (not (folder-empty? real))
-             (tool-error (string-append "a " (path-suffix name) " export goes into a new or empty folder (it writes images and other files next to its file): "
-                                        dir " is not empty; give a folder that does not exist yet, which the export makes")))
-           (string-append (if (== real "/") "" real) "/" name))
+    ;; (first the place as written, in the roots: a folder outside them is
+    ;; not said to exist; `~', `$NAME', `*' are refused for what they are)
+    (check-place! (string-append (resolve-existing dir) "/" name))
+    (cond ((or real (shared-lexists? dir))
+           (tool-error (string-append "a " (path-suffix name) " export goes into a new folder, which it makes (it writes images and other files next to its file): "
+                                      dir " exists; give a folder that does not exist yet, as " dir "-2/" name)))
           (else
             (let* ((parent (shared-real-path (path-folder dir)))
                    (sub (path-name dir)))
@@ -4508,8 +4507,6 @@
               (let ((new (string-append (if (== parent "/") "" parent) "/" sub)))
                 (check-place! new)
                 (check-place! (string-append new "/" name))
-                (when (shared-lexists? new)
-                  (tool-error (string-append dir " is a link")))
                 (system-mkdir (path-url new))
                 (let ((r (shared-real-path new)))
                   (when (or (not (string? r)) (!= r new))
@@ -4519,12 +4516,6 @@
 (define (export-to d to fm)
   ;; export @d to the url @to in the format @fm; #t when it failed
   (with-buffer (doc-url d) (buffer-export (doc-url d) to (cadr (assoc fm export-formats)))))
-
-(define (folder-empty? folder)
-  ;; has the existing folder @folder no entry at all (hidden ones included)?
-  (let ((u (path-url folder)))
-    (null? (list-filter (append (url-read-directory u "*") (url-read-directory u ".*"))
-                        (lambda (x) (not (in? (url->system (url-tail x)) '("." ".."))))))))
 
 (define (tool-export args)
   (let* ((d (require-doc (opt-string args "document" #f)))
@@ -4539,11 +4530,16 @@
       (doc-refresh! d)
       (typeset-doc! d)
       (image-write-failures-reset)
-      (let* ((failed? (export-to d to fm))
+      (let* ((failed? (catch #t (lambda () (export-to d to fm)) (lambda args #t)))
              (images (image-write-failures)))
         (image-write-failures-reset)
         (when (or failed? (not (url-exists? to)))
-          (tool-error (string-append "the export to " path " failed")))
+          ;; (the folder that the export made, with what it wrote, goes)
+          (when (!= fm "pdf")
+            (catch #t (lambda () (system-rmdir-recursive (path-url (path-folder target))))
+              (lambda args #f)))
+          (tool-error (string-append "the export to " path " failed"
+                                     (if (!= fm "pdf") " (its folder was removed)" ""))))
         (apply obj
           (append
            (list "status" "exported"
@@ -5069,7 +5065,7 @@
                  '("path"))
          tool-create-document #t)
    (list "export" "Export a document"
-         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, with the suffix of the format (.pdf, .tex, .html, .md), never through a symbolic link. A PDF goes into an existing folder; an existing file is replaced only with overwrite=true, never the file of an open document. The LaTeX, HTML and Markdown exports also write images and other files next to their file, so they go into a folder of their own: a folder that does not exist yet (the export makes it, inside an existing folder) or an empty one, e.g. /path/paper-html/paper.html. The document is exported as it is (the bibliography and the table of contents are not generated again)."
+         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, with the suffix of the format (.pdf, .tex, .html, .md), never through a symbolic link. A PDF goes into an existing folder; an existing file is replaced only with overwrite=true, never the file of an open document. The LaTeX, HTML and Markdown exports also write images and other files next to their file, so they go into a new folder, which the export makes inside an existing folder, e.g. /path/paper-html/paper.html (a folder that exists is refused). The document is exported as it is (the bibliography and the table of contents are not generated again)."
          (schema (list (cons "document" document-prop)
                        (cons "format" (prop "string" "pdf, latex, html or markdown."))
                        (cons "path" (prop "string" "Absolute path of the file to write."))
