@@ -70,7 +70,10 @@
                    (not (or (string-null? s)
                             (string-prefix? "%" s) (string-prefix? "$" s)
                             (string-prefix? "chez:" s)
-                            (string-prefix? "_tm_def_" s))))
+                            (string-prefix? "_tm_def_" s)
+                            ;; the private names of the modules loaded
+                            ;; from source, "(module)name" (boot-chez.scm)
+                            (string-prefix? "(" s))))
                  (map symbol->string
                       (filter (lambda (s)
                                 (and (not (gensym? s))

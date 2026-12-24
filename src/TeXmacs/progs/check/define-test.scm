@@ -526,6 +526,290 @@
           '()))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The private names of the modules of the plug-ins
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; r-edit (plug-in r) and mmx-indent (plug-in mathemagix) both define the
+;; private helpers standard-indent? and reference-row-bis, with different
+;; indenters. Each module keeps its own: on Chez, the modules of the
+;; plug-ins are loaded from source, whose plain definitions were global, so
+;; that the module loaded last replaced the helpers of the other (#1079).
+;; (femtolisp has one global environment for all the modules: left out)
+
+(define (plugin-private m name)
+  ;; the private name of the module m, loaded by resolve-module
+  (module-ref (resolve-module m) name))
+
+(define (plugin-reference-rows m lines)
+  ;; reference-row-bis of m for the rows after the first, with lines as the
+  ;; rows of the program
+  (with n (length lines)
+    (with-global program-row (lambda (r) (and (>= r 0) (< r n) (list-ref lines r)))
+      (map (plugin-private m 'reference-row-bis) (cdr (iota n))))))
+
+;; Chez: the private names of a module loaded from source behave as on Guile
+;; and s7 (the audit of #1079): before its definition a name is the global
+;; one, defined? and eval in the module see the private names, a private
+;; procedure keeps its name, a name declared by lazy-define stays global
+;; also when lazy-define-force loads the module, and so do the names of the
+;; functions which a macro calls
+(define source-module-lines
+  '("(texmacs-module (define-test-src))"
+    "(define original-string-upcase string-upcase)"
+    "(define (string-upcase s) (string-append \"<\" (original-string-upcase s) \">\"))"
+    "(define (dts-up) (string-upcase \"a\"))"
+    "(define (dts-q) 1)"
+    "(define dts-seen (defined? 'dts-q))"
+    "(define dts-eval (eval '(dts-q) (current-module)))"
+    "(define (dts-even? n) (if (= n 0) #t (dts-odd? (- n 1))))"
+    "(define (dts-odd? n) (if (= n 0) #f (dts-even? (- n 1))))"
+    "(define (dts-lazy) 'lazy)"
+    "(define (dts-wrap-helper x) (list 'wrapped x))"
+    "(define (dts-build x) `(dts-wrap-helper ,x))"
+    "(define-macro (dts-wrap x) (dts-build x))"
+    "(define dts-wrapped (dts-wrap 5))"
+    "(define dts-lam (lambda (x) x))"
+    "(define (dts-use-time) (time 5))"
+    "(define (time x) (* x 2))"
+    "(define (dts-late) 'late)"
+    "(define (dts-h4 x) (* x 10))"
+    "(tm-define (dts-build4 x) `(dts-h4 ,x))"
+    "(define-macro (dts-mac4 x) (dts-build4 x))"
+    "(define dts-use4 (dts-mac4 4))"
+    "(define (in-dts-priv?) #t)"
+    "(texmacs-modes (in-dts% #t in-dts-priv%))"
+    "(define dts-mode (in-dts?))"
+    "(define dts-cl (case-lambda ((x) x) ((x y) y)))"
+    "(define dts-ev (eval 'dts-use4))"))
+
+(define (test-source-module)
+  (check-group "a module loaded from source (Chez)")
+  (let* ((dir (url-append (url-temp-dir) "define-test"))
+         (f (url-append dir "define-test-src.scm"))
+         (m '(define-test-src))
+         (private (lambda (name) (module-ref m name))))
+    (system-mkdir dir)
+    (string-save (string-append (string-recompose source-module-lines "\n") "\n") f)
+    (eval '(lazy-define (define-test-src) dts-lazy))
+    (lazy-define-force 'dts-lazy)
+    ((eval 'tm-load-file) (url->system f) #t)
+    (check= ((private 'dts-up)) "<A>")
+    (check= (string-upcase "a") "A")
+    (check= (private 'dts-seen) #t)
+    (check= (private 'dts-eval) 1)
+    (check= ((private 'dts-even?) 10) #t)
+    (check= (procedure-name (private 'dts-even?)) 'dts-even?)
+    (check-false (defined? 'dts-even?))
+    (check= (eval '(dts-lazy)) 'lazy)
+    ;; (a function which builds the expansion of a macro: its names stay
+    ;; global, as those of the macro)
+    (check= (private 'dts-wrapped) '(wrapped 5))
+    (check= (procedure-name (private 'dts-lam)) 'dts-lam)
+    ;; a private name which is a keyword elsewhere (time of Chez), used
+    ;; before its definition
+    (check= ((private 'dts-use-time)) 10)
+    ;; a lazy-define of a private name after the module was loaded
+    (eval '(lazy-define (define-test-src) dts-late))
+    (check= (eval '(dts-late)) 'late)
+    ;; names which a macro puts in a form: a tm-define which builds the
+    ;; expansion of a macro, a predicate of texmacs-modes
+    (check= (private 'dts-use4) 40)
+    (check= (private 'dts-mode) #t)
+    (check= (procedure-name (private 'dts-cl)) 'dts-cl)
+    ;; eval while the module is loaded, as on Guile in the current module
+    (check= (private 'dts-ev) 40)
+    (system-remove f)))
+
+;; Chez: user modules loaded from source, each with an environment of its
+;; own, as on Guile and s7: the definitions made by a macro or by eval while
+;; the module is loaded, and those of a file it loads, are its own, and the
+;; file sees its private names. Each case is loaded twice, as two modules
+;; which define the same names.
+(define (user-module-lines what v extra)
+  (cond ((== what "mac")
+         ;; a definition made by a macro of the module, of a new name and of
+         ;; a name which the module also defines
+         (list "(define-macro (dtu-def name val) `(define ,name ,val))"
+               (string-append "(dtu-def dtu-mac '" v ")")
+               "(define (dtu-mac-of) dtu-mac)"
+               "(define dtu-mac2 #f)"
+               (string-append "(dtu-def dtu-mac2 '" v ")")
+               "(define (dtu-mac2-of) dtu-mac2)"))
+        ((== what "ev")
+         ;; a definition made by eval while the module is loaded
+         (list (string-append "(eval '(define dtu-ev '" v "))")
+               "(define (dtu-ev-of) dtu-ev)"
+               "(define dtu-ev2 #f)"
+               (string-append "(eval '(define dtu-ev2 '" v "))")
+               "(define (dtu-ev2-of) dtu-ev2)"
+               ;; (a name used before its definition in the same eval)
+               (string-append "(eval '(begin (define (dtu-e1) (dtu-e2))"
+                              " (define (dtu-e2) '" v ")))")
+               "(define (dtu-e1-of) (dtu-e1))"))
+        ((== what "prim")
+         ;; variables of Chez which the module redefines: its own uses,
+         ;; not the code of the syntax of Chez (append of quasiquote, void
+         ;; of define)
+         (list (string-append "(define (append . l) '" v ")")
+               "(define (void) 'my-void)"
+               "(define (dtu-app) (append '(1) '(2)))"
+               "(define (dtu-qq x) `(q ,@x r))"
+               "(define dtu-after 1)"))
+        ((== what "late")
+         ;; a name used before a macro defines it, a macro which defines a
+         ;; gensym, a macro of an eval whose body calls a private helper
+         (list "(define (dtu-use-later) (dtu-mx))"
+               "(define-macro (dtu-defthing name val) `(define (,name) ,val))"
+               (string-append "(dtu-defthing dtu-mx '" v ")")
+               "(define dtu-later (dtu-use-later))"
+               (string-append "(define-macro (dtu-counter name) (let ((c (gensym)))"
+                              " `(begin (define ,c 0) (define (,name)"
+                              " (set! ,c (+ ,c 1)) ,c))))")
+               "(dtu-counter dtu-ctr)"
+               "(define dtu-count (begin (dtu-ctr) (dtu-ctr)))"
+               (string-append "(define (dtu-helper) '" v ")")
+               "(eval '(define-macro (dtu-hm) (list 'quote (dtu-helper))))"
+               "(define dtu-hm-val (dtu-hm))"
+               ;; (a set! of a name which an eval defines later)
+               "(define (dtu-init!) (set! dtu-late 5))"
+               "(eval '(define dtu-late 0))"
+               "(dtu-init!)"
+               "(define dtu-late-val dtu-late)"))
+        ((== what "nopriv")
+         ;; a module without plain definitions, whose helper an eval
+         ;; defines after its use
+         (list "(tm-define (dtu-np-pub) (dtu-np-helper))"
+               (string-append "(eval '(define (dtu-np-helper) '" v "))")))
+        ((== what "plugin")
+         ;; the init file of a plug-in, initialized while the module is
+         ;; loaded, defines global names
+         (list "(define dtu-r (begin (reinit-plugin-single \"r\") 'done))"))
+        (else
+         ;; a file loaded by the module, which defines dtu-extra
+         (list (string-append "(define dtu-private '" v ")")
+               (string-append "(load " (object->string extra) ")")
+               "(define dtu-loaded (dtu-extra))"
+               "(define dtu-loaded-mac dtu-xm-val)"
+               ;; (a file which is not a .scm, read by Chez)
+               (string-append "(load " (object->string
+                                         (string-append extra ".ss")) ")")
+               "(define dtu-ss-val dtu-ss)"))))
+
+(define (test-source-user-modules)
+  (check-group "user modules loaded from source (Chez)")
+  (let* ((dir (url-append (url-temp-dir) "define-test"))
+         (load-module
+          (lambda (what v)
+            (let* ((name (string-append "define-test-u" v "-" what))
+                   (f (url-append dir (string-append name ".scm")))
+                   (x (url-append dir (string-append name "-extra.scm")))
+                   (lines (cons (string-append "(texmacs-module (" name "))")
+                                (user-module-lines what v (url->system x)))))
+              ;; (names used before their definitions, a macro which uses
+              ;; a definition of the file)
+              (string-save
+               (string-append
+                "(define (dtu-extra) (list dtu-private (dtu-extra-late)))\n"
+                "(define (dtu-extra-late) 'extra)\n"
+                "(define dtu-xs '(1 2))\n"
+                "(define-macro (dtu-xm) `(quote ,dtu-xs))\n"
+                "(define dtu-xm-val (dtu-xm))\n")
+               x)
+              (string-save "(define dtu-ss (list 'ss dtu-private))\n"
+                           (url-glue x ".ss"))
+              (string-save (string-append (string-recompose lines "\n") "\n") f)
+              ((eval 'tm-load-file) (url->system f) #t)
+              (system-remove f)
+              (system-remove x)
+              (system-remove (url-glue x ".ss"))
+              (list (string->symbol name)))))
+         (call (lambda (m name) ((module-ref m name)))))
+    (system-mkdir dir)
+    (with ms (map (lambda (v) (load-module "mac" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (call m 'dtu-mac-of) v)
+                  (check= (call m 'dtu-mac2-of) v))
+                ms '(a b)))
+    (with ms (map (lambda (v) (load-module "ev" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (call m 'dtu-ev-of) v)
+                  (check= (call m 'dtu-ev2-of) v)
+                  (check= (call m 'dtu-e1-of) v))
+                ms '(a b)))
+    (with ms (map (lambda (v) (load-module "load" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (module-ref m 'dtu-loaded) (list v 'extra))
+                  (check= (module-ref m 'dtu-loaded-mac) '(1 2))
+                  (check= (module-ref m 'dtu-ss-val) (list 'ss v)))
+                ms '(a b)))
+    (with ms (map (lambda (v) (load-module "late" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (module-ref m 'dtu-later) v)
+                  (check= (module-ref m 'dtu-count) 2)
+                  (check= (module-ref m 'dtu-hm-val) v)
+                  (check= (module-ref m 'dtu-late-val) 5))
+                ms '(a b)))
+    (load-module "nopriv" "a")
+    (check= (eval '(dtu-np-pub)) 'a)
+    (check-false (defined? 'dtu-late))
+    (with ms (map (lambda (v) (load-module "prim" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (call m 'dtu-app) v)
+                  (check= ((module-ref m 'dtu-qq) '(1)) '(q 1 r))
+                  (check= (module-ref m 'dtu-after) 1))
+                ms '(a b)))
+    (check= (append '(1) '(2)) '(1 2))
+    (when (url-exists? (url-unix "$TEXMACS_PATH" "plugins/r/progs/init-r.scm"))
+      (with m (load-module "plugin" "a")
+        (check= (module-ref m 'dtu-r) 'done)
+        ;; (not a private name of the module)
+        (check-true (defined? 'r-serialize))
+        (check-true (eq? (module-ref m 'r-serialize) (eval 'r-serialize)))))
+    (check-false (defined? 'dtu-mac))
+    (check-false (defined? 'dtu-mac2))
+    (check-false (defined? 'dtu-ev))
+    (check-false (defined? 'dtu-extra))
+    (check-false (defined? 'dtu-private))))
+
+(define (run-source-user-modules)
+  (with r (check-run test-source-user-modules)
+    (when (and (pair? r) (== (car r) 'error))
+      (check-report #f "the group" (object->string r)))))
+
+(define (run-plugin-privates)
+  ;; an error is a failure
+  (with r (check-run test-plugin-privates)
+    (when (and (pair? r) (== (car r) 'error))
+      (check-report #f "the group" (object->string r)))))
+
+(define (run-source-module)
+  (with r (check-run test-source-module)
+    (when (and (pair? r) (== (car r) 'error))
+      (check-report #f "the group" (object->string r)))))
+
+(define (test-plugin-privates)
+  (check-group "the private names of the modules of the plug-ins")
+  (when (and (url-exists? (url-unix "$TEXMACS_PATH" "plugins/r/progs/r-edit.scm"))
+             (url-exists? (url-unix "$TEXMACS_PATH"
+                                    "plugins/mathemagix/progs/mmx-indent.scm")))
+    (let ((mmx '(mmx-indent)) (r '(r-edit)))
+      ;; (mmx-indent first: r-edit, loaded after it, replaced its helpers)
+      (resolve-module mmx)
+      (resolve-module r)
+      (check= ((plugin-private mmx 'standard-indent?) "x :=") #t)
+      (check= ((plugin-private mmx 'standard-indent?) "x <-") #f)
+      (check= ((plugin-private r 'standard-indent?) "x <-") #t)
+      (check= ((plugin-private r 'standard-indent?) "x :=") #f)
+      ;; the other private functions of each module call its own helper
+      (check= (plugin-reference-rows mmx '("x :=" "y <-" "z")) '(0 2))
+      (check= (plugin-reference-rows r '("x :=" "y <-" "z")) '(1 1))
+      ;; and they are not global (on Chez the names of the modules loaded
+      ;; from source; Guile and s7 keep them in their modules)
+      (when (chez-scheme?)
+        (check-false (defined? 'standard-indent?))
+        (check-false (defined? 'reference-row-bis))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -610,7 +894,10 @@
   (test-modes)
   (test-lazy)
   (test-modules)
-  (when (chez-scheme?) (test-chez-compiled))
+  (when (chez-scheme?)
+    (test-chez-compiled) (run-source-module) (run-source-user-modules))
+  (when (not (femtolisp-scheme?))
+    (run-plugin-privates))
   (test-delayed)
   (test-lazy-initialize)
   (test-remote-control-mode)

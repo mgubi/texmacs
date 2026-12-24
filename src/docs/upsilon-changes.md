@@ -155,6 +155,17 @@ have the details, and the problems go to the
   is no longer used. Nor is U+FB05, the ligature of a long s and t, which
   TeXmacs took for one of f and t: "after" was drawn "aſter" with DejaVu,
   EB Garamond, Baskerville or Linux Libertine O.
+## 11 December 2026
+
+- **Chez Scheme: the plug-ins keep their own helpers** (builds with
+  Chez): the Scheme modules of the plug-ins are loaded from their
+  sources, where their private definitions were global, so that a plug-in
+  replaced the helpers of the same name of another: once an R session was
+  opened, the automatic indentation of Mathemagix followed the rules of R.
+  A module loaded from its source, of a plug-in or of the user, now has an
+  environment of its own, as a compiled module does, and as on the other
+  builds: its private names, also those defined by its macros, by `eval`
+  while it is loaded and by the files it loads, are its own.
 
 ## 10 December 2026
 
