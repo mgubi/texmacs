@@ -1,0 +1,213 @@
+# TeXmacs of the branch upsilon_texmacs with the native interface of macOS
+# (Cocoa, src/docs/ns-port.md), with S7, built and checked on a later macOS
+# than upsilon-macos.yml: the runners macos-26 (Tahoe, Apple silicon), a
+# pool of their own, while those of macos-15 were often not to be had
+# (December 2026: "The job was not acquired by Runner of type hosted"). For
+# Apple silicon only, in one job:
+#   * the libraries (packages/macos/build-deps.sh) and Ghostscript
+#     (packages/build-gs.sh) for macOS 13, in the caches of
+#     upsilon-macos.yml (the same keys: made by one, used by the other);
+#   * TeXmacs.app (packages/macos/build-ns-app.sh), under the name and the
+#     identity of Upsilon (packages/macos/upsilon-identity.sh: "TeXmacs
+#     Upsilon.app"), signed ad hoc;
+#   * the checks of the job dmg of upsilon-macos.yml on it: the revision,
+#     a document shown (packages/macos/ci-colors.tm, png-has-red.py), the
+#     bundled Ghostscript, and the Cocoa checks (tests/cocoa/check.sh).
+# The application, the logs and the snapshots are artifacts of the run, and
+# the application is published in the pre-release upsilon-latest, as
+# texmacs-cocoa-macos26-arm64.zip (a backup of the Cocoa disk image of
+# upsilon-macos.yml when its runners are scarce): only that file, replaced
+# at each build; the notes of the release are those of upsilon-macos.yml,
+# which name it, and a .zip is not one of the disk images which it removes.
+#
+# It runs on the branch upsilon_ci, as the other workflows of
+# upsilon_texmacs (git push origin upsilon_texmacs:upsilon_ci), or by hand
+# from the Actions tab.
+
+name: macOS 26 (upsilon_texmacs, Cocoa)
+
+on:
+  push:
+    branches: [upsilon_ci]
+  workflow_dispatch:
+
+# (a newer run on the same ref cancels the older one; a group of its own,
+# so that it does not cancel the runs of upsilon-macos.yml)
+concurrency:
+  group: upsilon-macos-cocoa-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MIN_MACOS: "13.0"
+
+jobs:
+  cocoa:
+    runs-on: macos-26
+    timeout-minutes: 240
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Places of the libraries and of Ghostscript
+        run: |
+          echo "DEPS=$RUNNER_TOOL_CACHE/texmacs-deps-maxs-arm64" >> "$GITHUB_ENV"
+          echo "GSDIR=$RUNNER_TOOL_CACHE/texmacs-gs-arm64" >> "$GITHUB_ENV"
+
+      # (the keys of the jobs deps and gs of upsilon-macos.yml)
+      - name: Cache of the libraries
+        id: deps-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.DEPS }}
+          key: texmacs-deps-maxs-arm64-${{ env.MIN_MACOS }}-${{ hashFiles('src/packages/macos/build-deps.sh', 'src/misc/thorvg/build-thorvg.sh') }}
+
+      - name: Libraries
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: packages/macos/build-deps.sh "$DEPS" arm64 "$MIN_MACOS" vue,tls
+
+      - name: Cache of Ghostscript
+        id: gs-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.GSDIR }}
+          key: texmacs-gs-arm64-${{ env.MIN_MACOS }}-${{ hashFiles('src/packages/build-gs.sh') }}
+
+      - name: Ghostscript
+        if: steps.gs-cache.outputs.cache-hit != 'true'
+        run: packages/build-gs.sh "$GSDIR" arm64 "$MIN_MACOS"
+
+      - name: TeXmacs.app
+        run: |
+          packages/macos/build-ns-app.sh --deps "$DEPS" --gui cocoa \
+            --scheme s7 --arch arm64 --min-macos "$MIN_MACOS" --gs "$GSDIR"
+
+      # the name and the identity of Upsilon, then the signature again (as
+      # merge-universal.sh does for the universal application): the
+      # libraries, Ghostscript, then the application
+      - name: TeXmacs Upsilon.app
+        run: |
+          name=$(packages/macos/upsilon-identity.sh ../distr/TeXmacs.app cocoa)
+          rm -rf "../distr/$name.app"
+          mv ../distr/TeXmacs.app "../distr/$name.app"
+          app="$(cd ../distr && pwd)/$name.app"
+          find "$app/Contents/Resources/lib" -name "*.dylib" -exec codesign --force -s - {} \; 2> /dev/null || true
+          gs="$app/Contents/Resources/share/TeXmacs/bin/gs"
+          [ -f "$gs" ] && codesign --force -s - "$gs"
+          codesign --force --deep -s - "$app"
+          packages/macos/check-app.sh --sdk-newer-than-min "$app"
+          echo "APP=$app" >> "$GITHUB_ENV"
+          echo "APP_NAME=$name" >> "$GITHUB_ENV"
+          sw_vers
+
+      # the commit of the build is in the application (#753)
+      - name: Revision of the application
+        run: |
+          want=$(git log -1 --abbrev=10 --format=%h)
+          v=$(plutil -extract CFBundleVersion raw "$APP/Contents/Info.plist")
+          [ "$v" = "$want" ] || { echo "error: CFBundleVersion is \"$v\", not the commit $want"; exit 1; }
+          codesign --verify --deep --strict "$APP"
+          out=$(TEXMACS_HOME_PATH=$(mktemp -d) "$APP/Contents/MacOS/TeXmacs" -v)
+          echo "$out"
+          echo "$out" | grep -q "^Revision $want " || { echo "error: -v does not say $want"; exit 1; }
+
+      # a document with big red text on the command line, the windows saved
+      # as PNGs every 3 seconds until one shows it (as in upsilon-macos.yml)
+      - name: Smoke test (the application shows a document)
+        run: |
+          home=$(mktemp -d)
+          mkdir -p ../distr/snapshots
+          shots=$(cd ../distr/snapshots && pwd)
+          HOME="$home" TEXMACS_HOME_PATH="$home/.TeXmacs" TEXMACS_NS_SNAPSHOT="$shots" \
+            "$APP/Contents/MacOS/TeXmacs" "$PWD/packages/macos/ci-colors.tm" \
+            > "$home/log.txt" 2>&1 &
+          pid=$!
+          ok=no
+          for i in $(seq 1 60); do
+            sleep 3
+            kill -0 $pid 2> /dev/null || break
+            ls "$shots"/window-*.png > /dev/null 2>&1 &&
+              packages/macos/png-has-red.py "$shots"/window-*.png && { ok=yes; break; }
+          done
+          kill $pid 2> /dev/null || true
+          wait $pid 2> /dev/null || true
+          grep "GPU" "$home/log.txt" || true
+          tail -20 "$home/log.txt"
+          [ $ok = yes ] || { echo "error: the document is not shown"; exit 1; }
+
+      # the Ghostscript of the application runs alone, and TeXmacs runs it
+      # for an EPS image (#662)
+      - name: Bundled tools (Ghostscript)
+        run: |
+          version=$(sed -n 's/^GS_VERSION=//p' packages/build-gs.sh)
+          packages/bundled-tools/check.sh -r "$APP/Contents/Resources/share/TeXmacs" \
+            -v "$version" -- "$APP/Contents/MacOS/TeXmacs" -headless
+
+      - name: Cocoa checks (tests/cocoa/check.sh)
+        run: |
+          status=0
+          TM_TEST_HOME=$(mktemp -d) BIN="$APP/Contents/MacOS/TeXmacs" \
+            tests/cocoa/check.sh || status=$?
+          [ $status = 0 ] || tail -40 tests/build/cocoa/*.log
+          exit $status
+
+      - name: The application, zipped
+        if: always() && env.APP != ''
+        run: ditto -c -k --keepParent "$APP" texmacs-cocoa-macos26-arm64.zip
+
+      - uses: actions/upload-artifact@v7
+        if: always() && env.APP != ''
+        with:
+          name: texmacs-cocoa-macos26-arm64
+          path: src/texmacs-cocoa-macos26-arm64.zip
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cocoa-check-logs-macos26
+          path: src/tests/build/cocoa/*.log
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: snapshots-cocoa-macos26
+          path: distr/snapshots
+          if-no-files-found: ignore
+
+  # the application in the pre-release upsilon-latest, once the sources of
+  # Ghostscript, which it brings, are in the release upsilon-sources (#662;
+  # they are put there by the job sources of upsilon-macos.yml and
+  # upsilon-linux-windows.yml)
+  release:
+    needs: cocoa
+    if: ${{ !cancelled() && github.ref == 'refs/heads/upsilon_ci' && needs.cocoa.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: texmacs-cocoa-macos26-arm64
+          path: dist
+
+      - name: The pre-release upsilon-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gsv=$(sed -n 's/^GS_VERSION=//p' src/packages/build-gs.sh)
+          gh release view upsilon-sources --json assets \
+            -q '.assets[]|select(.state=="uploaded")|.name' | grep -qx "ghostscript-$gsv.tar.gz" ||
+            { echo "error: ghostscript-$gsv.tar.gz is not in upsilon-sources yet (#662)"; exit 1; }
+          gh release view upsilon-latest > /dev/null ||
+            { echo "error: no release upsilon-latest (made by upsilon-macos.yml)"; exit 1; }
+          f=dist/texmacs-cocoa-macos26-arm64.zip
+          ls -l "$f"
+          built="commit ${GITHUB_SHA:0:10}, $(date -u +%Y-%m-%d)"
+          gh release upload upsilon-latest "$f#macOS, Cocoa, Apple silicon, built on macOS 26 ($built)" --clobber
