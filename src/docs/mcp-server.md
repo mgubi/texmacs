@@ -753,11 +753,13 @@ table of contents, index) is not generated again, because that changes the docum
 (the content of `bibliography`), which in a shared file would be a patch of the agent;
 the person does it with Document > Update. A test checks that the host's document and
 the hash stay the same. The files that `check` reads or looks for (the `.bib` files,
-images, included files) are taken as plain paths next to the document, never as urls
+images, included files) are taken as plain paths (utf8, from the Cork of the document)
+next to the document, or absolute, never as urls
 (where a `*` is a pattern and a `:` separates alternatives): a name with one of them is
 not looked at, and a `.bib` file is read only when its real path (links followed) is
 inside the roots, by a literal url. The content filter refuses a `*` in the files an
-agent writes, and checks the `.bib` file of a `bibliography` by its full name.
+agent writes, and checks the `.bib` file of a `bibliography` by its full name, also for
+`bibliography*` (its style and file; its name and body are text).
 
 - **`check`** empties the debugging console of the server's process and typesets the
   whole document again (`update-current-buffer`, so that the warnings of the typesetter
@@ -777,7 +779,7 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name.
   (primitives, and macros whose arity the DRD knows); tables, rows and `tformat`s whose
   structure the editor cannot take (`table-structure-bad?`); the files of `image`,
   `include`, `pattern`, `postscript`, `video`, `sound` that are not found (relative to
-  the document only; urls and `$` variables are not checked). Definitions (`assign`,
+  the document, or absolute; urls and `$` variables are not checked). Definitions (`assign`,
   `macro`, the preamble...) are not scanned. Each problem has the handle of its block
   and its section; an undefined tag is told once.
 - **`render`** draws a page or a node into a PNG with the native pictures of the build
@@ -793,9 +795,11 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name.
   at most 16384 pixels on a side and 50 megapixels.
 - **`export`** writes the document with the converters of TeXmacs (`buffer-export`, as
   File > Export) after a typesetting. The path is checked as for opening: absolute, no
-  `..` or colon, an existing folder, inside `TEXMACS_MCP_ROOTS` (also the target of a
-  symbolic link, and a link that leads nowhere is refused), the suffix of the format
-  (`.pdf`, `.tex`, `.html`/`.htm`, `.md`/`.markdown`, so never a `.tm`), not a folder,
+  `..` or colon, an existing folder, inside `TEXMACS_MCP_ROOTS` (a folder outside them is
+  "not allowed", not said to exist or not), not a symbolic link (an export never writes
+  through a link, so the file written is the one whose place and suffix were checked),
+  the suffix of the format (`.pdf`, `.tex`, `.html`/`.htm`, `.md`/`.markdown`, so never
+  a `.tm`), not a folder,
   not the file of an open document, an existing file only with `overwrite`. A path
   whose url would be another file is refused: a url of TeXmacs reads a component `~` as
   the home folder and `$NAME` as a variable of the environment (and drops what comes
@@ -806,8 +810,16 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name.
   `open_document` uses for every file), and the cleanup of a failed `create_document`
   removes the one file it made, by a literal url. It is an
   editing tool for `TEXMACS_MCP_READONLY` (not listed, refused) and is marked
-  `destructiveHint`. The LaTeX and HTML exports may write images next to the file, and
-  replace files of the same names there without asking.
+  `destructiveHint`. **Side files**: the LaTeX, HTML and Markdown exports also write
+  files next to the target, named after it or by the document (images, `-refs.bib` and
+  the `.csl` of a CSL bibliography, the embedded images of Markdown), and the
+  converters write them as they are, following links. So these exports are first made
+  in a new private folder (`url-temp`), only to learn the names of those files, and
+  each is checked in the folder of the target as the target is (not a link, not a
+  folder, not a TeXmacs file or an open document, an existing one only with
+  `overwrite`); then the real export is made in the folder of the target, where the
+  references of the files to each other and to the document's images (relative to the
+  target) are right. A refusal names the file, and nothing is written.
 - Without `TEXMACS_MCP_ROOTS` (the default), `export` with `overwrite` can replace any
   `.pdf`, `.tex`, `.html` or `.md` file the user can write (a `README.md`, a
   `CLAUDE.md`...), as the agent could with a text editor: clients see it as a

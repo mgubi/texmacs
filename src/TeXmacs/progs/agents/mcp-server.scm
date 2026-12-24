@@ -1268,7 +1268,7 @@
     (sound . 0) (pattern . 0)))
 (define file-macros
   '((tmdoc-include . 0) (include-section . 0) (attachment . 0) (ocr . 0)
-    (bibliography . 0)))
+    (bibliography . 0) (bibliography* . 0)))
 
 ;; (tag . position of the destination; last = the last argument)
 (define link-primitives '((hlink . 1) (link . last) (url . last)))
@@ -1530,7 +1530,7 @@
 (define (name-kind tag)
   (cond ((memq tag '(href slink hlink url link)) 'address)
         ((memq tag '(include include* image postscript postscript* pattern video sound
-                     tmdoc-include include-section attachment ocr bibliography))
+                     tmdoc-include include-section attachment ocr bibliography bibliography*))
          'file)
         (else 'label)))
 
@@ -1870,16 +1870,20 @@
          ((suffix-reason tag) => (lambda (why) (refuse-tag tag why))))
        (let ((f (or (assq tag file-primitives) (assq tag file-macros))))
          (when f
-           (let loop ((l (list-tail (cdr st) (min (cdr f) (length (cdr st))))) (first? #t))
+           (let loop ((l (list-tail (cdr st) (min (cdr f) (length (cdr st))))) (first? #t) (i 0))
              (when (pair? l)
                (cond (first?
                       (check-file-argument tag (car l) base (and (memq tag web-file-tags) #t)))
-                     ((and (memq tag '(bibliography)) (string? (car l)))
+                     ((and (or (eq? tag 'bibliography)
+                               ;; (bibliography* aux style file name body: the
+                               ;; name and the body are text)
+                               (and (eq? tag 'bibliography*) (<= i 2)))
+                           (string? (car l)))
                       ;; (the files of a bibliography, the style: names; a list
                       ;; of files separated by commas)
                       (for (name (split-commas (car l)))
                         (check-file-argument tag (tm-string-trim-both name) base #f))))
-               (loop (cdr l) #f)))))
+               (loop (cdr l) #f (+ i 1))))))
        (let ((l (or (assq tag link-primitives) (assq tag link-macros))))
          (when l
            (let ((a (argument st (cdr l))))
@@ -4048,10 +4052,12 @@
   ;; the path of the file @name of the document @d (relative to its folder),
   ;; as a string: never a url, in which a `*' is a pattern and a `:' separates
   ;; alternatives; #f for a name that is not a plain one
-  (and (not (>= (string-search-forwards "*" 0 name) 0))
-       (not (colon-in-path? name))
-       (not (string-starts? name "~"))
-       (if (absolute-path? name) name (string-append (doc-base d) "/" name))))
+  ;; (the names of the document are Cork; the file system wants utf8)
+  (let ((name (u8 name)))
+    (and (not (>= (string-search-forwards "*" 0 name) 0))
+         (not (colon-in-path? name))
+         (not (string-starts? name "~"))
+         (if (absolute-path? name) name (string-append (doc-base d) "/" name)))))
 
 (define (file-found? d name)
   ;; does the file @name of the document @d exist (relative to its folder)?
@@ -4409,7 +4415,10 @@
             (let* ((folder (shared-real-path (path-folder path)))
                    (name (path-name path)))
               (when (or (not (string? folder)) (== folder ""))
-                (tool-error (string-append "no such folder: " (path-folder path))))
+                ;; (a folder outside the roots is not said to exist or not)
+                (tool-error (if (path-allowed? (resolve-existing (path-folder path)))
+                                (string-append "no such folder: " (path-folder path))
+                                (string-append "not allowed: " path " is outside the folders of this server"))))
               (let* ((target (if (== folder "/") (string-append "/" name)
                                  (string-append folder "/" name)))
                      (real (let ((r (shared-real-path target)))
@@ -4423,6 +4432,10 @@
                       ((and (not real) (shared-lexists? target))
                        ;; (a link to nothing: writing would make its target)
                        (tool-error (string-append path " is a link that leads nowhere")))
+                      ((and real (!= real target))
+                       ;; (an export never writes through a link: the file
+                       ;; written is the one whose suffix and place were checked)
+                       (tool-error (string-append path " is a symbolic link: an export does not write through links")))
                       ((and real (not (path-allowed? real)))
                        (tool-error (string-append "not allowed: " path " leads outside the folders of this server")))
                       ((and real (url-test? (path-url real) "d"))
@@ -4433,6 +4446,55 @@
                       ((and real (not overwrite?))
                        (tool-error (string-append path " exists: give overwrite=true to replace it")))
                       (else (or real target)))))))))
+
+(define (export-to d to fm)
+  ;; export @d to the url @to in the format @fm; #t when it failed
+  (with-buffer (doc-url d) (buffer-export (doc-url d) to (cadr (assoc fm export-formats)))))
+
+(define (side-file-problem target name overwrite?)
+  ;; why the export may not write the file @name next to @target, or #f
+  (let* ((dest (string-append (path-folder target) "/" name))
+         (real (let ((r (shared-real-path dest))) (and (string? r) (!= r "") r))))
+    (cond ((or (string-ends? name ".tm") (string-ends? name ".ts"))
+           "it would be a TeXmacs file")
+          ((list-find mcp-docs (lambda (x) (or (== (doc-path x) dest) (== (doc-path x) real))))
+           "it is the file of an open document")
+          ((and (shared-lexists? dest) (or (not real) (!= real dest)))
+           "it is a symbolic link (an export does not write through links)")
+          ((and real (url-test? (path-url real) "d"))
+           "it is a folder")
+          ((and real (not overwrite?))
+           "it exists (give overwrite=true to replace it)")
+          (else #f))))
+
+(define (check-side-files! d target fm overwrite?)
+  ;; The LaTeX, HTML and Markdown exports write files next to their target
+  ;; (images, a .bib and a .csl for a CSL bibliography), whose names depend
+  ;; on the target and the document; the converters write them as they are,
+  ;; following links. So the export is first made in a new private folder,
+  ;; to know these names, and each is checked in the folder of the target as
+  ;; the target is. (In the same folder their references are right, which a
+  ;; copy from another folder would not keep: they are relative to it.)
+  (when (!= fm "pdf")
+    (let* ((tmp (url-temp))
+           (dry (url-append tmp (system-literal->url (path-name target)))))
+      (system-mkdir tmp)
+      (let ((names
+             (catch #t
+               (lambda ()
+                 (export-to d dry fm)
+                 (filter-map (lambda (u)
+                               (let ((n (url->system (url-tail u))))
+                                 (and (!= n (path-name target)) n)))
+                             (url-read-directory tmp "*")))
+               (lambda args '()))))
+        (catch #t (lambda () (system-rmdir-recursive tmp)) (lambda args #f))
+        (for (n names)
+          (let ((why (side-file-problem target n overwrite?)))
+            (when why
+              (tool-error (string-append "the export would also write " n " next to "
+                                         (path-name target) ", but " why
+                                         ": nothing was written")))))))))
 
 (define (tool-export args)
   (let* ((d (require-doc (opt-string args "document" #f)))
@@ -4446,8 +4508,9 @@
            (to (path-url target)))
       (doc-refresh! d)
       (typeset-doc! d)
+      (check-side-files! d target fm overwrite?)
       (image-write-failures-reset)
-      (let* ((failed? (with-buffer u (buffer-export u to (cadr (assoc fm export-formats)))))
+      (let* ((failed? (export-to d to fm))
              (images (image-write-failures)))
         (image-write-failures-reset)
         (when (or failed? (not (url-exists? to)))
@@ -4977,7 +5040,7 @@
                  '("path"))
          tool-create-document #t)
    (list "export" "Export a document"
-         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, in an existing folder, with the suffix of the format (.pdf, .tex, .html, .md); an existing file is replaced only with overwrite=true; it may not be the file of an open document. The document is exported as it is (the bibliography and the table of contents are not generated again). The LaTeX and HTML exports also write image files next to it (named after the file, as out-1.png), replacing files of those names."
+         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, in an existing folder, with the suffix of the format (.pdf, .tex, .html, .md); an existing file is replaced only with overwrite=true; it may not be the file of an open document. The document is exported as it is (the bibliography and the table of contents are not generated again). The LaTeX, HTML and Markdown exports also write files next to it (images named after the file, as out-1.png; a .bib and a .csl for a CSL bibliography): each is checked as the file is (an existing one is replaced only with overwrite=true; never through a symbolic link), and nothing is written if one is refused."
          (schema (list (cons "document" document-prop)
                        (cons "format" (prop "string" "pdf, latex, html or markdown."))
                        (cons "path" (prop "string" "Absolute path of the file to write."))

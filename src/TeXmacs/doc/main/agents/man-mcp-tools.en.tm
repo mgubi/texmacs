@@ -62,9 +62,10 @@
 
     <item*|<verbatim|export>>Writes the document as PDF, <LaTeX>,
     <name|HTML> or <name|Markdown> to a file (an existing file is replaced
-    only when the agent asks for it, never the file of an open document; the
-    images which the <LaTeX> and <name|HTML> exports write next to it
-    replace files of the same names).
+    only when the agent asks for it, never the file of an open document, never
+    through a symbolic link; the same holds for the images and other files
+    which the <LaTeX>, <name|HTML> and <name|Markdown> exports write next to
+    it).
     Not offered when <verbatim|TEXMACS_MCP_READONLY> is set.
   </description>
 

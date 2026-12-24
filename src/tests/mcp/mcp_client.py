@@ -3075,6 +3075,60 @@ def s_view(w):
     e, v = m.tool("check", document=os.path.realpath(pd))
     check("check: a .bib reached by a pattern or a link out of the roots is not read",
           not e and not any("is in" in p["message"] for p in v["problems"]))
+    # the side files of an export are checked as the target is
+    import zlib, struct
+    def tiny_png():
+        raw = b"\x00\xff\xff\xff"
+        def chunk(t, d):
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    rr = os.path.realpath(roots)
+    with open(os.path.join(rr, "pic.png"), "wb") as fh:
+        fh.write(tiny_png())
+    with open(os.path.join(rr, "caf\u00e9.png"), "wb") as fh:
+        fh.write(tiny_png())
+    write_tm(os.path.join(rr, "img.tm"), "  <image|pic.png|1cm|||>\n\n  <image|caf\\<#E9\\>.png|1cm|||>\n")
+    e, v = m.tool("check", document=os.path.join(rr, "img.tm"))
+    check("check: a non-ascii file name is found", not e and "missing-file" not in v["counts"])
+    exp = os.path.join(rr, "exp")
+    os.makedirs(exp, exist_ok=True)
+    with open(os.path.join(sec, "victim.png"), "w") as fh:
+        fh.write("VICTIM")
+    e, v = m.tool("export", document=os.path.join(rr, "img.tm"), format="html", path=os.path.join(exp, "probe.html"))
+    side = [n for n in os.listdir(exp) if n != "probe.html"]
+    check("export: html writes its images next to the file", not e and len(side) >= 1)
+    for n in os.listdir(exp):
+        os.remove(os.path.join(exp, n))
+    os.symlink(os.path.join(sec, "victim.png"), os.path.join(exp, side[0] if side else "x-1.png"))
+    e, v = m.tool("export", document=os.path.join(rr, "img.tm"), format="html", path=os.path.join(exp, "probe.html"),
+                  overwrite=True)
+    check("export: a side file that is a link out is refused, nothing written",
+          e and "symbolic link" in str(v) and open(os.path.join(sec, "victim.png")).read() == "VICTIM"
+          and not os.path.exists(os.path.join(exp, "probe.html")))
+    os.remove(os.path.join(exp, side[0] if side else "x-1.png"))
+    with open(os.path.join(exp, side[0] if side else "x-1.png"), "w") as fh:
+        fh.write("PERSON")
+    e, v = m.tool("export", document=os.path.join(rr, "img.tm"), format="html", path=os.path.join(exp, "probe.html"))
+    check("export: an existing side file is not replaced without overwrite",
+          e and "overwrite" in str(v) and open(os.path.join(exp, side[0] if side else "x-1.png")).read() == "PERSON")
+    e, v = m.tool("export", document=os.path.join(rr, "img.tm"), format="html", path=os.path.join(exp, "probe.html"),
+                  overwrite=True)
+    check("export: with overwrite it is replaced", not e and v["status"] == "exported")
+    write_small(os.path.join(rr, "notes.tm"))
+    os.symlink(os.path.join(rr, "notes.tm"), os.path.join(rr, "notes.pdf"))
+    e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(rr, "notes.pdf"), overwrite=True)
+    check("export: the target may not be a link (not through notes.pdf to notes.tm)",
+          e and "symbolic link" in str(v) and open(os.path.join(rr, "notes.tm")).read().startswith("<TeXmacs"))
+    e, v = m.tool("export", document="d1", format="pdf", path="/nonexistent-folder-tm-test/x.pdf")
+    check("export: a folder outside the roots is not said to exist or not", e and "not allowed" in str(v))
+    os.symlink(sec, os.path.join(rr, "out"))
+    e, v = m.tool("insert", document="d1", where="last", content="<bibliography*|bib|plain|out/s.bib|Refs|>")
+    check("filter: bibliography* is checked as bibliography", e and "refers to the file" in str(v))
+    e, v = m.tool("insert", document="d1", where="last", content="<bibliography*|bib|plain|a*b.bib|Refs & more|>")
+    check("filter: a `*' in bibliography* is refused", e and "refers to the file" in str(v))
+    e, v = m.tool("insert", document="d1", where="last", content="<bibliography*|bib|plain|refs.bib|Refs & more|>")
+    check("filter: a plain bibliography* with a title is accepted", not e and v["status"] == "applied")
     uni = os.path.join(os.path.realpath(roots), "caf\u00e9.md")
     e, v = m.tool("export", document="d1", format="markdown", path=uni)
     check("export: a non-ascii path is given back as it is", not e and v["path"] == uni)
