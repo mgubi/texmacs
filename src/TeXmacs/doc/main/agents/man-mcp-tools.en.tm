@@ -36,7 +36,8 @@
     are defined twice.
 
     <item*|<verbatim|get_changes>>What changed in a document since an
-    earlier state of it (every answer gives the <em|hash> of the document),
+    earlier state of it (the answers about a whole document give its
+    <em|hash>),
     block by block, and who changed it: the agent itself, or others (you,
     or another program). The server keeps the last 40 states.
   </description>
@@ -61,7 +62,9 @@
 
     <item*|<verbatim|export>>Writes the document as PDF, <LaTeX>,
     <name|HTML> or <name|Markdown> to a file (an existing file is replaced
-    only when the agent asks for it, never the file of an open document).
+    only when the agent asks for it, never the file of an open document; the
+    images which the <LaTeX> and <name|HTML> exports write next to it
+    replace files of the same names).
     Not offered when <verbatim|TEXMACS_MCP_READONLY> is set.
   </description>
 

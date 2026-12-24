@@ -1452,7 +1452,10 @@
           ((== name "") #t)
           ((or (string-starts? name "/") (string-starts? name "\\")
                (string-starts? name "~") (colon-in-path? name)
-               (dotdot-in-path? name) (percent-dots? name))
+               (dotdot-in-path? name) (percent-dots? name)
+               ;; (a `*' is a wildcard in a url: the name would reach the
+               ;; files it matches, links out of the roots included)
+               (>= (string-search-forwards "*" 0 name) 0))
            #f)
           (else
             (let* ((folder (document-folder base))
@@ -1554,6 +1557,10 @@
 (define (check-file-argument tag a base web?)
   (cond ((string? a)
          (when (not (and (file-name-ok? a base web?)
+                         ;; (a bibliography names its file without .bib)
+                         (or (not (memq tag '(bibliography bibliography*)))
+                             (== a "") (string-ends? a ".bib")
+                             (file-name-ok? (string-append a ".bib") base #f))
                          (name-chars-ok? a (if (url-scheme a) 'address 'file))))
            (violate! (string-append "the tag `" (symbol->string tag) "' refers to the file `"
                                       (utf8-prefix (u8 a) 80)
@@ -4037,14 +4044,23 @@
                     (string-tokenize-by-char s #\,))
                (lambda (x) (!= x ""))))
 
+(define (doc-file-path d name)
+  ;; the path of the file @name of the document @d (relative to its folder),
+  ;; as a string: never a url, in which a `*' is a pattern and a `:' separates
+  ;; alternatives; #f for a name that is not a plain one
+  (and (not (>= (string-search-forwards "*" 0 name) 0))
+       (not (colon-in-path? name))
+       (not (string-starts? name "~"))
+       (if (absolute-path? name) name (string-append (doc-base d) "/" name))))
+
 (define (file-found? d name)
   ;; does the file @name of the document @d exist (relative to its folder)?
+  ;; (urls, variables of TeXmacs and patterns are not looked at)
   (or (string-starts? name "http://") (string-starts? name "https://")
-      (string-starts? name "$")             ; (a variable of TeXmacs)
-      (catch #t
-        (lambda ()
-          (url-exists? (url-relative (doc-url d) (system->url name))))
-        (lambda args #f))))
+      (string-starts? name "$")
+      (not (doc-file-path d name))
+      (let ((r (shared-real-path (doc-file-path d name))))
+        (and (string? r) (!= r "")))))
 
 (define (bib-files d body)
   ;; the .bib files that the bibliographies of the document name: (name . text)
@@ -4056,11 +4072,14 @@
                 (append (find-tags body 'bibliography) (find-tags body 'bibliography*)))))
     (filter-map
      (lambda (n)
+       ;; (the file read is the real path that was checked, by a literal url)
        (let* ((n* (if (string-ends? n ".bib") n (string-append n ".bib")))
-              (u (url-relative (doc-url d) (system->url n*))))
-         (and (path-allowed? (canonical-path (url->system u)))
+              (p (doc-file-path d n*))
+              (r (and p (shared-real-path p))))
+         (and (string? r) (!= r "")
+              (path-allowed? r)
               (catch #t
-                (lambda () (and (url-exists? u) (cons n* (string-load u))))
+                (lambda () (cons n* (string-load (system-literal->url r))))
                 (lambda args #f)))))
      names)))
 
@@ -4438,11 +4457,11 @@
            (list "status" "exported"
                  "document" (doc-id d)
                  "format" fm
-                 "path" (u8 target)
+                 "path" target
                  "bytes" (num (string-length (string-load to)))
                  "hash" (hash-short (doc-body d)))
            (if (pair? images)
-               (list "warnings" (arr (map (lambda (x) (u8 (string-append "an image could not be written: " (url->system x))))
+               (list "warnings" (arr (map (lambda (x) (string-append "an image could not be written: " (url->system x)))
                                           images)))
                '())))))))
 
@@ -4748,9 +4767,9 @@
 (define (doc-resource d)
   (let ((title (title-of-document d)))
     (obj "uri" (doc-uri d)
-         "name" (u8 (buffer-get-title (doc-url d)))
-         "title" (if title title (u8 (buffer-get-title (doc-url d))))
-         "description" (u8 (string-append "The text of the TeXmacs document " (doc-path d)))
+         "name" (buffer-get-title (doc-url d))
+         "title" (if title title (buffer-get-title (doc-url d)))
+         "description" (string-append "The text of the TeXmacs document " (doc-path d))
          "mimeType" "text/plain")))
 
 (define max-resource-size 400000)
@@ -4771,14 +4790,19 @@
                                                             "\n[... cut: use the tool read with `start' for the rest]")
                                              text))))))))))
 
+(define (subscriptions-of d)
+  ;; the uris of the subscriptions to @d (by its id or by its path)
+  (map car (list-filter (ahash-table->list mcp-subscriptions)
+                        (lambda (e) (eq? (uri-doc (car e)) d)))))
+
 (define (subscribed-hash-update! d)
   ;; this session changed @d: no notification for it
-  (let ((uri (doc-uri d)))
-    (when (ahash-ref mcp-subscriptions uri)
-      (ahash-set! mcp-subscriptions uri (hash-short (doc-body d))))))
+  (for (uri (subscriptions-of d))
+    (ahash-set! mcp-subscriptions uri (hash-short (doc-body d)))))
 
 (define (forget-subscription! d)
-  (ahash-remove! mcp-subscriptions (doc-uri d)))
+  (for (uri (subscriptions-of d))
+    (ahash-remove! mcp-subscriptions uri)))
 
 (define (watch-documents!)
   ;; tell the client of the subscribed documents that others changed
@@ -4861,7 +4885,7 @@
                  '("document"))
          tool-get-references)
    (list "get_changes" "What changed since a state"
-         "What changed in a document since a state of it, and by whom: `since' is a hash of the document from an earlier answer (every answer about a document has its `hash'). Gives the blocks removed (tag, preview) and added (with handles), in hunks with the index of the block and its section, each with `by': \"you\" (your tool calls) or \"others\" (the person, or another program). Use it after a note that the document changed, or to see what the person did meanwhile. The server keeps the last 40 states of each document."
+         "What changed in a document since a state of it, and by whom: `since' is a hash of the document from an earlier answer (the `hash' of list_documents, open_document, get_outline, read of the whole document, the edits, check, render, export, get_changes; read of a node gives the hash of the node, not of the document). Gives the blocks removed (tag, preview) and added (with handles), in hunks with the index of the block and its section, each with `by': \"you\" (your tool calls) or \"others\" (the person, or another program). Use it after a note that the document changed, or to see what the person did meanwhile. The server keeps the last 40 states of each document."
          (schema (list (cons "document" document-prop)
                        (cons "since" (prop "string" "A hash of the document, from an earlier answer."))
                        (cons "limit" (prop "integer" "Most blocks to list (default 100).")))
@@ -4953,7 +4977,7 @@
                  '("path"))
          tool-create-document #t)
    (list "export" "Export a document"
-         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, in an existing folder, with the suffix of the format (.pdf, .tex, .html, .md); an existing file is replaced only with overwrite=true; it may not be the file of an open document. The document is exported as it is (the bibliography and the table of contents are not generated again). The LaTeX and HTML exports may write image files next to it."
+         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, in an existing folder, with the suffix of the format (.pdf, .tex, .html, .md); an existing file is replaced only with overwrite=true; it may not be the file of an open document. The document is exported as it is (the bibliography and the table of contents are not generated again). The LaTeX and HTML exports also write image files next to it (named after the file, as out-1.png), replacing files of those names."
          (schema (list (cons "document" document-prop)
                        (cons "format" (prop "string" "pdf, latex, html or markdown."))
                        (cons "path" (prop "string" "Absolute path of the file to write."))
@@ -5136,11 +5160,11 @@
               (error-message id -32002 (string-append "resource not found: " uri)))
              ((== method "resources/subscribe")
               (doc-refresh! d)
-              ;; (by the uri of its id, also when it was named by its path)
-              (ahash-set! mcp-subscriptions (doc-uri d) (hash-short (doc-body d)))
+              ;; (by the uri the client gave: the notifications name it)
+              (ahash-set! mcp-subscriptions uri (hash-short (doc-body d)))
               (result-message id (obj)))
              (else
-              (ahash-remove! mcp-subscriptions (doc-uri d))
+              (forget-subscription! d)
               (result-message id (obj))))))
     ((== method "prompts/list")
      (result-message id (obj "prompts" (arr '()))))

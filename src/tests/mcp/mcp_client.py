@@ -3059,6 +3059,28 @@ def s_view(w):
     check("roots: export through a link out is refused", e and not os.path.exists(os.path.join(w, "outside2.pdf")))
     e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(roots, "in.pdf"))
     check("roots: export inside", not e and os.path.exists(os.path.join(roots, "in.pdf")))
+    # names in the content that would reach files out of the roots
+    sec = os.path.join(w, "secret")
+    os.makedirs(sec, exist_ok=True)
+    with open(os.path.join(sec, "s.bib"), "w") as fh:
+        fh.write("@article{topsecretkey,\n  title={T},\n}\n")
+    os.symlink(os.path.join(sec, "s.bib"), os.path.join(roots, "zz.bib"))
+    e, v = m.tool("insert", document="d1", where="last", content="<image|z*.png|1cm|||>")
+    check("filter: a `*' in the file of an image is refused", e and "refers to the file" in str(v))
+    e, v = m.tool("insert", document="d1", where="last", content="<bibliography|bib|tm-plain|zz|>")
+    check("filter: a bibliography whose .bib leads out of the roots is refused",
+          e and "refers to the file" in str(v))
+    pd = os.path.join(roots, "persons.tm")
+    write_tm(pd, "  <cite|topsecretkey>\n\n  <bibliography|bib|tm-plain|z*|>\n\n  <bibliography|bib|tm-plain|zz|>\n")
+    e, v = m.tool("check", document=os.path.realpath(pd))
+    check("check: a .bib reached by a pattern or a link out of the roots is not read",
+          not e and not any("is in" in p["message"] for p in v["problems"]))
+    uni = os.path.join(os.path.realpath(roots), "caf\u00e9.md")
+    e, v = m.tool("export", document="d1", format="markdown", path=uni)
+    check("export: a non-ascii path is given back as it is", not e and v["path"] == uni)
+    r = m.request("resources/list")
+    check("resources: the names are given as they are",
+          any(x["name"] == "persons.tm" for x in r["result"]["resources"]))
     check("exit 0", m.close() == 0)
     # components that a url of TeXmacs reads specially: ~ (the home), $NAME
     fake = os.path.join(w, "fakehome")

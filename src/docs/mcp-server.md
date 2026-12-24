@@ -752,7 +752,12 @@ served first). None of them changes the document: the auxiliary data (bibliograp
 table of contents, index) is not generated again, because that changes the document
 (the content of `bibliography`), which in a shared file would be a patch of the agent;
 the person does it with Document > Update. A test checks that the host's document and
-the hash stay the same.
+the hash stay the same. The files that `check` reads or looks for (the `.bib` files,
+images, included files) are taken as plain paths next to the document, never as urls
+(where a `*` is a pattern and a `:` separates alternatives): a name with one of them is
+not looked at, and a `.bib` file is read only when its real path (links followed) is
+inside the roots, by a literal url. The content filter refuses a `*` in the files an
+agent writes, and checks the `.bib` file of a `bibliography` by its full name.
 
 - **`check`** empties the debugging console of the server's process and typesets the
   whole document again (`update-current-buffer`, so that the warnings of the typesetter
@@ -817,8 +822,9 @@ the hash stay the same.
   `others`; after it, as `you` for the tools that edit the document — `replace`,
   `insert`, `delete`, `edit_text`, `undo_agent`, `withdraw_proposal` — and as `others`
   for the other tools, whose refreshes may bring in the person's changes, so that the
-  `hash` of every answer is a state; `list_documents` and `open_document` record the
-  state whose hash they give), and when the server opens it, the server records
+  hash of the document in an answer is a state; `list_documents` and `open_document`
+  record the state whose hash they give; `read` of a node gives the hash of the node,
+  which is not a state), and when the server opens it, the server records
   a state when the blocks changed: the hash of the document (the `hash` of the answers, 12 hex digits), the
   hashes of its top-level blocks, and who made the change. The last 40 states of each
   document are kept; a block hash is kept once (with its tag and a preview of 80
@@ -847,7 +853,8 @@ the hash stay the same.
   error -32002; `resources/templates/list` is empty. `resources/subscribe`: every second
   (when the input is quiet or not) the server serves the shared file and compares the
   hash of the document; when it changed since it last told, it sends
-  `notifications/resources/updated` with the uri. The agent's own edits are not told (the
+  `notifications/resources/updated` with the uri the client subscribed with (by the id
+  or by the path). The agent's own edits are not told (the
   hash is updated after each tool that edits the document; a change of the person just
   before such a tool is then told by the `note` of its answer, not by a notification).
   A request without `uri` is an error -32602. `resources/unsubscribe` stops it; closing the
