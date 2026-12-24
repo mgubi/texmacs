@@ -327,8 +327,9 @@
 (define (path-url path)
   ;; the url of the file @path. (A colon separates the alternatives of a
   ;; path in a url of TeXmacs: a name that has one cannot be written as a
-  ;; url, so that open-doc! refuses it. Wildcards in a name are plain.)
-  (system->url path))
+  ;; url, so that open-doc! refuses it.) The url is literal: a `*' is a
+  ;; character, not a wildcard which would reach the files it matches.
+  (system-literal->url path))
 
 (define (url-faithful? path)
   ;; is the url of @path the file @path? A url of TeXmacs reads a component
@@ -341,6 +342,10 @@
 
 (define unfaithful-message
   "a path with a component that TeXmacs reads specially (`~', `$NAME') is not accepted")
+
+(define (star-in-name? path)
+  ;; (a new file is not given a `*': in the url of TeXmacs it is a wildcard)
+  (>= (string-search-forwards "*" 0 path) 0))
 
 (define (dotdot-in-path? path)
   ;; is there a component `..' in @path?
@@ -459,7 +464,8 @@
          "shared" (doc-shared d)
          "agent_mode" (doc-agent-mode d)
          "blocks" (num (tree-arity (doc-body d)))
-         "hash" (hash-short (doc-body d)))))
+         ;; (a state, for get_changes: list_documents and open_document give it)
+         "hash" (record-state! d "others"))))
 
 (define (stale-note d)
   ;; the person's TeXmacs has closed the file this buffer was not joined to
@@ -3916,6 +3922,8 @@
                                      " is outside the folders of this server")))
         (when (not (url-faithful? target))
           (tool-error unfaithful-message))
+        (when (star-in-name? target)
+          (tool-error "a new file may not have a `*' in its path"))
         (when (shared-lexists? target)
           (tool-error "the file exists already (or is a link): open it instead"))
         ;; (made with O_EXCL: no existing path is followed or overwritten)
@@ -3957,7 +3965,8 @@
                   (forget-states! x)
                   (catch #t (lambda () (buffer-close (doc-url x))) (lambda args #f))
                   (set! mcp-docs (list-filter mcp-docs (lambda (y) (!= (doc-id y) (doc-id x)))))))
-              (catch #t (lambda () (system-remove (system->url target))) (lambda args #f))
+              ;; (only the file that was made: a literal url, never a pattern)
+              (catch #t (lambda () (system-remove (path-url target))) (lambda args #f))
               (tool-error (if (and (string? why) (!= why ""))
                               why
                               "the document could not be made: the file was removed"))))
@@ -4146,10 +4155,11 @@
          (start (opt-int args "start" 0 0 1000000000))
          (u (doc-url d)))
     (doc-refresh! d)
-    (let* ((before (length (debug-messages-now)))
-           (typeset (typeset-doc! d #t))
-           (msgs (let ((l (debug-messages-now)))
-                   (if (>= (length l) before) (list-tail l before) l)))
+    ;; (the console of this process is emptied first: each check typesets
+    ;; everything again and would add its warnings again)
+    (catch #t clear-debug-messages (lambda args #f))
+    (let* ((typeset (typeset-doc! d #t))
+           (msgs (debug-messages-now))
            (known (list->ahash-set (or (with-buffer u (list-references)) '())))
            (scan (scan-problems d))
            (labels (cadr scan)) (label-nodes (caddr scan))
@@ -4323,7 +4333,7 @@
                          (tool-error (string-append "the document has " (number->string (- n))
                                                     " page(s); there is no page " (number->string page))))
                         ((or (= n 0) (not (url-exists? tmp)))
-                         (tool-error "the page could not be rendered (an image too large: lower the dpi)")))
+                         (tool-error "the page could not be rendered (an image too large: lower the dpi; or this build of TeXmacs makes no images)")))
                   (list "page" (num page) "pages" (num n)))))
            (bytes (string-load tmp))
            (size (png-size bytes)))
@@ -4389,12 +4399,14 @@
                        (tool-error (string-append "not allowed: " path " is outside the folders of this server")))
                       ((or (not (url-faithful? target)) (and real (not (url-faithful? real))))
                        (tool-error unfaithful-message))
+                      ((or (star-in-name? target) (and real (star-in-name? real)))
+                       (tool-error "the file of an export may not have a `*' in its path"))
                       ((and (not real) (shared-lexists? target))
                        ;; (a link to nothing: writing would make its target)
                        (tool-error (string-append path " is a link that leads nowhere")))
                       ((and real (not (path-allowed? real)))
                        (tool-error (string-append "not allowed: " path " leads outside the folders of this server")))
-                      ((and real (url-test? (system->url real) "d"))
+                      ((and real (url-test? (path-url real) "d"))
                        (tool-error (string-append path " is a folder")))
                       ((list-find mcp-docs (lambda (x) (or (== (doc-path x) target)
                                                            (and real (== (doc-path x) real)))))
@@ -4412,7 +4424,7 @@
     (when (not fm) (tool-error "the argument `format' is needed: pdf, latex, html or markdown"))
     (when (not path) (tool-error "the argument `path' (absolute) is needed"))
     (let* ((target (export-target path fm overwrite?))
-           (to (system->url target)))
+           (to (path-url target)))
       (doc-refresh! d)
       (typeset-doc! d)
       (image-write-failures-reset)
@@ -5110,8 +5122,9 @@
      (result-message id (obj "resourceTemplates" (arr '()))))
     ((== method "resources/read")
      (let* ((uri (jstring (jref params "uri")))
-            (r (and uri (read-resource uri))))
-       (cond (r (result-message id r))
+            (r (and uri (catch #t (lambda () (read-resource uri)) (lambda args 'failed)))))
+       (cond ((eq? r 'failed) (error-message id -32603 "the text of the document could not be made"))
+             (r (result-message id r))
              ((not uri) (error-message id -32602 "the parameter `uri' (a string) is needed"))
              (else (error-message id -32002 (string-append "resource not found: " uri))))))
     ((or (== method "resources/subscribe") (== method "resources/unsubscribe"))
@@ -5123,10 +5136,11 @@
               (error-message id -32002 (string-append "resource not found: " uri)))
              ((== method "resources/subscribe")
               (doc-refresh! d)
-              (ahash-set! mcp-subscriptions uri (hash-short (doc-body d)))
+              ;; (by the uri of its id, also when it was named by its path)
+              (ahash-set! mcp-subscriptions (doc-uri d) (hash-short (doc-body d)))
               (result-message id (obj)))
              (else
-              (ahash-remove! mcp-subscriptions uri)
+              (ahash-remove! mcp-subscriptions (doc-uri d))
               (result-message id (obj))))))
     ((== method "prompts/list")
      (result-message id (obj "prompts" (arr '()))))

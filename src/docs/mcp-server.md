@@ -754,8 +754,10 @@ table of contents, index) is not generated again, because that changes the docum
 the person does it with Document > Update. A test checks that the host's document and
 the hash stay the same.
 
-- **`check`** typesets the whole document again (`update-current-buffer`, so that the
-  warnings of the typesetter come again at each check), then finds the problems in two ways. The
+- **`check`** empties the debugging console of the server's process and typesets the
+  whole document again (`update-current-buffer`, so that the warnings of the typesetter
+  come again at each check, and the console does not grow), then finds the problems in
+  two ways. The
   typesetter: the labels it knows (`list-references`, which also has those that
   macros and included files make, and `bib-<key>` for each entry of the bibliography)
   and its warnings during this typesetting (the debugging console, `-warning` and
@@ -793,10 +795,18 @@ the hash stay the same.
   whose url would be another file is refused: a url of TeXmacs reads a component `~` as
   the home folder and `$NAME` as a variable of the environment (and drops what comes
   before), so the path must come back unchanged from `system->url` and `url->system`
-  (`url-faithful?`; `open_document` and `create_document` check the same). It is an
+  (`url-faithful?`; `open_document` and `create_document` check the same). A `*` is a
+  wildcard in a url: the file of an export and a new document may not have one, an
+  existing file with one is opened by a literal url (`system-literal->url`, which
+  `open_document` uses for every file), and the cleanup of a failed `create_document`
+  removes the one file it made, by a literal url. It is an
   editing tool for `TEXMACS_MCP_READONLY` (not listed, refused) and is marked
   `destructiveHint`. The LaTeX and HTML exports may write images next to the file, and
   replace files of the same names there without asking.
+- Without `TEXMACS_MCP_ROOTS` (the default), `export` with `overwrite` can replace any
+  `.pdf`, `.tex`, `.html` or `.md` file the user can write (a `README.md`, a
+  `CLAUDE.md`...), as the agent could with a text editor: clients see it as a
+  destructive tool, and the roots are the way to limit it.
 - Not done: Cocoa headless for these tools (the design's step 5 also names it; untested
   here), messages of BibTeX and of the converters (BibTeX runs only when the
   bibliography is generated), a typeset check of overfull lines.
@@ -807,7 +817,8 @@ the hash stay the same.
   `others`; after it, as `you` for the tools that edit the document — `replace`,
   `insert`, `delete`, `edit_text`, `undo_agent`, `withdraw_proposal` — and as `others`
   for the other tools, whose refreshes may bring in the person's changes, so that the
-  `hash` of every answer is a state), and when the server opens it, the server records
+  `hash` of every answer is a state; `list_documents` and `open_document` record the
+  state whose hash they give), and when the server opens it, the server records
   a state when the blocks changed: the hash of the document (the `hash` of the answers, 12 hex digits), the
   hashes of its top-level blocks, and who made the change. The last 40 states of each
   document are kept; a block hash is kept once (with its tag and a preview of 80

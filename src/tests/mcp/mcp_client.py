@@ -3083,6 +3083,23 @@ def s_view(w):
     e, v = m.tool("create_document", path=os.path.join(os.path.realpath(roots), "$TMTESTX", "n.tm"))
     check("create_document: a component $NAME is refused", e and "specially" in str(v)
           and os.listdir(outside) == [] and not os.path.exists(os.path.join(roots, "$TMTESTX", "n.tm")))
+    # a `*' is a wildcard in a url of TeXmacs: never a pattern that reaches other files
+    rr = os.path.realpath(roots)
+    with open(os.path.join(rr, "aXb.md"), "w") as fh:
+        fh.write("PRECIOUS")
+    e, v = m.tool("export", document="d1", format="markdown", path=os.path.join(rr, "a*b.md"))
+    check("export: a `*' is refused", e and "`*'" in str(v)
+          and open(os.path.join(rr, "aXb.md")).read() == "PRECIOUS")
+    write_small(os.path.join(rr, "keepme.tm"))
+    e, v = m.tool("create_document", path=os.path.join(rr, "*.tm"))
+    check("create_document: a `*' is refused, no file is removed", e and "`*'" in str(v)
+          and os.path.exists(os.path.join(rr, "keepme.tm")) and os.path.exists(os.path.realpath(f2)))
+    write_tm(os.path.join(rr, "sAt.tm"), "The other one.\n")
+    write_tm(os.path.join(rr, "s*t.tm"), "The star one.\n")
+    e, v = m.tool("open_document", path=os.path.join(rr, "s*t.tm"))
+    e2, t = m.tool("read", document=v["document"], format="text") if not e else (True, None)
+    check("open_document: a `*' in an existing name is that file, not a pattern",
+          not e2 and "The star one." in t["content"])
     check("exit 0", m.close() == 0)
 
 
@@ -3205,6 +3222,12 @@ def s_changes(w):
     e, t = m.tool("read", document="d1", format="text")
     check("shared: the note names get_changes and the hash of the last call",
           "get_changes with since" in t.get("note", ""))
+    e, ld = m.tool("list_documents")
+    hl = ld["documents"][0]["hash"]
+    hostcmd(w, st, "type-p1 +")
+    m.wait_note("notifications/resources/updated", 10)
+    e, v = m.tool("get_changes", document="d1", since=hl)
+    check("shared: the hash of list_documents is a state for get_changes", not e and v["changed"])
     r = m.request("resources/unsubscribe", {"uri": "texmacs://document/d1"})
     m.notes = []
     hostcmd(w, st, "type-p1 ?")
