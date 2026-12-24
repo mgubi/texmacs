@@ -25,7 +25,7 @@
     and a definition of the same name elsewhere replaced them: the
     navigation panel, #1039, and `standard-indent?` of `r-edit.scm` and
     `mmx-indent.scm`), except the names which its macros use, which stay
-    global;
+    global, and the names which a `syntax-rules` macro defines;
   - the private helpers that macros of other modules call
     (`chez-promoted-names`): a missing one fails when the macro is used;
   - the private names reached by the tests (`chez-global-names`);

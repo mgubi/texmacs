@@ -162,8 +162,10 @@ have the details, and the problems go to the
   sources, where their private definitions were global, so that a plug-in
   replaced the helpers of the same name of another: once an R session was
   opened, the automatic indentation of Mathemagix followed the rules of R.
-  A module loaded from its source now keeps its private names to itself,
-  as a compiled module does, and as on the other builds.
+  A module loaded from its source, of a plug-in or of the user, now has an
+  environment of its own, as a compiled module does, and as on the other
+  builds: its private names, also those defined by its macros, by `eval`
+  while it is loaded and by the files it loads, are its own.
 
 ## 10 December 2026
 

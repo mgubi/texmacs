@@ -620,6 +620,77 @@
     (check= (private 'dts-ev) 40)
     (system-remove f)))
 
+;; Chez: user modules loaded from source, each with an environment of its
+;; own, as on Guile and s7: the definitions made by a macro or by eval while
+;; the module is loaded, and those of a file it loads, are its own, and the
+;; file sees its private names. Each case is loaded twice, as two modules
+;; which define the same names.
+(define (user-module-lines what v extra)
+  (cond ((== what "mac")
+         ;; a definition made by a macro of the module, of a new name and of
+         ;; a name which the module also defines
+         (list "(define-macro (dtu-def name val) `(define ,name ,val))"
+               (string-append "(dtu-def dtu-mac '" v ")")
+               "(define (dtu-mac-of) dtu-mac)"
+               "(define dtu-mac2 #f)"
+               (string-append "(dtu-def dtu-mac2 '" v ")")
+               "(define (dtu-mac2-of) dtu-mac2)"))
+        ((== what "ev")
+         ;; a definition made by eval while the module is loaded
+         (list (string-append "(eval '(define dtu-ev '" v "))")
+               "(define (dtu-ev-of) dtu-ev)"
+               "(define dtu-ev2 #f)"
+               (string-append "(eval '(define dtu-ev2 '" v "))")
+               "(define (dtu-ev2-of) dtu-ev2)"))
+        (else
+         ;; a file loaded by the module, which defines dtu-extra
+         (list (string-append "(define dtu-private '" v ")")
+               (string-append "(load " (object->string extra) ")")
+               "(define dtu-loaded (dtu-extra))"))))
+
+(define (test-source-user-modules)
+  (check-group "user modules loaded from source (Chez)")
+  (let* ((dir (url-append (url-temp-dir) "define-test"))
+         (load-module
+          (lambda (what v)
+            (let* ((name (string-append "define-test-u" v "-" what))
+                   (f (url-append dir (string-append name ".scm")))
+                   (x (url-append dir (string-append name "-extra.scm")))
+                   (lines (cons (string-append "(texmacs-module (" name "))")
+                                (user-module-lines what v (url->system x)))))
+              (string-save "(define (dtu-extra) (list dtu-private 'extra))\n" x)
+              (string-save (string-append (string-recompose lines "\n") "\n") f)
+              ((eval 'tm-load-file) (url->system f) #t)
+              (system-remove f)
+              (system-remove x)
+              (list (string->symbol name)))))
+         (call (lambda (m name) ((module-ref m name)))))
+    (system-mkdir dir)
+    (with ms (map (lambda (v) (load-module "mac" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (call m 'dtu-mac-of) v)
+                  (check= (call m 'dtu-mac2-of) v))
+                ms '(a b)))
+    (with ms (map (lambda (v) (load-module "ev" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (call m 'dtu-ev-of) v)
+                  (check= (call m 'dtu-ev2-of) v))
+                ms '(a b)))
+    (with ms (map (lambda (v) (load-module "load" v)) '("a" "b"))
+      (for-each (lambda (m v)
+                  (check= (module-ref m 'dtu-loaded) (list v 'extra)))
+                ms '(a b)))
+    (check-false (defined? 'dtu-mac))
+    (check-false (defined? 'dtu-mac2))
+    (check-false (defined? 'dtu-ev))
+    (check-false (defined? 'dtu-extra))
+    (check-false (defined? 'dtu-private))))
+
+(define (run-source-user-modules)
+  (with r (check-run test-source-user-modules)
+    (when (and (pair? r) (== (car r) 'error))
+      (check-report #f "the group" (object->string r)))))
+
 (define (run-plugin-privates)
   ;; an error is a failure
   (with r (check-run test-plugin-privates)
@@ -738,7 +809,8 @@
   (test-modes)
   (test-lazy)
   (test-modules)
-  (when (chez-scheme?) (test-chez-compiled) (run-source-module))
+  (when (chez-scheme?)
+    (test-chez-compiled) (run-source-module) (run-source-user-modules))
   (when (not (femtolisp-scheme?))
     (run-plugin-privates))
   (test-delayed)
