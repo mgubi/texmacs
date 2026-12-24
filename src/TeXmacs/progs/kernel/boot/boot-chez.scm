@@ -978,7 +978,11 @@
     (if (tm-guile-source? f)
         ;; a source of TeXmacs, a plug-in or the user, read as on Guile
         (let ((forms (tm-read-guile-file (tm-os-path f))))
-          (cond ((and (pair? module?) (car module?) (tm-module-header forms))
+          (cond ((and (tm-module-header forms)
+                      (or (and (pair? module?) (car module?))
+                          ;; (a module loaded by load while another one is
+                          ;; loaded: a module of its own)
+                          (tm-source-loading)))
                  (tm-eval-module (tm-module-header forms) forms))
                 ((tm-source-loading)
                  ;; loaded while a module loaded from source is loaded: in
@@ -993,9 +997,11 @@
                              (tm-eval-toplevel x))
                            forms))))
         (let ((ctx (tm-source-loading)))
-          (if ctx
-              ;; (a file of Chez, loaded while a module loaded from source
-              ;; is loaded: in that module too)
+          (if (and ctx
+                   (let ((n (string-length f)))
+                     (and (> n 3) (string=? (substring f (- n 3) n) ".ss"))))
+              ;; (a source of Chez, loaded while a module loaded from source
+              ;; is loaded: in that module too; not a compiled file)
               (let ((forms (call-with-input-file (tm-os-path f)
                              (lambda (p)
                                (let loop ((acc '()))
@@ -1350,7 +1356,18 @@
                   ,@(map walk (cddr x))))
                ((set!)
                 (let* ((s (cadr x)) (g (global s)) (v (walk (caddr x))))
-                  (cond ((not g) `(set! ,s ,v))
+                  (cond ((and (not g)
+                              (or (not (chez:symbol? s)) (gensym? s)
+                                  (top-level-bound? s)))
+                         `(set! ,s ,v))
+                        ((not g)
+                         ;; (a name bound nowhere yet, as for a reference)
+                         (let ((g (tm-private-global (vector-ref ctx 0) s))
+                               (t (gensym)))
+                           `(let ((,t ,v))
+                              (if (#%top-level-bound? ',g)
+                                  (set! ,g ,t)
+                                  (set! ,s ,t)))))
                         ((or (top-level-bound? g) (not (top-level-bound? s)))
                          `(set! ,g ,(named s v)))
                         (else
@@ -1404,8 +1421,7 @@
   ;; the value of the form x, which defines no private name, in the module
   ;; of ctx
   (let ((privates (vector-ref ctx 1)))
-    (cond ((zero? (hashtable-size privates)) (eval x tm-user-env))
-          ((chez:symbol? x)
+    (cond ((chez:symbol? x)
            (let ((g (hashtable-ref privates x #f)))
              (if (and g (top-level-bound? g))
                  (top-level-value g)

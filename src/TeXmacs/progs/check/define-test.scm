@@ -669,7 +669,17 @@
                "(define dtu-count (begin (dtu-ctr) (dtu-ctr)))"
                (string-append "(define (dtu-helper) '" v ")")
                "(eval '(define-macro (dtu-hm) (list 'quote (dtu-helper))))"
-               "(define dtu-hm-val (dtu-hm))"))
+               "(define dtu-hm-val (dtu-hm))"
+               ;; (a set! of a name which an eval defines later)
+               "(define (dtu-init!) (set! dtu-late 5))"
+               "(eval '(define dtu-late 0))"
+               "(dtu-init!)"
+               "(define dtu-late-val dtu-late)"))
+        ((== what "nopriv")
+         ;; a module without plain definitions, whose helper an eval
+         ;; defines after its use
+         (list "(tm-define (dtu-np-pub) (dtu-np-helper))"
+               (string-append "(eval '(define (dtu-np-helper) '" v "))")))
         ((== what "plugin")
          ;; the init file of a plug-in, initialized while the module is
          ;; loaded, defines global names
@@ -736,8 +746,12 @@
       (for-each (lambda (m v)
                   (check= (module-ref m 'dtu-later) v)
                   (check= (module-ref m 'dtu-count) 2)
-                  (check= (module-ref m 'dtu-hm-val) v))
+                  (check= (module-ref m 'dtu-hm-val) v)
+                  (check= (module-ref m 'dtu-late-val) 5))
                 ms '(a b)))
+    (load-module "nopriv" "a")
+    (check= (eval '(dtu-np-pub)) 'a)
+    (check-false (defined? 'dtu-late))
     (with ms (map (lambda (v) (load-module "prim" v)) '("a" "b"))
       (for-each (lambda (m v)
                   (check= (call m 'dtu-app) v)

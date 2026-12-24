@@ -51,8 +51,9 @@ crossing.
     level (also in `begin`, `if`, `when`, `unless`), made by a `define-macro`
     of a source (such a macro is expanded one step at a time at the top
     level of the module, `tm-source-step`), by an `eval` while the module is
-    loaded, or by a file it loads with `load` (also a file of Chez, not a
-    `.scm`). The forms of such a file, of
+    loaded, or by a file it loads with `load` (also a source of Chez, a
+    `.ss`; a file with its own `texmacs-module` is a module of its own, as
+    on Guile). The forms of such a file, of
     an `eval`, and the expansion of such a macro are scanned before they are
     evaluated, as the module itself, so that a name used before its
     definition is the private one and the names which their macros use stay
@@ -103,7 +104,10 @@ crossing.
     definition of a private name which is also a global variable, or before
     a global function which is not defined yet, tests at each use which one
     is defined; an error names a private name by its global, as
-    `(m)x`.
+    `(m)x`; a function compiled before a `load`, an `eval` or a macro of
+    the module defines a name which is also a global variable calls the
+    global one (the module's own names are resolved when a form is
+    compiled, Guile resolves them at the first call).
 - `tm-load-init` loads `init-kernel` and `init-texmacs`, compiled or else
   from source.
 
