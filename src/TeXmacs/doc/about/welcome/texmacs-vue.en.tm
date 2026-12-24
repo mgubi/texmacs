@@ -301,6 +301,25 @@
 
   The additions to <TeXmacs> Upsilon, the newest first.
 
+  <paragraph|15 December 2026>
+
+  <\itemize>
+    <item>In a Scheme session, <key|Tab> completes a symbol followed by a
+    closing parenthesis, as in <verbatim|(scheme-)>; it did nothing there.
+    <item>A part of a formula copied and pasted into a text is pasted as a
+    formula, not as plain text; a text copied into a formula is refused, as
+    in the desktop versions. A copy made with <menu|Edit|Copy to> (LaTeX,
+    HTML...) is pasted back as its text.
+  </itemize>
+
+  <paragraph|11 December 2026>
+
+  <\itemize>
+    <item>In the SVG pictures, the dashed lines and the hatched areas
+    whose sizes are written in points are as large as the solid ones (a
+    point was taken for 4/3 of a unit).
+  </itemize>
+
   <paragraph|8 December 2026>
 
   <\itemize>

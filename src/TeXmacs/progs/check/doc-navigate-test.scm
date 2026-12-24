@@ -700,7 +700,42 @@
 ;; document per list, typeset with the style and the preamble of the
 ;; buffer: a header (the kind, the number and the own label) which goes to
 ;; the item, and the preview, without numbers; the item of the cursor
-;; marked.
+;; marked. The item is an action, which inserts a reference to it when it
+;; has a label (eqref, reference) and goes to it otherwise; a formula is a
+;; display formula in it.
+
+(define (go-command? s)
+  (and (string? s) (string-starts? s "(doc-navigate-go-from ")))
+
+(define (all-forms x tag)
+  ;; the forms of @x with the tag @tag, also inside one another
+  (if (not (pair? x)) '()
+      (append (if (== (car x) tag) (list x) '())
+              (append-map (lambda (y) (all-forms y tag)) (cdr x)))))
+
+(define (header-actions x)
+  ;; the actions of the headers (in a sans serif font), which go to their
+  ;; items
+  (append-map (lambda (w) (forms-of (cdr w) 'action))
+              (list-filter (all-forms x 'with)
+                           (lambda (w) (== (cadr w) "font-family")))))
+
+(define (body-actions x)
+  ;; the actions of the items themselves
+  (append-map (lambda (w) (forms-of (cdr w) 'action))
+              (list-filter (all-forms x 'with)
+                           (lambda (w) (and (== (cadr w) "font-size")
+                                            (== (caddr w) "0.85"))))))
+
+(define (formula-actions x)
+  ;; the actions of the formulas: (action (math (with "math-display" "true"
+  ;; formula)) command)
+  (list-filter (forms-of x 'action)
+               (lambda (a) (and (pair? (cadr a)) (== (car (cadr a)) 'math)))))
+
+(define (formula-of a)
+  (cAr (cadr (cadr a))))
+
 (define (test-previews)
   (check-group "the typeset previews")
   (with-doc '(document
@@ -722,12 +757,25 @@
         (check= (cadr (body eq))
                 '(hide-preamble (document (assign "R" (macro "RR")))))
         ;; the equations as unnumbered display formulas, with their headers
-        (check= (forms-of (body eq) 'equation*)
-                '((equation* (document (concat (R) "=y" "")))
-                  (equation* (document (concat "a" " " "=" " " (concat "b" "") " ")))))
-        (check= (map cadr (forms-of (body eq) 'action))
-                '((strong "Equation (1), e") (strong "Equation (2)")))
-        (check= (caddr (car (forms-of (body eq) 'action)))
+        (check= (map formula-of (formula-actions (body eq)))
+                '((document (concat (R) "=y" ""))
+                  (document (concat "a" " " "=" " " (concat "b" "") " "))))
+        (check= (map cadr (header-actions (body eq)))
+                '("Equation (1), e" "Equation (2)"))
+        ;; a click on the formula of an equation with a label inserts a
+        ;; reference to it, on the others goes to the equation
+        (check= (map caddr (formula-actions (body eq)))
+                (list (string-append "(doc-navigate-insert-reference "
+                                     (object->string (url->string (current-buffer)))
+                                     " "
+                                     (object->string (url->string (current-window)))
+                                     " \"eqref\" \"e\")")
+                      (string-append "(doc-navigate-go-from "
+                                     (object->string (url->string (current-buffer)))
+                                     " "
+                                     (object->string (url->string (current-window)))
+                                     " 'equation 1)")))
+        (check= (caddr (car (header-actions (body eq))))
                 (string-append "(doc-navigate-go-from "
                                (object->string (url->string (current-buffer)))
                                " "
@@ -737,15 +785,24 @@
         ;; with the name of the label of a reference; the item of the
         ;; cursor marked
         (check= (cddr (body env))
-                `((marked (action (strong "Theorem 1, t")
-                                  ,(string-append "(doc-navigate-go-from "
-                                                  (object->string
-                                                    (url->string (current-buffer)))
-                                                  " "
-                                                  (object->string
-                                                    (url->string (current-window)))
-                                                  " 'environment 0)")))
-                  (concat (concat "" "First " (R) "" " see " "e") " ...")))
+                `((marked (with "font-family" "ss" "font-size" "0.7"
+                            (action "Theorem 1, t"
+                                    ,(string-append "(doc-navigate-go-from "
+                                                    (object->string
+                                                      (url->string (current-buffer)))
+                                                    " "
+                                                    (object->string
+                                                      (url->string (current-window)))
+                                                    " 'environment 0)"))))
+                  (with "font-size" "0.85" "locus-color" "preserve"
+                    (action (concat (concat "" "First " (R) "" " see " "e") " ...")
+                            ,(string-append "(doc-navigate-insert-reference "
+                                            (object->string
+                                              (url->string (current-buffer)))
+                                            " "
+                                            (object->string
+                                              (url->string (current-window)))
+                                            " \"reference\" \"t\")")))))
         (check= (caddr eq) 0)
         ;; a click on a header: the item of the buffer named in it
         (doc-navigate-go-from (url->string (current-buffer))
@@ -753,7 +810,26 @@
         (check= (list-head (rel (cursor-path)) 5) '(3 0 0 0 0))
         (doc-navigate-go-from (url->string (current-buffer))
                               (url->string (current-window)) 'environment 0)
-        (check= (list-head (rel (cursor-path)) 2) '(2 0)))))
+        (check= (list-head (rel (cursor-path)) 2) '(2 0))
+        ;; a click on the formula of the equation with a label: a reference
+        ;; to it at the cursor of the buffer
+        (go-to (at 2 0 0 0))
+        (doc-navigate-insert-reference (url->string (current-buffer))
+                                       (url->string (current-window))
+                                       "eqref" "e")
+        (check= (map tree->stree (select (buffer-tree) '(:* eqref)))
+                '((eqref "e") (eqref "e")))
+        ;; and on the text of the theorem with a label: a reference to it
+        (doc-navigate-insert-reference (url->string (current-buffer))
+                                       (url->string (current-window))
+                                       "reference" "t")
+        (check= (map tree->stree (select (buffer-tree) '(:* reference)))
+                '((reference "t")))
+        ;; (only references)
+        (doc-navigate-insert-reference (url->string (current-buffer))
+                                       (url->string (current-window))
+                                       "label" "x")
+        (check= (length (select (buffer-tree) '(:* label))) 2))))
   ;; an empty item, an algorithm inside a lemma (no number), a long
   ;; paragraph cut between two Cork characters
   (with-doc `(document
@@ -771,7 +847,10 @@
       (with body (cAr (car (doc-navigate-preview-document 'environment)))
         ;; (a theorem of the document inside, unnumbered; the term of a
         ;; description kept)
-        (check= (length (forms-of body 'action)) 6)
+        (check= (length (header-actions body)) 6)
+        ;; (the items without a label go to their place)
+        (check-true (list-and (map (lambda (a) (go-command? (caddr a)))
+                                   (body-actions body))))
         (check-true (pair? (forms-of body 'claim*)))
         (check= (forms-of body 'algorithm) '())
         (check-true (pair? (forms-of body 'algorithm*)))
@@ -779,7 +858,7 @@
         ;; (the starred forms of other macros have another meaning)
         (check= (forms-of body 'frac*) '())
         (check-true (pair? (forms-of body 'frac)))
-        (with last (cAr body)
+        (with last (cadr (cAr (cAr body)))
           (check= last `(concat ,(string-append (make-string 297 #\a)
                                                   "<alpha>bc")
                                    " ...")))))))
@@ -831,8 +910,8 @@
       (update-forced)
       (doc-navigate-update)
       (with body (cAr (car (doc-navigate-preview-document 'equation)))
-        (check= (forms-of body 'equation*)
-                '((equation* (document "bb")) (equation* (document "cc")))))
+        (check= (map formula-of (formula-actions body))
+                '((document "bb") (document "cc"))))
       (doc-navigate-go-from (url->string (current-buffer))
                             (url->string (current-window)) 'equation 0)
       (check= (list-head (rel (cursor-path)) 1) '(1))
@@ -840,14 +919,15 @@
         ;; (the preamble hidden, the name of the environment)
         (check= (forms-of body 'show-preamble) '())
         (check-true (pair? (forms-of body 'hide-preamble)))
-        (check= (map cadr (forms-of body 'action))
+        (check= (map cadr (header-actions body))
                 ;; (the conjecture of a preamble which is shown is not
                 ;; numbered, see test-typeset-numbers)
-                '((strong "Conjecture") (strong "Lemma 1")))
+                '("Conjecture" "Lemma 1"))
         ;; (an algorithm of the document inside, unnumbered)
         (check-true (pair? (forms-of body 'specified-proc*)))
         ;; (the attributes of a with whole, the second paragraph left out)
-        (with w (car (forms-of body 'with))
+        (with w (car (list-filter (all-forms body 'with)
+                                  (lambda (w) (== (cadr w) "font-shape"))))
           (check= (list-head w 5) '(with "font-shape" "italic" "font-size" "1.2")))
         (check= (forms-of body 'tformat) '())
         ;; (an argument which is not text is not cut)
@@ -1137,9 +1217,15 @@
           ;; the bar of the lists, then the sections
           (check= (labels-of x)
                   '("1  Intro" "   1.1  Sub one" "Unnumbered" "2  Second"))
-          ;; the list shown and the item of the cursor are in bold
+          ;; the item of the cursor is in bold, the list shown is the
+          ;; active tab of the bar
           (check= (labels-of (bold-items x)) '("   1.1  Sub one"))
-          (check-true (pair? (bold-items x))))
+          (check-true (pair? (bold-items x)))
+          (check= (map cadr (forms-of x 'class)) '("section-active-tab"))
+          ;; the same panel expands to the same menu: the side tools are
+          ;; not made again at each update (the name of a class was a
+          ;; procedure, a new one at each expansion)
+          (check-true (== x (expand))))
         (check= (map cadr (cDr (doc-navigate-panel-lines 'equation)))
                 '("Equation (1), eq-a: a=b" "Equation (2): e=f"
                   "Equation (3): u=v"))

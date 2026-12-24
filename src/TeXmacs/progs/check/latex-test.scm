@@ -367,6 +367,9 @@
           "$\\int_0^1 f$")
   (check= (tl '(math (concat (big "prod") (rsub "i") "a"))) "$\\prod_i a$")
   (check= (tl '(math (concat (big "cup") "A"))) "$\\bigcup A$")
+  ;; the big operator of uplus is pluscup in TeXmacs (#1078)
+  (check= (tl '(math (concat (big "pluscup") "A"))) "$\\biguplus A$")
+  (check= (tl '(math (concat (big "uplus") "A"))) "$\\biguplus A$")
   ;; delimiters which do not stretch in the source are written as such
   (check= (tl '(math (around* "(" "x" ")"))) "$(x)$")
   (check= (tl '(math (around* "[" "x" ")"))) "$[x)$")
@@ -684,6 +687,8 @@
   (check= (lt "$\\sqrt[3]{x}$") '(math (sqrt "x" "3")))
   (check= (lt "$x_i^2$") '(math (concat "x" (rsub "i") (rsup "2"))))
   (check= (lt "$\\sum_i x$") '(math (concat (big "sum") (rsub "i") "x")))
+  (check= (lt "$\\biguplus_i x$")
+          '(math (concat (big "pluscup") (rsub "i") "x")))
   (check= (lt "$\\left(x\\right)$") '(math (around* "(" "x" ")")))
   (check= (lt "$\\left[x\\right)$") '(math (around* "[" "x" ")")))
   (check= (lt "$x\\,y\\;z$")

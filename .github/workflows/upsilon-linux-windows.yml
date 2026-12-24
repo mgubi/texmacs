@@ -195,8 +195,9 @@ jobs:
             mingw-w64-x86_64-libjpeg-turbo
             mingw-w64-x86_64-gnutls
             mingw-w64-x86_64-sqlite3
-            mingw-w64-x86_64-gnupg
             mingw-w64-x86_64-gettext-runtime
+          # (no gnupg: MSYS2 no longer has it for MINGW64, only for UCRT64
+          # and CLANG64, 2026-12; without gpg the crypto checks are skipped)
 
       # Ghostscript and Aspell, built from their sources (cached: the key
       # follows their scripts), for the bundle and the installer (#662)
@@ -677,8 +678,6 @@ jobs:
             mingw-w64-x86_64-zlib
             mingw-w64-x86_64-libjpeg-turbo
             mingw-w64-x86_64-sqlite3
-            mingw-w64-x86_64-sdl3
-            mingw-w64-x86_64-sdl3-ttf
             mingw-w64-x86_64-gnutls
             mingw-w64-x86_64-gettext-runtime
 
@@ -729,15 +728,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\vue-deps
-          key: vue-deps-windows-${{ hashFiles('src/misc/vue/build-deps.sh', 'src/misc/thorvg/build-thorvg.sh') }}
+          key: vue-deps-windows-sdl-${{ hashFiles('src/misc/vue/build-deps.sh', 'src/misc/thorvg/build-thorvg.sh') }}
 
       - name: Place of the libraries
         run: echo "DEPS=$(cygpath -u '${{ runner.temp }}')/vue-deps" >> "$GITHUB_ENV"
 
-      # SDL3 and SDL3_ttf of MSYS2
-      - name: Libraries (MuPDF, ThorVG)
+      # SDL3 and SDL3_ttf built too, as on Linux: MSYS2 no longer has
+      # SDL3_ttf for MINGW64 (only for UCRT64 and CLANG64, 2026-12)
+      - name: Libraries (SDL3, SDL3_ttf, MuPDF, ThorVG)
         if: steps.deps-cache.outputs.cache-hit != 'true'
-        run: misc/vue/build-deps.sh "$DEPS" mupdf,thorvg
+        run: misc/vue/build-deps.sh "$DEPS"
 
       - uses: actions/cache/save@v4
         if: steps.deps-cache.outputs.cache-hit != 'true'
@@ -749,6 +749,7 @@ jobs:
       # Clay give their fields in order, 6c494fbbaf; not tried here)
       - name: Configure
         run: |
+          PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$PKG_CONFIG_PATH" \
           ./configure --with-gui=vue --with-scheme=s7 --with-sdl3 \
             --with-mupdf="$DEPS" --with-thorvg="$DEPS" --with-gnutls \
             LIBS="-lws2_32 -lstdc++" CC=clang CXX=clang++ \
@@ -762,11 +763,16 @@ jobs:
       - name: Revision of the build (#753)
         run: ../.github/scripts/check-revision.sh --no-run TeXmacs/bin/texmacs.bin
 
+      # (the DLLs of SDL3 and SDL3_ttf are in $DEPS/bin: on the PATH, so
+      # that the DLLs they need are found and copied, and copied themselves,
+      # copydll.sh copying only those of MSYS2)
       - name: Bundle
         run: |
+          export PATH="$DEPS/bin:$PATH"
           make WINDOWS_BUNDLE \
             GS_BUNDLE="$GSD/bin/gs.exe" GS_LICENSES="$GSD/share/licenses/ghostscript" \
             ASPELL_DATA="$ASP/lib/aspell-0.60" ASPELL_LICENSES="$ASP/share/licenses/aspell"
+          cp "$DEPS"/bin/SDL3*.dll ../distr/TeXmacs-Windows/bin/
           ls ../distr/TeXmacs-Windows/bin
           # what Ghostscript and Aspell add to the bundle
           ls -l ../distr/TeXmacs-Windows/bin/gs.exe

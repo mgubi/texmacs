@@ -386,6 +386,16 @@
 (define-public (buffer-exists? name)
   (in? (url->url name) (buffer-list)))
 
+(define-public (name->buffer name)
+  ;; the open buffer whose name is the string @name, as url->string gives
+  ;; it (the hooks notify-buffer-changed and notify-buffer-closed, the
+  ;; actions of generated pages), or #f. Not string->url, which reads the
+  ;; syntax of Unix, where : and * make lists and patterns (C:\a\b.tm on
+  ;; Windows becomes a list, a:b.tm too elsewhere); nor, on Unix, a function
+  ;; that takes a url given the string (it reads a:b.tm as a list too).
+  (and (string? name)
+       (list-find (buffer-list) (lambda (b) (== (url->string b) name)))))
+
 (define-public (buffer-master)
   (buffer-get-master (current-buffer)))
 

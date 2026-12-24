@@ -47,9 +47,6 @@
 (define pending (make-ahash-table))
 (define scheduled? #f)
 
-(define (name->buffer name)
-  (list-find (buffer-list) (lambda (b) (== (url->string b) name))))
-
 (define (follow? name u)
   ;; (a source file of a language with a server; a document which is a
   ;; file, for its code blocks, when they are followed: lsp-blocks.scm)
@@ -107,7 +104,8 @@
   (when (== (ahash-ref followed name) #t)
     (ahash-remove! followed name)
     (ahash-remove! pending name)
-    (lsp-buffer-close (string->url name))))
+    (and-with u (name->buffer name)
+      (lsp-buffer-close u))))
 
 (tm-define (version-notify-saved name)
   ;; the server gets the text which has been saved, then didSave

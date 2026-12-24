@@ -203,7 +203,23 @@ negation, `=` and `/`; a long arrow) says nothing: Preview reads an
 glyph and reads the others too (`≠ /`, `…..`), and MuPDF breaks the line
 after an empty one. Preview also moves or drops a word space next to a
 glyph with an `/ActualText` (`thenf`), and reads only the first piece of a
-delimiter from its text. *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
+delimiter from its text.
+*Rubber characters of slices* (#1082). A rubber character which a
+virtual font draws as slices of glyphs (a wide brace of `tradi-long.vfn`,
+a long or extensible arrow) is its character once:
+an `/ActualText` around its slices (`begin_rubber_text`), as for the
+delimiters of `poor_rubber`. The math font gives the virtual font the
+name of the size (`<wide-overbrace-5>`, which is a size of
+`rubber-overbrace-#` there) as the source; `rubber_name_unicode` also
+knows the roots of the virtual fonts of no symbol of their name
+(`varrightarrow`, `equal`). A reader of the maps only still reads each
+slice: U+FFFD, also untagged (MuPDF leaves the code of a Type 1 font out
+of the map, which readers show as U+FFFD; PDFHummus gave the code itself:
+`;` for the leadsto of wasy, `z{|}` for the pieces of the braces of
+cmex). `<leadsto>` (U+219D, as `<rightsquigarrow>`) and the negations of
+no character of their own (`<nleqslant>`, U+2A7D U+0338) translate into
+Unicode (`symbol-unicode-fallback.scm`), and the negations back
+(`unicode-symbol-oneway.scm`). *Left*: a TeX font of symbols used as a text font itself (`Bbb*`,
 `(tex fam ...)`, and the capitals of the math fonts Bbb and cal, which
 the smart font draws with the text font) says nothing, and reads after its table, which a symbol
 of the same font drawn elsewhere gives it (`Bbb*` ABC reads 𝔸𝔹ℂ when the
@@ -240,7 +256,9 @@ the Kangxi radical ⽂). A font drawn as Type 3 maps its codes
 (`tex_encoding_char`) through the table of its encoding, Unicode as
 themselves; a code of no character, and the glyphs of no encoding (the
 virtual fonts of TeXmacs, `#virtual-`, `#enhance-`: the emulated symbols;
-the pieces of lines and circles), to U+FFFD; never to a control. The vendored
+the pieces of lines and circles), to U+FFFD, also in an untagged PDF,
+where a reader would otherwise read the code itself (`tex_encoding_map_char`;
+a font of no encoding keeps its codes there); never to a control. The vendored
 PDFHummus maps the glyph 0 of a simple font too (a symbol of stmary10 or
 wasy10, which it took for .notdef), and never to 0. A TrueType CID font
 gets `/CIDToGIDMap /Identity`.

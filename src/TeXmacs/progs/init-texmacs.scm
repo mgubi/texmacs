@@ -549,7 +549,8 @@
 ;(display "Booting editing modes for various special styles\n")
 (lazy-menu (tools poster poster-menu) poster-block-menu)
 (lazy-menu (tools theme theme-menu) basic-theme-menu)
-(lazy-define (tools theme theme-edit) current-basic-theme)
+(lazy-define (tools theme theme-edit) current-basic-theme
+             implicit-dark-theme?)
 (lazy-define (tools theme theme-menu) basic-theme-name)
 (lazy-define (tools spell spell-edit) spell-user-words continuous-spell-check)
 (lazy-define (tools spell spell-lantool) lantool-server supports-lantool?

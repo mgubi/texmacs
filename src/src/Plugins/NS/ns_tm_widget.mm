@@ -989,6 +989,55 @@ keep_former_tools (NSView* old, widget former) {
   objc_setAssociatedObject (old, "TMFormerTools", k, OBJC_ASSOCIATION_RETAIN);
 }
 
+static void
+ns_stiffen_glues (NSView* v) {
+  // the extensible vertical glues keep their least height
+  NSString* id= [v identifier];
+  if (id && [id hasPrefix: @"TMGlue"] && [id hasSuffix: @"V"])
+    [v setContentHuggingPriority: NSLayoutPriorityDefaultHigh
+                  forOrientation: NSLayoutConstraintOrientationVertical];
+  for (NSView* sub in [v subviews]) ns_stiffen_glues (sub);
+}
+
+/*! The side tools @top with a part which takes the height which the others
+ leave (a resize without a bound on its height, see TMFillHeight in
+ ns_ui_element.mm): that part grows first (its default height and its
+ hugging, and those of the views around it, are the weakest), and the glues
+ which would share the extra height keep their size. Returns whether there
+ is such a part in @v. */
+static bool
+ns_fill_side_tools (NSView* v, NSView* top) {
+  bool found= false;
+  for (NSLayoutConstraint* c in [v constraints])
+    if ([[c identifier] isEqualToString: @"TMFillHeight"] && [c firstItem] == v) {
+      [c setActive: NO];
+      found= true;
+    }
+  if (found) {
+    for (NSView* u= v; u && u != [top superview]; u= [u superview])
+      [u setContentHuggingPriority: 1
+                    forOrientation: NSLayoutConstraintOrientationVertical];
+    // and what it shows: an embedded editor, whose container would keep
+    // its default height (TMEmbeddedContainer in ns_dialogues.mm)
+    for (NSView* sub in [v subviews]) {
+      [sub setContentHuggingPriority: 1
+                      forOrientation: NSLayoutConstraintOrientationVertical];
+      for (NSLayoutConstraint* c in [sub constraints])
+        if ([c firstItem] == sub && [c secondItem] == nil &&
+            [c firstAttribute] == NSLayoutAttributeHeight &&
+            [c relation] == NSLayoutRelationEqual &&
+            [c priority] < NSLayoutPriorityRequired)
+          [c setActive: NO];
+    }
+  }
+  // (the views of a fill part, an embedded editor, are not searched)
+  if (!found)
+    for (NSView* sub in [v subviews])
+      found= ns_fill_side_tools (sub, top) || found;
+  if (v == top && found) ns_stiffen_glues (top);
+  return found;
+}
+
 void
 ns_tm_widget_rep::write (slot s, blackbox index, widget w) {
   // the views, buttons and constraints dropped here (a new view, the icon
@@ -1056,6 +1105,25 @@ ns_tm_widget_rep::write (slot s, blackbox index, widget w) {
           tr,
           [v.topAnchor constraintEqualToAnchor: doc.topAnchor constant: 4],
           [v.bottomAnchor constraintLessThanOrEqualToAnchor: doc.bottomAnchor constant: -4]]];
+        // tools with a part which takes the remaining height (a list of
+        // the navigation panel): they fill the height of the side, and that
+        // part scrolls, rather than the whole tools (so that what is above
+        // it, the tabs, stays in view)
+        NSLayoutConstraint* fit= objc_getAssociatedObject (doc, @selector(tmFillFit));
+        if (!fit) {
+          fit= [doc.heightAnchor constraintEqualToAnchor: [sc contentView].heightAnchor];
+          [fit setPriority: NSLayoutPriorityDefaultHigh - 1];
+          objc_setAssociatedObject (doc, @selector(tmFillFit), fit,
+                                    OBJC_ASSOCIATION_RETAIN);
+        }
+        bool fills= ns_fill_side_tools (v, v);
+        [fit setActive: fills];
+        if (fills) {
+          NSLayoutConstraint* b= [v.bottomAnchor constraintEqualToAnchor:
+                                    doc.bottomAnchor constant: -4];
+          [b setPriority: NSLayoutPriorityDefaultHigh - 1];
+          [b setActive: YES];
+        }
         // the same position in the new contents (as far as they go)
         [sc layoutSubtreeIfNeeded];
         [[sc contentView] scrollToPoint:

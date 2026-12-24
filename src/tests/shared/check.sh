@@ -18,6 +18,9 @@
 #   takeover    an interactive process joins a headless host and takes over
 #   takeover-window  the same with a window (offscreen) for B
 #   off         the preference off: nothing is shared
+#   oddname     a file whose name has a colon (odd:f.tm), which string->url reads
+#               as a list of two names: joined, then left when its buffer is
+#               removed by C++ (coverage of #1080: passes without its fix too)
 #   stale       an entry of a dead process; a wrong token; garbage
 #   meta        style and initial environment shared as the body is
 #   conflict    edits at once: merged, or the person's text saved when lost
@@ -95,7 +98,7 @@ export TEXMACS_VUE_CLIPBOARD=private
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset XDG_RUNTIME_DIR TEXMACS_SHARED_DIR
 
-[ $# -eq 0 ] && set -- basic concurrent conflict meta refuse save handover death takeover takeover-window off stale slow attack hostage corrupt late lockheld lockdel race seeksave diffdir dupe closeunconn lockerr agent agentversion agentundo agentredo agentedit agentlimits agentcross agentplain malformed agentmode agenthost fuzz edfuzz diskchange
+[ $# -eq 0 ] && set -- basic concurrent conflict meta refuse save handover death takeover takeover-window off stale oddname slow attack hostage corrupt late lockheld lockdel race seeksave diffdir dupe closeunconn lockerr agent agentversion agentundo agentredo agentedit agentlimits agentcross agentplain malformed agentmode agenthost fuzz edfuzz diskchange
 status=0
 
 # wait for the processes (pids), stopping those which use too much memory or
@@ -122,8 +125,9 @@ watch() {
 }
 
 for name in "$@"; do
-  scen=$name; pref=on; bflags="-headless -X"; dead=""
+  scen=$name; pref=on; bflags="-headless -X"; dead=""; fname=f.tm
   case $name in
+    oddname)         fname="odd:f.tm" ;;
     takeover-window) scen=takeover; bflags="" ;;
     off)             pref=off ;;
     death|seeksave|closeunconn)  dead=A ;;
@@ -134,7 +138,7 @@ for name in "$@"; do
   for h in homeA homeB; do
     printf '("share-open-files" "%s")\n' "$pref" > "$w/$h/system/preferences.scm"
   done
-  cp "$here/fixture.tm" "$w/f.tm"
+  cp "$here/fixture.tm" "$w/$fname"
   pids=""
   for role in A B; do
     flags="-headless -X"
@@ -149,7 +153,7 @@ for name in "$@"; do
       mkdir -p "$w/xdg$role" "$w/tmp$role"; shdir="XDG_RUNTIME_DIR=$w/xdg$role"; tmpd="$w/tmp$role"
     fi
     env $shdir TMPDIR="$tmpd" TEXMACS_HOME_PATH="$w/home$role" SH_ROLE=$role \
-        SH_SYNC="$w/sync" SH_FILE="$w/f.tm" SH_OUT="$w/out-$role" \
+        SH_SYNC="$w/sync" SH_FILE="$w/$fname" SH_OUT="$w/out-$role" \
         SH_DIR="$here" $extra \
         "$bin" $flags -x "(load \"$here/s-$scen.scm\")" \
         > "$w/log-$role" 2>&1 &

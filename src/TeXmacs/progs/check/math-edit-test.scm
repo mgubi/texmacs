@@ -466,7 +466,13 @@
           '(concat (big "sum") (rsub "i") "x"))
   (check= (tree->stree (tree-downgrade-big (stree->tree
                          '(big-around "<sum>" "x"))))
-          '(concat (big "sum") "x")))
+          '(concat (big "sum") "x"))
+  ;; the big pluscup (\biguplus) is a union, as cup and uplus (#1078)
+  (for (op '("cup" "uplus" "pluscup"))
+    (check= (tree->stree (tree-upgrade-big (stree->tree
+                           `(concat (big ,op) (rsub "i") "A" "<cap>" "B"))))
+            `(big-around ,(string-append "<" op ">")
+                         (concat (rsub "i") "A<cap>B")))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Brackets

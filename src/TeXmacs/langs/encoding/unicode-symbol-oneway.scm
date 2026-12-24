@@ -29,3 +29,22 @@
 ;; nand symbol is defined, at least).
 
 ("<barwedge>"	"#22BC") ; NAND
+
+;;; Negated symbols of no character of their own (#1082)
+
+;; They export as the symbol and the combining long solidus overlay
+;; (symbol-unicode-fallback.scm), which comes back as the negation.
+("<nsqsubset>"			"#228F#0338")
+("<nsqsupset>"			"#2290#0338")
+("<nll>"			"#226A#0338")
+("<ngg>"			"#226B#0338")
+("<nlll>"			"#22D8#0338")
+("<nggg>"			"#22D9#0338")
+("<nleqslant>"			"#2A7D#0338")
+("<ngeqslant>"			"#2A7E#0338")
+("<npreceq>"			"#2AAF#0338")
+("<nsucceq>"			"#2AB0#0338")
+("<nleqq>"			"#2266#0338")
+("<ngeqq>"			"#2267#0338")
+("<nsubseteqq>"			"#2AC5#0338")
+("<nsupseteqq>"			"#2AC6#0338")

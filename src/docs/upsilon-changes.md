@@ -12,6 +12,149 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 23 December 2026
+
+- **The previews of the navigation panel** (View > Navigation panel,
+  Equations and Environments; desktop applications): smaller, with a small
+  header in a sans serif font which goes to the item, the formulas
+  centered, in the colors of the document: a document shown dark (in the
+  Dark mode theme, or in the Plain theme on a dark interface) has dark
+  previews, and the page of the previews takes the width of the panel. A
+  click on the formula of an equation with a label inserts a reference to
+  it at the cursor of the document (`eqref`, `\eqref{...}` in LaTeX), a
+  click on the text of a theorem, a lemma... with a label a reference to
+  it (`reference`, `\ref{...}`); a click on an item without a label goes
+  to it, as a click on its header.
+  In Contents and the other lists, the item of the cursor is on a
+  background, not only in bold.
+- **No ghosts or lines when a preview or a field is scrolled** (Cocoa,
+  drawn by the GPU): the strip which a small step of a trackpad uncovers,
+  one or two rows of pixels, lost its edge rows when it was repainted, and
+  they kept the picture of an earlier scroll: dotted remains of the lines
+  of text, or thin lines across the previews of the navigation panel. The
+  rows beside the strip are repainted too, and what a scroll uncovers is
+  cleared first (Cocoa and Vue).
+- **macOS: an application made with the libraries of Homebrew**
+  (`packages/macos/build-ns-app.sh` without `--deps`): the libraries found
+  by a relative rpath (`@loader_path`, libbrotli of Homebrew) are bundled
+  too, and named as the other bundled ones.
+
+- **A document in the Plain theme is dark on a dark interface** (desktop
+  applications): while the interface is dark (View > Preferences, or the
+  appearance of the system), a document whose theme is Plain (Document >
+  Theme) is shown in the Dark mode theme, without any change of the
+  document: it is saved, printed and exported in its own style, and it is
+  white again on a light interface. Slideshows and posters, and the
+  documents with a theme of their own, are not changed. Document > Theme >
+  "Plain is dark on a dark interface" (on by default) turns it off, so that
+  Plain stays white.
+- **The balloons in a document stay while the mouse is on them** (the
+  previews of the references of the package preview-ref, and the other
+  balloons of the mouse): a balloon could close a moment after it opened,
+  more often with the navigation panel open. Whether the cursor had moved,
+  which closes the balloons, was decided from the cursor of the last
+  editor updated, of any window: the update of another editor (the
+  balloon itself, the previews of the navigation panel) looked like a
+  move.
+- **The navigation panel in the Cocoa application** (View > Navigation
+  panel): the tabs (Contents, Equations, Environments, Figures, Labels)
+  stay at the top of the panel, and only the list below them scrolls: the
+  list, or the typeset previews of the equations and the environments,
+  takes the height of the window, where the whole panel used to scroll
+  away with a long list, and the previews stopped at a fixed height. The
+  tabs are the segmented control of macOS, and the entries of the lists
+  are plain lines, highlighted under the mouse, cut with an ellipsis when
+  they are long, rather than rounded push buttons of every width; the
+  panel keeps the same width on every tab. More generally, in the Cocoa
+  application a button of a dialog or a tool is a push button only when it
+  is an explicit one (`explicit-buttons`, the bottom buttons of a dialog),
+  as in the Qt interface; the others are flat. In all the interfaces, a
+  side tool whose menu has a `class` (the active tab of `section-tabs`)
+  was made again at each update of the menus, since the name of a class
+  was compared as a procedure, a new one each time.
+
+## 15 December 2026
+
+- **Tab completion inside parentheses in a Scheme session, and the
+  symbol under the cursor** ([#1100](https://github.com/mgubi/texmacs/issues/1100)):
+  Tab after `(scheme-` in `(scheme-)` offered no completion. Since the
+  Scheme code was ported to s7, the symbol under the cursor was cut at a
+  wrong place when a delimiter (a parenthesis, a space) followed it, so
+  that Tab on a symbol, the entries "Help with" and "Definition of" of the
+  Scheme menu, and in developer mode Ctrl+F1 (Cmd+F1 on macOS, go to the
+  definition) and Alt+F1 (help), failed or used a wrong word, in a Scheme
+  session and in Scheme programs. The
+  same port made a jump to a definition or to the API documentation,
+  when the symbol was not found on its line, select a wrong piece near
+  the start of the line instead of leaving the cursor where it was.
+- **A part of a formula is pasted as a formula**
+  ([#1099](https://github.com/mgubi/texmacs/issues/1099), the Vue interface
+  and the browser version): copying `g(x)` out of `g(x)+1` and pasting it
+  into a text gave the plain text `g(x)`, outside math mode. The copy came
+  back from the clipboard of the system, whose TeXmacs format has the tree
+  but not the mode it was copied in; TeXmacs now recognizes its own copy
+  there (by the TeXmacs format and the process which copied), as the Qt and
+  Cocoa interfaces do, and pastes the selection it kept, with its mode; as
+  there, a text copied into a formula is refused ("invalid paste of text
+  into a formula") rather than pasted as symbols. A copy exported as LaTeX,
+  HTML or Markdown (Edit > Copy to) no longer offers its text as the TeXmacs
+  format, which pasted `$\frac{a}{b}$` back as `$frac{a}{b}$`: it is pasted
+  as the text it is.
+
+## 11 December 2026
+
+- **Windows: the outline of program code goes to its definitions, and a
+  closed source file leaves its language server** (desktop applications on
+  Windows): a click on an entry of the page of the outline (Focus >
+  Outline) did nothing, and closing a source file left its document open
+  on the language server and its coloured lines decorated. On macOS and
+  Linux the click and the language server failed the same way for a file
+  whose name has a colon. As in the navigation
+  panel the day before, the buffer was found again from its name read as
+  a URL in the syntax of Unix, where the drive of a Windows name
+  (`C:\...`) separates a list. Every program which gets a buffer by its
+  name (the outline, the language servers, the shared files, the views of
+  parts) now finds it among the open buffers, with one shared function.
+- **Big uplus** ([#1078](https://github.com/mgubi/texmacs/issues/1078)):
+  `\biguplus` typed in a formula inserted a big operator which no font
+  has, drawn as its name `<big-uplus-2>` with every font but STIX. It
+  now inserts the big ⨄ of the Mathematical symbols menu (`pluscup`), and
+  documents which have the former one draw it as that. The LaTeX import
+  of `\biguplus` gave an unknown macro, and the export of the big ⨄ the
+  small `\uplus`; both are `\biguplus` now.
+- **SVG pictures: units of text and of dashes read as the renderer reads
+  them**: in the Qt builds, labels in an SVG image whose
+  `<tspan>`s are moved (gnuplot's superscripts) are placed by TeXmacs
+  itself, which read `pt` as 4/3 of a pixel and `em` as the font size, where
+  QtSvg reads `pt` as 1.25 pixels (as a pixel before Qt 6.2.1) and does
+  not read `em`: in a figure with sizes in points, those labels came out
+  larger than the others. They are now read as QtSvg reads them, a
+  text sized in `em` is left to QtSvg, a text without a size takes the
+  size of the font of the application (as QtSvg, not 16 pixels), and the
+  `dx` and `dy` of a `<text>`, which QtSvg ignores, are ignored. In the browser version and with
+  MuPDF, the dashes and the hatching that TeXmacs draws for MuPDF read
+  `pt` as MuPDF does (one unit, not 4/3), so that a dashed shape is as
+  large as a solid one.
+- **The text of a PDF: wide braces, leadsto, the double-struck digits**
+  ([#1082](https://github.com/mgubi/texmacs/issues/1082)): a wide brace
+  of the Computer Modern fonts, and a long or extensible arrow built
+  from slices of a glyph, read as dozens of junk characters (`z{|}` or
+  U+FFFD, once per slice); they now read as one ⏞ or → (in
+  Acrobat, MuPDF and the readers of the `/ActualText`). `<leadsto>` and
+  `<nleqslant>` (and the other negations of no character of their own,
+  when a font draws them with one glyph) read U+FFFD, now ↝ and ⩽̸; they
+  are also exported so to HTML and plain text (the negations come back
+  as themselves). The PDFs written without tagging gave the
+  codes of the TeX fonts for the glyphs of no character, and the Type 3
+  fonts (the fonts made by Metafont) theirs for all glyphs (`�quotes��`
+  for “quotes” –); they now give their characters, or U+FFFD. The
+  double-struck digits 0 and 3 to 9 were not drawn at all with the
+  default fonts, whose bbm font has only 1 and 2, and now are; and the
+  ligature ff of the font Almendra, whose glyph is an fh, drew `ofhice`
+  for office: a font's ligature whose glyph is named after other letters
+  is no longer used. Nor is U+FB05, the ligature of a long s and t, which
+  TeXmacs took for one of f and t: "after" was drawn "aſter" with DejaVu,
+  EB Garamond, Baskerville or Linux Libertine O.
 ## 11 December 2026
 
 - **Chez Scheme: the plug-ins keep their own helpers** (builds with

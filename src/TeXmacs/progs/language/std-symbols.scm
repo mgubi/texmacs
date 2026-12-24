@@ -434,7 +434,7 @@
     "<big-ointlim>" "<big-oiintlim>" "<big-oiiintlim>"
     "<big-cap>" "<big-cup>" "<big-sqcap>" "<big-sqcup>"
     "<big-vee>" "<big-wedge>" "<big-curlyvee>" "<big-curlywedge>"
-    "<big-odot>" "<big-otimes>" "<big-oplus>" "<big-uplus>"
+    "<big-odot>" "<big-otimes>" "<big-oplus>" "<big-uplus>" "<big-pluscup>"
     "<big-triangleup>" "<big-triangledown>"
     "<big-box>" "<big-parallel>" "<big-interleave>")
 

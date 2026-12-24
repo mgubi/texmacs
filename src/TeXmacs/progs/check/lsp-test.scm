@@ -785,7 +785,46 @@
       (test-blocks)
       (buffer-close u)
       (check-restore-buffer old)))
+  (test-odd-name)
   (system-rmdir-recursive (system->url lsp-dir)))
+
+(define (test-odd-name)
+  ;; a file whose name string->url would read as a list (a colon, a
+  ;; semicolon on Windows, where the drive of every name was one): when its
+  ;; buffer is closed, its lines lose their decorations and the server
+  ;; closes its document (notify-buffer-closed finds the buffer by its
+  ;; name, #1080)
+  (check-group "a source file a:b.c")
+  (let* ((u (url-append (system->url (lsp-file "proj/src"))
+                        (system-literal->url
+                         (if (or (os-mingw?) (os-win32?))
+                             "odd;name.c" "odd:name.c"))))
+         (path (url->system u))
+         (old (current-buffer)))
+    (string-save "int main() {\n  return 0;\n}\n" u)
+    (load-buffer u)
+    (check= (url->string (current-buffer)) (url->string u))
+    ;; (a server of its own, started again)
+    (lsp-client-forget "c" (lsp-file "proj"))
+    (let ((uri (lsp-buffer-uri))
+          (c (and (url-exists-in-path? "clangd") (lsp-buffer-open))))
+      (check= uri (lsp-path->uri path))
+      (check= (lsp-apply-decorations u uri
+                                     (list (list 0 (list '((0 3 "red")) '()))))
+              1)
+      (check= (length (lsp-decorations uri)) 1)
+      (when c
+        (check-true (lsp-document-open? c uri))
+        ;; (the buffer is followed, as after an edit)
+        (notify-buffer-changed (url->string u)))
+      (buffer-close u)
+      (check= (lsp-decorations uri) '())
+      (when c
+        (check-false (lsp-document-open? c uri))
+        (lsp-client-stop c)
+        (lsp-client-forget "c" (lsp-file "proj"))))
+    (check-restore-buffer old)
+    (system-remove u)))
 
 (define (test-lines-of-buffer u)
   ;; the decorations and the folds of the lines of @u, without a server

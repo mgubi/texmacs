@@ -118,6 +118,8 @@ struct gpu_target {
   int dev_h () const { return (screen && dh > 0) ? dh : h; }
   unsigned long long gen; // changes with what the texture shows
   bool transparent;     // made transparent (the canvases of Cocoa), not white
+  gpu_texture blank;    // as new (transparent or white), never drawn into:
+                        // what a scroll uncovers (gpu_translate_picture)
 };
 
 static void gpu_flush_all ();
@@ -883,6 +885,7 @@ public:
     if (G.target == &t) G.target= NULL;
     if (t.tex != NULL) G.B->delete_texture (t.tex);
     if (t.tex2 != NULL) G.B->delete_texture (t.tex2);
+    if (t.blank != NULL) G.B->delete_texture (t.blank);
   }
   picture_kind get_type () { return picture_native; }
   void* get_handle () { return (void*) this; }
@@ -962,7 +965,23 @@ gpu_translate_picture (picture p, int dpx, int dpy) {
   int y0= max (0, dpy), y1= min (t.h, t.h + dpy);
   G.B->copy (t.tex, t.w, t.h, x0 - dpx, y0 - dpy, x1 - dpx, y1 - dpy,
              t.tex2, t.w, t.h, x0, y0, x1, y1);
-  // the strips which were not copied are repainted by the caller
+  // the strips which were not copied are repainted by the caller, but they
+  // held the frame before the last scroll (tex2): they are made as new
+  // first, as the bitmap of the CPU (uncovered_pixel in ns_simple_widget.mm).
+  // An editor which does not paint a background of its own (the embedded
+  // editors of Cocoa, on a transparent store: the previews of the
+  // navigation panel) drew its text over the old one, shifted: a ghost
+  if (t.blank == NULL) t.blank= G.B->new_target (t.w, t.h, t.transparent);
+  if (t.blank != NULL) {
+    if (y0 > 0)   G.B->copy (t.blank, t.w, t.h, 0, 0, t.w, y0,
+                             t.tex2, t.w, t.h, 0, 0, t.w, y0);
+    if (y1 < t.h) G.B->copy (t.blank, t.w, t.h, 0, y1, t.w, t.h,
+                             t.tex2, t.w, t.h, 0, y1, t.w, t.h);
+    if (x0 > 0)   G.B->copy (t.blank, t.w, t.h, 0, y0, x0, y1,
+                             t.tex2, t.w, t.h, 0, y0, x0, y1);
+    if (x1 < t.w) G.B->copy (t.blank, t.w, t.h, x1, y0, t.w, y1,
+                             t.tex2, t.w, t.h, x1, y0, t.w, y1);
+  }
   std::swap (t.tex, t.tex2);
   t.gen++;
 }

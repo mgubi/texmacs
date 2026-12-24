@@ -1608,6 +1608,54 @@
       (edit (clipboard-clear "editing-test"))
       (check= (tree->stree (clipboard-get "editing-test")) "none"))))
 
+;; A part of a formula, copied and pasted into a text, stays a formula
+;; (#1099), and pasted into a formula, it is not wrapped. The copy keeps the
+;; mode it was made in; the TeXmacs format of the clipboard of the system
+;; has no room for it, so that the Vue build pasted the copy as text when
+;; it came back from there. That path is checked with the clipboard of the
+;; system emulated inside TeXmacs (TEXMACS_VUE_CLIPBOARD=emulated, which
+;; never touches the clipboard of the user).
+(define (check-clipboard-math key)
+  (with-buffer-body '(document (math "g(x)+1") "text ")
+    (lambda ()
+      (edit (selection-set (at 0 0 0) (at 0 0 4)) (clipboard-copy key))
+      (check= (tree->stree (tm-ref (clipboard-get key) 1)) "g(x)")
+      (check= (tree->stree (tm-ref (clipboard-get key) 2)) "math")
+      (edit (selection-cancel) (go-to (at 1 5)) (clipboard-paste key))
+      (check= (body) '(document (math "g(x)+1") (concat "text " (math "g(x)"))))
+      (edit (go-to (at 0 0 6)) (clipboard-paste key))
+      (check= (body) '(document (math "g(x)+1g(x)")
+                                (concat "text " (math "g(x)"))))
+      (edit (clipboard-clear key)))))
+
+(define (test-clipboard-math)
+  (check-group "clipboard math")
+  (check-clipboard-math "editing-test")
+  (when (vue-gui?)
+    (check-group "clipboard math, the system clipboard emulated")
+    (let ((old (or (getenv "TEXMACS_VUE_CLIPBOARD") "")))
+      (system-setenv "TEXMACS_VUE_CLIPBOARD" "emulated")
+      (check-run (lambda () (check-clipboard-math "primary")))
+      ;; a paste as verbatim (and the input fields, which paste so) gets the
+      ;; text of the clipboard, not the kept tree
+      (with-buffer-body '(document (math "g(x)+1") "text ")
+        (lambda ()
+          (edit (selection-set (at 0 0 0) (at 0 0 4))
+                (clipboard-copy "primary"))
+          (edit (selection-cancel) (go-to (at 1 5))
+                (clipboard-paste-import "verbatim" "primary"))
+          (check= (body) '(document (math "g(x)+1") "text g(x)"))
+          (edit (clipboard-clear "primary"))))
+      ;; an export (Copy to > LaTeX) is pasted back as the text it is
+      (with-buffer-body '(document (math "g(x)+1") "text ")
+        (lambda ()
+          (edit (selection-set (at 0 0 0) (at 0 0 4))
+                (clipboard-copy-export "latex" "primary"))
+          (edit (selection-cancel) (go-to (at 1 5)) (clipboard-paste "primary"))
+          (check= (body) '(document (math "g(x)+1") "text $g (x)$"))
+          (edit (clipboard-clear "primary"))))
+      (system-setenv "TEXMACS_VUE_CLIPBOARD" old))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Structured editing
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3400,6 +3448,107 @@
         (check= (body) '(document "xy"))
         (check= (buffer-modified? (current-buffer)) m)))))
 
+;; Tab in the input of a Scheme session completes the symbol before the
+;; cursor (#1100). cursor-word took the end of the word counted from the
+;; cursor for an index in the input, so that inside parentheses, a
+;; delimiter after the cursor, (scheme-|), it asked for a substring which
+;; ends before it starts, and Tab did nothing.
+(define (scheme-session-input text)
+  `(document (session "scheme" "default"
+               (document (input "Scheme] " (document ,text))))))
+
+(define (check-scheme-session-tab text pos expected)
+  ;; Tab pressed with the cursor at @pos of @text gives @expected
+  (with-buffer-body (scheme-session-input text)
+    (lambda ()
+      (with t (tree-ref (buffer-tree) 0 2 0 1 0)
+        (tree-go-to t pos)
+        (update-forced)
+        (check= (cursor-word) "scheme-completions-rebui")
+        (edit (keyboard-press "tab" 0))
+        (check= (tree->stree t) expected)))))
+
+(define (test-scheme-session-completion)
+  (check-group "Tab completion in a Scheme session")
+  ;; inside parentheses, before the closing one
+  (check-scheme-session-tab "(scheme-completions-rebui)" 25
+                            "(scheme-completions-rebuild)")
+  ;; before a closing parenthesis and something else
+  (check-scheme-session-tab "(f (scheme-completions-rebui) 1)" 28
+                            "(f (scheme-completions-rebuild) 1)")
+  ;; after an opening parenthesis without the closing one
+  (check-scheme-session-tab "(scheme-completions-rebui" 25
+                            "(scheme-completions-rebuild")
+  ;; at the top level
+  (check-scheme-session-tab "scheme-completions-rebui" 24
+                            "scheme-completions-rebuild")
+  ;; a prefix of several symbols: the first Tab starts the completion,
+  ;; the next ones go through the symbols, the parenthesis kept after them
+  (with-buffer-body (scheme-session-input "(scheme-completions-)")
+    (lambda ()
+      (with t (tree-ref (buffer-tree) 0 2 0 1 0)
+        (tree-go-to t 20)
+        (update-forced)
+        (check= (cursor-word) "scheme-completions-")
+        (edit (keyboard-press "tab" 0))
+        (check-true (complete-mode?))
+        (edit (keyboard-press "tab" 0))
+        (with s (tree->stree t)
+          (check-true (string-starts? s "(scheme-completions-"))
+          (check-true (> (string-length s) 21))
+          (check-true (string-ends? s ")")))
+        (edit (keyboard-press "escape" 0))))))
+
+;; The word under the cursor ends at the next delimiter after the cursor,
+;; counted in the whole line: it was counted from the cursor, which cut
+;; (abc def) at the cursor after a or gave an error (#1100).
+(define (check-cursor-word text pos expected)
+  (with-buffer-body `(document (scheme-code (document ,text)))
+    (lambda ()
+      (tree-go-to (tree-ref (buffer-tree) 0 0 0) pos)
+      (update-forced)
+      (check= (cursor-word) expected))))
+
+(define (test-cursor-word)
+  (check-group "the word under the cursor")
+  (check-cursor-word "abc def" 1 "abc")
+  (check-cursor-word "abc def" 0 "abc")
+  (check-cursor-word "abc def" 3 "abc")
+  (check-cursor-word "abc def" 4 "def")
+  (check-cursor-word "abc def" 7 "def")
+  (check-cursor-word "(f (abc-d) 1)" 5 "abc-d")
+  (check-cursor-word "(f (abc-d) 1)" 9 "abc-d")
+  (check-cursor-word "(f (abc-d) 1)" 4 "abc-d")
+  (check-cursor-word "(f (abc-d) 1)" 3 "")
+  (check-cursor-word "" 0 ""))
+
+;; select-word selects the word @w found from about the column @col on,
+;; and returns its index, or #f when it is not there: the search gives -1
+;; then, which was taken for an index, and the selection went to -1
+;; (#1100); an empty word was found after the end of the line.
+;; Navigation to a definition and the API documentation use it.
+(define (test-select-word)
+  (check-group "select-word")
+  (with-buffer-body '(document "foo bar foo")
+    (lambda ()
+      (with t (tree-ref (buffer-tree) 0)
+        (check= (select-word "bar" t 7) 4)
+        (check-true (selection-active-any?))
+        (check= (list (rel (selection-get-start)) (rel (selection-get-end)))
+                '((0 4) (0 7)))
+        (check= (select-word "foo" t 11) 8)
+        (check= (list (rel (selection-get-start)) (rel (selection-get-end)))
+                '((0 8) (0 11)))
+        (check= (select-word "foo" t 2) 0)
+        (selection-cancel)
+        (tree-go-to t 5)
+        (check-false (select-word "zz" t 5))
+        (check-false (select-word "bar" t 10))
+        ;; an empty word, as link-navigate gives, after the end of the line
+        (check-false (select-word "" t 50))
+        (check-false (selection-active-any?))
+        (check= (cursor) '(0 5))))))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The suite
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3429,6 +3578,7 @@
   (test-mouse-long)
   (test-incomplete-cork)
   (test-selection)
+  (test-clipboard-math)
   (test-remove)
   (test-structure)
   (test-environment)
@@ -3455,5 +3605,8 @@
   (test-copy-as-text)
   (test-far-cursor)
   (test-drop-text)
+  (test-scheme-session-completion)
+  (test-cursor-word)
+  (test-select-word)
   (remove-tmp-files)
   (check-end))

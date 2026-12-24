@@ -168,6 +168,15 @@
           '(m:mrow (m:mi "a") (m:mo "&Sum;") (m:mi "b")))
   (check= (texmacs->mathml '(big-around "<sum>" "x"))
           '(m:mrow (m:mo "&Sum;") (m:mi "x")))
+  ;; the big uplus of the documents made before is pluscup (#1078)
+  (check= (texmacs->mathml '(big "uplus")) (texmacs->mathml '(big "pluscup")))
+  ;; (and the import of what it gives, which the table is read for)
+  (check-true (string-occurs? "(big \"pluscup\")"
+                (object->string
+                  (convert (string-append "<html><body><p>F <math><munder>"
+                             "<mo>&UnionPlus;</mo><mi>i</mi></munder>"
+                             "<mi>A</mi></math>.</p></body></html>")
+                           "html-document" "texmacs-stree"))))
   ;; brackets
   (check= (texmacs->mathml '(concat (left "(") "x" (right ")")))
           '(m:mrow (m:mo (@ (form "prefix")) "(") (m:mi "x")
@@ -1801,6 +1810,13 @@
   (check= (utf8->cork (u8 #x211D #x1D538)) "<bbb-R><bbb-A>")
   (check= (cork->utf8 "<less><gtr>") "<>")
   (check= (utf8->cork "<>&") "<less><gtr>&")
+  ;; symbols of no character of their own, one way only (#1082)
+  (check= (cork->utf8 "<leadsto><wasyleadsto>") (u8 #x219D #x219D))
+  (check= (cork->utf8 "<nleqslant><nsubseteqq>")
+          (u8 #x2A7D #x338 #x2AC5 #x338))
+  (check= (utf8->cork (u8 #x219D)) "<rightsquigarrow>")
+  (check= (utf8->cork (u8 #x2A7D #x338 #x2AC5 #x338 #x2A7D))
+          "<nleqslant><nsubseteqq><leqslant>")
   ;; an unknown symbol is kept
   (check= (cork->utf8 "<unknownsym>") "<unknownsym>"))
 

@@ -863,12 +863,6 @@
 
 (define (buffer-key u) (url->string u))
 
-(define (key->buffer name)
-  ;; the open buffer of the key @name, or #f: not string->url, which reads
-  ;; the names in the syntax of Unix, where : and * are lists and patterns
-  ;; (a key on Windows, C:\a\b.tm, would become the list C and \a\b.tm)
-  (list-find (buffer-list) (lambda (b) (== (buffer-key b) name))))
-
 (define doc-cost (make-ahash-table))    ; buffer name -> ms of the last lists
 
 (define (idle-delay name)
@@ -1046,7 +1040,7 @@
 (tm-define (notify-buffer-changed name)
   (former name)
   (when (and (ahash-ref doc-lists name) (not (ahash-ref doc-pending name)))
-    (if (not (with u (key->buffer name)
+    (if (not (with u (name->buffer name)
                (and u (list-or (map navigation-panel-shown?
                                     (buffer->windows u))))))
         ;; (made again when the panel is shown)
@@ -1305,18 +1299,65 @@
   (string-append (item-name e)
                  (with l (doc-entry-label e) (if l (string-append ", " l) ""))))
 
+;; The look of the previews: a small header in a sans serif font, which
+;; goes to the item, then the item itself, smaller than in the document;
+;; a click on an item with a label inserts a reference to it at the cursor
+;; of the document (eqref for an equation, reference for an environment),
+;; on the others goes to the item too
+(define preview-header-size "0.7")
+(define preview-body-size "0.85")
+
+(define (entry-ref-label e)
+  ;; the label of an equation or an environment which a click inserts a
+  ;; reference to
+  (and (in? (doc-entry-kind e) '(equation environment)) (doc-entry-label e)))
+
+(define (entry-ref-tag e)
+  (if (== (doc-entry-kind e) 'equation) "eqref" "reference"))
+
+(define (preview-go-command u win kind i)
+  (string-append "(doc-navigate-go-from "
+                 (object->string (url->string u)) " "
+                 (object->string (url->string win)) " '"
+                 (symbol->string kind) " "
+                 (number->string i) ")"))
+
+(define (preview-ref-command u win tag label)
+  (string-append "(doc-navigate-insert-reference "
+                 (object->string (url->string u)) " "
+                 (object->string (url->string win)) " "
+                 (object->string tag) " "
+                 (object->string label) ")"))
+
+(define (preview-body u win kind i e)
+  ;; the item @e, smaller; a click on it inserts a reference to it, or goes
+  ;; to it when it has no label. (An action is inline: a formula is a
+  ;; display formula in it, centered; the text of an environment is its
+  ;; first paragraph. In the colors of the document, not those of a link.)
+  (let* ((p (entry-preview e))
+         (l (entry-ref-label e))
+         (cmd (if l (preview-ref-command u win (entry-ref-tag e) l)
+                  (preview-go-command u win kind i)))
+         (formula (and (pair? p) (== (car p) 'equation*) (cadr p))))
+    (cond (formula
+           `(with "font-size" ,preview-body-size "par-mode" "center"
+                  "locus-color" "preserve"
+              (document
+                (action (math (with "math-display" "true" ,formula)) ,cmd))))
+          ((== p "") p)
+          (else
+           `(with "font-size" ,preview-body-size "locus-color" "preserve"
+              (action ,p ,cmd))))))
+
 (define (preview-item u win kind x)
   ;; the item (index entry current?) @x of the preview document of the
   ;; buffer @u in the window @win
   (with (i e cur?) x
-    (let* ((cmd (string-append "(doc-navigate-go-from "
-                               (object->string (url->string u)) " "
-                               (object->string (url->string win)) " '"
-                               (symbol->string kind) " "
-                               (number->string i) ")"))
-           (head `(action (strong ,(entry-header e)) ,cmd))
+    (let* ((cmd (preview-go-command u win kind i))
+           (head `(with "font-family" "ss" "font-size" ,preview-header-size
+                    (action ,(entry-header e) ,cmd)))
            (head* (if cur? `(marked ,head) head)))
-      (list head* (entry-preview e)))))
+      (list head* (preview-body u win kind i e)))))
 
 (define (preamble-paragraphs)
   ;; the paragraphs of the buffer which define its macros
@@ -1369,7 +1410,7 @@
            (key (list (url->string win) kind))
            (alive (list-filter (or (assoc-ref lists kind) '()) doc-entry-path))
            (cur (current-in alive kind))
-           (st (get-style-tree))
+           (st (preview-style))
            (old (ahash-ref preview-cache key)))
       (if (and old (same-entries? (car old) alive) (eq? (cadr old) cur)
                (== (caddr old) st))
@@ -1388,10 +1429,44 @@
              (items (append-map (lambda (x) (preview-item u win kind x)) l))
              (body `(document ,@(preamble-paragraphs)
                               ,@(if (null? items) '("") items))))
+        ;; (the page follows the width of the panel, without the room of a
+        ;; scroll bar, the one of the editor of a preview takes none: the
+        ;; page of a field of a resize has its default width otherwise)
         (list `(with ,@(preview-inits) "par-mode" "left" "par-first" "0fn"
+                     "page-medium" "automatic" "scroll-bars" "false"
                      ,body)
-              `(style ,(tree->stree (get-style-tree)))
+              `(style ,(tree->stree (preview-style)))
               more))))
+
+(define (preview-style)
+  ;; the style of the buffer, with the Dark mode theme when the buffer is
+  ;; shown in a dark theme without it: the Plain theme on a dark interface
+  ;; (edit_typeset_rep::screen_style, not in the style of the buffer), so
+  ;; that the previews are as dark as the document
+  (let* ((st (get-style-tree))
+         (l (if (tree-is? st 'tuple) (map tree->string (tree-children st)) '()))
+         (dark? (== (get-env "adapt-dark-colors") "true")))
+    (if (and dark? (nin? "dark-mode" l) (nin? "programmer" l)
+             (tree-is? st 'tuple))
+        (stree->tree `(tuple ,@l "dark-mode"))
+        st)))
+
+(tm-define (doc-navigate-insert-reference buffer win tag label)
+  (:synopsis "Insert a reference @tag (eqref, reference) to @label in @buffer")
+  (:secure #t)
+  ;; (a click on an item of a preview, whose editor is then the current
+  ;; one: the reference goes to the cursor of the document, in the window
+  ;; of the panel: \\eqref{label} or \\ref{label} of LaTeX)
+  (let ((u (name->buffer buffer))
+        (w (list-find (window-list) (lambda (x) (== (url->string x) win)))))
+    (when u
+      (if (and w (== (window->buffer w) u))
+          (window-focus w)
+          (buffer-focus* u))
+      (when (in? tag '("eqref" "reference"))
+        (insert `(,(string->symbol tag) ,label)))
+      (set-message `(concat "Inserted a reference to " (verbatim ,label))
+                   "navigation panel"))))
 
 (tm-define (doc-navigate-go-from buffer win kind i)
   (:synopsis "Go to the item @i of the list @kind of @buffer in the window @win")
@@ -1401,7 +1476,7 @@
   ;; buffer; the buffer and the window by their names among the open
   ;; ones: string->url would read a name with : or * as a list or a
   ;; pattern)
-  (let ((u (key->buffer buffer))
+  (let ((u (name->buffer buffer))
         (w (list-find (window-list) (lambda (x) (== (url->string x) win)))))
     (when u
       (if (and w (== (window->buffer w) u))
@@ -1474,7 +1549,7 @@
       (text "Updating..."))
     (assuming r
       (glue #f #f 0 (preview-flip win kind r))
-      (resize '("250px" "350px" "9999px") '("300px" "600px" "9999px")
+      (resize '("350px" "350px" "9999px") '("100px" "600px" "9999px")
         (texmacs-input (car r) (cadr r) (preview-url win kind)))
       (assuming (> (caddr r) 0)
         (text (eval (more-text (caddr r))))))))
@@ -1491,15 +1566,22 @@
         (text "Updating..."))
     (if (and ready? (null? lines))
         (text "None"))
-    (division "plain"
-      (for (x lines)
-        (assuming (caddr x)
-          (bold
-            ((eval `(verbatim ,(cadr x)))
-             (doc-navigate-go-index kind (car x)))))
-        (assuming (not (caddr x))
-          ((eval `(verbatim ,(cadr x)))
-           (doc-navigate-go-index kind (car x))))))
+    ;; (a part which scrolls and takes the height of the panel, below the
+    ;; tabs which stay in view)
+    (assuming (nnull? lines)
+      (resize '("350px" "350px" "9999px") '("100px" "600px" "9999px")
+        (scrollable
+          (division "plain"
+            (for (x lines)
+              ;; (the item of the cursor in bold, on a background)
+              (assuming (caddr x)
+                (bold
+                  (pressed
+                    ((eval `(verbatim ,(cadr x)))
+                     (doc-navigate-go-index kind (car x))))))
+              (assuming (not (caddr x))
+                ((eval `(verbatim ,(cadr x)))
+                 (doc-navigate-go-index kind (car x)))))))))
     (if (> more 0)
         (text (eval (more-text more))))))
 
@@ -1508,14 +1590,15 @@
   ;; their expansion changed: only the list shown is expanded, from the
   ;; lists already made
   (with cur (doc-navigate-tab win)
-    (division "plain"
+    (division "section-tabs"
       (hlist
         (for (k panel-kinds)
           (assuming (== k cur)
-            (bold ((eval (tab-title k)) (doc-navigate-set-tab win k))))
+            (class "section-active-tab"
+              ((eval (tab-title k)) (doc-navigate-set-tab win k))))
           (assuming (!= k cur)
             ((eval (tab-title k)) (doc-navigate-set-tab win k))))
-        >>))
+        >>>))
     ===
     (assuming (and (in? cur '(equation environment)) (doc-navigate-previews?))
       (dynamic (doc-navigation-preview win cur)))

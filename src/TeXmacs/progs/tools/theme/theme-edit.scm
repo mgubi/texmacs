@@ -39,6 +39,35 @@
     (when (!= theme "plain")
       (toggle-style-package theme))))
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; The Plain theme on a dark interface
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A document in the Plain theme is shown in the Dark mode theme while the
+;; interface is dark, unless the preference "plain theme follows dark
+;; interface" is off. The theme is added by the editor to the style with
+;; which it typesets for the screen (edit_typeset_rep::screen_style), not
+;; to the document: it is not saved, printed or exported.
+
+(tm-define (plain-theme-follows-dark?)
+  (!= (get-preference "plain theme follows dark interface") "off"))
+
+(tm-define (toggle-plain-theme-follows-dark)
+  (:check-mark "v" plain-theme-follows-dark?)
+  (set-preference "plain theme follows dark interface"
+                  (if (plain-theme-follows-dark?) "off" "on")))
+
+(tm-define (implicit-dark-theme? st)
+  (:synopsis "Is the dark mode theme added for the screen to the style @st?")
+  ;; @st: the style of a document, a tuple of names; its theme is Plain
+  ;; (none of the basic themes), and it is not a slideshow or a poster,
+  ;; whose themes are other ones
+  (let* ((l (if (tree? st) (tree->stree st) st))
+         (l* (if (and (pair? l) (== (car l) 'tuple)) (cdr l) l)))
+    (and (list? l*) (nnull? l*) (list-and (map string? l*))
+         (nin? (car l*) '("beamer" "poster"))
+         (not (list-or (map (cut in? <> (basic-themes)) l*))))))
+
 (tm-define (style-category p)
   (:require (and (not (or (in-beamer?) (in-poster?))) (in? p (basic-themes))))
   :basic-theme)

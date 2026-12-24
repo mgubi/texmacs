@@ -1237,7 +1237,10 @@
   (hlist ,(lambda (p) `(hlist ,@(menu-expand-list (cdr p)))))
   (vlist ,(lambda (p) `(vlist ,@(menu-expand-list (cdr p)))))
   (division ,(lambda (p) `(division ,((cadr p)) ,@(menu-expand-list (cddr p)))))
-  (class ,(lambda (p) `(class ,(cadr p) ,@(menu-expand-list (cddr p)))))
+  ;; (the name of a class is a procedure, as that of a division: its value,
+  ;; so that two expansions compare equal, else the widgets with a class, as
+  ;; the bars of section tabs, were made again at each update)
+  (class ,(lambda (p) `(class ,((cadr p)) ,@(menu-expand-list (cddr p)))))
   (named ,(lambda (p) `(named ,(cadr p) ,@(menu-expand-list (cddr p)))))
   (aligned ,(lambda (p) `(aligned ,@(menu-expand-list (cdr p)))))
   (aligned-item ,(lambda (p) `(aligned-item ,@(menu-expand-list (cdr p)))))

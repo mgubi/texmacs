@@ -269,7 +269,7 @@
   ("bigodot" "Insert big dotted point" (math-big-operator "odot"))
   ("bigotimes" "Insert big tensor product" (math-big-operator "otimes"))
   ("bigoplus" "Insert big direct sum" (math-big-operator "oplus"))
-  ("biguplus" "Insert big union sum" (math-big-operator "uplus"))
+  ("biguplus" "Insert big union sum" (math-big-operator "pluscup"))
 
   ("left(" "Insert large (" (math-bracket-open "(" ")" #t))
   ("left)" "Insert large left )" (math-bracket-open ")" "(" #t))

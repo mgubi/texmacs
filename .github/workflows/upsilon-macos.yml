@@ -811,7 +811,11 @@ jobs:
             \`texmacs-qt-macos-arm64.zip\`, Qt 6, Apple silicon only, macOS 13
             or later; \`texmacs-qt-chez-macos-arm64.zip\`, the same with Chez
             Scheme instead of S7 (experimental), see
-            [src/docs/chez](https://github.com/${GH_REPO}/blob/${GITHUB_SHA}/src/docs/chez/README.md).
+            [src/docs/chez](https://github.com/${GH_REPO}/blob/${GITHUB_SHA}/src/docs/chez/README.md);
+            \`texmacs-cocoa-macos26-arm64.zip\`, the Cocoa application for
+            Apple silicon (macOS 13 or later), built on macOS 26 by
+            upsilon-macos-cocoa.yml, a backup when the runners of this one
+            are scarce (it may be of another commit, see its label).
             Signed ad hoc and not notarized (when they are, the program \`gs\`
             of the application will need the option of the hardened runtime
             for its own signature, as it is a program of its own). macOS refuses to open them the

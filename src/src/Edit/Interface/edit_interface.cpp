@@ -74,7 +74,7 @@ edit_interface_rep::edit_interface_rep ():
   zoom_anchor (), zoom_anchor_dx (0), zoom_anchor_dy (0),
   copy_always (),
   last_x (0), last_y (0), last_t (0),
-  last_scx (0), last_scy (0),
+  last_scx (0), last_scy (0), tooltip_tp (), tooltip_focus (false),
   tremble_count (0), tremble_right (false),
   table_selection (false), mouse_adjusting (false),
   oc (0, 0), temp_invalid_cursor (false),
@@ -988,6 +988,9 @@ edit_interface_rep::apply_changes () {
     ~applying () { applying_changes--; } } busy;
   //cout << "Apply changes\n";
   flush_cursor_hook ();
+  // the interface became dark or light: a document in the Plain theme is
+  // typeset again (edit_typeset_rep::screen_style)
+  check_screen_style ();
   //cout << "et= " << et << "\n";
   //cout << "tp= " << tp << "\n";
   //cout << HRULE << "\n";
@@ -1524,9 +1527,11 @@ edit_interface_rep::apply_changes () {
     update_focus_loci ();
     // the balloons go when the cursor moves, not when it is only said to
     // have changed: go_to_here says so after each layout, and the balloon
-    // which the mouse had just opened was closed at its next move (#399)
-    static path tooltip_tp;
-    static bool tooltip_focus= false;
+    // which the mouse had just opened was closed at its next move (#399).
+    // The cursor before is that of this editor: shared by all the editors,
+    // the update of another one (the editor of the balloon itself, the
+    // previews of the navigation panel) looked like a move of the cursor,
+    // and closed the balloon a moment after it opened
     bool moved= (env_change & (THE_SELECTION+THE_LOCUS+THE_TOOLTIP)) ||
                 sc_changed || tp != tooltip_tp || got_focus != tooltip_focus;
     tooltip_tp= copy (tp);

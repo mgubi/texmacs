@@ -210,6 +210,34 @@ struct unicode_font_rep: font_rep {
 * Initialization of main font parameters
 ******************************************************************************/
 
+extern FT_Error (*ft_get_glyph_name) (FT_Face face, FT_UInt glyph,
+                                      FT_Pointer buffer, FT_UInt buffer_max);
+
+// Whether the font names the glyph of the presentation form uc of a
+// ligature after other letters than its own: U+FB00 of Almendra is its
+// glyph f_h, which drew office as "ofhice" (#1082). A name of no letters
+// (uniFB00, a font of no names) says nothing.
+static bool
+ligature_named_otherwise (FT_Face face, unsigned int uc, string letters) {
+  if (face == NULL || ft_get_glyph_name == NULL ||
+      !FT_HAS_GLYPH_NAMES (face)) return false;
+  FT_UInt gid= ft_get_char_index (face, uc);
+  if (gid == 0) return false;
+  char buf[128];
+  buf[0]= '\0';
+  if (ft_get_glyph_name (face, gid, buf, sizeof (buf)) || buf[0] == '\0')
+    return false;
+  string name (buf);
+  int dot= search_forwards (".", name);
+  if (dot >= 0) name= name (0, dot);
+  // (the letters, as in ff or f_f_i)
+  string spelled= replace (name, "_", "");
+  if (N(spelled) == 0) return false;
+  for (int i=0; i<N(spelled); i++)
+    if (spelled[i] < 'a' || spelled[i] > 'z') return false;
+  return spelled != letters;
+}
+
 unicode_font_rep::unicode_font_rep (string name,
   string family2, int size2, int hdpi2, int vdpi2):
     font_rep (name), family (family2), hdpi (hdpi2), vdpi (vdpi2), ligs (0),
@@ -317,7 +345,8 @@ unicode_font_rep::unicode_font_rep (string name,
     if (fnm->exists (0xfb02)) ligs += LIGATURE_FL;
     if (fnm->exists (0xfb03)) ligs += LIGATURE_FFI;
     if (fnm->exists (0xfb04)) ligs += LIGATURE_FFL;
-    if (fnm->exists (0xfb05)) ligs += LIGATURE_FT;
+    // (not U+FB05, which is the ligature of a long s and t, not of f and
+    // t: it drew "after" as "aster", #1082)
     //if (fnm->exists (0xfb06)) ligs += LIGATURE_ST;
   }
   if (family == "Times New Roman")
@@ -340,6 +369,19 @@ unicode_font_rep::unicode_font_rep (string name,
   // both exist, unless the user switched them off (preference
   // "hand tuned math fonts") to compare with the table-only result.
   this->ot_face= tt_face (family);
+  // a ligature which the font draws with the glyph of other letters is
+  // none of the font
+  if (ligs != 0 && !is_nil (ot_face) && !ot_face->bad_face) {
+    static const unsigned int forms[5]=
+      { 0xfb00, 0xfb01, 0xfb02, 0xfb03, 0xfb04 };
+    static const int flags[5]= { LIGATURE_FF, LIGATURE_FI, LIGATURE_FL,
+                                 LIGATURE_FFI, LIGATURE_FFL };
+    static const char* letters[5]= { "ff", "fi", "fl", "ffi", "ffl" };
+    for (int k=0; k<5; k++)
+      if ((ligs & flags[k]) != 0 &&
+          ligature_named_otherwise (ot_face->ft_face, forms[k], letters[k]))
+        ligs -= flags[k];
+  }
   bool    has_ot  = !is_nil (ot_face) && !is_nil (ot_face->math_table);
   bool    tuned   = hand_tuned_math_fonts || !has_ot;
   // a font which is being hand tuned is typeset as if it had no MATH table

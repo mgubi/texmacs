@@ -2884,6 +2884,16 @@
   (check-false (in? "dark-mode" (beamer-themes)))
   (check-false (in? "programmer" (poster-themes)))
   (check= (basic-theme-name "dark-mode") "Dark mode")
+  ;; the Plain theme shown in the Dark mode theme on a dark interface: the
+  ;; documents whose theme is Plain, not the slideshows and the posters
+  (check-true (implicit-dark-theme? '(tuple "article" "preview-ref")))
+  (check-true (implicit-dark-theme? '(tuple "generic" "alt-colors")))
+  (check-false (implicit-dark-theme? '(tuple "generic" "pine")))
+  (check-false (implicit-dark-theme? '(tuple "generic" "dark-mode")))
+  (check-false (implicit-dark-theme? '(tuple "beamer")))
+  (check-false (implicit-dark-theme? '(tuple "poster")))
+  (check-false (implicit-dark-theme? '(tuple)))
+  (check-true (implicit-dark-theme? (stree->tree '(tuple "book"))))
   (check= (basic-theme-name "programmer") "Programmer mode")
   (check= (basic-theme-name "dark-vador") "Dark vador")
   (check= (poster-title-styles)
