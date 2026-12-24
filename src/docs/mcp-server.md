@@ -795,7 +795,7 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   at most 16384 pixels on a side and 50 megapixels.
 - **`export`** writes the document with the converters of TeXmacs (`buffer-export`, as
   File > Export) after a typesetting. The path is checked as for opening: absolute, no
-  `..` or colon, an existing folder, inside `TEXMACS_MCP_ROOTS` (a folder outside them is
+  `..` or colon, a folder that exists for a PDF (a new one for the other formats, below), inside `TEXMACS_MCP_ROOTS` (a folder outside them is
   "not allowed", not said to exist or not), not a symbolic link (an export never writes
   through a link, so the file written is the one whose place and suffix were checked),
   the suffix of the format (`.pdf`, `.tex`, `.html`/`.htm`, `.md`/`.markdown`, so never
@@ -821,8 +821,14 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   person's is next to them, no link can be followed, and `overwrite` does not apply (an
   export again goes into another new folder). Not an existing empty folder: a listing
   of TeXmacs does not show a dangling link or an entry that cannot be read, through
-  which the converters would write. When the export fails, the folder it made is
-  removed with what it holds. The references of the files to each other and to the document's images are
+  which the converters would write. The converters name their side files after the
+  target without its suffix, as urls (twice for LaTeX): from `...html` the name `..`
+  would put them in the folder above, so the name of the file of every export begins
+  with a letter, a digit or a non-ASCII character and has no `..`. When the export
+  fails, the plain entries of the folder it made are removed (a link is removed
+  itself, never followed) and then the folder if it is empty. A known limit: the
+  folder is checked not to exist and then made; another program that makes it in
+  between (not the agent) would get the export in its folder. The references of the files to each other and to the document's images are
   relative to the target, which stays where it was asked. A PDF export writes one file
   and keeps the rules above. The content filter keeps the converters inside that
   folder: the style of a `bibliography` is a plain name (letters, digits, `-`, `_`,

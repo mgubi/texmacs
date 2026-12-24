@@ -4432,6 +4432,8 @@
           ((not (member (path-suffix (path-name path)) (cddr e)))
            (tool-error (string-append "the file of a " fm " export must end in ."
                                       (string-recompose (cddr e) " or ."))))
+          ((not (plain-export-name? (path-name path)))
+           (tool-error "the name of the file of an export begins with a letter or a digit and has no `..' (its images are named after it)"))
           ((!= fm "pdf")
            (export-folder-target path))
           (else
@@ -4458,7 +4460,7 @@
                       ((and real (!= real target))
                        ;; (an export never writes through a link: the file
                        ;; written is the one whose suffix and place were checked)
-                       (tool-error (string-append path " is a symbolic link: an export does not write through links")))
+                       (tool-error (string-append path " is a symbolic link (or names an existing file in another case): an export does not write through links")))
                       ((and real (not (path-allowed? real)))
                        (tool-error (string-append "not allowed: " path " leads outside the folders of this server")))
                       ((and real (url-test? (path-url real) "d"))
@@ -4469,6 +4471,16 @@
                       ((and real (not overwrite?))
                        (tool-error (string-append path " exists: give overwrite=true to replace it")))
                       (else (or real target)))))))))
+
+(define (plain-export-name? name)
+  ;; The converters name the side files after the target without its suffix
+  ;; (twice for LaTeX), as urls: from ...html, the name `..' would put them in
+  ;; the folder above. So the name begins with a letter, a digit or a byte of
+  ;; a non-ASCII character, and has no `..'.
+  (and (> (string-length name) 0)
+       (let ((c (string-ref name 0)))
+         (or (char-alphabetic? c) (char-numeric? c) (>= (char->integer c) 128)))
+       (not (>= (string-search-forwards ".." 0 name) 0))))
 
 (define (export-folder-target path)
   ;; The LaTeX, HTML and Markdown exports also write files next to their
@@ -4513,6 +4525,21 @@
                     (tool-error (string-append "the folder " dir " could not be made"))))
                 (string-append new "/" name)))))))
 
+(define (remove-export-folder! folder)
+  ;; the folder an export made, after it failed: its plain entries are
+  ;; removed (a link is removed itself, never followed; a folder in it is
+  ;; left), then the folder if it is empty
+  (catch #t
+    (lambda ()
+      (let ((u (path-url folder)))
+        (for (x (url-read-directory u "*"))
+          (let ((p (string-append folder "/" (url->system (url-tail x)))))
+            (when (or (not (url-test? (path-url p) "d"))
+                      (let ((r (shared-real-path p))) (!= r p)))  ; (a link to a folder)
+              (system-remove (path-url p)))))
+        (system-rmdir u)))
+    (lambda args #f)))
+
 (define (export-to d to fm)
   ;; export @d to the url @to in the format @fm; #t when it failed
   (with-buffer (doc-url d) (buffer-export (doc-url d) to (cadr (assoc fm export-formats)))))
@@ -4525,10 +4552,10 @@
          (u (doc-url d)))
     (when (not fm) (tool-error "the argument `format' is needed: pdf, latex, html or markdown"))
     (when (not path) (tool-error "the argument `path' (absolute) is needed"))
+    (doc-refresh! d)
+    (typeset-doc! d)
     (let* ((target (export-target path fm overwrite?))
            (to (path-url target)))
-      (doc-refresh! d)
-      (typeset-doc! d)
       (image-write-failures-reset)
       (let* ((failed? (catch #t (lambda () (export-to d to fm)) (lambda args #t)))
              (images (image-write-failures)))
@@ -4536,8 +4563,7 @@
         (when (or failed? (not (url-exists? to)))
           ;; (the folder that the export made, with what it wrote, goes)
           (when (!= fm "pdf")
-            (catch #t (lambda () (system-rmdir-recursive (path-url (path-folder target))))
-              (lambda args #f)))
+            (remove-export-folder! (path-folder target)))
           (tool-error (string-append "the export to " path " failed"
                                      (if (!= fm "pdf") " (its folder was removed)" ""))))
         (apply obj
@@ -5065,7 +5091,7 @@
                  '("path"))
          tool-create-document #t)
    (list "export" "Export a document"
-         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, with the suffix of the format (.pdf, .tex, .html, .md), never through a symbolic link. A PDF goes into an existing folder; an existing file is replaced only with overwrite=true, never the file of an open document. The LaTeX, HTML and Markdown exports also write images and other files next to their file, so they go into a new folder, which the export makes inside an existing folder, e.g. /path/paper-html/paper.html (a folder that exists is refused). The document is exported as it is (the bibliography and the table of contents are not generated again)."
+         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, with the suffix of the format (.pdf, .tex, .html, .md), never through a symbolic link; the name of the file begins with a letter or a digit. A PDF goes into an existing folder; an existing file is replaced only with overwrite=true, never the file of an open document. The LaTeX, HTML and Markdown exports also write images and other files next to their file, so they go into a new folder, which the export makes inside an existing folder, e.g. /path/paper-html/paper.html (a folder that exists is refused). The document is exported as it is (the bibliography and the table of contents are not generated again)."
          (schema (list (cons "document" document-prop)
                        (cons "format" (prop "string" "pdf, latex, html or markdown."))
                        (cons "path" (prop "string" "Absolute path of the file to write."))

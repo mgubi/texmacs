@@ -3036,6 +3036,19 @@ def s_view(w):
           and not os.path.exists(os.path.join(w, "out.tex")))
     e, v = m.tool("export", document="d1", format="latex", path=os.path.join(w, "texdir", "again.tex"))
     check("export: nor into the folder of an earlier export", e and "exists" in str(v))
+    with open(os.path.join(os.path.dirname(w), os.path.basename(w) + "-1.png"), "w") as fh:
+        fh.write("PERSON")
+    for bad in ("...html", "..html", ".html", "-x.html"):
+        e, v = m.tool("export", document="d1", format="html", path=os.path.join(w, "dots-" + bad[:2], bad))
+        check("export: a name of dots (%s) is refused" % bad, e and "begins with a letter" in str(v)
+              and not os.path.exists(os.path.join(w, "dots-" + bad[:2])))
+    for bad in ("...x.tex", "..x.tex", "a..tex"):
+        e, v = m.tool("export", document="d1", format="latex", path=os.path.join(w, "tdots", bad))
+        check("export: the latex name %s is refused" % bad, e and "begins with a letter" in str(v))
+    check("export: nothing written above the folder",
+          open(os.path.join(os.path.dirname(w), os.path.basename(w) + "-1.png")).read() == "PERSON"
+          and not os.path.exists(os.path.join(w, "tdots")))
+    os.remove(os.path.join(os.path.dirname(w), os.path.basename(w) + "-1.png"))
     e, v = m.tool("export", document="d1", format="html", path=os.path.join(w, "no", "such", "x.html"))
     check("export: only the last folder is made", e and "no such folder" in str(v)
           and not os.path.exists(os.path.join(w, "no")))
