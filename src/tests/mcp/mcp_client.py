@@ -2979,6 +2979,18 @@ def s_view(w):
           and 410 <= info["width"] <= 416)
     e, img, info = render_call(m, document="d1", page=99)
     check("render: a page that does not exist", e and "page(s)" in str(info))
+    wide = os.path.join(w, "wide.tm")
+    with open(wide, "w") as fh:
+        fh.write("<TeXmacs|2.1.5>\n\n<style|<tuple|generic>>\n\n<\\body>\n  Wide page.\n</body>\n\n"
+                 "<\\initial>\n  <\\collection>\n    <associate|page-medium|paper>\n"
+                 "    <associate|page-type|user>\n    <associate|page-width|300cm>\n"
+                 "    <associate|page-height|30cm>\n  </collection>\n</initial>\n")
+    e, img, info = render_call(m, document=os.path.realpath(wide), page=1, dpi=200)
+    check("render: an image too large is told as such, not as a missing page",
+          e and "could not be rendered" in str(info) and "page(s)" not in str(info))
+    r = m.request("tools/list")
+    ex = [t for t in r["result"]["tools"] if t["name"] == "export"]
+    check("export is marked destructive", ex and ex[0]["annotations"]["destructiveHint"] is True)
     e, t = m.tool("find", document="d2", query="tag:theorem")
     th = t["matches"][0]["handle"]
     e, img, info = render_call(m, document="d2", node=th)
@@ -3048,6 +3060,30 @@ def s_view(w):
     e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(roots, "in.pdf"))
     check("roots: export inside", not e and os.path.exists(os.path.join(roots, "in.pdf")))
     check("exit 0", m.close() == 0)
+    # components that a url of TeXmacs reads specially: ~ (the home), $NAME
+    fake = os.path.join(w, "fakehome")
+    outside = os.path.join(w, "outside")
+    for dd in (fake, outside, os.path.join(roots, "~"), os.path.join(roots, "$TMTESTX")):
+        os.makedirs(dd, exist_ok=True)
+    with open(os.path.join(fake, "keep.md"), "w") as fh:
+        fh.write("keep")
+    write_small(os.path.join(roots, "~", "t.tm"))
+    env3, home3 = make_env(w, "C")
+    env3.update(TEXMACS_MCP_ROOTS=roots, TMTESTX=outside, HOME=fake)
+    m = Mcp(env3)
+    m.initialize()
+    m.tool("open_document", path=os.path.realpath(f2))
+    e, v = m.tool("export", document="d1", format="markdown", path=os.path.join(roots, "~", "keep.md"))
+    check("export: a component ~ is refused", e and "specially" in str(v)
+          and open(os.path.join(fake, "keep.md")).read() == "keep")
+    e, v = m.tool("export", document="d1", format="pdf", path=os.path.join(roots, "$TMTESTX", "x.pdf"))
+    check("export: a component $NAME is refused", e and "specially" in str(v) and os.listdir(outside) == [])
+    e, v = m.tool("open_document", path=os.path.join(os.path.realpath(roots), "~", "t.tm"))
+    check("open_document: a component ~ is refused", e and "specially" in str(v))
+    e, v = m.tool("create_document", path=os.path.join(os.path.realpath(roots), "$TMTESTX", "n.tm"))
+    check("create_document: a component $NAME is refused", e and "specially" in str(v)
+          and os.listdir(outside) == [] and not os.path.exists(os.path.join(roots, "$TMTESTX", "n.tm")))
+    check("exit 0", m.close() == 0)
 
 
 def s_changes(w):
@@ -3076,6 +3112,8 @@ def s_changes(w):
     check("resources: an unknown document is an error -32002", r.get("error", {}).get("code") == -32002)
     r = m.request("resources/subscribe", {"uri": "texmacs://nothing"})
     check("resources: subscribe to nothing is an error", r.get("error", {}).get("code") == -32002)
+    r = m.request("resources/read", {})
+    check("resources: read without uri is an error -32602", r.get("error", {}).get("code") == -32602)
     r = m.request("resources/templates/list")
     check("resources: no templates", r["result"]["resourceTemplates"] == [])
     # get_changes in a file nobody else has
@@ -3107,6 +3145,19 @@ def s_changes(w):
         m.tool("insert", document="d1", where="last", content="x%d" % i)
     e, v = m.tool("get_changes", document="d1", since=h0)
     check("get_changes: states older than the last 40 are forgotten", e and "unknown state" in str(v))
+    # blocks that are the same: the author follows the block, not its content
+    dup = os.path.join(w, "dup.tm")
+    write_tm(dup, "  Same.\n\n  Same.\n\n  Other.\n")
+    e, v = m.tool("open_document", path=os.path.realpath(dup))
+    hd = v["hash"]
+    did = v["document"]
+    e, t = m.tool("read", document=did, format="text")
+    m.tool("delete", document=did, node=t["children"][0]["handle"])
+    e, v = m.tool("get_changes", document=did, since=hd)
+    check("get_changes: deleting one of two equal blocks is yours",
+          not e and v["by"] == ["you"] and v["changes"][0]["removed"][0]["by"] == "you")
+    m.tool("close_document", document=did, discard=True)
+    m.notes = []
     e, v = m.tool("close_document", document="d1", discard=True)
     check("resources: list_changed after a close", m.wait_note("notifications/resources/list_changed", 5) is not None)
     check("exit 0", m.close() == 0)

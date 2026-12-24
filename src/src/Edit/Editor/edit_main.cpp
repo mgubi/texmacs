@@ -996,7 +996,9 @@ edit_main_rep::html_math_snippet (tree t, int env_nr, bool breakable) {
 int
 edit_main_rep::print_page_image (url name, int page, int dpi) {
   // the page (from 1) of the printed document into the image name at dpi
-  // dots per inch: the number of pages when it was written, else minus it
+  // dots per inch: the number of pages when it was written, minus it when
+  // the page does not exist, 0 when the image could not be made (too large,
+  // or no native pictures in this build)
   if (dpi <= 0 || page < 1) return 0;
   // (back to printing however print_doc ends, also by an exception)
   struct raster_scope {
@@ -1004,7 +1006,8 @@ edit_main_rep::print_page_image (url name, int page, int dpi) {
     ~raster_scope () { raster_page_dpi= 0; }
   } scope (dpi);
   bool ok= print_doc (name, false, page, page);
-  return ok? raster_page_count: -raster_page_count;
+  if (ok) return raster_page_count;
+  return page > raster_page_count? -raster_page_count: 0;
 }
 
 array<int>

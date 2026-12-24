@@ -330,6 +330,18 @@
   ;; url, so that open-doc! refuses it. Wildcards in a name are plain.)
   (system->url path))
 
+(define (url-faithful? path)
+  ;; is the url of @path the file @path? A url of TeXmacs reads a component
+  ;; `~' as the home folder and `$NAME' as a variable of the environment (and
+  ;; drops what is before them), so the file checked and the file reached
+  ;; could differ: such a path is refused
+  (catch #t
+    (lambda () (== (url->system (system->url path)) path))
+    (lambda args #f)))
+
+(define unfaithful-message
+  "a path with a component that TeXmacs reads specially (`~', `$NAME') is not accepted")
+
 (define (dotdot-in-path? path)
   ;; is there a component `..' in @path?
   (let loop ((l (string-tokenize-by-char
@@ -370,6 +382,8 @@
                                                 " is outside the folders of this server")))
                     ((colon-in-path? p)
                      (tool-error "a path with a colon (:) cannot be opened: TeXmacs urls use it as a separator"))
+                    ((not (url-faithful? p))
+                     (tool-error unfaithful-message))
                     (else
                       (let* ((u0 (path-url p))
                              (bu (or (find-buffer u0)
@@ -3900,6 +3914,8 @@
         (when (not (path-allowed? target))
           (tool-error (string-append "not allowed: " path
                                      " is outside the folders of this server")))
+        (when (not (url-faithful? target))
+          (tool-error unfaithful-message))
         (when (shared-lexists? target)
           (tool-error "the file exists already (or is a link): open it instead"))
         ;; (made with O_EXCL: no existing path is followed or overwritten)
@@ -3938,6 +3954,7 @@
             (let ((why mcp-tool-error-message))
               (for (x mcp-docs)
                 (when (== (doc-path x) (canonical-path target))
+                  (forget-states! x)
                   (catch #t (lambda () (buffer-close (doc-url x))) (lambda args #f))
                   (set! mcp-docs (list-filter mcp-docs (lambda (y) (!= (doc-id y) (doc-id x)))))))
               (catch #t (lambda () (system-remove (system->url target))) (lambda args #f))
@@ -3975,9 +3992,13 @@
                               s)))
                    (loop (cdr l) (car l)))))))))
 
-(define (typeset-doc! d)
-  ;; typeset the document in this process
-  (when (not (with-buffer (doc-url d) (update-forced) #t))
+(define (typeset-doc! d . all?)
+  ;; typeset the document in this process (all of it again when @all?, so
+  ;; that the warnings of the typesetter are given again)
+  (when (not (with-buffer (doc-url d)
+               (when (and (pair? all?) (car all?)) (update-current-buffer))
+               (update-forced)
+               #t))
     (tool-error "the document could not be typeset")))
 
 (define (debug-messages-now)
@@ -4013,8 +4034,7 @@
       (string-starts? name "$")             ; (a variable of TeXmacs)
       (catch #t
         (lambda ()
-          (or (url-exists? (url-relative (doc-url d) (system->url name)))
-              (url-exists? (system->url name))))
+          (url-exists? (url-relative (doc-url d) (system->url name))))
         (lambda args #f))))
 
 (define (bib-files d body)
@@ -4124,11 +4144,11 @@
   (let* ((d (require-doc (opt-string args "document" #f)))
          (limit (opt-int args "limit" 100 1 2000))
          (start (opt-int args "start" 0 0 1000000000))
-         (u (doc-url d))
-         (before (length (debug-messages-now))))
+         (u (doc-url d)))
     (doc-refresh! d)
-    (typeset-doc! d)
-    (let* ((msgs (let ((l (debug-messages-now)))
+    (let* ((before (length (debug-messages-now)))
+           (typeset (typeset-doc! d #t))
+           (msgs (let ((l (debug-messages-now)))
                    (if (>= (length l) before) (list-tail l before) l)))
            (known (list->ahash-set (or (with-buffer u (list-references)) '())))
            (scan (scan-problems d))
@@ -4155,7 +4175,7 @@
                                           "' has no label")
                            (cdr r))))
               refs)
-             (filter-map
+             (filter-map-ordered
               (lambda (e)
                 (and (> (ahash-ref labels (car e)) 1)
                      (not (ahash-ref dup-seen (car e)))
@@ -4166,7 +4186,7 @@
                                           " times")
                            (cdr e))))
               (reverse label-nodes))
-             (filter-map
+             (filter-map-ordered
               (lambda (c)
                 (let ((k (car c)))
                   (and (not (ahash-ref known (string-append "bib-" k)))
@@ -4367,6 +4387,8 @@
                              (if (and (string? r) (!= r "")) r #f))))
                 (cond ((not (path-allowed? target))
                        (tool-error (string-append "not allowed: " path " is outside the folders of this server")))
+                      ((or (not (url-faithful? target)) (and real (not (url-faithful? real))))
+                       (tool-error unfaithful-message))
                       ((and (not real) (shared-lexists? target))
                        ;; (a link to nothing: writing would make its target)
                        (tool-error (string-append path " is a link that leads nowhere")))
@@ -4557,6 +4579,51 @@
 
 ;;; get_changes
 
+(define (map-ordered f l)
+  ;; map, applying @f from the first element on (the order of map is not
+  ;; fixed in every Scheme, and the functions given here count)
+  (let loop ((l l) (acc '()))
+    (if (null? l) (reverse acc) (loop (cdr l) (cons (f (car l)) acc)))))
+
+(define (filter-map-ordered f l)
+  (list-filter (map-ordered f l) (lambda (x) x)))
+
+(define (trace-authors base later)
+  ;; follow the blocks of the state @base through the states @later (oldest
+  ;; first), each change of a state to the next found by a diff: gives a vector
+  ;; with the author of each block of the last state (#f: there since @base) and
+  ;; a vector with who removed each block of @base (#f: still there)
+  (let* ((n0 (length (state-blocks base)))
+         (removers (make-vector n0 #f))
+         (pos (make-vector n0 #f)))          ; block of base -> its index now, or #f
+    (do ((i 0 (+ i 1))) ((>= i n0)) (vector-set! pos i i))
+    (let loop ((prev (state-blocks base)) (authors (make-vector n0 #f)) (l later))
+      (if (null? l)
+          (cons authors removers)
+          (let* ((s (car l)) (cur (state-blocks s)) (by (state-by s))
+                 (np (length prev)) (nc (length cur))
+                 (new-authors (make-vector nc #f))
+                 (moved (make-vector np #f)))  ; index in prev -> index in cur, or #f
+            (let walk ((h (diff-blocks prev cur)) (ia 0) (ib 0))
+              (let ((next-a (if (null? h) np (car (car h)))))
+                ;; (the blocks between two hunks are the same)
+                (do ((k 0 (+ k 1))) ((>= (+ ia k) next-a))
+                  (vector-set! moved (+ ia k) (+ ib k))
+                  (vector-set! new-authors (+ ib k) (vector-ref authors (+ ia k))))
+                (when (pair? h)
+                  (let* ((hk (car h)) (a0 (car hk)) (na (cadr hk))
+                         (b0 (caddr hk)) (nb (cadddr hk)))
+                    (do ((k 0 (+ k 1))) ((>= k nb))
+                      (vector-set! new-authors (+ b0 k) by))
+                    (walk (cdr h) (+ a0 na) (+ b0 nb))))))
+            (do ((i 0 (+ i 1))) ((>= i n0))
+              (let ((p (vector-ref pos i)))
+                (when p
+                  (let ((q (vector-ref moved p)))
+                    (vector-set! pos i q)
+                    (when (not q) (vector-set! removers i by))))))
+            (loop cur new-authors (cdr l)))))))
+
 (define (tool-get-changes args)
   (let* ((d (require-doc (opt-string args "document" #f)))
          (since (opt-string args "since" #f))
@@ -4578,13 +4645,16 @@
              (current (state-blocks (car states)))
              (hunks (diff-blocks (state-blocks base) current))
              (tab (ahash-ref mcp-blocks (doc-id d)))
-             (sets (map (lambda (s) (cons (state-by s) (list->ahash-set (state-blocks s)))) later))
-             (added-by (lambda (h)
-                         (let ((s (list-find sets (lambda (s) (ahash-ref (cdr s) h)))))
-                           (if s (car s) "others"))))
-             (removed-by (lambda (h)
-                           (let ((s (list-find sets (lambda (s) (not (ahash-ref (cdr s) h))))))
-                             (if s (car s) "others"))))
+             (traced (trace-authors base later))
+             (latest-by (if (pair? later) (state-by (car (reverse later))) "others"))
+             ;; (the diff from base to now and the chain of diffs may pair the
+             ;; blocks otherwise: then the author of the last change)
+             (added-by (lambda (j)
+                         (or (and (< j (vector-length (car traced)))
+                                  (vector-ref (car traced) j))
+                             latest-by)))
+             (removed-by (lambda (i)
+                           (or (vector-ref (cdr traced) i) latest-by)))
              (kids (list->vector (tree-children (doc-body d))))
              (budget limit)
              (authors '())
@@ -4593,14 +4663,14 @@
              (base-blocks (list->vector (state-blocks base)))
              (section (section-finder d))
              (changes
-              (map (lambda (hk)
+              (map-ordered (lambda (hk)
                      (let* ((ia (car hk)) (na (cadr hk)) (ib (caddr hk)) (nb (cadddr hk))
                             (removed
-                             (filter-map
+                             (filter-map-ordered
                               (lambda (k)
                                 (let* ((h (vector-ref base-blocks (+ ia k)))
                                        (e (ahash-ref tab h))
-                                       (by (removed-by h)))
+                                       (by (removed-by (+ ia k))))
                                   (note-author! by)
                                   (and (> budget 0)
                                        (begin
@@ -4611,11 +4681,10 @@
                                               "by" by)))))
                               (iota na)))
                             (added
-                             (filter-map
+                             (filter-map-ordered
                               (lambda (k)
                                 (let* ((t (vector-ref kids (+ ib k)))
-                                       (h (list-ref current (+ ib k)))
-                                       (by (added-by h)))
+                                       (by (added-by (+ ib k))))
                                   (note-author! by)
                                   (and (> budget 0)
                                        (begin
@@ -4710,7 +4779,9 @@
             (ahash-remove! mcp-subscriptions (car e))
             (begin
               (doc-refresh! d)
-              (let ((h (record-state! d "others")))
+              ;; (no state is recorded: the 40 states are those of the calls,
+              ;; not of the seconds of typing)
+              (let ((h (hash-short (doc-body d))))
                 (when (!= h (cdr e))
                   (ahash-set! mcp-subscriptions (car e) h)
                   (send! (obj "jsonrpc" "2.0"
@@ -4882,6 +4953,11 @@
 
 (define (editing-tool? t) (and (> (length t) 5) (list-ref t 5)))
 
+(define document-editing-tools
+  ;; the tools whose changes of the document are the session's (export,
+  ;; save, close are editing tools for TEXMACS_MCP_READONLY only)
+  '("replace" "insert" "delete" "edit_text" "undo_agent" "withdraw_proposal"))
+
 (define (tools-list-result)
   (obj "tools"
        (arr (map (lambda (t)
@@ -4891,7 +4967,7 @@
                         "inputSchema" (cadddr t)
                         "annotations" (obj "readOnlyHint" (bool (not (editing-tool? t)))
                                            "destructiveHint" (bool (and (editing-tool? t)
-                                                                        (member (car t) '("replace" "delete" "undo_agent"))
+                                                                        (member (car t) '("replace" "delete" "undo_agent" "export"))
                                                                         #t))
                                            "idempotentHint" (bool (not (editing-tool? t)))
                                            "openWorldHint" (bool #f))))
@@ -4965,10 +5041,14 @@
                 (let ((r ((list-ref tool 4) args)))
                   ;; (what the tool changed is this session's)
                   (let ((d* (and dref (find-doc dref))))
-                    (when (and d* (editing-tool? tool))
-                      (record-state! d* "you")
-                      (subscribed-hash-update! d*))
-                    (when d* (seen! d*)))
+                    (when d*
+                      (if (member name document-editing-tools)
+                          (begin (record-state! d* "you")
+                                 (subscribed-hash-update! d*))
+                          ;; (what a refresh during the tool brought in: its
+                          ;; hash is in the answer)
+                          (record-state! d* "others"))
+                      (seen! d*)))
                   (if (and (pair? r) (eq? (car r) 'mcp-image))
                       (obj "content" (arr (list (obj "type" "image" "data" (cadr r) "mimeType" "image/png")
                                                 (obj "type" "text"
@@ -5031,16 +5111,19 @@
     ((== method "resources/read")
      (let* ((uri (jstring (jref params "uri")))
             (r (and uri (read-resource uri))))
-       (if r (result-message id r)
-           (error-message id -32002 (string-append "resource not found: " (if uri uri "(no uri)"))))))
+       (cond (r (result-message id r))
+             ((not uri) (error-message id -32602 "the parameter `uri' (a string) is needed"))
+             (else (error-message id -32002 (string-append "resource not found: " uri))))))
     ((or (== method "resources/subscribe") (== method "resources/unsubscribe"))
      (let* ((uri (jstring (jref params "uri")))
             (d (and uri (uri-doc uri))))
-       (cond ((not d)
-              (error-message id -32002 (string-append "resource not found: " (if uri uri "(no uri)"))))
+       (cond ((not uri)
+              (error-message id -32602 "the parameter `uri' (a string) is needed"))
+             ((not d)
+              (error-message id -32002 (string-append "resource not found: " uri)))
              ((== method "resources/subscribe")
               (doc-refresh! d)
-              (ahash-set! mcp-subscriptions uri (record-state! d "others"))
+              (ahash-set! mcp-subscriptions uri (hash-short (doc-body d)))
               (result-message id (obj)))
              (else
               (ahash-remove! mcp-subscriptions uri)
