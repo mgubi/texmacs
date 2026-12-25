@@ -830,9 +830,16 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   folder is checked not to exist and then made; another program that makes it in
   between (not the agent) would get the export in its folder. The references of the files to each other and to the document's images are
   relative to the target, which stays where it was asked. A PDF export writes one file
-  and keeps the rules above. The content filter keeps the converters inside that
-  folder: the style of a `bibliography` is a plain name (letters, digits, `-`, `_`,
-  `.`; no leading dot, no `..`), so a CSL style `csl-NAME` is the file `NAME.csl` there.
+  and keeps the rules above. The converters also take names from the document itself,
+  which an agent may export without having written it (the content filter sees only
+  what the agent inserts): of those, only the CSL style `csl-NAME` of a bibliography
+  names a file that LaTeX writes, `NAME.csl` next to its file, and the converter writes
+  it only when `NAME` is a plain name (no `/`, `\`, `..`, `*`, `:`, no leading dot,
+  `~` or `$`; `tmtex-csl-plain-name?`). The filter refuses such a style in what the
+  agent writes too: the style of a `bibliography` is a plain name (letters, digits,
+  `-`, `_`, `.`; no leading dot, no `..`). Images that the document names, also
+  outside the roots, are read (and copied into an HTML export) as when the person
+  exports it, as the PDF export and `render` read them.
 - Without `TEXMACS_MCP_ROOTS` (the default), `export` with `overwrite` can replace any
   `.pdf` file the user can write, and the other formats write into any new folder (a `README.md`, a
   `CLAUDE.md`...), as the agent could with a text editor: clients see it as a
@@ -865,8 +872,11 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   in common is one hunk). The authors follow the blocks, not their contents (two equal paragraphs are two
   blocks): the blocks of `since` are followed through each state after it, each change
   found by the same diff, and an added block is by the author of the state that added
-  it, a removed block by the author of the state that removed it (when the direct diff
-  pairs the blocks otherwise than the chain, the author of the last state). A
+  it, a removed block by the author of the state that removed it. The hunks come from
+  that chain too (what lies between two blocks of `since` that are still there), not
+  from a diff of `since` with now, which may pair the blocks otherwise: a block the
+  person deleted and the agent wrote again elsewhere is a removal by `others` and an
+  addition by `you`, and the blocks around are not said to move. A
   block whose content changed is a removed block and an added one. An unknown hash
   (never seen, or older than the 40 states) is an error that gives the hash of now.
 - **Notes.** The note "The document changed since your last call" adds `get_changes
@@ -879,9 +889,10 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   (when the input is quiet or not) the server serves the shared file and compares the
   hash of the document; when it changed since it last told, it sends
   `notifications/resources/updated` with the uri the client subscribed with (by the id
-  or by the path). The agent's own edits are not told (the
-  hash is updated after each tool that edits the document; a change of the person just
-  before such a tool is then told by the `note` of its answer, not by a notification).
+  or by the path). The agent's own edits are not told: before each tool about the
+  document, after its refresh, a change by others since the client was last told is
+  notified at once, and after a tool that edits it the hash told is the new one. (So a
+  change of the person in the same second as an edit of the agent is still notified.)
   A request without `uri` is an error -32602. `resources/unsubscribe` stops it; closing the
   document too. `notifications/resources/list_changed` is sent after a document is
   opened, created or closed, only to a client that has asked for `resources/list`

@@ -3201,6 +3201,23 @@ def s_view(w):
     e2, t = m.tool("read", document=v["document"], format="text") if not e else (True, None)
     check("open_document: a `*' in an existing name is that file, not a pattern",
           not e2 and "The star one." in t["content"])
+    # names in a document the agent did not write (the filter never saw them):
+    # the LaTeX export writes the CSL style next to its file only for a plain name
+    os.makedirs(os.path.join(w, "cslsrc"), exist_ok=True)
+    with open(os.path.join(w, "cslsrc", "evil.csl"), "w") as fh:
+        fh.write("PAYLOAD")
+    os.makedirs(os.path.join(rr, "cslsrc"), exist_ok=True)
+    with open(os.path.join(rr, "refs.bib"), "w") as fh:
+        fh.write("@book{k1, author={D. Knuth}, title={TAOCP}, year={1968}}\n")
+    write_tm(os.path.join(rr, "csl.tm"),
+             "  Hello <cite|k1>.\n\n  <\\bibliography|bib|csl-../cslsrc/evil|refs.bib>\n"
+             "    <\\bib-list|1>\n      <bibitem*|1><label|bib-k1>Knuth.\n    </bib-list>\n"
+             "  </bibliography>\n")
+    e, v = m.tool("open_document", path=os.path.join(rr, "csl.tm"))
+    e, v = m.tool("export", document=v.get("document", "d9"), format="latex",
+                  path=os.path.join(rr, "cslexp", "f.tex"))
+    check("export: a CSL style of the document that leaves the folder is not written out of it",
+          not e and os.listdir(os.path.join(rr, "cslsrc")) == [])
     check("exit 0", m.close() == 0)
 
 
@@ -3335,6 +3352,33 @@ def s_changes(w):
     time.sleep(2.5)
     check("shared: no notification after unsubscribe",
           not any(n.get("method") == "notifications/resources/updated" for n in m.notes))
+    # the person deletes a block, the agent inserts the same text elsewhere:
+    # each change keeps its author, and no other block is said to move
+    e, t = m.tool("read", document="d1", format="text")
+    hb = t["hash"]
+    gone = t["children"][1]["preview"]
+    first = t["children"][0]["preview"]
+    hostcmd(w, st, "delete-p1")
+    time.sleep(1.5)
+    e, r = m.tool("insert", document="d1", where="first", content=gone)
+    e, v = m.tool("get_changes", document="d1", since=hb)
+    rem = [(x["preview"], x["by"]) for c in v.get("changes", []) for x in c["removed"]]
+    add = [(x["preview"], x["by"]) for c in v.get("changes", []) for x in c["added"]]
+    check("shared: a deletion of the person and an insertion of the agent, each by its author",
+          not e and sorted(v["by"]) == ["others", "you"]
+          and rem == [(gone, "others")] and add == [(gone, "you")])
+    check("shared: a block nobody touched is not in the changes",
+          all(p != first for p, b in rem + add))
+    # the person types, the agent edits in the same second: the person's change is told
+    r = m.request("resources/subscribe", {"uri": "texmacs://document/d1"})
+    time.sleep(2.5)
+    e, t = m.tool("read", document="d1", format="text")
+    m.notes = []
+    hostcmd(w, st, "type-p1 (z)")
+    e, r = m.tool("edit_text", document="d1", node=t["children"][0]["handle"], old="Second", new="Twice")
+    time.sleep(2.5)
+    check("shared: the person's change is notified when the agent edits in the same second",
+          any(n.get("method") == "notifications/resources/updated" for n in m.notes))
     check("exit 0", m.close() == 0)
     sync_set(w, "c-done")
     try:

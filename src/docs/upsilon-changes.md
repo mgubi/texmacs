@@ -31,7 +31,9 @@ have the details, and the problems go to the
   the document. The content an agent writes may no longer name files with a `*` (a
   pattern for TeXmacs, which could reach files outside the roots), and the `.bib`
   file of a bibliography (also `bibliography*`) is checked by its full name; the style
-  of a bibliography is a plain name. `get_changes` tells what changed since a hash of an earlier answer,
+  of a bibliography is a plain name. The LaTeX export writes the `.csl` file of a CSL
+  style next to the `.tex` file only for a plain style name (a document with
+  `csl-../x` no longer writes `x.csl` in another folder). `get_changes` tells what changed since a hash of an earlier answer,
   block by block, and who changed it (the agent, or others); the note "the document
   changed" names it. The open documents are MCP resources
   (`texmacs://document/d1`): an agent can read their text and subscribe to them, and

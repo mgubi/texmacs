@@ -4735,16 +4735,17 @@
 
 (define (trace-authors base later)
   ;; follow the blocks of the state @base through the states @later (oldest
-  ;; first), each change of a state to the next found by a diff: gives a vector
-  ;; with the author of each block of the last state (#f: there since @base) and
-  ;; a vector with who removed each block of @base (#f: still there)
+  ;; first), each change of a state to the next found by a diff: gives a list
+  ;; of three vectors: the author of each block of the last state (#f: there
+  ;; since @base), who removed each block of @base (#f: still there), and
+  ;; where each block of @base is in the last state (#f: removed)
   (let* ((n0 (length (state-blocks base)))
          (removers (make-vector n0 #f))
          (pos (make-vector n0 #f)))          ; block of base -> its index now, or #f
     (do ((i 0 (+ i 1))) ((>= i n0)) (vector-set! pos i i))
     (let loop ((prev (state-blocks base)) (authors (make-vector n0 #f)) (l later))
       (if (null? l)
-          (cons authors removers)
+          (list authors removers pos)
           (let* ((s (car l)) (cur (state-blocks s)) (by (state-by s))
                  (np (length prev)) (nc (length cur))
                  (new-authors (make-vector nc #f))
@@ -4769,6 +4770,24 @@
                     (when (not q) (vector-set! removers i by))))))
             (loop cur new-authors (cdr l)))))))
 
+(define (traced-hunks n0 nc pos)
+  ;; the hunks (ia na ib nb) between @base (@n0 blocks) and the last state
+  ;; (@nc blocks), from where the blocks of @base are now (@pos, increasing:
+  ;; each diff of the chain keeps the order): what lies between two blocks
+  ;; that stayed was removed or added. (Not a diff from @base to now: it
+  ;; may pair the blocks otherwise than the changes that were made, and then
+  ;; the authors of the chain would not fit its hunks.)
+  (let loop ((i 0) (j 0) (acc '()))
+    (let* ((i2 (let scan ((k i))
+                 (if (or (>= k n0) (vector-ref pos k)) k (scan (+ k 1)))))
+           (j2 (if (< i2 n0) (vector-ref pos i2) nc))
+           (acc (if (or (> i2 i) (> j2 j))
+                    (cons (list i (- i2 i) j (- j2 j)) acc)
+                    acc)))
+      (if (>= i2 n0)
+          (reverse acc)
+          (loop (+ i2 1) (+ j2 1) acc)))))
+
 (define (tool-get-changes args)
   (let* ((d (require-doc (opt-string args "document" #f)))
          (since (opt-string args "since" #f))
@@ -4788,18 +4807,19 @@
       (let* ((base (list-ref states i))
              (later (reverse (list-head states i)))      ; oldest first
              (current (state-blocks (car states)))
-             (hunks (diff-blocks (state-blocks base) current))
              (tab (ahash-ref mcp-blocks (doc-id d)))
              (traced (trace-authors base later))
-             (latest-by (if (pair? later) (state-by (car (reverse later))) "others"))
-             ;; (the diff from base to now and the chain of diffs may pair the
-             ;; blocks otherwise: then the author of the last change)
+             ;; (the hunks come from the chain of changes itself, so each
+             ;; added block has the author of the change that added it, and
+             ;; each removed block the author of the change that removed it)
+             (hunks (traced-hunks (length (state-blocks base)) (length current)
+                                  (caddr traced)))
              (added-by (lambda (j)
                          (or (and (< j (vector-length (car traced)))
                                   (vector-ref (car traced) j))
-                             latest-by)))
+                             "others")))
              (removed-by (lambda (i)
-                           (or (vector-ref (cdr traced) i) latest-by)))
+                           (or (vector-ref (cadr traced) i) "others")))
              (kids (list->vector (tree-children (doc-body d))))
              (budget limit)
              (authors '())
@@ -4914,6 +4934,24 @@
   (for (uri (subscriptions-of d))
     (ahash-set! mcp-subscriptions uri (hash-short (doc-body d)))))
 
+(define (notify-if-changed! uri d)
+  ;; tell the client that @d (subscribed as @uri) changed since it was last
+  ;; told; the caller has refreshed @d
+  (let ((h (hash-short (doc-body d))))
+    (when (!= h (ahash-ref mcp-subscriptions uri))
+      (ahash-set! mcp-subscriptions uri h)
+      (send! (obj "jsonrpc" "2.0"
+                  "method" "notifications/resources/updated"
+                  "params" (obj "uri" uri))))))
+
+(define (notify-others-changes! d)
+  ;; before a tool, after the refresh: what others changed since the client
+  ;; was last told is told now, before the tool's own change is taken as
+  ;; known (else a change of the person and an edit of the agent in the same
+  ;; second would give no notification)
+  (for (uri (subscriptions-of d))
+    (notify-if-changed! uri d)))
+
 (define (forget-subscription! d)
   (for (uri (subscriptions-of d))
     (ahash-remove! mcp-subscriptions uri)))
@@ -4931,12 +4969,7 @@
               (doc-refresh! d)
               ;; (no state is recorded: the 40 states are those of the calls,
               ;; not of the seconds of typing)
-              (let ((h (hash-short (doc-body d))))
-                (when (!= h (cdr e))
-                  (ahash-set! mcp-subscriptions (car e) h)
-                  (send! (obj "jsonrpc" "2.0"
-                              "method" "notifications/resources/updated"
-                              "params" (obj "uri" (car e))))))))))))
+              (notify-if-changed! (car e) d)))))))
 
 (define (flush-notifications!)
   ;; (only a client that asked for the list is told that it changed)
@@ -5178,6 +5211,7 @@
               (let* ((dref (let ((x (jref args "document"))) (and (string? x) x)))
                      (d (and dref (find-doc dref))))
                 (set! note (and d (begin (doc-refresh! d)
+                                         (notify-others-changes! d)
                                          (let* ((prev (seen-hash d))
                                                 (now (record-state! d "others"))
                                                 (a (or (stale-note d)
