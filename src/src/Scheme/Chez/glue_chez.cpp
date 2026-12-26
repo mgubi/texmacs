@@ -46,7 +46,7 @@
 * shim also records the routine name (current_glue_proc) for the messages of
 * chez_tm.hpp.
 *
-* 1422 routines.
+* 1424 routines.
 ******************************************************************************/
 
 #include "chez_tm.hpp"
@@ -1464,6 +1464,8 @@ extern tmscm tmg_print ();
 extern tmscm tmg_print_pages (tmscm, tmscm);
 extern tmscm tmg_print_snippet (tmscm, tmscm, tmscm);
 extern tmscm tmg_print_snippet_in (tmscm, tmscm, tmscm);
+extern tmscm tmg_print_page_image (tmscm, tmscm, tmscm);
+extern tmscm tmg_print_snippet_image (tmscm, tmscm, tmscm);
 extern tmscm tmg_html_math_snippet (tmscm, tmscm, tmscm);
 extern tmscm tmg_html_snippet_id (tmscm, tmscm);
 extern tmscm tmg_html_snippet_last ();
@@ -2994,6 +2996,8 @@ TMG_GUARDED_0 ("print", tmg_print)
 TMG_GUARDED_2 ("print-pages", tmg_print_pages)
 TMG_GUARDED_3 ("print-snippet", tmg_print_snippet)
 TMG_GUARDED_3 ("print-snippet-in", tmg_print_snippet_in)
+TMG_GUARDED_3 ("print-page-image", tmg_print_page_image)
+TMG_GUARDED_3 ("print-snippet-image", tmg_print_snippet_image)
 TMG_GUARDED_3 ("html-math-snippet", tmg_html_math_snippet)
 TMG_GUARDED_2 ("html-snippet-id", tmg_html_snippet_id)
 TMG_GUARDED_0 ("html-snippet-last", tmg_html_snippet_last)
@@ -4537,6 +4541,8 @@ static const tmg_entry tmg_entries[]= {
   { "print-pages", 2, (void*) tmgc_tmg_print_pages },
   { "print-snippet", 3, (void*) tmgc_tmg_print_snippet },
   { "print-snippet-in", 3, (void*) tmgc_tmg_print_snippet_in },
+  { "print-page-image", 3, (void*) tmgc_tmg_print_page_image },
+  { "print-snippet-image", 3, (void*) tmgc_tmg_print_snippet_image },
   { "html-math-snippet", 3, (void*) tmgc_tmg_html_math_snippet },
   { "html-snippet-id", 2, (void*) tmgc_tmg_html_snippet_id },
   { "html-snippet-last", 0, (void*) tmgc_tmg_html_snippet_last },

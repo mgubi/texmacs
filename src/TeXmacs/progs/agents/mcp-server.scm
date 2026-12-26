@@ -327,8 +327,25 @@
 (define (path-url path)
   ;; the url of the file @path. (A colon separates the alternatives of a
   ;; path in a url of TeXmacs: a name that has one cannot be written as a
-  ;; url, so that open-doc! refuses it. Wildcards in a name are plain.)
-  (system->url path))
+  ;; url, so that open-doc! refuses it.) The url is literal: a `*' is a
+  ;; character, not a wildcard which would reach the files it matches.
+  (system-literal->url path))
+
+(define (url-faithful? path)
+  ;; is the url of @path the file @path? A url of TeXmacs reads a component
+  ;; `~' as the home folder and `$NAME' as a variable of the environment (and
+  ;; drops what is before them), so the file checked and the file reached
+  ;; could differ: such a path is refused
+  (catch #t
+    (lambda () (== (url->system (system->url path)) path))
+    (lambda args #f)))
+
+(define unfaithful-message
+  "a path with a component that TeXmacs reads specially (`~', `$NAME', an empty component `//', `.') is not accepted")
+
+(define (star-in-name? path)
+  ;; (a new file is not given a `*': in the url of TeXmacs it is a wildcard)
+  (>= (string-search-forwards "*" 0 path) 0))
 
 (define (dotdot-in-path? path)
   ;; is there a component `..' in @path?
@@ -370,6 +387,8 @@
                                                 " is outside the folders of this server")))
                     ((colon-in-path? p)
                      (tool-error "a path with a colon (:) cannot be opened: TeXmacs urls use it as a separator"))
+                    ((not (url-faithful? p))
+                     (tool-error unfaithful-message))
                     (else
                       (let* ((u0 (path-url p))
                              (bu (or (find-buffer u0)
@@ -381,6 +400,9 @@
                                        bu p)))
                           (set! mcp-docs (append mcp-docs (list d)))
                           (snapshot! d)
+                          (record-state! d "others")
+                          (seen! d)
+                          (set! mcp-list-changed? #t)
                           d)))))))))
 
 (define (require-doc ref)
@@ -442,7 +464,8 @@
          "shared" (doc-shared d)
          "agent_mode" (doc-agent-mode d)
          "blocks" (num (tree-arity (doc-body d)))
-         "hash" (hash-short (doc-body d)))))
+         ;; (a state, for get_changes: list_documents and open_document give it)
+         "hash" (record-state! d "others"))))
 
 (define (stale-note d)
   ;; the person's TeXmacs has closed the file this buffer was not joined to
@@ -1245,7 +1268,7 @@
     (sound . 0) (pattern . 0)))
 (define file-macros
   '((tmdoc-include . 0) (include-section . 0) (attachment . 0) (ocr . 0)
-    (bibliography . 0)))
+    (bibliography . 0) (bibliography* . 0)))
 
 ;; (tag . position of the destination; last = the last argument)
 (define link-primitives '((hlink . 1) (link . last) (url . last)))
@@ -1429,7 +1452,10 @@
           ((== name "") #t)
           ((or (string-starts? name "/") (string-starts? name "\\")
                (string-starts? name "~") (colon-in-path? name)
-               (dotdot-in-path? name) (percent-dots? name))
+               (dotdot-in-path? name) (percent-dots? name)
+               ;; (a `*' is a wildcard in a url: the name would reach the
+               ;; files it matches, links out of the roots included)
+               (>= (string-search-forwards "*" 0 name) 0))
            #f)
           (else
             (let* ((folder (document-folder base))
@@ -1504,7 +1530,7 @@
 (define (name-kind tag)
   (cond ((memq tag '(href slink hlink url link)) 'address)
         ((memq tag '(include include* image postscript postscript* pattern video sound
-                     tmdoc-include include-section attachment ocr bibliography))
+                     tmdoc-include include-section attachment ocr bibliography bibliography*))
          'file)
         (else 'label)))
 
@@ -1528,9 +1554,27 @@
           ((< k (length args)) (list-ref args k))
           (else #f))))
 
+(define (plain-style-name? s)
+  ;; a style of a bibliography: letters, digits, - _ . (no / or \\), not
+  ;; beginning with a dot, no component `..' even after `csl-'
+  (let ((n (string-length s)))
+    (or (= n 0)
+     (and (< n 200)
+         (not (char=? (string-ref s 0) #\.))
+         (not (>= (string-search-forwards ".." 0 s) 0))
+         (let loop ((i 0))
+           (or (>= i n)
+               (let ((c (string-ref s i)))
+                 (and (or (char-alphabetic? c) (char-numeric? c) (memv c '(#\- #\_ #\.)))
+                      (loop (+ i 1))))))))))
+
 (define (check-file-argument tag a base web?)
   (cond ((string? a)
          (when (not (and (file-name-ok? a base web?)
+                         ;; (a bibliography names its file without .bib)
+                         (or (not (memq tag '(bibliography bibliography*)))
+                             (== a "") (string-ends? a ".bib")
+                             (file-name-ok? (string-append a ".bib") base #f))
                          (name-chars-ok? a (if (url-scheme a) 'address 'file))))
            (violate! (string-append "the tag `" (symbol->string tag) "' refers to the file `"
                                       (utf8-prefix (u8 a) 80)
@@ -1840,16 +1884,27 @@
          ((suffix-reason tag) => (lambda (why) (refuse-tag tag why))))
        (let ((f (or (assq tag file-primitives) (assq tag file-macros))))
          (when f
-           (let loop ((l (list-tail (cdr st) (min (cdr f) (length (cdr st))))) (first? #t))
+           (let loop ((l (list-tail (cdr st) (min (cdr f) (length (cdr st))))) (first? #t) (i 0))
              (when (pair? l)
                (cond (first?
                       (check-file-argument tag (car l) base (and (memq tag web-file-tags) #t)))
-                     ((and (memq tag '(bibliography)) (string? (car l)))
+                     ((and (or (eq? tag 'bibliography)
+                               ;; (bibliography* aux style file name body: the
+                               ;; name and the body are text)
+                               (and (eq? tag 'bibliography*) (<= i 2)))
+                           (string? (car l)))
+                      ;; (the style is a plain name: a CSL style, csl-NAME, is
+                      ;; the file NAME.csl, which the LaTeX export reads and
+                      ;; writes next to its file; csl-../x would leave the folder)
+                      (when (and (= i 1) (not (plain-style-name? (car l))))
+                        (violate! (string-append "the style `" (utf8-prefix (u8 (car l)) 60)
+                                                   "' of a " (symbol->string tag)
+                                                   " is not a plain name (letters, digits, - _ .; not beginning with a dot) (nothing was changed)")))
                       ;; (the files of a bibliography, the style: names; a list
                       ;; of files separated by commas)
                       (for (name (split-commas (car l)))
                         (check-file-argument tag (tm-string-trim-both name) base #f))))
-               (loop (cdr l) #f)))))
+               (loop (cdr l) #f (+ i 1))))))
        (let ((l (or (assq tag link-primitives) (assq tag link-macros))))
          (when l
            (let ((a (argument st (cdr l))))
@@ -3149,24 +3204,102 @@
         (when (and i (equal? (cadr i) s0) (< (- (texmacs-time) t0) 3000))
           (loop))))))
 
+(define session-seen #f)   ; (document id . hash) of the session's last change in this call
+
+;; The edits whose fate is not known when their tool answers (the host had
+;; not answered within 10 s): document id -> list of (hash . disturbances
+;; before the edit). At each refresh, an edit the host took is forgotten, and
+;; one it rolled back (refused, kept as a proposal, the document replaced) has
+;; its state taken back, as a refusal within the wait.
+(define mcp-pending-edits (make-ahash-table))
+
+(define (session-changed! d)
+  ;; the document as it is now is the session's change: a state by "you", no
+  ;; notification of it to the client, and what the agent has seen (the note
+  ;; of its next call tells what came in after it)
+  (set! session-seen (cons (doc-id d) (record-state! d "you")))
+  (snapshot! d)
+  (subscribed-hash-update! d)
+  (cdr session-seen))
+
+(define (cancel-you-state! d h)
+  ;; the session's change of hash @h never reached the host: its state is
+  ;; removed from the states of @d (the changes around it are then compared
+  ;; with each other, and what the host has is by others). The snapshot of
+  ;; the notes and the hashes told to subscribers are left: the document is
+  ;; not that state any more, so the note and the notification tell it. Gives
+  ;; the hash of the state before it (what the agent had seen).
+  (let* ((id (doc-id d))
+         (states (or (ahash-ref mcp-states id) '()))
+         (k (let loop ((l states) (k 0))
+              (cond ((null? l) #f)
+                    ((and (== (state-hash (car l)) h) (== (state-by (car l)) "you")) k)
+                    (else (loop (cdr l) (+ k 1))))))
+         (before (and k (< (+ k 1) (length states))
+                      (state-hash (list-ref states (+ k 1))))))
+    (when k
+      (ahash-set! mcp-states id (append (list-head states k) (list-tail states (+ k 1))))
+      (when (== (ahash-ref mcp-seen id) h)
+        (if before (ahash-set! mcp-seen id before) (ahash-remove! mcp-seen id))))
+    (or before (record-state! d "others"))))
+
+(define (session-cancelled! d)
+  ;; the host did not take the session's change of this call (refused, or
+  ;; kept as a proposal: the edit is undone here): its state never was.
+  ;; Gives the hash the agent has seen then.
+  (let ((h (cancel-you-state! d (cdr session-seen))))
+    (set! session-seen (cons (doc-id d) h))
+    h))
+
+(define (pending-edit! d h before)
+  (let ((id (doc-id d)))
+    (ahash-set! mcp-pending-edits id
+                (cons (cons h before) (or (ahash-ref mcp-pending-edits id) '())))))
+
+(define (reconcile-pending-edits! d)
+  ;; after a refresh of @d: the pending edits the host took are forgotten,
+  ;; those it rolled back are taken back
+  (let* ((id (doc-id d)) (l (ahash-ref mcp-pending-edits id)))
+    (when (pair? l)
+      (let* ((u (doc-url d))
+             (i (and (shared-file-participant? u) (shared-file-info u)))
+             (n (disturbances d))
+             (left (list-filter l
+                     (lambda (e)
+                       (cond ((> n (cdr e)) (cancel-you-state! d (car e)) #f)
+                             ((or (not i) (and (== (list-ref i 5) 0) (not (list-ref i 6)))) #f)
+                             (else #t))))))
+        (if (null? left)
+            (ahash-remove! mcp-pending-edits id)
+            (ahash-set! mcp-pending-edits id left))))))
+
 (define (finish-edit! d dist changed undo)
   ;; after the edit: wait for the host, say what happened. @changed is a
   ;; list of nodes, @undo the way to undo the step (or #f)
-  (let* ((outcome (settle! d dist))
+  ;; (the session's change is the document now, before the wait: whatever
+  ;; the host brings in while this process waits for it (the person's
+  ;; typing, the host's document after a refusal, the markup of a proposal)
+  ;; is by others, recorded and notified after the tool. The answer gives
+  ;; the hash of the session's change: the note of the next call and
+  ;; get_changes tell what came after it)
+  (let* ((you-hash (session-changed! d))
+         (outcome (settle! d dist))
          (body (doc-body d)))
     (cond ((== outcome 'refused)
+           (set! you-hash (session-cancelled! d))
+           ;; (an earlier pending edit is rolled back with it)
+           (reconcile-pending-edits! d)
            (forget-steps! d)
            (with-buffer (doc-url d) (clear-undo-history))
            (let ((v (shared-file-verdict (doc-url d))))
              (when (and v (eq? (car v) 'proposed)) (wait-for-markup! d (cadddr v)))
-             (snapshot! d)
              (cond
                ((and v (eq? (car v) 'proposed))
                 (obj "status" "proposed"
                      "document" (doc-id d)
                      "proposal" (caddr v)
                      "message" "the person's TeXmacs keeps your change as a proposal (old and new version side by side): the person accepts or rejects it. Your copy of the document is back to the host's, with the proposal in it. list_proposals tells what became of it; withdraw_proposal takes it back."
-                     "hash" (hash-short body)))
+                     "hash" you-hash))
                ((and v (eq? (car v) 'refused))
                 (obj "status" "refused"
                      "document" (doc-id d)
@@ -3178,21 +3311,23 @@
                                                   ". The document is back to what the host has; nothing of yours is kept."))
                      "rules" (arr (map (lambda (r) (obj "rule" (car r) "level" (cadr r) "content" (u8 (caddr r))))
                                        (caddr v)))
-                     "hash" (hash-short body)))
+                     "hash" you-hash))
                (else
                  (obj "status" "refused"
                       "document" (doc-id d)
                       "reason" "the host (the TeXmacs of the person) refused the change: the document had changed too much around it. The document is back to what the host has; nothing of yours is kept. Read again and retry."
-                      "hash" (hash-short body))))))
+                      "hash" you-hash)))))
           (else
             (when undo (push-step! d undo))
-            (snapshot! d)
+            (when (== outcome 'timeout) (pending-edit! d you-hash dist))
+            ;; (no snapshot here: it was taken before the wait, by
+            ;; session-changed!, so the next note tells what came in since)
             (let ((live (filter-live d changed)))
               (apply obj
                 (append
                   (list "status" (if (== outcome 'timeout) "pending" "applied")
                         "document" (doc-id d)
-                        "hash" (hash-short body)
+                        "hash" you-hash
                         "changed" (arr (map (lambda (t) (node-report d t)) live))
                         "undo_steps" (num (length (steps-of d))))
                   (if (== outcome 'timeout)
@@ -3332,7 +3467,7 @@
                                           (cons sec acc) acc)))))))
                   (ahash-set! mcp-snaps (doc-id d) new)
                   (string-append
-                   "The document changed since your last call (by someone else, or a resynchronization): "
+                   "The document changed since your last call (by someone else, a resynchronization, or the host's answer to your edit: its document after a refusal, the markup of a proposal): "
                    (number->string n-old) " block(s) from index " (number->string p)
                    " replaced by " (number->string n-new)
                    (if (null? sections) ""
@@ -3344,10 +3479,20 @@
 
 ;;; The nodes
 
+(define call-refreshed #f)   ; the id of the document call-tool refreshed in this call
+
 (define (editing-context args . keep)
   (require-writable)
   (let ((d (require-doc (opt-string args "document" #f))))
-    (doc-refresh! d)
+    ;; (not a second refresh of the document call-tool has just refreshed:
+    ;; what it brought in would be taken into the session's change, made
+    ;; next; a document opened by the tool itself is refreshed, and what that
+    ;; brings in is by others)
+    (when (!= call-refreshed (doc-id d))
+      (doc-refresh! d)
+      (reconcile-pending-edits! d)
+      (record-state! d "others")
+      (notify-others-changes! d))
     (when (and (null? keep) (doc-not-joined d))
       (tool-error (string-append "read-only: " (doc-not-joined d)
                                  ". Nothing is edited or saved while the person's TeXmacs holds the file")))
@@ -3805,6 +3950,9 @@
                             ": it was made under a previous host of this document and is no longer tracked (its markup, if it was pending, stays for the person to resolve)"
                             ""))))
       (when (== (cadr e) "pending")
+        ;; (no local edit: the host removes the markup, which comes back as
+        ;; a change by others; what the agent has seen is the document now)
+        (session-changed! d)
         (shared-file-send-withdraw u id)
         (let ((t0 (texmacs-time)))
           (let loop ()
@@ -3859,6 +4007,9 @@
         (ahash-remove! mcp-handles (car e))))
     (forget-steps! d)
     (ahash-remove! mcp-snaps (doc-id d))
+    (forget-states! d)
+    (forget-subscription! d)
+    (set! mcp-list-changed? #t)
     (set! mcp-docs (list-filter mcp-docs (lambda (x) (!= (doc-id x) (doc-id d)))))
     (catch #t (lambda () (buffer-close u)) (lambda args #f))
     (obj "status" "closed" "document" (doc-id d))))
@@ -3894,6 +4045,10 @@
         (when (not (path-allowed? target))
           (tool-error (string-append "not allowed: " path
                                      " is outside the folders of this server")))
+        (when (star-in-name? target)
+          (tool-error "a new file may not have a `*' in its path"))
+        (when (not (url-faithful? target))
+          (tool-error unfaithful-message))
         (when (shared-lexists? target)
           (tool-error "the file exists already (or is a link): open it instead"))
         ;; (made with O_EXCL: no existing path is followed or overwritten)
@@ -3932,14 +4087,990 @@
             (let ((why mcp-tool-error-message))
               (for (x mcp-docs)
                 (when (== (doc-path x) (canonical-path target))
+                  (forget-states! x)
                   (catch #t (lambda () (buffer-close (doc-url x))) (lambda args #f))
                   (set! mcp-docs (list-filter mcp-docs (lambda (y) (!= (doc-id y) (doc-id x)))))))
-              (catch #t (lambda () (system-remove (system->url target))) (lambda args #f))
+              ;; (only the file that was made: a literal url, never a pattern)
+              (catch #t (lambda () (system-remove (path-url target))) (lambda args #f))
               (tool-error (if (and (string? why) (!= why ""))
                               why
                               "the document could not be made: the file was removed"))))
             (snapshot! d)
+            (record-state! d "you")
+            (seen! d)
             (doc-info d))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Checking and viewing (step 5): check, render, export
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; They run in this process, on its own copy of the document (a view without
+;; a window): they never slow down the person's window. None of them changes
+;; the document: the auxiliary data (bibliography, table of contents) is not
+;; generated again, since that changes the document, which the person does
+;; with Document > Update.
+
+(define (section-finder d)
+  ;; a function giving the title of the section of a node of @d, or #f (the
+  ;; outline is computed once)
+  (let ((entries (outline-entries d)) (cache (make-ahash-table)))
+    (lambda (t)
+      (let ((i (index-in-body d t)))
+        (and i
+             (let loop ((l entries) (best #f))
+               (if (or (null? l) (> (car (car l)) i))
+                   (and best
+                        (or (ahash-ref cache (car best))
+                            (let ((s (ntext (caddr best))))
+                              (ahash-set! cache (car best) s)
+                              s)))
+                   (loop (cdr l) (car l)))))))))
+
+(define (typeset-doc! d . all?)
+  ;; typeset the document in this process (all of it again when @all?, so
+  ;; that the warnings of the typesetter are given again)
+  (when (not (with-buffer (doc-url d)
+               (when (and (pair? all?) (car all?)) (update-current-buffer))
+               (update-forced)
+               #t))
+    (tool-error "the document could not be typeset")))
+
+(define (debug-messages-now)
+  ;; the warnings and errors of TeXmacs (its debugging console)
+  (catch #t
+    (lambda () (tree-children (get-debug-messages "errors" 1000000)))
+    (lambda args '())))
+
+;;; check
+
+(define file-argument-tags
+  '((image . 0) (include . 0) (pattern . 0) (postscript . 0) (video . 0) (sound . 0)))
+
+(define check-kinds
+  ;; (kind . what it is), in the order of the answer
+  '(("undefined-reference" . "a reference to a label that does not exist")
+    ("duplicate-label" . "a label defined more than once")
+    ("undefined-citation" . "a citation whose key is not in the bibliography of the document")
+    ("unknown-tag" . "a tag that neither TeXmacs nor the style nor the document defines (shown in red)")
+    ("wrong-arity" . "a tag with a number of arguments it cannot have")
+    ("malformed" . "a table, row or document whose structure is broken")
+    ("missing-file" . "an image or an included file that is not found")
+    ("message" . "a warning or an error of TeXmacs while typesetting")))
+
+(define (string-split-commas s)
+  (list-filter (map (lambda (x) (string-trim-both x))
+                    (string-tokenize-by-char s #\,))
+               (lambda (x) (!= x ""))))
+
+(define (doc-file-path d name)
+  ;; the path of the file @name of the document @d (relative to its folder),
+  ;; as a string: never a url, in which a `*' is a pattern and a `:' separates
+  ;; alternatives; #f for a name that is not a plain one
+  ;; (the names of the document are Cork; the file system wants utf8)
+  (let ((name (u8 name)))
+    (and (not (>= (string-search-forwards "*" 0 name) 0))
+         (not (colon-in-path? name))
+         (not (string-starts? name "~"))
+         (if (absolute-path? name) name (string-append (doc-base d) "/" name)))))
+
+(define (file-found? d name)
+  ;; does the file @name of the document @d exist (relative to its folder)?
+  ;; (urls, variables of TeXmacs and patterns are not looked at)
+  (or (string-starts? name "http://") (string-starts? name "https://")
+      (string-starts? name "$")
+      (not (doc-file-path d name))
+      (let ((r (shared-real-path (doc-file-path d name))))
+        (and (string? r) (!= r "")))))
+
+(define (bib-files d body)
+  ;; the .bib files that the bibliographies of the document name: (name . text)
+  (let ((names (append-map
+                (lambda (b)
+                  (if (and (>= (tree-arity b) 3) (tree-atomic? (tree-ref b 2)))
+                      (string-split-commas (tree->string (tree-ref b 2)))
+                      '()))
+                (append (find-tags body 'bibliography) (find-tags body 'bibliography*)))))
+    (filter-map
+     (lambda (n)
+       ;; (the file read is the real path that was checked, by a literal url)
+       (let* ((n* (if (string-ends? n ".bib") n (string-append n ".bib")))
+              (p (doc-file-path d n*))
+              (r (and p (shared-real-path p))))
+         (and (string? r) (!= r "")
+              (path-allowed? r)
+              (catch #t
+                (lambda () (cons n* (string-load (system-literal->url r))))
+                (lambda args #f)))))
+     names)))
+
+(define (bib-has-key? text key)
+  (or (>= (string-search-forwards (string-append "{" key ",") 0 text) 0)
+      (>= (string-search-forwards (string-append "{" key " ") 0 text) 0)
+      (>= (string-search-forwards (string-append "(" key ",") 0 text) 0)))
+
+(define (scan-problems d)
+  ;; the problems of the tree of @d, as (kind message node)
+  (let* ((body (doc-body d))
+         (defined? (defined-predicate d))
+         (known (make-ahash-table))      ; tag -> defined?
+         (arities (make-ahash-table))    ; tag -> does the DRD know its arity?
+         (unknown-seen (make-ahash-table))
+         (labels (make-ahash-table))     ; name -> count
+         (label-nodes '())
+         (refs '()) (cites '()) (acc '()))
+    (define (add! kind msg t) (set! acc (cons (list kind msg t) acc)))
+    (define (arity-known? tag)
+      (let ((v (ahash-ref arities tag)))
+        (if v (eq? v 'yes)
+            (let ((ok (or (known-primitive? tag) (known-macro-arity? tag))))
+              (ahash-set! arities tag (if ok 'yes 'no))
+              ok))))
+    (define (tag-defined? tag)
+      (let ((v (ahash-ref known tag)))
+        (if v (eq? v 'yes)
+            (let ((ok (or (known-primitive? tag) (defined? tag))))
+              (ahash-set! known tag (if ok 'yes 'no))
+              ok))))
+    (define (walk t in-def?)
+      (when (not (tree-atomic? t))
+        (let* ((tag (tree-label t)) (n (tree-arity t)))
+          (cond
+            ((memq tag '(raw-data)) (noop))
+            (else
+              (when (not in-def?)
+                (cond ((and (eq? tag 'label) (== n 1) (tree-atomic? (tree-ref t 0)))
+                       (let ((s (tree->string (tree-ref t 0))))
+                         (ahash-set! labels s (+ 1 (or (ahash-ref labels s) 0)))
+                         (set! label-nodes (cons (cons s t) label-nodes))))
+                      ((and (memq tag reference-tags) (>= n 1) (tree-atomic? (tree-ref t 0)))
+                       (set! refs (cons (cons (tree->string (tree-ref t 0)) t) refs)))
+                      ((memq tag citation-tags)
+                       ;; (the second argument of cite-detail is the detail)
+                       (for (c (if (and (eq? tag 'cite-detail) (> n 0))
+                                   (list (tree-ref t 0))
+                                   (tree-children t)))
+                         (when (tree-atomic? c)
+                           (let ((k (tree->string c)))
+                             (when (and (!= k "") (!= k "*"))
+                               (set! cites (cons (cons k t) cites))))))))
+                (when (and (not (memq tag '(document collection)))
+                           (arity-known? tag)
+                           (not (tag-possible-arity? tag n)))
+                  (add! "wrong-arity"
+                        (string-append "the tag `" (symbol->string tag) "' has "
+                                       (number->string n) " argument(s), which it cannot have")
+                        t))
+                (when (or (and (memq tag '(table row)) (== n 0))
+                          (and (memq tag '(table tformat))
+                               (table-structure-bad? (tree->stree t))))
+                  (add! "malformed"
+                        (string-append "the " (symbol->string tag) " is malformed (a table needs rows of cells of the same length)")
+                        t))
+                (when (and (not (tag-defined? tag))
+                           (not (ahash-ref unknown-seen tag)))
+                  (ahash-set! unknown-seen tag #t)
+                  (add! "unknown-tag"
+                        (string-append "the tag `" (symbol->string tag)
+                                       "' is not defined (by TeXmacs, the style or the document)")
+                        t))
+                (let ((fa (assq tag file-argument-tags)))
+                  (when (and fa (> n (cdr fa)) (tree-atomic? (tree-ref t (cdr fa))))
+                    (let ((name (tree->string (tree-ref t (cdr fa)))))
+                      (when (and (!= name "") (not (file-found? d name)))
+                        (add! "missing-file"
+                              (string-append "the file `" (u8 name) "' of the "
+                                             (symbol->string tag) " is not found")
+                              t))))))
+              (let ((def? (or in-def?
+                              (memq tag '(assign macro xmacro hide-preamble show-preamble
+                                          drd-props provides set reset)))))
+                (for (c (tree-children t)) (walk c def?))))))))
+    (walk body #f)
+    (list (reverse acc) labels label-nodes (reverse refs) (reverse cites))))
+
+(define (tool-check args)
+  (let* ((d (require-doc (opt-string args "document" #f)))
+         (limit (opt-int args "limit" 100 1 2000))
+         (start (opt-int args "start" 0 0 1000000000))
+         (u (doc-url d)))
+    (doc-refresh! d)
+    ;; (the console of this process is emptied first: each check typesets
+    ;; everything again and would add its warnings again)
+    (catch #t clear-debug-messages (lambda args #f))
+    (let* ((typeset (typeset-doc! d #t))
+           (msgs (debug-messages-now))
+           (known (list->ahash-set (or (with-buffer u (list-references)) '())))
+           (scan (scan-problems d))
+           (labels (cadr scan)) (label-nodes (caddr scan))
+           (refs (cadddr scan)) (cites (car (cddddr scan)))
+           (body (doc-body d))
+           (bibs #f)
+           (bib-of (lambda (key)
+                     (when (not bibs) (set! bibs (bib-files d body)))
+                     (list-find bibs (lambda (b) (bib-has-key? (cdr b) key)))))
+           (has-bibliography? (or (pair? (find-tags body 'bibliography))
+                                  (pair? (find-tags body 'bibliography*))
+                                  (pair? (find-tags body 'bib-list))))
+           (dup-seen (make-ahash-table))
+           (cite-seen (make-ahash-table))
+           (problems
+            (append
+             (filter-map
+              (lambda (r)
+                (and (not (ahash-ref labels (car r)))
+                     (not (ahash-ref known (car r)))
+                     (list "undefined-reference"
+                           (string-append "the reference to `" (u8 (car r))
+                                          "' has no label")
+                           (cdr r))))
+              refs)
+             (filter-map-ordered
+              (lambda (e)
+                (and (> (ahash-ref labels (car e)) 1)
+                     (not (ahash-ref dup-seen (car e)))
+                     (begin (ahash-set! dup-seen (car e) #t) #t)
+                     (list "duplicate-label"
+                           (string-append "the label `" (u8 (car e)) "' is defined "
+                                          (number->string (ahash-ref labels (car e)))
+                                          " times")
+                           (cdr e))))
+              (reverse label-nodes))
+             (filter-map-ordered
+              (lambda (c)
+                (let ((k (car c)))
+                  (and (not (ahash-ref known (string-append "bib-" k)))
+                       (not (ahash-ref cite-seen k))
+                       (begin (ahash-set! cite-seen k #t) #t)
+                       (list "undefined-citation"
+                             (let ((b (bib-of k)))
+                               (cond (b (string-append "the key `" (u8 k) "' is in " (u8 (car b))
+                                                       " but not in the bibliography of the document, which is not up to date: the person updates it (Document > Update > Bibliography)"))
+                                     ((not has-bibliography?)
+                                      (string-append "the key `" (u8 k) "' is cited, and the document has no bibliography"))
+                                     (else (string-append "the key `" (u8 k) "' is not in the bibliography"
+                                                          (if (and bibs (pair? bibs))
+                                                              (string-append " nor in " (u8 (string-recompose (map car bibs) ", ")))
+                                                              "")))))
+                             (cdr c)))))
+              cites)
+             (car scan)
+             (map (lambda (m)
+                    (list "message"
+                          (u8 (string-append (tree->string (tree-ref m 0)) ": "
+                                             (squeeze (tree->string (tree-ref m 1)))))
+                          #f))
+                  (list-filter msgs (lambda (m) (and (>= (tree-arity m) 2)
+                                                     (tree-atomic? (tree-ref m 0))
+                                                     (tree-atomic? (tree-ref m 1))
+                                                     (not (told-already? (tree->string (tree-ref m 1))
+                                                                         refs labels))))))))
+           (rank (lambda (p) (let loop ((l check-kinds) (i 0))
+                               (cond ((null? l) i) ((== (car (car l)) (car p)) i)
+                                     (else (loop (cdr l) (+ i 1)))))))
+           (sorted (let ((v (map (lambda (p i) (list (rank p) i p))
+                                 problems (iota (length problems)))))
+                     (map caddr (sort v (lambda (a b) (or (< (car a) (car b))
+                                                          (and (= (car a) (car b))
+                                                               (< (cadr a) (cadr b)))))))))
+           (total (length sorted))
+           (page (if (>= start total) '() (sublist sorted start (min total (+ start limit)))))
+           (section (section-finder d)))
+      (apply obj
+        (append
+         (list "document" (doc-id d)
+               "hash" (hash-short body)
+               "total" (num total)
+               "counts" (apply obj (append-map
+                                    (lambda (k)
+                                      (let ((n (length (list-filter sorted (lambda (p) (== (car p) (car k)))))))
+                                        (if (> n 0) (list (car k) (num n)) '())))
+                                    check-kinds))
+               "problems"
+               (arr (map (lambda (p)
+                           (let ((t (caddr p)))
+                             (apply obj
+                               (append (list "kind" (car p) "message" (cadr p))
+                                       (if (and t (inside-body? d t))
+                                           (let ((b (block-of t)) (s (section t)))
+                                             (list "handle" (make-handle! d b)
+                                                   "tag" (node-tag t)
+                                                   "section" (if s s jnull)))
+                                           '())))))
+                         page))
+               "truncated" (bool (> total (+ start limit))))
+         (if (> total (+ start limit)) (list "next_start" (num (+ start limit))) '())
+         (if (= total 0) (list "message" "no problems found") '()))))))
+
+(define (told-already? msg refs labels)
+  ;; is the warning @msg of the typesetter one of the problems found in the
+  ;; tree (a reference to a label that is not there, a label defined twice)?
+  (let ((msg (squeeze msg)))
+    (or (and (string-starts? msg "Undefined reference ")
+             (let ((name (substring msg 20 (string-length msg))))
+               (list-find refs (lambda (r) (== (car r) name)))))
+        (and (string-starts? msg "Redefined ")
+             (let* ((rest (substring msg 10 (string-length msg)))
+                    (i (string-search-forwards " as " 0 rest)))
+               (and (> i 0)
+                    (let ((n (ahash-ref labels (substring rest 0 i))))
+                      (and n (> n 1)))))))))
+
+(define (list->ahash-set l)
+  (let ((h (make-ahash-table)))
+    (for (x l) (ahash-set! h x #t))
+    h))
+
+;;; render
+
+(define (png-size s)
+  ;; the width and height of the PNG image @s (its bytes), or #f
+  (and (>= (string-length s) 24)
+       (== (substring s 12 16) "IHDR")
+       (let ((int (lambda (i)
+                    (+ (* 16777216 (char->integer (string-ref s i)))
+                       (* 65536 (char->integer (string-ref s (+ i 1))))
+                       (* 256 (char->integer (string-ref s (+ i 2))))
+                       (char->integer (string-ref s (+ i 3)))))))
+         (list (int 16) (int 20)))))
+
+(define (base64-plain s)
+  ;; the base64 of @s, without line breaks
+  (string-replace (string-replace (encode-base64 s) "\n" "") "\r" ""))
+
+(define (in-math? d t)
+  ;; is @t inside a formula (but not a formula itself)?
+  (and (not (in? (tree-label t) math-tags))
+       (let loop ((x (tree-up t)))
+         (cond ((or (not x) (not (inside-body? d x))) #f)
+               ((in? (tree-label x) math-tags) #t)
+               ((tm-is? x 'text) #f)
+               (else (loop (tree-up x)))))))
+
+(define (tool-render args)
+  (let* ((d (require-doc (opt-string args "document" #f)))
+         (h (opt-string args "node" #f))
+         (page-arg (let ((v (jref args "page"))) (and v (not (jnull? v)) v)))
+         (dpi (opt-int args "dpi" (if h 200 100) 30 400))
+         (u (doc-url d))
+         (tmp (url-glue (url-temp) ".png")))
+    (when (and h page-arg)
+      (tool-error "give either `page' or `node', not both"))
+    (doc-refresh! d)
+    (typeset-doc! d)
+    (let* ((info
+            (if h
+                (let* ((t (handle-node d h))
+                       (st (tree->stree t))
+                       (content (stree->tree (if (in-math? d t) `(math ,st) st)))
+                       (r (with-buffer u (print-snippet-image tmp content dpi))))
+                  (when (or (not (pair? r)) (not (url-exists? tmp)))
+                    (tool-error (string-append "the node " h " could not be rendered (an empty node, or an image too large: lower the dpi)")))
+                  (list "node" h "tag" (node-tag t)))
+                (let* ((page (opt-int args "page" 1 1 1000000))
+                       (n (or (with-buffer u (print-page-image tmp page dpi)) 0)))
+                  (cond ((< n 0)
+                         (tool-error (string-append "the document has " (number->string (- n))
+                                                    " page(s); there is no page " (number->string page))))
+                        ((or (= n 0) (not (url-exists? tmp)))
+                         (tool-error "the page could not be rendered (an image too large: lower the dpi; or this build of TeXmacs makes no images)")))
+                  (list "page" (num page) "pages" (num n)))))
+           (bytes (string-load tmp))
+           (size (png-size bytes)))
+      (catch #t (lambda () (system-remove tmp)) (lambda args #f))
+      (list 'mcp-image
+            (base64-plain bytes)
+            (apply obj (append (list "document" (doc-id d)) info
+                               (list "dpi" (num dpi)
+                                     "width" (num (if size (car size) 0))
+                                     "height" (num (if size (cadr size) 0))
+                                     "hash" (hash-short (doc-body d)))))))))
+
+;;; export
+
+(define export-formats
+  ;; format -> (format of TeXmacs, suffixes)
+  '(("pdf" "pdf" "pdf")
+    ("latex" "latex" "tex")
+    ("html" "html" "html" "htm")
+    ("markdown" "markdown" "md" "markdown")))
+
+(define (path-folder path)
+  (let ((i (let loop ((k (- (string-length path) 1)))
+             (cond ((< k 0) #f) ((char=? (string-ref path k) #\/) k) (else (loop (- k 1)))))))
+    (if (and i (> i 0)) (substring path 0 i) "/")))
+
+(define (path-name path)
+  (let ((i (let loop ((k (- (string-length path) 1)))
+             (cond ((< k 0) #f) ((char=? (string-ref path k) #\/) k) (else (loop (- k 1)))))))
+    (if i (substring path (+ i 1) (string-length path)) path)))
+
+(define (path-suffix name)
+  (let ((i (let loop ((k (- (string-length name) 1)))
+             (cond ((< k 0) #f) ((char=? (string-ref name k) #\.) k) (else (loop (- k 1)))))))
+    (if i (locase-all (substring name (+ i 1) (string-length name))) "")))
+
+(define (export-target path fm overwrite?)
+  ;; the canonical path to which the export of format @fm may write, or an
+  ;; error: an absolute path, with the suffix of the format, in an existing
+  ;; folder allowed to this server, not an open document
+  (let* ((e (assoc fm export-formats)))
+    (cond ((not e)
+           (tool-error (string-append "unknown format " fm ": pdf, latex, html or markdown")))
+          ((not (absolute-path? path))
+           (tool-error "the path must be absolute"))
+          ((dotdot-in-path? path)
+           (tool-error "a path with a component `..' is not accepted"))
+          ((colon-in-path? path)
+           (tool-error "a path with a colon (:) cannot be written: TeXmacs urls use it as a separator"))
+          ((not (member (path-suffix (path-name path)) (cddr e)))
+           (tool-error (string-append "the file of a " fm " export must end in ."
+                                      (string-recompose (cddr e) " or ."))))
+          ((not (plain-export-name? (path-name path)))
+           (tool-error "the name of the file of an export begins with a letter or a digit and has no `..' (its images are named after it)"))
+          ((!= fm "pdf")
+           (export-folder-target path))
+          (else
+            (let* ((folder (shared-real-path (path-folder path)))
+                   (name (path-name path)))
+              (when (or (not (string? folder)) (== folder ""))
+                ;; (a folder outside the roots is not said to exist or not)
+                (tool-error (if (path-allowed? (resolve-existing (path-folder path)))
+                                (string-append "no such folder: " (path-folder path))
+                                (string-append "not allowed: " path " is outside the folders of this server"))))
+              (let* ((target (if (== folder "/") (string-append "/" name)
+                                 (string-append folder "/" name)))
+                     (real (let ((r (shared-real-path target)))
+                             (if (and (string? r) (!= r "")) r #f))))
+                (cond ((not (path-allowed? target))
+                       (tool-error (string-append "not allowed: " path " is outside the folders of this server")))
+                      ((or (star-in-name? target) (and real (star-in-name? real)))
+                       (tool-error "the file of an export may not have a `*' in its path"))
+                      ((or (not (url-faithful? target)) (and real (not (url-faithful? real))))
+                       (tool-error unfaithful-message))
+                      ((and (not real) (shared-lexists? target))
+                       ;; (a link to nothing: writing would make its target)
+                       (tool-error (string-append path " is a link that leads nowhere")))
+                      ((and real (!= real target))
+                       ;; (an export never writes through a link: the file
+                       ;; written is the one whose suffix and place were checked)
+                       (tool-error (string-append path " is a symbolic link (or names an existing file in another case): an export does not write through links")))
+                      ((and real (not (path-allowed? real)))
+                       (tool-error (string-append "not allowed: " path " leads outside the folders of this server")))
+                      ((and real (url-test? (path-url real) "d"))
+                       (tool-error (string-append path " is a folder")))
+                      ((list-find mcp-docs (lambda (x) (or (== (doc-path x) target)
+                                                           (and real (== (doc-path x) real)))))
+                       (tool-error "that is the file of an open document"))
+                      ((and real (not overwrite?))
+                       (tool-error (string-append path " exists: give overwrite=true to replace it")))
+                      (else (or real target)))))))))
+
+(define (plain-export-name? name)
+  ;; The converters name the side files after the target without its suffix
+  ;; (twice for LaTeX), as urls: from ...html, the name `..' would put them in
+  ;; the folder above. So the name begins with a letter, a digit or a byte of
+  ;; a non-ASCII character, and has no `..'.
+  (and (> (string-length name) 0)
+       (let ((c (string-ref name 0)))
+         (or (char-alphabetic? c) (char-numeric? c) (>= (char->integer c) 128)))
+       (not (>= (string-search-forwards ".." 0 name) 0))))
+
+(define (export-folder-target path)
+  ;; The LaTeX, HTML and Markdown exports also write files next to their
+  ;; target (images named after it, a .bib and a .csl for a CSL bibliography,
+  ;; the embedded images of Markdown), whose names depend on what is in the
+  ;; folder, and which the converters write following links. They are not
+  ;; checked one by one: these exports go into a folder of their own, made
+  ;; by the export (the last folder of the path, inside an existing folder),
+  ;; where nothing of the person's can be replaced and no link can be
+  ;; followed. (Not an existing empty folder: a listing of TeXmacs does not
+  ;; show a dangling link or an entry that cannot be read.) Gives the
+  ;; canonical path of the target.
+  (let* ((dir (path-folder path))
+         (name (path-name path))
+         (real (let ((r (shared-real-path dir))) (and (string? r) (!= r "") r))))
+    (define (check-place! p)
+      (cond ((not (path-allowed? p))
+             (tool-error (string-append "not allowed: " path " is outside the folders of this server")))
+            ((star-in-name? p)
+             (tool-error "the file of an export may not have a `*' in its path"))
+            ((not (url-faithful? p)) (tool-error unfaithful-message))))
+    ;; (first the place as written, in the roots: a folder outside them is
+    ;; not said to exist; `~', `$NAME', `*' are refused for what they are)
+    (check-place! (string-append (resolve-existing dir) "/" name))
+    (cond ((or real (shared-lexists? dir))
+           (tool-error (string-append "a " (path-suffix name) " export goes into a new folder, which it makes (it writes images and other files next to its file): "
+                                      dir " exists; give a folder that does not exist yet, as " dir "-2/" name)))
+          (else
+            (let* ((parent (shared-real-path (path-folder dir)))
+                   (sub (path-name dir)))
+              (when (or (not (string? parent)) (== parent ""))
+                (tool-error (if (path-allowed? (resolve-existing dir))
+                                (string-append "no such folder: " (path-folder dir)
+                                               " (the export makes only the last folder of the path)")
+                                (string-append "not allowed: " path " is outside the folders of this server"))))
+              (let ((new (string-append (if (== parent "/") "" parent) "/" sub)))
+                (check-place! new)
+                (check-place! (string-append new "/" name))
+                (system-mkdir (path-url new))
+                (let ((r (shared-real-path new)))
+                  (when (or (not (string? r)) (!= r new))
+                    (tool-error (string-append "the folder " dir " could not be made"))))
+                (string-append new "/" name)))))))
+
+(define (remove-export-folder! folder)
+  ;; the folder an export made, after it failed: its plain entries are
+  ;; removed (a link is removed itself, never followed; a folder in it is
+  ;; left), then the folder if it is empty
+  (catch #t
+    (lambda ()
+      (let ((u (path-url folder)))
+        (for (x (url-read-directory u "*"))
+          (let ((p (string-append folder "/" (url->system (url-tail x)))))
+            (when (or (not (url-test? (path-url p) "d"))
+                      (let ((r (shared-real-path p))) (!= r p)))  ; (a link to a folder)
+              (system-remove (path-url p)))))
+        (system-rmdir u)))
+    (lambda args #f)))
+
+(define (export-to d to fm)
+  ;; export @d to the url @to in the format @fm; #t when it failed
+  (with-buffer (doc-url d) (buffer-export (doc-url d) to (cadr (assoc fm export-formats)))))
+
+(define (tool-export args)
+  (let* ((d (require-doc (opt-string args "document" #f)))
+         (fm (opt-string args "format" #f))
+         (path (opt-string args "path" #f))
+         (overwrite? (jbool (jref args "overwrite") #f))
+         (u (doc-url d)))
+    (when (not fm) (tool-error "the argument `format' is needed: pdf, latex, html or markdown"))
+    (when (not path) (tool-error "the argument `path' (absolute) is needed"))
+    (doc-refresh! d)
+    (typeset-doc! d)
+    (let* ((target (export-target path fm overwrite?))
+           (to (path-url target)))
+      (image-write-failures-reset)
+      (let* ((failed? (catch #t (lambda () (export-to d to fm)) (lambda args #t)))
+             (images (image-write-failures)))
+        (image-write-failures-reset)
+        (when (or failed? (not (url-exists? to)))
+          ;; (the folder that the export made, with what it wrote, goes)
+          (when (!= fm "pdf")
+            (remove-export-folder! (path-folder target)))
+          (tool-error (string-append "the export to " path " failed"
+                                     (if (!= fm "pdf") " (its folder was removed)" ""))))
+        (apply obj
+          (append
+           (list "status" "exported"
+                 "document" (doc-id d)
+                 "format" fm
+                 "path" target
+                 "bytes" (num (string-length (string-load to)))
+                 "hash" (hash-short (doc-body d)))
+           (if (pair? images)
+               (list "warnings" (arr (map (lambda (x) (string-append "an image could not be written: " (url->system x)))
+                                          images)))
+               '())))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Changes (step 6): the states of the documents, get_changes, resources
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Each time this process looks at a document (around each tool call, and
+;; while a client subscribes to it), a new state is recorded when its blocks
+;; changed: the hash of the document (the `hash' of the answers), the hashes
+;; of its blocks, and who made the change: "you" (the tools of this session)
+;; or "others" (the person, another agent, a resynchronization). The last
+;; max-states states are kept; a block hash is a shared string, and each
+;; known block keeps its tag and a preview, for the blocks that were removed.
+
+(define mcp-states (make-ahash-table))     ; document id -> states, newest first
+(define mcp-blocks (make-ahash-table))     ; document id -> table: block hash -> (hash tag preview)
+(define max-states 40)
+
+(define (state-hash s) (vector-ref s 0))
+(define (state-blocks s) (vector-ref s 1))
+(define (state-by s) (vector-ref s 2))
+
+(define mcp-seen (make-ahash-table))       ; document id -> its hash after the last call about it
+
+(define (seen-hash d) (ahash-ref mcp-seen (doc-id d)))
+(define (seen! d) (ahash-set! mcp-seen (doc-id d) (latest-state-hash d)))
+
+(define (latest-state-hash d)
+  (let ((l (ahash-ref mcp-states (doc-id d))))
+    (and (pair? l) (state-hash (car l)))))
+
+(define (prune-blocks! id states)
+  ;; forget the blocks that no kept state has
+  (let ((tab (ahash-ref mcp-blocks id)) (keep (make-ahash-table)))
+    (for (s states) (for (h (state-blocks s)) (ahash-set! keep h #t)))
+    (for (e (ahash-table->list tab))
+      (when (not (ahash-ref keep (car e))) (ahash-remove! tab (car e))))))
+
+(define (record-state! d by)
+  ;; a new state of @d if its blocks changed since the last one, made by
+  ;; @by; gives the hash of the document
+  (let* ((id (doc-id d))
+         (kids (tree-children (doc-body d)))
+         (tab (or (ahash-ref mcp-blocks id)
+                  (let ((t (make-ahash-table))) (ahash-set! mcp-blocks id t) t)))
+         (blocks (map (lambda (t)
+                        (let* ((h (tree-hash t)) (e (ahash-ref tab h)))
+                          (if e (car e)
+                              (begin
+                                (ahash-set! tab h (list h (node-tag t)
+                                                        (utf8-prefix (squeeze (ntext t)) 80)))
+                                h))))
+                      kids))
+         (old (or (ahash-ref mcp-states id) '())))
+    (if (and (pair? old) (== (state-blocks (car old)) blocks))
+        (state-hash (car old))
+        (let* ((h (hash-short (doc-body d)))
+               (new (cons (vector h blocks by)
+                          (if (>= (length old) max-states)
+                              (list-head old (- max-states 1))
+                              old))))
+          (ahash-set! mcp-states id new)
+          (when (> (ahash-size tab) (+ 1000 (* 3 (length blocks))))
+            (prune-blocks! id new))
+          h))))
+
+(define (forget-states! d)
+  (ahash-remove! mcp-pending-edits (doc-id d))
+  (ahash-remove! mcp-seen (doc-id d))
+  (ahash-remove! mcp-states (doc-id d))
+  (ahash-remove! mcp-blocks (doc-id d)))
+
+;;; The difference between two lists of blocks (patience diff: the blocks
+;;; that are once in each are matched in order, around them the common
+;;; beginning and end, recursively)
+
+(define (lis-pairs pairs)
+  ;; the longest subsequence of @pairs ((i . j) by increasing i) whose j
+  ;; increase
+  (let* ((n (length pairs))
+         (v (list->vector pairs))
+         (tails (make-vector (+ n 1) 0))    ; index in v of the end of a run of each length
+         (prev (make-vector (max n 1) -1))
+         (len 0))
+    (do ((k 0 (+ k 1))) ((>= k n))
+      (let ((j (cdr (vector-ref v k))))
+        ;; the first length whose tail has a j >= this one
+        (let loop ((lo 1) (hi len))
+          (if (<= lo hi)
+              (let ((mid (quotient (+ lo hi) 2)))
+                (if (< (cdr (vector-ref v (vector-ref tails mid))) j)
+                    (loop (+ mid 1) hi)
+                    (loop lo (- mid 1))))
+              (begin
+                (when (> lo 1) (vector-set! prev k (vector-ref tails (- lo 1))))
+                (vector-set! tails lo k)
+                (when (> lo len) (set! len lo)))))))
+    (if (= len 0) '()
+        (let loop ((k (vector-ref tails len)) (acc '()))
+          (if (< k 0) acc
+              (loop (vector-ref prev k) (cons (vector-ref v k) acc)))))))
+
+(define (diff-range a a0 a1 b b0 b1 depth)
+  ;; the hunks (ia na ib nb) between a[a0..a1[ and b[b0..b1[
+  (let loop-pre ((a0 a0) (b0 b0))
+    (if (and (< a0 a1) (< b0 b1) (== (vector-ref a a0) (vector-ref b b0)))
+        (loop-pre (+ a0 1) (+ b0 1))
+        (let loop-suf ((a1 a1) (b1 b1))
+          (if (and (< a0 a1) (< b0 b1)
+                   (== (vector-ref a (- a1 1)) (vector-ref b (- b1 1))))
+              (loop-suf (- a1 1) (- b1 1))
+              (cond ((and (= a0 a1) (= b0 b1)) '())
+                    ((or (= a0 a1) (= b0 b1) (> depth 40))
+                     (list (list a0 (- a1 a0) b0 (- b1 b0))))
+                    (else
+                      (let* ((ca (make-ahash-table)) (cb (make-ahash-table)))
+                        (do ((i a0 (+ i 1))) ((>= i a1))
+                          (let ((x (vector-ref a i)))
+                            (ahash-set! ca x (if (ahash-ref ca x) -1 i))))
+                        (do ((j b0 (+ j 1))) ((>= j b1))
+                          (let ((x (vector-ref b j)))
+                            (ahash-set! cb x (if (ahash-ref cb x) -1 j))))
+                        (let* ((pairs (let loop ((i a0) (acc '()))
+                                        (if (>= i a1) (reverse acc)
+                                            (let* ((x (vector-ref a i))
+                                                   (ia (ahash-ref ca x))
+                                                   (jb (ahash-ref cb x)))
+                                              (loop (+ i 1)
+                                                    (if (and ia jb (>= ia 0) (>= jb 0))
+                                                        (cons (cons i jb) acc)
+                                                        acc))))))
+                               (anchors (lis-pairs pairs)))
+                          (if (null? anchors)
+                              (list (list a0 (- a1 a0) b0 (- b1 b0)))
+                              (let loop ((ia a0) (jb b0) (l anchors) (acc '()))
+                                (if (null? l)
+                                    (append acc (diff-range a ia a1 b jb b1 (+ depth 1)))
+                                    (loop (+ (car (car l)) 1) (+ (cdr (car l)) 1) (cdr l)
+                                          (append acc (diff-range a ia (car (car l))
+                                                                  b jb (cdr (car l))
+                                                                  (+ depth 1))))))))))))))))
+
+(define (diff-blocks old new)
+  (let ((a (list->vector old)) (b (list->vector new)))
+    (diff-range a 0 (vector-length a) b 0 (vector-length b) 0)))
+
+;;; get_changes
+
+(define (map-ordered f l)
+  ;; map, applying @f from the first element on (the order of map is not
+  ;; fixed in every Scheme, and the functions given here count)
+  (let loop ((l l) (acc '()))
+    (if (null? l) (reverse acc) (loop (cdr l) (cons (f (car l)) acc)))))
+
+(define (filter-map-ordered f l)
+  (list-filter (map-ordered f l) (lambda (x) x)))
+
+(define (trace-authors base later)
+  ;; follow the blocks of the state @base through the states @later (oldest
+  ;; first), each change of a state to the next found by a diff: gives a list
+  ;; of three vectors: the author of each block of the last state (#f: there
+  ;; since @base), who removed each block of @base (#f: still there), and
+  ;; where each block of @base is in the last state (#f: removed)
+  (let* ((n0 (length (state-blocks base)))
+         (removers (make-vector n0 #f))
+         (pos (make-vector n0 #f)))          ; block of base -> its index now, or #f
+    (do ((i 0 (+ i 1))) ((>= i n0)) (vector-set! pos i i))
+    (let loop ((prev (state-blocks base)) (authors (make-vector n0 #f)) (l later))
+      (if (null? l)
+          (list authors removers pos)
+          (let* ((s (car l)) (cur (state-blocks s)) (by (state-by s))
+                 (np (length prev)) (nc (length cur))
+                 (new-authors (make-vector nc #f))
+                 (moved (make-vector np #f)))  ; index in prev -> index in cur, or #f
+            (let walk ((h (diff-blocks prev cur)) (ia 0) (ib 0))
+              (let ((next-a (if (null? h) np (car (car h)))))
+                ;; (the blocks between two hunks are the same)
+                (do ((k 0 (+ k 1))) ((>= (+ ia k) next-a))
+                  (vector-set! moved (+ ia k) (+ ib k))
+                  (vector-set! new-authors (+ ib k) (vector-ref authors (+ ia k))))
+                (when (pair? h)
+                  (let* ((hk (car h)) (a0 (car hk)) (na (cadr hk))
+                         (b0 (caddr hk)) (nb (cadddr hk)))
+                    (do ((k 0 (+ k 1))) ((>= k nb))
+                      (vector-set! new-authors (+ b0 k) by))
+                    (walk (cdr h) (+ a0 na) (+ b0 nb))))))
+            (do ((i 0 (+ i 1))) ((>= i n0))
+              (let ((p (vector-ref pos i)))
+                (when p
+                  (let ((q (vector-ref moved p)))
+                    (vector-set! pos i q)
+                    (when (not q) (vector-set! removers i by))))))
+            (loop cur new-authors (cdr l)))))))
+
+(define (traced-hunks n0 nc pos)
+  ;; the hunks (ia na ib nb) between @base (@n0 blocks) and the last state
+  ;; (@nc blocks), from where the blocks of @base are now (@pos, increasing:
+  ;; each diff of the chain keeps the order): what lies between two blocks
+  ;; that stayed was removed or added. (Not a diff from @base to now: it
+  ;; may pair the blocks otherwise than the changes that were made, and then
+  ;; the authors of the chain would not fit its hunks.)
+  (let loop ((i 0) (j 0) (acc '()))
+    (let* ((i2 (let scan ((k i))
+                 (if (or (>= k n0) (vector-ref pos k)) k (scan (+ k 1)))))
+           (j2 (if (< i2 n0) (vector-ref pos i2) nc))
+           (acc (if (or (> i2 i) (> j2 j))
+                    (cons (list i (- i2 i) j (- j2 j)) acc)
+                    acc)))
+      (if (>= i2 n0)
+          (reverse acc)
+          (loop (+ i2 1) (+ j2 1) acc)))))
+
+(define (tool-get-changes args)
+  (let* ((d (require-doc (opt-string args "document" #f)))
+         (since (opt-string args "since" #f))
+         (limit (opt-int args "limit" 100 1 2000)))
+    (when (not since)
+      (tool-error "the argument `since' is needed: a hash of the document from an earlier answer"))
+    (doc-refresh! d)
+    (let* ((now (record-state! d "others"))
+           (states (ahash-ref mcp-states (doc-id d)))
+           (i (let loop ((l states) (i 0))
+                (cond ((null? l) #f)
+                      ((== (state-hash (car l)) since) i)
+                      (else (loop (cdr l) (+ i 1)))))))
+      (when (not i)
+        (tool-error (string-append "unknown state " since ": not a hash of this document that this server has seen, or older than the last "
+                                   (number->string max-states) " states it keeps. Read the document again (its hash is now " now ")")))
+      (let* ((base (list-ref states i))
+             (later (reverse (list-head states i)))      ; oldest first
+             (current (state-blocks (car states)))
+             (tab (ahash-ref mcp-blocks (doc-id d)))
+             (traced (trace-authors base later))
+             ;; (the hunks come from the chain of changes itself, so each
+             ;; added block has the author of the change that added it, and
+             ;; each removed block the author of the change that removed it)
+             (hunks (traced-hunks (length (state-blocks base)) (length current)
+                                  (caddr traced)))
+             (added-by (lambda (j)
+                         (or (and (< j (vector-length (car traced)))
+                                  (vector-ref (car traced) j))
+                             "others")))
+             (removed-by (lambda (i)
+                           (or (vector-ref (cadr traced) i) "others")))
+             (kids (list->vector (tree-children (doc-body d))))
+             (budget limit)
+             (authors '())
+             (note-author! (lambda (a) (when (not (member a authors)) (set! authors (cons a authors)))))
+             (truncated? #f)
+             (base-blocks (list->vector (state-blocks base)))
+             (section (section-finder d))
+             (changes
+              (map-ordered (lambda (hk)
+                     (let* ((ia (car hk)) (na (cadr hk)) (ib (caddr hk)) (nb (cadddr hk))
+                            (removed
+                             (filter-map-ordered
+                              (lambda (k)
+                                (let* ((h (vector-ref base-blocks (+ ia k)))
+                                       (e (ahash-ref tab h))
+                                       (by (removed-by (+ ia k))))
+                                  (note-author! by)
+                                  (and (> budget 0)
+                                       (begin
+                                         (set! budget (- budget 1))
+                                         (obj "hash" (utf8-prefix h 12)
+                                              "tag" (if e (cadr e) "")
+                                              "preview" (if e (caddr e) "")
+                                              "by" by)))))
+                              (iota na)))
+                            (added
+                             (filter-map-ordered
+                              (lambda (k)
+                                (let* ((t (vector-ref kids (+ ib k)))
+                                       (by (added-by (+ ib k))))
+                                  (note-author! by)
+                                  (and (> budget 0)
+                                       (begin
+                                         (set! budget (- budget 1))
+                                         (obj "handle" (make-handle! d t)
+                                              "index" (num (+ ib k))
+                                              "tag" (node-tag t)
+                                              "hash" (hash-short t)
+                                              "preview" (utf8-prefix (squeeze (ntext t)) 80)
+                                              "by" by)))))
+                              (iota nb)))
+                            (sec (and (< ib (vector-length kids))
+                                      (section (vector-ref kids ib)))))
+                       (when (or (< (length removed) na) (< (length added) nb))
+                         (set! truncated? #t))
+                       (obj "index" (num ib)
+                            "removed_count" (num na)
+                            "added_count" (num nb)
+                            "section" (if sec sec jnull)
+                            "removed" (arr removed)
+                            "added" (arr added))))
+                   hunks)))
+        (obj "document" (doc-id d)
+             "since" since
+             "hash" now
+             "changed" (bool (pair? hunks))
+             "by" (arr (reverse authors))
+             "states" (num (length later))
+             "changes" (arr changes)
+             "truncated" (bool truncated?))))))
+
+;;; Resources: each document of the session is texmacs://document/<id>; a
+;;; client may subscribe to it, and is told (notifications/resources/updated)
+;;; when someone else changes it.
+
+(define mcp-subscriptions (make-ahash-table))  ; uri -> the hash last told
+(define mcp-list-changed? #f)                  ; documents opened or closed
+(define mcp-resources-listed? #f)              ; the client has asked for the list
+(define mcp-last-watch 0)
+(define watch-interval 1000)                   ; ms between two looks at the subscribed documents
+
+(define (doc-uri d) (string-append "texmacs://document/" (doc-id d)))
+
+(define (uri-doc uri)
+  (and (string? uri)
+       (string-starts? uri "texmacs://document/")
+       (find-doc (substring uri 19 (string-length uri)))))
+
+(define (doc-resource d)
+  (let ((title (title-of-document d)))
+    (obj "uri" (doc-uri d)
+         "name" (buffer-get-title (doc-url d))
+         "title" (if title title (buffer-get-title (doc-url d)))
+         "description" (string-append "The text of the TeXmacs document " (doc-path d))
+         "mimeType" "text/plain")))
+
+(define max-resource-size 400000)
+
+(define (read-resource uri)
+  ;; the result of resources/read, or #f when there is no such document
+  (let ((d (uri-doc uri)))
+    (and d
+         (begin
+           (doc-refresh! d)
+           (let* ((text (convert-checked (doc-body d) "text"))
+                  (cut? (> (string-length text) max-resource-size)))
+             (obj "contents"
+                  (arr (list (obj "uri" uri
+                                  "mimeType" "text/plain"
+                                  "text" (if cut?
+                                             (string-append (utf8-prefix text max-resource-size)
+                                                            "\n[... cut: use the tool read with `start' for the rest]")
+                                             text))))))))))
+
+(define (subscriptions-of d)
+  ;; the uris of the subscriptions to @d (by its id or by its path)
+  (map car (list-filter (ahash-table->list mcp-subscriptions)
+                        (lambda (e) (eq? (uri-doc (car e)) d)))))
+
+(define (subscribed-hash-update! d)
+  ;; this session changed @d: no notification for it
+  (for (uri (subscriptions-of d))
+    (ahash-set! mcp-subscriptions uri (hash-short (doc-body d)))))
+
+(define (notify-if-changed! uri d)
+  ;; tell the client that @d (subscribed as @uri) changed since it was last
+  ;; told; the caller has refreshed @d
+  (let ((h (hash-short (doc-body d))))
+    (when (!= h (ahash-ref mcp-subscriptions uri))
+      (ahash-set! mcp-subscriptions uri h)
+      (send! (obj "jsonrpc" "2.0"
+                  "method" "notifications/resources/updated"
+                  "params" (obj "uri" uri))))))
+
+(define (notify-others-changes! d)
+  ;; before a tool, after the refresh: what others changed since the client
+  ;; was last told is told now, before the tool's own change is taken as
+  ;; known (else a change of the person and an edit of the agent in the same
+  ;; second would give no notification)
+  (for (uri (subscriptions-of d))
+    (notify-if-changed! uri d)))
+
+(define (forget-subscription! d)
+  (for (uri (subscriptions-of d))
+    (ahash-remove! mcp-subscriptions uri)))
+
+(define (watch-documents!)
+  ;; tell the client of the subscribed documents that others changed
+  (when (and (> (ahash-size mcp-subscriptions) 0)
+             (>= (- (texmacs-time) mcp-last-watch) watch-interval))
+    (set! mcp-last-watch (texmacs-time))
+    (for (e (ahash-table->list mcp-subscriptions))
+      (let ((d (uri-doc (car e))))
+        (if (not d)
+            (ahash-remove! mcp-subscriptions (car e))
+            (begin
+              (doc-refresh! d)
+              (reconcile-pending-edits! d)
+              ;; (no state is recorded: the 40 states are those of the calls,
+              ;; not of the seconds of typing)
+              (notify-if-changed! (car e) d)))))))
+
+(define (flush-notifications!)
+  ;; (only a client that asked for the list is told that it changed)
+  (when (and mcp-list-changed? mcp-resources-listed?)
+    (set! mcp-list-changed? #f)
+    (send! (obj "jsonrpc" "2.0" "method" "notifications/resources/list_changed"))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The table of tools
@@ -3995,6 +5126,28 @@
                        (cons "start" (prop "integer" "Index of the first item of each list, to continue.")))
                  '("document"))
          tool-get-references)
+   (list "get_changes" "What changed since a state"
+         "What changed in a document since a state of it, and by whom: `since' is a hash of the document from an earlier answer (the `hash' of list_documents, open_document, get_outline, read of the whole document, the edits, check, render, export, get_changes; read of a node gives the hash of the node, not of the document). Gives the blocks removed (tag, preview) and added (with handles), in hunks with the index of the block and its section, each with `by': \"you\" (your tool calls) or \"others\" (the person, or another program). Use it after a note that the document changed, or to see what the person did meanwhile. The server keeps the last 40 states of each document."
+         (schema (list (cons "document" document-prop)
+                       (cons "since" (prop "string" "A hash of the document, from an earlier answer."))
+                       (cons "limit" (prop "integer" "Most blocks to list (default 100).")))
+                 '("document" "since"))
+         tool-get-changes)
+   (list "check" "Check a document"
+         "Typesets the document (in this server, not in the person's window) and lists its problems: references to labels that do not exist, labels defined twice, citations missing from the bibliography (and whether they are in its .bib file), tags that are not defined (shown in red), wrong numbers of arguments, broken tables, images and included files that are not found, and the warnings of TeXmacs while typesetting. Each problem has a kind, a message and, when it has a place, the handle of its block and its section. Nothing is changed: the bibliography and the table of contents are not generated again (the person does it, Document > Update)."
+         (schema (list (cons "document" document-prop)
+                       (cons "limit" (prop "integer" "Most problems to return (default 100)."))
+                       (cons "start" (prop "integer" "Index of the first problem, to continue (next_start).")))
+                 '("document"))
+         tool-check)
+   (list "render" "See a page or a node"
+         "An image (PNG) of a page of the document as it prints, or of one node (a formula, a figure, a table, a paragraph) typeset alone in the style of the document: to see what the person sees. Give `page' (from 1; the answer tells how many pages there are) or `node' (a handle); default page 1. `dpi' sets the resolution (default 100 for a page, 200 for a node, 30 to 400)."
+         (schema (list (cons "document" document-prop)
+                       (cons "page" (prop "integer" "The page, from 1."))
+                       (cons "node" (prop "string" "The handle of a node, instead of a page."))
+                       (cons "dpi" (prop "integer" "Resolution in dots per inch.")))
+                 '("document"))
+         tool-render)
    ;; the tools which edit (a seventh element: #t)
    (list "replace" "Replace a node"
          "Replaces the node of a handle by content (one or several blocks if the node is a block of the document; one item if it is inside a paragraph). `expect' is the hash of the node from your last read: if the node changed since, nothing is done and the result is a `conflict' with its current content and a fresh handle (leave `expect' out to accept merging with the other change). One call is one undo step, all or nothing: content which does not parse is refused. Gives the new handles, or `refused' if the person's TeXmacs refused the change."
@@ -4064,7 +5217,15 @@
                        (cons "content" (prop "string" "Initial content (optional)."))
                        (cons "format" (prop "string" "Format of the content: texmacs (default), stree, latex or markdown.")))
                  '("path"))
-         tool-create-document #t)))
+         tool-create-document #t)
+   (list "export" "Export a document"
+         "Writes the document in another format to a file: pdf, latex, html or markdown. The path is absolute, with the suffix of the format (.pdf, .tex, .html, .md), never through a symbolic link; the name of the file begins with a letter or a digit. A PDF goes into an existing folder; an existing file is replaced only with overwrite=true, never the file of an open document. The LaTeX, HTML and Markdown exports also write images and other files next to their file, so they go into a new folder, which the export makes inside an existing folder, e.g. /path/paper-html/paper.html (a folder that exists is refused). The document is exported as it is (the bibliography and the table of contents are not generated again)."
+         (schema (list (cons "document" document-prop)
+                       (cons "format" (prop "string" "pdf, latex, html or markdown."))
+                       (cons "path" (prop "string" "Absolute path of the file to write."))
+                       (cons "overwrite" (prop "boolean" "Replace the file if it exists (default false).")))
+                 '("document" "format" "path"))
+         tool-export #t)))
 
 (define (tool-name t) (car t))
 
@@ -4079,7 +5240,7 @@
                         "inputSchema" (cadddr t)
                         "annotations" (obj "readOnlyHint" (bool (not (editing-tool? t)))
                                            "destructiveHint" (bool (and (editing-tool? t)
-                                                                        (member (car t) '("replace" "delete" "undo_agent"))
+                                                                        (member (car t) '("replace" "delete" "undo_agent" "export"))
                                                                         #t))
                                            "idempotentHint" (bool (not (editing-tool? t)))
                                            "openWorldHint" (bool #f))))
@@ -4095,7 +5256,7 @@
 (define latest-version "2025-06-18")
 
 (define server-instructions
-  "TeXmacs documents. Start with list_documents or open_document, then get_outline to see the structure of a long document, then read (format text is the cheapest; texmacs is exact) the blocks you need, using the handles of earlier results. find locates text, tags (tag:theorem), labels and sections; get_references lists labels, references and citations and the broken ones. A file the person has open in TeXmacs is joined live, so reads show their latest edits. Editing: replace, insert, delete and edit_text (the best for changing a word or a sentence) take the handle of a node and, for safety, `expect', the hash you read it with: if someone changed the node meanwhile you get a `conflict' with its current content and nothing is changed. Each call is one undo step, all or nothing; undo_agent undoes yours. Answers may carry a `note' when the document changed since your last call, or when the person accepted or rejected a proposal: read again what it names. When the person has the document open, your edits may come back as `status: proposed' (the person decides; see list_proposals and withdraw_proposal), or as `refused' with the rules in `rules'; `agent_mode' of list_documents says which. save_document writes the file.")
+  "TeXmacs documents. Start with list_documents or open_document, then get_outline to see the structure of a long document, then read (format text is the cheapest; texmacs is exact) the blocks you need, using the handles of earlier results. find locates text, tags (tag:theorem), labels and sections; get_references lists labels, references and citations and the broken ones. A file the person has open in TeXmacs is joined live, so reads show their latest edits. Editing: replace, insert, delete and edit_text (the best for changing a word or a sentence) take the handle of a node and, for safety, `expect', the hash you read it with: if someone changed the node meanwhile you get a `conflict' with its current content and nothing is changed. Each call is one undo step, all or nothing; undo_agent undoes yours. Answers may carry a `note' when the document changed since your last call, or when the person accepted or rejected a proposal: read again what it names. When the person has the document open, your edits may come back as `status: proposed' (the person decides; see list_proposals and withdraw_proposal), or as `refused' with the rules in `rules'; `agent_mode' of list_documents says which. save_document writes the file. To see the result: check typesets the document and lists its problems (broken references and citations, undefined tags, missing images), render gives an image of a page or of a node (a formula, a figure), export writes PDF, LaTeX, HTML or Markdown. get_changes tells what changed since a hash of an earlier answer, and who changed it (you or others); the documents are also resources (texmacs://document/<id>) that can be subscribed to, to be told when the person changes them.")
 
 (define (result-message id result)
   (obj "jsonrpc" "2.0" "id" id "result" result))
@@ -4136,18 +5297,47 @@
           (catch #t
             (lambda ()
               (set! mcp-param-error-message #f)
+              (set! session-seen #f)
+              (set! call-refreshed #f)
               (when (and (editing-tool? tool) (mcp-read-only?)) (require-writable))
               (let* ((dref (let ((x (jref args "document"))) (and (string? x) x)))
                      (d (and dref (find-doc dref))))
                 (set! note (and d (begin (doc-refresh! d)
-                                         (let ((a (or (stale-note d) (change-note d))) (b (proposal-note d)))
+                                         (set! call-refreshed (doc-id d))
+                                         (reconcile-pending-edits! d)
+                                         (notify-others-changes! d)
+                                         (let* ((prev (seen-hash d))
+                                                (now (record-state! d "others"))
+                                                (a (or (stale-note d)
+                                                       (let ((c (change-note d)))
+                                                         (if (and c prev (!= prev now))
+                                                             (string-append c " get_changes with since \"" prev "\" tells what changed.")
+                                                             c))))
+                                                (b (proposal-note d)))
                                            (cond ((and a b) (string-append a " " b))
                                                  (else (or a b)))))))
                 (let ((r ((list-ref tool 4) args)))
-                  (text-result (json-write (if (and note (func? r 'attr))
-                                               (append r (list "note" note))
-                                               r))
-                               #f))))
+                  ;; (what the tool changed is this session's)
+                  (let ((d* (and dref (find-doc dref))))
+                    (when d*
+                      ;; (the editing tools record the session's change
+                      ;; themselves, right after their local edit, before
+                      ;; they wait for the host: session-changed!; what came
+                      ;; in after, as during any other tool, is by others)
+                      (record-state! d* "others")
+                      (if (and session-seen (== (car session-seen) (doc-id d*)))
+                          (ahash-set! mcp-seen (doc-id d*) (cdr session-seen))
+                          (seen! d*))))
+                  (if (and (pair? r) (eq? (car r) 'mcp-image))
+                      (obj "content" (arr (list (obj "type" "image" "data" (cadr r) "mimeType" "image/png")
+                                                (obj "type" "text"
+                                                     "text" (json-write (if note (append (caddr r) (list "note" note))
+                                                                            (caddr r))))))
+                           "isError" (bool #f))
+                      (text-result (json-write (if (and note (func? r 'attr))
+                                                   (append r (list "note" note))
+                                                   r))
+                                   #f)))))
             (lambda args*
               (cond ((and (pair? args*) (eq? (car args*) 'mcp-tool-error))
                      (text-result (with-note mcp-tool-error-message) #t))
@@ -4167,7 +5357,9 @@
        (result-message
         id
         (obj "protocolVersion" version
-             "capabilities" (obj "tools" (obj "listChanged" (bool #f)))
+             "capabilities" (obj "tools" (obj "listChanged" (bool #f))
+                                 "resources" (obj "subscribe" (bool #t)
+                                                  "listChanged" (bool #t)))
              "serverInfo" (obj "name" "texmacs"
                                "title" "TeXmacs"
                                "version" (texmacs-version))
@@ -4190,7 +5382,33 @@
                         (error-message id -32602 (cdr r)))
                        (else (result-message id r))))))))
     ((== method "resources/list")
-     (result-message id (obj "resources" (arr '()))))
+     (set! mcp-resources-listed? #t)
+     (set! mcp-list-changed? #f)
+     (result-message id (obj "resources" (arr (map doc-resource mcp-docs)))))
+    ((== method "resources/templates/list")
+     (result-message id (obj "resourceTemplates" (arr '()))))
+    ((== method "resources/read")
+     (let* ((uri (jstring (jref params "uri")))
+            (r (and uri (catch #t (lambda () (read-resource uri)) (lambda args 'failed)))))
+       (cond ((eq? r 'failed) (error-message id -32603 "the text of the document could not be made"))
+             (r (result-message id r))
+             ((not uri) (error-message id -32602 "the parameter `uri' (a string) is needed"))
+             (else (error-message id -32002 (string-append "resource not found: " uri))))))
+    ((or (== method "resources/subscribe") (== method "resources/unsubscribe"))
+     (let* ((uri (jstring (jref params "uri")))
+            (d (and uri (uri-doc uri))))
+       (cond ((not uri)
+              (error-message id -32602 "the parameter `uri' (a string) is needed"))
+             ((not d)
+              (error-message id -32002 (string-append "resource not found: " uri)))
+             ((== method "resources/subscribe")
+              (doc-refresh! d)
+              ;; (by the uri the client gave: the notifications name it)
+              (ahash-set! mcp-subscriptions uri (hash-short (doc-body d)))
+              (result-message id (obj)))
+             (else
+              (forget-subscription! d)
+              (result-message id (obj))))))
     ((== method "prompts/list")
      (result-message id (obj "prompts" (arr '()))))
     (else (error-message id -32601 (string-append "method not found: " method)))))
@@ -4254,7 +5472,8 @@
   (let ((line (strip-cr line)))
     (when (!= line "")
       (let ((r (mcp-handle-line line)))
-        (when r (send! r))))))
+        (when r (send! r))
+        (when mcp-running? (flush-notifications!))))))
 
 (define (take-line! piece)
   ;; the line that ends with the beginning of @piece
@@ -4313,6 +5532,9 @@
             (when (!= s "")
               (set! mcp-last-activity (texmacs-time))
               (feed! s))
+            (when (and mcp-running? (not (mcp-stdin-eof?)))
+              (catch #t watch-documents!
+                (lambda args (mcp-log "error while watching the documents: " args))))
             (cond ((not mcp-running?) #t)
                   ((mcp-stdin-eof?)
                    (when (and (not mcp-skipping?) (> mcp-chunks-length 0))

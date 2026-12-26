@@ -3631,9 +3631,23 @@
          (u (and dir (url-append dir (string-append name ".csl")))))
     (if (and u (url-exists? u)) u (csl-style-file name))))
 
+(define (tmtex-csl-plain-name? name)
+  ;; a style name that is a file name in a folder: no / or \\, no `..', not
+  ;; beginning with a dot (`csl-../../x' would write x.csl out of the folder
+  ;; of the .tex file)
+  (and (!= name "")
+       (not (string-starts? name "."))
+       (< (string-search-forwards ".." 0 name) 0)
+       (not (string-index name #\/))
+       (not (string-index name #\\))
+       (not (string-index name #\*))
+       (not (string-index name #\:))
+       (not (string-starts? name "~"))
+       (not (string-starts? name "$"))))
+
 (define (tmtex-csl-write-files)
   ;; next to the .tex file: the cited entries, and the style unless a file
-  ;; of its name is there already
+  ;; of its name is there already (only for a plain name of a style)
   (when tmtex-image-dir?
     (let* ((name (car tmtex-csl))
            (bib (url-glue tmtex-image-root-url "-refs.bib"))
@@ -3642,7 +3656,7 @@
            (src (tmtex-csl-style-source name)))
       (string-save (bib-entries-as-bibtex (caddr tmtex-csl) (cadr tmtex-csl)) bib)
       (set! tmtex-csl-resource (url->string (url-tail bib)))
-      (when (and src (not (url-exists? csl)))
+      (when (and src (tmtex-csl-plain-name? name) (not (url-exists? csl)))
         (string-save (string-load src) csl)))))
 
 (tm-define (tmtex-biblio s l titled?)

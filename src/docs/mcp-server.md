@@ -1,9 +1,11 @@
 # `texmacs --mcp`: TeXmacs as an MCP server
 
-Steps 2 (reading), 3 (editing, direct mode) and 4, stage A (modes and proposals) of the [MCP server design](https://github.com/mgubi/texmacs/wiki/MCP-server-design)
+Steps 2 (reading), 3 (editing, direct mode), 4, stage A (modes and proposals), 5
+(checking and viewing) and 6 (changes and notifications) of the [MCP server design](https://github.com/mgubi/texmacs/wiki/MCP-server-design)
 (sections 4.1, 4.3, 5, 6, 8). An agent (Claude Code, Claude Desktop, any MCP
 client) starts `texmacs --mcp` as its MCP server over stdio and reads TeXmacs
-documents through it, and edits them.
+documents through it, edits them, checks and sees them as TeXmacs typesets them, and
+is told what the person changes.
 
 ## Registering the server
 
@@ -50,8 +52,8 @@ To work on a file together with a person who has it open in TeXmacs, the prefere
 by default since 5 November 2026 (Edit > Preferences > Other > "Share files open in
 several TeXmacs windows"; `texmacs -c` never shares).
 
-Not yet: `check`, `render`, `export` and resource
-notifications (steps 5 and 6 of the design; step 4, modes and proposals, is below). The interface has no tool
+Steps 4 (modes and proposals), 5 (`check`, `render`, `export`) and 6 (`get_changes`,
+resources and their notifications) are below. The interface has no tool
 that evaluates code, starts a plugin session, or touches preferences or the
 network (design 5.6). The real guarantee about files is weaker than "nothing
 but documents": `open_document` (and any tool given a path) opens **any file the
@@ -127,8 +129,10 @@ a string nor a number, or a missing or non-string method, is -32600.
   with a null id.
 - A tool answers with one text block, which is the JSON of its result (all texts
   in UTF-8).
-- `resources/list` and `prompts/list` answer with empty lists (resources come
-  with the notifications of step 6).
+- `resources/*`: the documents of the session, see "Changes and resources" below;
+  `prompts/list` answers with an empty list.
+- A tool that gives an image (`render`) answers with an image block (PNG, base64) and a
+  text block with the JSON of its facts.
 
 ## Documents, handles, hashes
 
@@ -250,7 +254,7 @@ The editing tools (not listed when `TEXMACS_MCP_READONLY` is set):
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `replace` | `document`, `node`, `content`, `format?` (`texmacs` default, `stree`, `latex`, `markdown`), `expect?` | `status` `applied` with `hash` (the new hash of the document), `changed` (the new nodes: handle, tag, hash, preview) and `undo_steps`; or `conflict`; or `refused` |
+| `replace` | `document`, `node`, `content`, `format?` (`texmacs` default, `stree`, `latex`, `markdown`), `expect?` | `status` `applied` (or `pending` when the host has not answered within 10 s) with `hash` (the state of the document right after your edit: `get_changes` with it tells what came in after; a refused or proposed edit gives the hash from before it), `changed` (the new nodes: handle, tag, hash, preview) and `undo_steps`; or `conflict`; or `refused` |
 | `insert` | `document`, `anchor?`, `where` (`before`, `after`, `first`, `last`), `content`, `format?`, `expect?` | the same; no anchor means the document itself (`first`, `last`) |
 | `delete` | `document`, `node`, `expect?` | the same, `changed` empty |
 | `edit_text` | `document`, `node`, `old`, `new`, `expect?` | the same |
@@ -260,6 +264,15 @@ The editing tools (not listed when `TEXMACS_MCP_READONLY` is set):
 | `save_document` | `document` | `status` (`saved`, `pending` = a participant waits for the host, or `refused` with `reason`), `document`, `path`, `shared`, `hash` |
 | `close_document` | `document`, `discard?` | `closed`; refused with unsaved changes unless `discard` |
 | `create_document` | `path` (absolute, `.tm`, new, in an existing folder), `style?` (`generic`), `content?`, `format?` | the facts of the new document, opened |
+| `export` | `document`, `format` (`pdf`, `latex`, `html`, `markdown`), `path` (absolute), `overwrite?` (false) | `status` `exported`, `path`, `bytes`, `hash`, `warnings` (images that could not be written) |
+
+The tools of steps 5 and 6, which change nothing (listed also when `TEXMACS_MCP_READONLY` is set):
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `check` | `document`, `limit?` (100), `start?` | `total`, `counts` (per kind), `problems`: `kind`, `message`, and when it has a place `handle` (of its block), `tag`, `section`; `truncated`, `next_start`; `message` "no problems found" |
+| `render` | `document`, `page?` (from 1; default 1) or `node?` (a handle), `dpi?` (100 for a page, 200 for a node; 30 to 400) | an image (PNG) and its facts: `page` and `pages`, or `node` and `tag`; `dpi`, `width`, `height`, `hash` |
+| `get_changes` | `document`, `since` (a hash of the document), `limit?` (100 blocks) | `since`, `hash` (now), `changed`, `by` (the authors: `you`, `others`), `states` (between), `changes`: hunks with `index` (in the document now), `section`, `removed_count`, `added_count`, `removed` (`hash`, `tag`, `preview`, `by`), `added` (`handle`, `index`, `tag`, `hash`, `preview`, `by`); `truncated` |
 
 - **Content** is parsed first and refused, with nothing changed, if it does not
   parse: `texmacs` (the syntax of a snippet, with `<`, `>` balanced; non-ASCII
@@ -730,6 +743,183 @@ Notes:
   macros (numbered environments) and broken citations (against the
   bibliography) are not seen. A later step can use the typesetter's tables.
 
+## Checking and viewing (step 5)
+
+`check`, `render` and `export` run in the server's process, on its copy of the
+document (typeset in a view without a window, `with-buffer` and `update-forced`): they
+never slow down the person's window, and they never lag behind (the shared file is
+served first). None of them changes the document: the auxiliary data (bibliography,
+table of contents, index) is not generated again, because that changes the document
+(the content of `bibliography`), which in a shared file would be a patch of the agent;
+the person does it with Document > Update. A test checks that the host's document and
+the hash stay the same. The files that `check` reads or looks for (the `.bib` files,
+images, included files) are taken as plain paths (utf8, from the Cork of the document)
+next to the document, or absolute, never as urls
+(where a `*` is a pattern and a `:` separates alternatives): a name with one of them is
+not looked at, and a `.bib` file is read only when its real path (links followed) is
+inside the roots, by a literal url. The content filter refuses a `*` in the files an
+agent writes, and checks the `.bib` file of a `bibliography` by its full name, also for
+`bibliography*` (its style and file; its name and body are text).
+
+- **`check`** empties the debugging console of the server's process and typesets the
+  whole document again (`update-current-buffer`, so that the warnings of the typesetter
+  come again at each check, and the console does not grow), then finds the problems in
+  two ways. The
+  typesetter: the labels it knows (`list-references`, which also has those that
+  macros and included files make, and `bib-<key>` for each entry of the bibliography)
+  and its warnings during this typesetting (the debugging console, `-warning` and
+  `-error`; those which repeat a problem found in the tree, "Undefined reference x" and
+  "Redefined x", are left out). A scan of the tree: references (`reference`,
+  `pageref`, `eqref`) to a label that neither has; labels defined twice; citations
+  (`cite`, `nocite`, the key of `cite-detail`) with no `bib-<key>`, saying whether the
+  key is in a `.bib` file named by a `bibliography` of the document (inside the folders
+  of the server) and thus that the bibliography is not up to date; tags that are
+  neither primitives nor defined by the style or the document (`style-has?` and the
+  `assign`s; shown in red by the typesetter); a number of arguments a tag cannot have
+  (primitives, and macros whose arity the DRD knows); tables, rows and `tformat`s whose
+  structure the editor cannot take (`table-structure-bad?`); the files of `image`,
+  `include`, `pattern`, `postscript`, `video`, `sound` that are not found (relative to
+  the document, or absolute; urls and `$` variables are not checked). Definitions (`assign`,
+  `macro`, the preamble...) are not scanned. Each problem has the handle of its block
+  and its section; an undefined tag is told once.
+- **`render`** draws a page or a node into a PNG with the native pictures of the build
+  (Qt, Vue, Cocoa; other builds answer that it cannot be done). A page: `print-page-image`
+  (C++, `edit_main_rep::print_page_image`) typesets the document as `print_doc` does for
+  a PDF (paper, printing resolution) and draws the one page on white instead of a
+  printer, without the flags of the labels (which only a printer leaves out, so the info
+  flag is `none`, as for `print-snippet`); it answers the number of pages, negative
+  when the page does not exist, 0 when the image cannot be made (too large, or a build
+  without native pictures), which the tool tells as such. A node: `print-snippet-image` typesets it apart in the
+  environment of the document (its preamble too), inside `math` when it is part of a
+  formula; numbers of theorems and equations are those of a node alone. The image is
+  at most 16384 pixels on a side and 50 megapixels.
+- **`export`** writes the document with the converters of TeXmacs (`buffer-export`, as
+  File > Export) after a typesetting. The path is checked as for opening: absolute, no
+  `..` or colon, a folder that exists for a PDF (a new one for the other formats, below), inside `TEXMACS_MCP_ROOTS` (a folder outside them is
+  "not allowed", not said to exist or not), not a symbolic link (an export never writes
+  through a link, so the file written is the one whose place and suffix were checked),
+  the suffix of the format (`.pdf`, `.tex`, `.html`/`.htm`, `.md`/`.markdown`, so never
+  a `.tm`), not a folder,
+  not the file of an open document, an existing file only with `overwrite`. A path
+  whose url would be another file is refused: a url of TeXmacs reads a component `~` as
+  the home folder and `$NAME` as a variable of the environment (and drops what comes
+  before), so the path must come back unchanged from `system->url` and `url->system`
+  (`url-faithful?`; `open_document` and `create_document` check the same). A `*` is a
+  wildcard in a url: the file of an export and a new document may not have one, an
+  existing file with one is opened by a literal url (`system-literal->url`, which
+  `open_document` uses for every file), and the cleanup of a failed `create_document`
+  removes the one file it made, by a literal url. It is an
+  editing tool for `TEXMACS_MCP_READONLY` (not listed, refused) and is marked
+  `destructiveHint`. **A folder of their own for LaTeX, HTML and Markdown**: these
+  exports also write files next to the target, named after it or by the document
+  (images, `-refs.bib` and the `.csl` of a CSL bibliography, the embedded images of
+  Markdown), whose names depend on what is already in the folder (the HTML export does
+  not copy an image that is there, and numbers the others), and which the converters
+  write following links. Predicting them (a first export in a private folder) proved
+  unreliable, so these exports go into a **new folder**, which the export makes (the
+  last folder of the path, inside an existing folder of the roots): nothing of the
+  person's is next to them, no link can be followed, and `overwrite` does not apply (an
+  export again goes into another new folder). Not an existing empty folder: a listing
+  of TeXmacs does not show a dangling link or an entry that cannot be read, through
+  which the converters would write. The converters name their side files after the
+  target without its suffix, as urls (twice for LaTeX): from `...html` the name `..`
+  would put them in the folder above, so the name of the file of every export begins
+  with a letter, a digit or a non-ASCII character and has no `..`. When the export
+  fails, the plain entries of the folder it made are removed (a link is removed
+  itself, never followed) and then the folder if it is empty. A known limit: the
+  folder is checked not to exist and then made; another program that makes it in
+  between (not the agent) would get the export in its folder. The references of the files to each other and to the document's images are
+  relative to the target, which stays where it was asked. A PDF export writes one file
+  and keeps the rules above. The converters also take names from the document itself,
+  which an agent may export without having written it (the content filter sees only
+  what the agent inserts): of those, only the CSL style `csl-NAME` of a bibliography
+  names a file that LaTeX writes, `NAME.csl` next to its file, and the converter writes
+  it only when `NAME` is a plain name (no `/`, `\`, `..`, `*`, `:`, no leading dot,
+  `~` or `$`; `tmtex-csl-plain-name?`). The filter refuses such a style in what the
+  agent writes too: the style of a `bibliography` is a plain name (letters, digits,
+  `-`, `_`, `.`; no leading dot, no `..`). Images that the document names, also
+  outside the roots, are read (and copied into an HTML export) as when the person
+  exports it, as the PDF export and `render` read them.
+- Without `TEXMACS_MCP_ROOTS` (the default), `export` with `overwrite` can replace any
+  `.pdf` file the user can write, and the other formats write into any new folder (a `README.md`, a
+  `CLAUDE.md`...), as the agent could with a text editor: clients see it as a
+  destructive tool, and the roots are the way to limit it.
+- Not done: Cocoa headless for these tools (the design's step 5 also names it; untested
+  here), messages of BibTeX and of the converters (BibTeX runs only when the
+  bibliography is generated), a typeset check of overfull lines.
+
+## Changes and resources (step 6)
+
+- **States.** Around each tool call about a document (before it, after the refresh, and
+  after it, as `others`, since a refresh may bring in the person's changes, so that the
+  hash of the document in an answer is a state; in the middle, as `you`, the state right
+  after the local edit of an editing tool — `replace`, `insert`, `delete`, `edit_text`,
+  `undo_agent` — see below; `list_documents` and `open_document`
+  record the state whose hash they give; `read` of a node gives the hash of the node,
+  which is not a state), and when the server opens it, the server records
+  a state when the blocks changed: the hash of the document (the `hash` of the answers, 12 hex digits), the
+  hashes of its top-level blocks, and who made the change. The last 40 states of each
+  document are kept; a block hash is kept once (with its tag and a preview of 80
+  characters, for the blocks that were removed), and the blocks no state has are
+  dropped when there are many. The session's change (`you`) is exactly the local
+  edit of an editing tool: the document right after it, before the tool waits for the
+  host (`finish-edit!`, `session-changed!`). Whatever the host sends is by `others`,
+  recorded after the tool, told by the note of the next call and by the
+  notifications: the person's typing during the wait, a rebase of the patch, the
+  host's document after a refusal, the markup of a proposal, the markup that
+  `withdraw_proposal` removes. (The snapshot of the notes, the hash told to
+  subscribers and the hash the agent has seen are all taken at that point; the
+  editing tool does not poll the host again between the refresh of `call-tool` and
+  its edit.) The answer of an editing tool gives that state's hash, so `get_changes`
+  with it tells what came after. When the host refuses the edit or keeps it as a
+  proposal, the edit is undone here, so its state never was: it is taken back
+  (`session-cancelled!`: removed from the states, the changes around it compared with
+  each other), and the answer gives the hash from before the edit. An edit still
+  `pending` when its tool answers is kept (`mcp-pending-edits`) and looked at each
+  time the document is refreshed: when the host has taken it, it is forgotten; when
+  the host rolled it back (a disturbance since the edit: refused, a proposal, the
+  document replaced), its state is taken back the same way. (A known limit: a
+  disturbance of another kind after the host took it, seen at the same refresh,
+  takes it back too.) The note and the notifications then tell the host's document:
+  the note says that it may be the host's answer to the agent's edit. A block
+  the agent rewrote is a removed block by `you` and an added one; when the person
+  also typed in it during the wait, the merged block is an added block by `others`. Watching a subscribed document records no state: the 40 states are those of
+  the calls, not of the seconds of the person's typing.
+- **`get_changes`** finds the newest state with the hash `since` and compares its blocks
+  with those of now: a patience diff (the blocks that are once on each side are matched
+  in order, around them the common beginning and end, recursively; a range with nothing
+  in common is one hunk). The authors follow the blocks, not their contents (two equal paragraphs are two
+  blocks): the blocks of `since` are followed through each state after it, each change
+  found by the same diff, and an added block is by the author of the state that added
+  it, a removed block by the author of the state that removed it. The hunks come from
+  that chain too (what lies between two blocks of `since` that are still there), not
+  from a diff of `since` with now, which may pair the blocks otherwise: a block the
+  person deleted and the agent wrote again elsewhere is a removal by `others` and an
+  addition by `you`, and the blocks around are not said to move. A
+  block whose content changed is a removed block and an added one. An unknown hash
+  (never seen, or older than the 40 states) is an error that gives the hash of now.
+- **Notes.** The note "The document changed since your last call" adds `get_changes
+  with since "<hash>"`, the hash after the agent's last call about the document.
+- **Resources.** The capability is `resources: {subscribe: true, listChanged: true}`.
+  `resources/list` lists the documents of the session (`texmacs://document/d1`, `name`
+  the file, `title`, `mimeType` `text/plain`); `resources/read` gives the text of the
+  document (as `read` in format `text`, at most 400000 characters); an unknown uri is an
+  error -32002; `resources/templates/list` is empty. `resources/subscribe`: every second
+  (when the input is quiet or not) the server serves the shared file and compares the
+  hash of the document; when it changed since it last told, it sends
+  `notifications/resources/updated` with the uri the client subscribed with (by the id
+  or by the path). The agent's own edits are not told: before each tool about the
+  document, after its refresh, a change by others since the client was last told is
+  notified at once, and the hash told is set to the session's change right after its
+  local edit (see the states). So a change of the person just before an edit of the
+  agent, or while the edit waits for the host, is still notified.
+  A request without `uri` is an error -32602. `resources/unsubscribe` stops it; closing the
+  document too. `notifications/resources/list_changed` is sent after a document is
+  opened, created or closed, only to a client that has asked for `resources/list`
+  (clients that only use tools see nothing new).
+- The cost: a state costs the hashes of the blocks (`tree-hash`), as the notes do; a
+  subscribed document costs the hash of the document once a second.
+
 ## Tests
 
 `tests/mcp/check.sh [scenario]`: `mcp_client.py` (python3), a small MCP client,
@@ -756,6 +946,8 @@ the work folder).
 | `stalled` | a host stopped with SIGSTOP stays listed and 40 listings do not block the server |
 | `logcap` | the log is rotated during the run, also with two servers on one home; the older log is private |
 | `outputs` | the outline and the references cut and continued; the server ends when the client is gone |
+| `view` | `check` on a paper (the broken reference, the duplicate label, a citation without bibliography, handles and sections, no repeated warnings, cut and continued) and on a document with an undefined tag, a wrong arity, a missing image, `cite-detail`; `render` of pages (size of A4 at 100 and 50 dpi, a page that does not exist), of a theorem and of a fraction in a formula (the dpi capped), errors; `export` to PDF, LaTeX, HTML, Markdown, overwrite, the suffix, unknown format, relative path, missing folder, `..`, a folder, `TEXMACS_MCP_ROOTS` (outside, a link out, a dangling link); the document unchanged |
+| `changes` | resources (list, list_changed after open and close for a client that listed, read, unknown uri, templates); `get_changes` (nothing, an edit and an insertion by `you`, handles, limit, unknown state, the 40 states); with a second headless TeXmacs hosting: check, render and export change nothing at the host, a subscription is told of the person's typing, `get_changes` by `others` and per block, no notification of the agent's own edit, the note names `get_changes`, nothing after unsubscribe |
 | `propose-close` | the person closes the file just after an Accept (the agent still hears it, no word of markup) and with a proposal pending (named once as no longer tracked, its markup stays; a withdraw of it, the first call, fails with an error that says it is of a previous host and carries the note) (#956) |
 
 ## Decisions and open points
@@ -771,8 +963,8 @@ the work folder).
 - **The agent's TeXmacs uses the person's home** by default
   (`~/.TeXmacs_Upsilon`), so its preferences (`share-open-files`) apply to both; a
   client can set `TEXMACS_HOME_PATH` in the environment of the server.
-- Not done: cursors/presence of the agent, resources and notifications, `check`, `render`, `export` (step 5), `get_changes`
-  (step 6), rebasing across a split or join of a paragraph far from the edit
+- Not done: cursors/presence of the agent, Cocoa headless for steps 5 and 6 (untested),
+  rebasing across a split or join of a paragraph far from the edit
   (the host refuses these; planned), Windows, and a typesetter-based
   `get_references`. Also not investigated: a report that `go-to-path` called from a
   `delayed` command did not move the cursor in the window of a shared buffer.
