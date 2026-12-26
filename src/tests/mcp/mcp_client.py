@@ -3304,7 +3304,7 @@ def s_changes(w):
     g = os.path.realpath(g)
     envA, homeA = make_env(w, "SA", "on")
     envB, homeB = make_env(w, "SB", "on")
-    other = start_other(w, envB, "host-edit.scm", g)
+    other = start_other(w, envB, "host-edit.scm", g, {"SH_STEP_TIMEOUT": "60000"})
     check("the host has loaded the file", wait_file(os.path.join(w, "sync", "h-loaded")))
     m = Mcp(envA)
     m.initialize()
@@ -3460,6 +3460,22 @@ def s_changes(w):
           and any(p.endswith("(P)") and b == "others" for p, b in add)
           and not any(b == "you" and p.endswith("(P)") for p, b in add))
     check("shared: ... and the note names the change", "changed since your last call" in v.get("note", ""))
+    # the same when the refusal comes after the 10 s the edit waits (pending)
+    e, t = m.tool("read", document="d1", format="text")
+    hr = t["hash"]
+    blocks = t["children"]
+    hostcmd(w, st, "pause")
+    hostcmd(w, st, "delete-p1")
+    e, r = m.tool("edit_text", document="d1", node=blocks[1]["handle"],
+                  old=blocks[1]["preview"][:4], new="Late")
+    check("shared: an edit the paused host does not answer is pending", not e and r.get("status") == "pending")
+    hostcmd(w, st, "resume")
+    time.sleep(3)
+    m.notes = []
+    e, v = m.tool("get_changes", document="d1", since=hr)
+    rem = [(x["preview"], x["by"]) for c in v.get("changes", []) for x in c["removed"]]
+    check("shared: after a late refusal, the person's deletion is by others, not you",
+          not e and (blocks[1]["preview"], "others") in rem and "you" not in v["by"])
     check("exit 0", m.close() == 0)
     sync_set(w, "c-done")
     try:

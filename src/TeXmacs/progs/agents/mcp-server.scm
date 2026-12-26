@@ -3206,41 +3206,72 @@
 
 (define session-seen #f)   ; (document id . hash) of the session's last change in this call
 
-(define session-saved #f)  ; what session-changed! replaced: (id states snapshot subscriptions)
+;; The edits whose fate is not known when their tool answers (the host had
+;; not answered within 10 s): document id -> list of (hash . disturbances
+;; before the edit). At each refresh, an edit the host took is forgotten, and
+;; one it rolled back (refused, kept as a proposal, the document replaced) has
+;; its state taken back, as a refusal within the wait.
+(define mcp-pending-edits (make-ahash-table))
 
 (define (session-changed! d)
   ;; the document as it is now is the session's change: a state by "you", no
   ;; notification of it to the client, and what the agent has seen (the note
   ;; of its next call tells what came in after it)
-  (let ((id (doc-id d)))
-    (set! session-saved
-          (list id (ahash-ref mcp-states id) (ahash-ref mcp-snaps id)
-                (map (lambda (uri) (cons uri (ahash-ref mcp-subscriptions uri)))
-                     (subscriptions-of d)))))
   (set! session-seen (cons (doc-id d) (record-state! d "you")))
   (snapshot! d)
   (subscribed-hash-update! d)
   (cdr session-seen))
 
+(define (cancel-you-state! d h)
+  ;; the session's change of hash @h never reached the host: its state is
+  ;; removed from the states of @d (the changes around it are then compared
+  ;; with each other, and what the host has is by others). The snapshot of
+  ;; the notes and the hashes told to subscribers are left: the document is
+  ;; not that state any more, so the note and the notification tell it. Gives
+  ;; the hash of the state before it (what the agent had seen).
+  (let* ((id (doc-id d))
+         (states (or (ahash-ref mcp-states id) '()))
+         (k (let loop ((l states) (k 0))
+              (cond ((null? l) #f)
+                    ((and (== (state-hash (car l)) h) (== (state-by (car l)) "you")) k)
+                    (else (loop (cdr l) (+ k 1))))))
+         (before (and k (< (+ k 1) (length states))
+                      (state-hash (list-ref states (+ k 1))))))
+    (when k
+      (ahash-set! mcp-states id (append (list-head states k) (list-tail states (+ k 1))))
+      (when (== (ahash-ref mcp-seen id) h)
+        (if before (ahash-set! mcp-seen id before) (ahash-remove! mcp-seen id))))
+    (or before (record-state! d "others"))))
+
 (define (session-cancelled! d)
-  ;; the host did not take the session's change (refused, or kept as a
-  ;; proposal: the edit is undone here): its state never was, so what
-  ;; session-changed! did is undone, and the host's document is by others,
-  ;; as the person's changes in it. Gives the hash the agent has seen then.
-  (if (not (and session-saved (== (car session-saved) (doc-id d))))
-      (record-state! d "others")
-      (let ((id (doc-id d)) (old (cadr session-saved)))
-        (if old (ahash-set! mcp-states id old) (ahash-remove! mcp-states id))
-        (if (caddr session-saved)
-            (ahash-set! mcp-snaps id (caddr session-saved))
-            (ahash-remove! mcp-snaps id))
-        (for (e (cadddr session-saved))
-          (when (ahash-ref mcp-subscriptions (car e))
-            (ahash-set! mcp-subscriptions (car e) (cdr e))))
-        (set! session-saved #f)
-        (let ((h (and (pair? old) (state-hash (car old)))))
-          (set! session-seen (and h (cons id h)))
-          (or h (record-state! d "others"))))))
+  ;; the host did not take the session's change of this call (refused, or
+  ;; kept as a proposal: the edit is undone here): its state never was.
+  ;; Gives the hash the agent has seen then.
+  (let ((h (cancel-you-state! d (cdr session-seen))))
+    (set! session-seen (cons (doc-id d) h))
+    h))
+
+(define (pending-edit! d h before)
+  (let ((id (doc-id d)))
+    (ahash-set! mcp-pending-edits id
+                (cons (cons h before) (or (ahash-ref mcp-pending-edits id) '())))))
+
+(define (reconcile-pending-edits! d)
+  ;; after a refresh of @d: the pending edits the host took are forgotten,
+  ;; those it rolled back are taken back
+  (let* ((id (doc-id d)) (l (ahash-ref mcp-pending-edits id)))
+    (when (pair? l)
+      (let* ((u (doc-url d))
+             (i (and (shared-file-participant? u) (shared-file-info u)))
+             (n (disturbances d))
+             (left (list-filter l
+                     (lambda (e)
+                       (cond ((> n (cdr e)) (cancel-you-state! d (car e)) #f)
+                             ((or (not i) (and (== (list-ref i 5) 0) (not (list-ref i 6)))) #f)
+                             (else #t))))))
+        (if (null? left)
+            (ahash-remove! mcp-pending-edits id)
+            (ahash-set! mcp-pending-edits id left))))))
 
 (define (finish-edit! d dist changed undo)
   ;; after the edit: wait for the host, say what happened. @changed is a
@@ -3256,6 +3287,8 @@
          (body (doc-body d)))
     (cond ((== outcome 'refused)
            (set! you-hash (session-cancelled! d))
+           ;; (an earlier pending edit is rolled back with it)
+           (reconcile-pending-edits! d)
            (forget-steps! d)
            (with-buffer (doc-url d) (clear-undo-history))
            (let ((v (shared-file-verdict (doc-url d))))
@@ -3286,6 +3319,7 @@
                       "hash" you-hash)))))
           (else
             (when undo (push-step! d undo))
+            (when (== outcome 'timeout) (pending-edit! d you-hash dist))
             ;; (no snapshot here: it was taken before the wait, by
             ;; session-changed!, so the next note tells what came in since)
             (let ((live (filter-live d changed)))
@@ -3433,7 +3467,7 @@
                                           (cons sec acc) acc)))))))
                   (ahash-set! mcp-snaps (doc-id d) new)
                   (string-append
-                   "The document changed since your last call (by someone else, or a resynchronization): "
+                   "The document changed since your last call (by someone else, a resynchronization, or the host's answer to your edit: its document after a refusal, the markup of a proposal): "
                    (number->string n-old) " block(s) from index " (number->string p)
                    " replaced by " (number->string n-new)
                    (if (null? sections) ""
@@ -3456,6 +3490,7 @@
     ;; brings in is by others)
     (when (!= call-refreshed (doc-id d))
       (doc-refresh! d)
+      (reconcile-pending-edits! d)
       (record-state! d "others")
       (notify-others-changes! d))
     (when (and (null? keep) (doc-not-joined d))
@@ -4702,6 +4737,7 @@
           h))))
 
 (define (forget-states! d)
+  (ahash-remove! mcp-pending-edits (doc-id d))
   (ahash-remove! mcp-seen (doc-id d))
   (ahash-remove! mcp-states (doc-id d))
   (ahash-remove! mcp-blocks (doc-id d)))
@@ -5025,6 +5061,7 @@
             (ahash-remove! mcp-subscriptions (car e))
             (begin
               (doc-refresh! d)
+              (reconcile-pending-edits! d)
               ;; (no state is recorded: the 40 states are those of the calls,
               ;; not of the seconds of typing)
               (notify-if-changed! (car e) d)))))))
@@ -5261,13 +5298,13 @@
             (lambda ()
               (set! mcp-param-error-message #f)
               (set! session-seen #f)
-              (set! session-saved #f)
               (set! call-refreshed #f)
               (when (and (editing-tool? tool) (mcp-read-only?)) (require-writable))
               (let* ((dref (let ((x (jref args "document"))) (and (string? x) x)))
                      (d (and dref (find-doc dref))))
                 (set! note (and d (begin (doc-refresh! d)
                                          (set! call-refreshed (doc-id d))
+                                         (reconcile-pending-edits! d)
                                          (notify-others-changes! d)
                                          (let* ((prev (seen-hash d))
                                                 (now (record-state! d "others"))

@@ -254,7 +254,7 @@ The editing tools (not listed when `TEXMACS_MCP_READONLY` is set):
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `replace` | `document`, `node`, `content`, `format?` (`texmacs` default, `stree`, `latex`, `markdown`), `expect?` | `status` `applied` with `hash` (the new hash of the document), `changed` (the new nodes: handle, tag, hash, preview) and `undo_steps`; or `conflict`; or `refused` |
+| `replace` | `document`, `node`, `content`, `format?` (`texmacs` default, `stree`, `latex`, `markdown`), `expect?` | `status` `applied` (or `pending` when the host has not answered within 10 s) with `hash` (the state of the document right after your edit: `get_changes` with it tells what came in after; a refused or proposed edit gives the hash from before it), `changed` (the new nodes: handle, tag, hash, preview) and `undo_steps`; or `conflict`; or `refused` |
 | `insert` | `document`, `anchor?`, `where` (`before`, `after`, `first`, `last`), `content`, `format?`, `expect?` | the same; no anchor means the document itself (`first`, `last`) |
 | `delete` | `document`, `node`, `expect?` | the same, `changed` empty |
 | `edit_text` | `document`, `node`, `old`, `new`, `expect?` | the same |
@@ -850,11 +850,11 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
 
 ## Changes and resources (step 6)
 
-- **States.** Around each tool call about a document (before it, after the refresh, as
-  `others`; after it, as `you` for the tools that edit the document — `replace`,
-  `insert`, `delete`, `edit_text`, `undo_agent`, `withdraw_proposal` — and as `others`
-  for the other tools, whose refreshes may bring in the person's changes, so that the
-  hash of the document in an answer is a state; `list_documents` and `open_document`
+- **States.** Around each tool call about a document (before it, after the refresh, and
+  after it, as `others`, since a refresh may bring in the person's changes, so that the
+  hash of the document in an answer is a state; in the middle, as `you`, the state right
+  after the local edit of an editing tool — `replace`, `insert`, `delete`, `edit_text`,
+  `undo_agent` — see below; `list_documents` and `open_document`
   record the state whose hash they give; `read` of a node gives the hash of the node,
   which is not a state), and when the server opens it, the server records
   a state when the blocks changed: the hash of the document (the `hash` of the answers, 12 hex digits), the
@@ -873,7 +873,15 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   its edit.) The answer of an editing tool gives that state's hash, so `get_changes`
   with it tells what came after. When the host refuses the edit or keeps it as a
   proposal, the edit is undone here, so its state never was: it is taken back
-  (`session-cancelled!`), and the answer gives the hash from before the edit. A block
+  (`session-cancelled!`: removed from the states, the changes around it compared with
+  each other), and the answer gives the hash from before the edit. An edit still
+  `pending` when its tool answers is kept (`mcp-pending-edits`) and looked at each
+  time the document is refreshed: when the host has taken it, it is forgotten; when
+  the host rolled it back (a disturbance since the edit: refused, a proposal, the
+  document replaced), its state is taken back the same way. (A known limit: a
+  disturbance of another kind after the host took it, seen at the same refresh,
+  takes it back too.) The note and the notifications then tell the host's document:
+  the note says that it may be the host's answer to the agent's edit. A block
   the agent rewrote is a removed block by `you` and an added one; when the person
   also typed in it during the wait, the merged block is an added block by `others`. Watching a subscribed document records no state: the 40 states are those of
   the calls, not of the seconds of the person's typing.
