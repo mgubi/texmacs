@@ -861,10 +861,17 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   hashes of its top-level blocks, and who made the change. The last 40 states of each
   document are kept; a block hash is kept once (with its tag and a preview of 80
   characters, for the blocks that were removed), and the blocks no state has are
-  dropped when there are many. A change that comes in while an editing tool of this session runs is the
-  session's (`you`): in propose mode that includes the markup the host sends back for
-  the proposal, if it comes within the 3 s the tool waits for it (later, it counts as
-  `others`). Watching a subscribed document records no state: the 40 states are those of
+  dropped when there are many. The session's change (`you`) is the document right
+  after the local edit of an editing tool, before the tool waits for the host
+  (`finish-edit!`, `session-changed!`): what the host brings in during that wait (the
+  person's typing, a rebase of the patch) is recorded after the tool as `others`, and
+  the note of the next call and the notifications tell it (the snapshot of the notes,
+  the hash told to subscribers and the hash the agent has seen are all taken at that
+  point). When the host refuses the edit or keeps it as a proposal, the document goes
+  back to the host's, with the proposal markup if it comes within the 3 s the tool
+  waits for it: that is the session's too, and a change of the person during that wait
+  is counted with it (a known limit; markup that comes later counts as `others`), as
+  for `withdraw_proposal`, which makes no local edit. Watching a subscribed document records no state: the 40 states are those of
   the calls, not of the seconds of the person's typing.
 - **`get_changes`** finds the newest state with the hash `since` and compares its blocks
   with those of now: a patience diff (the blocks that are once on each side are matched
@@ -891,8 +898,9 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   `notifications/resources/updated` with the uri the client subscribed with (by the id
   or by the path). The agent's own edits are not told: before each tool about the
   document, after its refresh, a change by others since the client was last told is
-  notified at once, and after a tool that edits it the hash told is the new one. (So a
-  change of the person in the same second as an edit of the agent is still notified.)
+  notified at once, and the hash told is set to the session's change right after its
+  local edit (see the states). So a change of the person just before an edit of the
+  agent, or while the edit waits for the host, is still notified.
   A request without `uri` is an error -32602. `resources/unsubscribe` stops it; closing the
   document too. `notifications/resources/list_changed` is sent after a document is
   opened, created or closed, only to a client that has asked for `resources/list`

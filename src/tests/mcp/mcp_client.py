@@ -3379,6 +3379,42 @@ def s_changes(w):
     time.sleep(2.5)
     check("shared: the person's change is notified when the agent edits in the same second",
           any(n.get("method") == "notifications/resources/updated" for n in m.notes))
+    # the person types while the agent's edit waits for the host (the host
+    # paused): that change is by others, notified, and named by the next note
+    e, t = m.tool("read", document="d1", format="text")
+    hr = t["hash"]
+    blocks = t["children"]
+    time.sleep(1.5)
+    m.notes = []
+    hostcmd(w, st, "pause")
+    m.n += 1
+    m.send_raw(json.dumps({"jsonrpc": "2.0", "id": m.n, "method": "tools/call",
+                           "params": {"name": "edit_text",
+                                      "arguments": {"document": "d1", "node": blocks[0]["handle"],
+                                                    "old": "Twice", "new": "Thrice"}}}) + "\n")
+    time.sleep(1.0)
+    hostcmd(w, st, "type-p1 (during)")
+    hostcmd(w, st, "resume")
+    resp = None
+    while True:
+        x = m.read_msg(30)
+        if x is None or "id" in x:
+            resp = x
+            break
+        m.notes.append(x)
+    check("shared: the edit made while the host was paused is applied",
+          resp is not None and '\\"applied\\"' in json.dumps(resp))
+    time.sleep(2.5)
+    m.request("ping")
+    check("shared: a change of the person while the agent's edit waits for the host is notified",
+          any(n.get("method") == "notifications/resources/updated" for n in m.notes))
+    e, v = m.tool("get_changes", document="d1", since=hr)
+    bys = {a["preview"]: a["by"] for c in v.get("changes", []) for a in c["added"]}
+    check("shared: ... and is by others, the agent's edit by you",
+          not e and any(p.startswith("Thrice") and b == "you" for p, b in bys.items())
+          and any(p.endswith("(during)") and b == "others" for p, b in bys.items()))
+    check("shared: ... and the note of the next call names it",
+          "get_changes with since" in v.get("note", ""))
     check("exit 0", m.close() == 0)
     sync_set(w, "c-done")
     try:

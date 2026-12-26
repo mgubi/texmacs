@@ -341,7 +341,7 @@
     (lambda args #f)))
 
 (define unfaithful-message
-  "a path with a component that TeXmacs reads specially (`~', `$NAME') is not accepted")
+  "a path with a component that TeXmacs reads specially (`~', `$NAME', an empty component `//', `.') is not accepted")
 
 (define (star-in-name? path)
   ;; (a new file is not given a `*': in the url of TeXmacs it is a wildcard)
@@ -3204,9 +3204,23 @@
         (when (and i (equal? (cadr i) s0) (< (- (texmacs-time) t0) 3000))
           (loop))))))
 
+(define session-seen #f)   ; (document id . hash) of the session's last change in this call
+
+(define (session-changed! d)
+  ;; the document as it is now is the session's change: a state by "you", no
+  ;; notification of it to the client, and what the agent has seen (the note
+  ;; of its next call tells what came in after it)
+  (set! session-seen (cons (doc-id d) (record-state! d "you")))
+  (snapshot! d)
+  (subscribed-hash-update! d))
+
 (define (finish-edit! d dist changed undo)
   ;; after the edit: wait for the host, say what happened. @changed is a
   ;; list of nodes, @undo the way to undo the step (or #f)
+  ;; (the session's change is the document now, before the wait: what the
+  ;; host brings in while this process waits for it, the person's typing, is
+  ;; by others, recorded and notified after the tool)
+  (session-changed! d)
   (let* ((outcome (settle! d dist))
          (body (doc-body d)))
     (cond ((== outcome 'refused)
@@ -3214,7 +3228,10 @@
            (with-buffer (doc-url d) (clear-undo-history))
            (let ((v (shared-file-verdict (doc-url d))))
              (when (and v (eq? (car v) 'proposed)) (wait-for-markup! d (cadddr v)))
-             (snapshot! d)
+             ;; (the document is back to the host's, with the proposal: a
+             ;; consequence of the session's edit; a change of the person
+             ;; during the wait is counted with it, see mcp-server.md)
+             (session-changed! d)
              (cond
                ((and v (eq? (car v) 'proposed))
                 (obj "status" "proposed"
@@ -3241,7 +3258,8 @@
                       "hash" (hash-short body))))))
           (else
             (when undo (push-step! d undo))
-            (snapshot! d)
+            ;; (no snapshot here: it was taken before the wait, by
+            ;; session-changed!, so the next note tells what came in since)
             (let ((live (filter-live d changed)))
               (apply obj
                 (append
@@ -3952,10 +3970,10 @@
         (when (not (path-allowed? target))
           (tool-error (string-append "not allowed: " path
                                      " is outside the folders of this server")))
-        (when (not (url-faithful? target))
-          (tool-error unfaithful-message))
         (when (star-in-name? target)
           (tool-error "a new file may not have a `*' in its path"))
+        (when (not (url-faithful? target))
+          (tool-error unfaithful-message))
         (when (shared-lexists? target)
           (tool-error "the file exists already (or is a link): open it instead"))
         ;; (made with O_EXCL: no existing path is followed or overwritten)
@@ -4450,10 +4468,10 @@
                              (if (and (string? r) (!= r "")) r #f))))
                 (cond ((not (path-allowed? target))
                        (tool-error (string-append "not allowed: " path " is outside the folders of this server")))
-                      ((or (not (url-faithful? target)) (and real (not (url-faithful? real))))
-                       (tool-error unfaithful-message))
                       ((or (star-in-name? target) (and real (star-in-name? real)))
                        (tool-error "the file of an export may not have a `*' in its path"))
+                      ((or (not (url-faithful? target)) (and real (not (url-faithful? real))))
+                       (tool-error unfaithful-message))
                       ((and (not real) (shared-lexists? target))
                        ;; (a link to nothing: writing would make its target)
                        (tool-error (string-append path " is a link that leads nowhere")))
@@ -4499,9 +4517,9 @@
     (define (check-place! p)
       (cond ((not (path-allowed? p))
              (tool-error (string-append "not allowed: " path " is outside the folders of this server")))
-            ((not (url-faithful? p)) (tool-error unfaithful-message))
             ((star-in-name? p)
-             (tool-error "the file of an export may not have a `*' in its path"))))
+             (tool-error "the file of an export may not have a `*' in its path"))
+            ((not (url-faithful? p)) (tool-error unfaithful-message))))
     ;; (first the place as written, in the roots: a folder outside them is
     ;; not said to exist; `~', `$NAME', `*' are refused for what they are)
     (check-place! (string-append (resolve-existing dir) "/" name))
@@ -5207,6 +5225,7 @@
           (catch #t
             (lambda ()
               (set! mcp-param-error-message #f)
+              (set! session-seen #f)
               (when (and (editing-tool? tool) (mcp-read-only?)) (require-writable))
               (let* ((dref (let ((x (jref args "document"))) (and (string? x) x)))
                      (d (and dref (find-doc dref))))
@@ -5226,13 +5245,18 @@
                   ;; (what the tool changed is this session's)
                   (let ((d* (and dref (find-doc dref))))
                     (when d*
-                      (if (member name document-editing-tools)
-                          (begin (record-state! d* "you")
-                                 (subscribed-hash-update! d*))
-                          ;; (what a refresh during the tool brought in: its
-                          ;; hash is in the answer)
+                      ;; (the editing tools record the session's change
+                      ;; themselves, before they wait for the host:
+                      ;; finish-edit!; what came in after, as during any
+                      ;; other tool, is by others. withdraw_proposal makes
+                      ;; no local edit: what the host sends back is its)
+                      (if (== name "withdraw_proposal")
+                          (session-changed! d*)
                           (record-state! d* "others"))
-                      (seen! d*)))
+                      (if (and session-seen (== (car session-seen) (doc-id d*))
+                               (!= name "withdraw_proposal"))
+                          (ahash-set! mcp-seen (doc-id d*) (cdr session-seen))
+                          (seen! d*))))
                   (if (and (pair? r) (eq? (car r) 'mcp-image))
                       (obj "content" (arr (list (obj "type" "image" "data" (cadr r) "mimeType" "image/png")
                                                 (obj "type" "text"
