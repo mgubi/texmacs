@@ -3206,39 +3206,67 @@
 
 (define session-seen #f)   ; (document id . hash) of the session's last change in this call
 
+(define session-saved #f)  ; what session-changed! replaced: (id states snapshot subscriptions)
+
 (define (session-changed! d)
   ;; the document as it is now is the session's change: a state by "you", no
   ;; notification of it to the client, and what the agent has seen (the note
   ;; of its next call tells what came in after it)
+  (let ((id (doc-id d)))
+    (set! session-saved
+          (list id (ahash-ref mcp-states id) (ahash-ref mcp-snaps id)
+                (map (lambda (uri) (cons uri (ahash-ref mcp-subscriptions uri)))
+                     (subscriptions-of d)))))
   (set! session-seen (cons (doc-id d) (record-state! d "you")))
   (snapshot! d)
-  (subscribed-hash-update! d))
+  (subscribed-hash-update! d)
+  (cdr session-seen))
+
+(define (session-cancelled! d)
+  ;; the host did not take the session's change (refused, or kept as a
+  ;; proposal: the edit is undone here): its state never was, so what
+  ;; session-changed! did is undone, and the host's document is by others,
+  ;; as the person's changes in it. Gives the hash the agent has seen then.
+  (if (not (and session-saved (== (car session-saved) (doc-id d))))
+      (record-state! d "others")
+      (let ((id (doc-id d)) (old (cadr session-saved)))
+        (if old (ahash-set! mcp-states id old) (ahash-remove! mcp-states id))
+        (if (caddr session-saved)
+            (ahash-set! mcp-snaps id (caddr session-saved))
+            (ahash-remove! mcp-snaps id))
+        (for (e (cadddr session-saved))
+          (when (ahash-ref mcp-subscriptions (car e))
+            (ahash-set! mcp-subscriptions (car e) (cdr e))))
+        (set! session-saved #f)
+        (let ((h (and (pair? old) (state-hash (car old)))))
+          (set! session-seen (and h (cons id h)))
+          (or h (record-state! d "others"))))))
 
 (define (finish-edit! d dist changed undo)
   ;; after the edit: wait for the host, say what happened. @changed is a
   ;; list of nodes, @undo the way to undo the step (or #f)
-  ;; (the session's change is the document now, before the wait: what the
-  ;; host brings in while this process waits for it, the person's typing, is
-  ;; by others, recorded and notified after the tool)
-  (session-changed! d)
-  (let* ((outcome (settle! d dist))
+  ;; (the session's change is the document now, before the wait: whatever
+  ;; the host brings in while this process waits for it (the person's
+  ;; typing, the host's document after a refusal, the markup of a proposal)
+  ;; is by others, recorded and notified after the tool. The answer gives
+  ;; the hash of the session's change: the note of the next call and
+  ;; get_changes tell what came after it)
+  (let* ((you-hash (session-changed! d))
+         (outcome (settle! d dist))
          (body (doc-body d)))
     (cond ((== outcome 'refused)
+           (set! you-hash (session-cancelled! d))
            (forget-steps! d)
            (with-buffer (doc-url d) (clear-undo-history))
            (let ((v (shared-file-verdict (doc-url d))))
              (when (and v (eq? (car v) 'proposed)) (wait-for-markup! d (cadddr v)))
-             ;; (the document is back to the host's, with the proposal: a
-             ;; consequence of the session's edit; a change of the person
-             ;; during the wait is counted with it, see mcp-server.md)
-             (session-changed! d)
              (cond
                ((and v (eq? (car v) 'proposed))
                 (obj "status" "proposed"
                      "document" (doc-id d)
                      "proposal" (caddr v)
                      "message" "the person's TeXmacs keeps your change as a proposal (old and new version side by side): the person accepts or rejects it. Your copy of the document is back to the host's, with the proposal in it. list_proposals tells what became of it; withdraw_proposal takes it back."
-                     "hash" (hash-short body)))
+                     "hash" you-hash))
                ((and v (eq? (car v) 'refused))
                 (obj "status" "refused"
                      "document" (doc-id d)
@@ -3250,12 +3278,12 @@
                                                   ". The document is back to what the host has; nothing of yours is kept."))
                      "rules" (arr (map (lambda (r) (obj "rule" (car r) "level" (cadr r) "content" (u8 (caddr r))))
                                        (caddr v)))
-                     "hash" (hash-short body)))
+                     "hash" you-hash))
                (else
                  (obj "status" "refused"
                       "document" (doc-id d)
                       "reason" "the host (the TeXmacs of the person) refused the change: the document had changed too much around it. The document is back to what the host has; nothing of yours is kept. Read again and retry."
-                      "hash" (hash-short body))))))
+                      "hash" you-hash)))))
           (else
             (when undo (push-step! d undo))
             ;; (no snapshot here: it was taken before the wait, by
@@ -3265,7 +3293,7 @@
                 (append
                   (list "status" (if (== outcome 'timeout) "pending" "applied")
                         "document" (doc-id d)
-                        "hash" (hash-short body)
+                        "hash" you-hash
                         "changed" (arr (map (lambda (t) (node-report d t)) live))
                         "undo_steps" (num (length (steps-of d))))
                   (if (== outcome 'timeout)
@@ -3417,10 +3445,19 @@
 
 ;;; The nodes
 
+(define call-refreshed #f)   ; the id of the document call-tool refreshed in this call
+
 (define (editing-context args . keep)
   (require-writable)
   (let ((d (require-doc (opt-string args "document" #f))))
-    (doc-refresh! d)
+    ;; (not a second refresh of the document call-tool has just refreshed:
+    ;; what it brought in would be taken into the session's change, made
+    ;; next; a document opened by the tool itself is refreshed, and what that
+    ;; brings in is by others)
+    (when (!= call-refreshed (doc-id d))
+      (doc-refresh! d)
+      (record-state! d "others")
+      (notify-others-changes! d))
     (when (and (null? keep) (doc-not-joined d))
       (tool-error (string-append "read-only: " (doc-not-joined d)
                                  ". Nothing is edited or saved while the person's TeXmacs holds the file")))
@@ -3878,6 +3915,9 @@
                             ": it was made under a previous host of this document and is no longer tracked (its markup, if it was pending, stays for the person to resolve)"
                             ""))))
       (when (== (cadr e) "pending")
+        ;; (no local edit: the host removes the markup, which comes back as
+        ;; a change by others; what the agent has seen is the document now)
+        (session-changed! d)
         (shared-file-send-withdraw u id)
         (let ((t0 (texmacs-time)))
           (let loop ()
@@ -5154,11 +5194,6 @@
 
 (define (editing-tool? t) (and (> (length t) 5) (list-ref t 5)))
 
-(define document-editing-tools
-  ;; the tools whose changes of the document are the session's (export,
-  ;; save, close are editing tools for TEXMACS_MCP_READONLY only)
-  '("replace" "insert" "delete" "edit_text" "undo_agent" "withdraw_proposal"))
-
 (define (tools-list-result)
   (obj "tools"
        (arr (map (lambda (t)
@@ -5226,10 +5261,13 @@
             (lambda ()
               (set! mcp-param-error-message #f)
               (set! session-seen #f)
+              (set! session-saved #f)
+              (set! call-refreshed #f)
               (when (and (editing-tool? tool) (mcp-read-only?)) (require-writable))
               (let* ((dref (let ((x (jref args "document"))) (and (string? x) x)))
                      (d (and dref (find-doc dref))))
                 (set! note (and d (begin (doc-refresh! d)
+                                         (set! call-refreshed (doc-id d))
                                          (notify-others-changes! d)
                                          (let* ((prev (seen-hash d))
                                                 (now (record-state! d "others"))
@@ -5246,15 +5284,11 @@
                   (let ((d* (and dref (find-doc dref))))
                     (when d*
                       ;; (the editing tools record the session's change
-                      ;; themselves, before they wait for the host:
-                      ;; finish-edit!; what came in after, as during any
-                      ;; other tool, is by others. withdraw_proposal makes
-                      ;; no local edit: what the host sends back is its)
-                      (if (== name "withdraw_proposal")
-                          (session-changed! d*)
-                          (record-state! d* "others"))
-                      (if (and session-seen (== (car session-seen) (doc-id d*))
-                               (!= name "withdraw_proposal"))
+                      ;; themselves, right after their local edit, before
+                      ;; they wait for the host: session-changed!; what came
+                      ;; in after, as during any other tool, is by others)
+                      (record-state! d* "others")
+                      (if (and session-seen (== (car session-seen) (doc-id d*)))
                           (ahash-set! mcp-seen (doc-id d*) (cdr session-seen))
                           (seen! d*))))
                   (if (and (pair? r) (eq? (car r) 'mcp-image))

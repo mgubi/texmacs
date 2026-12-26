@@ -861,17 +861,21 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   hashes of its top-level blocks, and who made the change. The last 40 states of each
   document are kept; a block hash is kept once (with its tag and a preview of 80
   characters, for the blocks that were removed), and the blocks no state has are
-  dropped when there are many. The session's change (`you`) is the document right
-  after the local edit of an editing tool, before the tool waits for the host
-  (`finish-edit!`, `session-changed!`): what the host brings in during that wait (the
-  person's typing, a rebase of the patch) is recorded after the tool as `others`, and
-  the note of the next call and the notifications tell it (the snapshot of the notes,
-  the hash told to subscribers and the hash the agent has seen are all taken at that
-  point). When the host refuses the edit or keeps it as a proposal, the document goes
-  back to the host's, with the proposal markup if it comes within the 3 s the tool
-  waits for it: that is the session's too, and a change of the person during that wait
-  is counted with it (a known limit; markup that comes later counts as `others`), as
-  for `withdraw_proposal`, which makes no local edit. Watching a subscribed document records no state: the 40 states are those of
+  dropped when there are many. The session's change (`you`) is exactly the local
+  edit of an editing tool: the document right after it, before the tool waits for the
+  host (`finish-edit!`, `session-changed!`). Whatever the host sends is by `others`,
+  recorded after the tool, told by the note of the next call and by the
+  notifications: the person's typing during the wait, a rebase of the patch, the
+  host's document after a refusal, the markup of a proposal, the markup that
+  `withdraw_proposal` removes. (The snapshot of the notes, the hash told to
+  subscribers and the hash the agent has seen are all taken at that point; the
+  editing tool does not poll the host again between the refresh of `call-tool` and
+  its edit.) The answer of an editing tool gives that state's hash, so `get_changes`
+  with it tells what came after. When the host refuses the edit or keeps it as a
+  proposal, the edit is undone here, so its state never was: it is taken back
+  (`session-cancelled!`), and the answer gives the hash from before the edit. A block
+  the agent rewrote is a removed block by `you` and an added one; when the person
+  also typed in it during the wait, the merged block is an added block by `others`. Watching a subscribed document records no state: the 40 states are those of
   the calls, not of the seconds of the person's typing.
 - **`get_changes`** finds the newest state with the hash `since` and compares its blocks
   with those of now: a patience diff (the blocks that are once on each side are matched

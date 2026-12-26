@@ -3415,6 +3415,51 @@ def s_changes(w):
           and any(p.endswith("(during)") and b == "others" for p, b in bys.items()))
     check("shared: ... and the note of the next call names it",
           "get_changes with since" in v.get("note", ""))
+    try:
+        rh = json.loads(resp["result"]["content"][0]["text"])["hash"]
+    except Exception:
+        rh = None
+    e, v = m.tool("get_changes", document="d1", since=rh or "x")
+    check("shared: the hash of the edit's answer is the state of the agent's edit (what came after is a change)",
+          not e and v["changed"] and v["by"] == ["others"])
+    # the person deletes the paragraph the agent edits, while the edit waits:
+    # the host refuses it; the person's changes are by others, and told
+    e, t = m.tool("read", document="d1", format="text")
+    hr = t["hash"]
+    blocks = t["children"]
+    time.sleep(1.5)
+    m.notes = []
+    hostcmd(w, st, "pause")
+    hostcmd(w, st, "delete-p1")
+    hostcmd(w, st, "type-p0 (P)")
+    m.n += 1
+    m.send_raw(json.dumps({"jsonrpc": "2.0", "id": m.n, "method": "tools/call",
+                           "params": {"name": "edit_text",
+                                      "arguments": {"document": "d1", "node": blocks[1]["handle"],
+                                                    "old": blocks[1]["preview"][:4], "new": "Gone"}}}) + "\n")
+    time.sleep(1.0)
+    hostcmd(w, st, "resume")
+    resp = None
+    while True:
+        x = m.read_msg(30)
+        if x is None or "id" in x:
+            resp = x
+            break
+        m.notes.append(x)
+    check("shared: the edit of a paragraph the person deleted is refused",
+          resp is not None and "refused" in json.dumps(resp))
+    time.sleep(2.5)
+    m.request("ping")
+    check("shared: after a refusal, the person's changes are notified",
+          any(n.get("method") == "notifications/resources/updated" for n in m.notes))
+    e, v = m.tool("get_changes", document="d1", since=hr)
+    rem = [(x["preview"], x["by"]) for c in v.get("changes", []) for x in c["removed"]]
+    add = [(x["preview"], x["by"]) for c in v.get("changes", []) for x in c["added"]]
+    check("shared: after a refusal, the person's deletion and typing are by others",
+          not e and (blocks[1]["preview"], "others") in rem
+          and any(p.endswith("(P)") and b == "others" for p, b in add)
+          and not any(b == "you" and p.endswith("(P)") for p, b in add))
+    check("shared: ... and the note names the change", "changed since your last call" in v.get("note", ""))
     check("exit 0", m.close() == 0)
     sync_set(w, "c-done")
     try:
