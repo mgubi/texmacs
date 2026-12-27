@@ -55,7 +55,12 @@
 
     <item>the content the agent writes is checked by rules which protect
     your definitions, your links and your files (see
-    <hlink|What an agent may not do|man-mcp-rules.en.tm>).
+    <hlink|What an agent may not do|man-mcp-rules.en.tm>);
+
+    <item>the agent can check its work as <TeXmacs> sees it: it typesets
+    the document and gets its problems (broken references, missing
+    citations, undefined tags), looks at an image of a page or of a
+    formula, and is told what you changed while it worked.
   </itemize>
 
   <paragraph*|In this chapter>

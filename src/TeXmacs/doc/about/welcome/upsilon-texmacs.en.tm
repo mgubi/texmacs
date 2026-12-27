@@ -168,7 +168,10 @@
   <name|Claude Code> or <name|Claude Desktop>, which reads and edits your
   documents by their structure (outline, sections, references, edits by
   node). When you have the document open, the edits of the agent reach it,
-  as proposals which you accept or reject (<menu|Tools|Agents>). See
+  as proposals which you accept or reject (<menu|Tools|Agents>). The agent
+  can also check a document (broken references, missing citations, undefined
+  tags), look at an image of a page or of a formula, export it, and is told
+  what you change while it works. See
   <menu|Help|AI agents (MCP server)>, <hlink|Working with an AI
   agent|../../main/agents/man-mcp.en.tm>.
 

@@ -1363,6 +1363,8 @@
 "print-pages"
 "print-snippet"
 "print-snippet-in"
+"print-page-image"
+"print-snippet-image"
 "html-math-snippet"
 "html-snippet-id"
 "html-snippet-last"
