@@ -42,6 +42,10 @@
 #   stalled    a host stopped with SIGSTOP stays listed, the server is not blocked
 #   logcap     the log is rotated during the run
 #   outputs    outline and references cut and continued; a vanished client
+#   view       check, render and export: the problems, images of pages and nodes,
+#              the formats, the paths refused, nothing changed
+#   changes    get_changes and the resources: states and authors, list, read,
+#              notifications of the person's changes (a second TeXmacs hosting)
 #
 # Every process is stopped above TM_TEST_RSS_KB (default 2 GB) and after
 # TM_TEST_TIMEOUT seconds (default 240); the work folder is TM_TEST_HOME (not
@@ -54,7 +58,7 @@ base="${TM_TEST_HOME:-$top/tests/build/mcp}"
 run="$base/run-$$"
 mkdir -p "$run" || exit 1
 PY=${PYTHON:-python3}
-[ $# -eq 0 ] && set -- protocol launcher tools robust outputs logcap shared mcp-host unshared edit readonly edit-shared propose propose-close gui-host not-joined save-guard undo recursion filter content styles static guard hostdeath nonascii stalled
+[ $# -eq 0 ] && set -- protocol launcher tools robust outputs logcap shared mcp-host unshared edit readonly edit-shared propose propose-close gui-host not-joined save-guard undo recursion filter content styles static guard hostdeath nonascii stalled view changes
 status=0
 for name in "$@"; do
   w="$run/$name"

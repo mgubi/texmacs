@@ -72,7 +72,10 @@ public:
   void print_to_file (url ps_name, string first="1", string last="1000000");
   void print_buffer (string first="1", string last="1000000");
   void export_ps (url ps_name, string first="1", string last="1000000");
+  int  print_page_image (url u, int page, int dpi);
+  box  snippet_box (tree t, bool conserve_preamble, int& base_size);
   array<SI> print_snippet (url u, tree t, bool conserve_preamble);
+  array<int> print_snippet_image (url u, tree t, int dpi);
   array<SI> print_snippet_in (url u, tree t, int env_nr);
   array<SI> print_snippet_box (url u, box b, int base_size);
   void snippet_env_begin (int env_nr);

@@ -3523,6 +3523,40 @@ tmg_print_snippet_in (tmscm arg1, tmscm arg2, tmscm arg3) {
 }
 
 tmscm
+tmg_print_page_image (tmscm arg1, tmscm arg2, tmscm arg3) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "print-page-image");
+  TMSCM_ASSERT_INT (arg2, TMSCM_ARG2, "print-page-image");
+  TMSCM_ASSERT_INT (arg3, TMSCM_ARG3, "print-page-image");
+
+  url in1= tmscm_to_url (arg1);
+  int in2= tmscm_to_int (arg2);
+  int in3= tmscm_to_int (arg3);
+
+  // TMSCM_DEFER_INTS;
+  int out= get_current_editor()->print_page_image (in1, in2, in3);
+  // TMSCM_ALLOW_INTS;
+
+  return int_to_tmscm (out);
+}
+
+tmscm
+tmg_print_snippet_image (tmscm arg1, tmscm arg2, tmscm arg3) {
+  TMSCM_ASSERT_URL (arg1, TMSCM_ARG1, "print-snippet-image");
+  TMSCM_ASSERT_CONTENT (arg2, TMSCM_ARG2, "print-snippet-image");
+  TMSCM_ASSERT_INT (arg3, TMSCM_ARG3, "print-snippet-image");
+
+  url in1= tmscm_to_url (arg1);
+  content in2= tmscm_to_content (arg2);
+  int in3= tmscm_to_int (arg3);
+
+  // TMSCM_DEFER_INTS;
+  array_int out= get_current_editor()->print_snippet_image (in1, in2, in3);
+  // TMSCM_ALLOW_INTS;
+
+  return array_int_to_tmscm (out);
+}
+
+tmscm
 tmg_html_math_snippet (tmscm arg1, tmscm arg2, tmscm arg3) {
   TMSCM_ASSERT_CONTENT (arg1, TMSCM_ARG1, "html-math-snippet");
   TMSCM_ASSERT_INT (arg2, TMSCM_ARG2, "html-math-snippet");
@@ -4187,6 +4221,8 @@ initialize_glue_editor () {
   tmscm_install_procedure ("print-pages",  tmg_print_pages, 2, 0, 0);
   tmscm_install_procedure ("print-snippet",  tmg_print_snippet, 3, 0, 0);
   tmscm_install_procedure ("print-snippet-in",  tmg_print_snippet_in, 3, 0, 0);
+  tmscm_install_procedure ("print-page-image",  tmg_print_page_image, 3, 0, 0);
+  tmscm_install_procedure ("print-snippet-image",  tmg_print_snippet_image, 3, 0, 0);
   tmscm_install_procedure ("html-math-snippet",  tmg_html_math_snippet, 3, 0, 0);
   tmscm_install_procedure ("html-snippet-id",  tmg_html_snippet_id, 2, 0, 0);
   tmscm_install_procedure ("html-snippet-last",  tmg_html_snippet_last, 0, 0, 0);
