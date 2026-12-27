@@ -341,7 +341,7 @@
     (lambda args #f)))
 
 (define unfaithful-message
-  "a path with a component that TeXmacs reads specially (`~', `$NAME', an empty component `//', `.') is not accepted")
+  "a path with a component that TeXmacs reads specially (`~', `$NAME'; in a folder or file that does not exist yet, an empty component `//' or `.') is not accepted")
 
 (define (star-in-name? path)
   ;; (a new file is not given a `*': in the url of TeXmacs it is a wildcard)
@@ -1069,7 +1069,7 @@
 
 (define (require-writable)
   (when (mcp-read-only?)
-    (tool-error "this server is read-only (TEXMACS_MCP_READONLY is set): it does not edit, save, create or close documents")))
+    (tool-error "this server is read-only (TEXMACS_MCP_READONLY is set): it does not edit, save, create, close or export documents")))
 
 ;;; The content
 
@@ -3251,6 +3251,10 @@
       (let ((h (cancel-you-state! d (cdr session-seen))))
         (set! session-new-state? #f)
         (set! session-seen (cons (doc-id d) h))
+        ;; (back exactly to what the agent had: no note, no notification)
+        (when (== (hash-short (doc-body d)) h)
+          (snapshot! d)
+          (subscribed-hash-update! d))
         h)))
 
 (define (finish-edit! d dist changed undo)
@@ -3263,8 +3267,7 @@
   ;; the hash of the session's change: the note of the next call and
   ;; get_changes tell what came after it)
   (let* ((you-hash (session-changed! d))
-         (outcome (settle! d dist))
-         (body (doc-body d)))
+         (outcome (settle! d dist)))
     (cond ((== outcome 'refused)
            (set! you-hash (session-cancelled! d))
            (forget-steps! d)
@@ -4155,6 +4158,9 @@
   (or (string-starts? name "http://") (string-starts? name "https://")
       (string-starts? name "$")
       (not (doc-file-path d name))
+      ;; (a file outside the folders of the server is not looked at: check
+      ;; would tell whether it exists)
+      (not (path-allowed? (resolve-existing (doc-file-path d name))))
       (let ((r (shared-real-path (doc-file-path d name))))
         (and (string? r) (!= r "")))))
 

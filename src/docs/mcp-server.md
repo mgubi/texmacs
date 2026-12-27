@@ -874,7 +874,7 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   with it tells what came after. When the host refuses the edit or keeps it as a
   proposal, the edit is undone here, so its state never was: it is taken back
   (`session-cancelled!`: removed from the states, the changes around it compared with
-  each other), and the answer gives the hash from before the edit. A known limit: an edit
+  each other), and the answer gives the hash from before the edit (when the document is then exactly what the agent had, there is no note and no notification). A known limit: an edit
   still `pending` when its tool answers (the host silent for 10 s) keeps its state by
   `you` when the host refuses it later (or keeps it as a proposal), so a change of the
   person that caused the refusal can be credited to the agent. The host tells which
