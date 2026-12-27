@@ -71,8 +71,9 @@ crossing.
     function which builds the expansion of a macro), so that the code of
     its expansions finds them where the macro is used. The body of a
     `define-macro` of the module is a procedure made in the module
-    (`tm-source-macro-definition`): it sees the private names, as on
-    Guile.
+    (`tm-source-macro-definition`), at its first expansion as Guile does
+    (the macros which it uses may be defined after it): it sees the
+    private names, as on Guile.
   - The free names of a form are looked up lazily, as Guile does: a
     reference under a `lambda` is decided at its first call (a call site),
     the private name if it is defined then, else the global one, and so
@@ -124,7 +125,12 @@ crossing.
     variable of Chez (`append`) keeps, in the functions compiled before,
     the meaning which `expand` gave it. A module loaded again: the
     globals of its names which are no longer private no longer count
-    (`tm-source-dead`).
+    (`tm-source-dead`) for the code compiled after; the code of the old
+    source keeps its private names, as Guile keeps the old bindings of a
+    module. The transformer of a `define-syntax` made by an `eval` or a
+    file which the module loads is evaluated by Chez in the global
+    environment: it does not see a private name which the module defined
+    before (one written in the module itself stays global).
   - Costs: a reference to a global name under a `lambda` is about 0.3 ns
     slower per call (a test of the entry of the call site); the code of a
     module is larger, so it is compiled more slowly (see the PR #1087 for
