@@ -6,7 +6,7 @@
   <tmdoc-title|Working with an AI agent: the <name|MCP> server>
 
   <TeXmacs> Upsilon can serve its documents to an AI agent, such as
-  <name|Claude Code>, <name|Claude Desktop> or any other client of the
+  <name|Claude Code>, <name|Claude Desktop>, <name|Codex> or any other client of the
   <name|Model Context Protocol> (<name|MCP>). The command is
 
   <\verbatim-code>
