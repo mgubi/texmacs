@@ -1169,16 +1169,19 @@
 (define (tm-lazy-declared? m name)
   (hashtable-ref tm-lazy-declarations (cons m name) #f))
 
-;; module -> its environment, #(name privates keywords kept loading?):
-;; privates the table name -> global of its private names, keywords those of
-;; them which are also keywords of the global environment (time, assert...),
-;; kept the names which stay global, loading? while the module is loaded
+;; module -> its environment, #(name privates keywords kept loading? reverse
+;; later): privates the table name -> global of its private names, keywords
+;; those of them which are keywords (keyword) or variables (primitive) of
+;; Chez, kept the names which stay global, loading? while the module is
+;; loaded, reverse the table global -> name of privates, later the globals
+;; which would hold the other names (tm-source-resolve)
 (define tm-source-modules (make-hashtable equal-hash equal?))
 
 (define (tm-source-context m)
   (or (hashtable-ref tm-source-modules m #f)
       (let ((ctx (vector m (make-eq-hashtable) (make-eq-hashtable)
-                         (make-eq-hashtable) #f)))
+                         (make-eq-hashtable) #f (make-eq-hashtable)
+                         (make-eq-hashtable))))
         (hashtable-set! tm-source-modules m ctx)
         ctx)))
 
@@ -1188,6 +1191,7 @@
       (let* ((m (vector-ref ctx 0))
              (g (tm-private-global m x)))
         (hashtable-set! (vector-ref ctx 1) x g)
+        (hashtable-set! (vector-ref ctx 5) g x)
         ;; (a keyword, or a variable of Chez, which expand writes as
         ;; ($primitive x): the forms which write x get an alias)
         (cond ((tm-global-keyword? x)
@@ -1231,7 +1235,8 @@
                      (hashtable-keys (vector-ref ctx 1)))
     (vector-set! ctx 1 (make-eq-hashtable))
     (vector-set! ctx 2 (make-eq-hashtable))
-    (vector-set! ctx 3 (make-eq-hashtable))))
+    (vector-set! ctx 3 (make-eq-hashtable))
+    (vector-set! ctx 5 (make-eq-hashtable))))
 
 (define (tm-source-define ctx x)
   ;; a plain definition (define head body ...) in the module of ctx: that of
@@ -1306,38 +1311,87 @@
                 (syntax->datum (t (datum->syntax (syntax tm-source-step) x))))))))
 
 (define (tm-source-resolve ctx x)
-  ;; the expanded code x, its variables looked up in the module of ctx. A
-  ;; private name before its definition is the global of that name while the
-  ;; private one is not defined, as on Guile and s7, where a module reads a
-  ;; name of the user module until it defines its own (define original-f f)
-  ;; (define (f) ... (original-f) ...); without such a global, it can only be
-  ;; the private one (no test at each use)
-  (let ((privates (vector-ref ctx 1)))
-    (define (global s)
-      (and (chez:symbol? s) (not (gensym? s)) (hashtable-ref privates s #f)))
-    (define (ref s g other)
-      ;; the variable s, private g, else other
-      (if (or (top-level-bound? g) (not (top-level-bound? s)))
-          g
-          `(if (#%top-level-bound? ',g) ,g ,other)))
+  ;; the expanded code x, its free variables looked up in the module of ctx
+  ;; as Guile does: at the first call of each reference (a call site), its
+  ;; private name if it is defined then, else the global one, and so from
+  ;; then on. So a name which a load, an eval or a macro of the module
+  ;; defines after a function was compiled is found by the function, and a
+  ;; module reads a name of the user module until it defines its own
+  ;; (define original-f f) (define (f) ... (original-f) ...). A private name
+  ;; already defined when the form is compiled is read directly.
+  (let ((privates (vector-ref ctx 1))
+        (rev (vector-ref ctx 5))
+        (sv (gensym)) (nsites 0) (inside #f))
+    (define (private s)
+      ;; the global of the private name s, or of the alias s of a private
+      ;; name (tm-source-keywords), and the name
+      (cond ((hashtable-ref privates s #f) => (lambda (g) (values g s)))
+            ((hashtable-ref rev s #f) => (lambda (n) (values s n)))
+            (else (values #f #f))))
+    (define (global-of s)
+      ;; the global which would hold s if the module defined it later
+      (or (hashtable-ref (vector-ref ctx 6) s #f)
+          (let ((g (tm-private-global (vector-ref ctx 0) s)))
+            (hashtable-set! (vector-ref ctx 6) s g)
+            g)))
+    (define (free? s)
+      (and (chez:symbol? s) (not (gensym? s)) (not (memq s tm-core-keywords))))
+    (define (site g s expected)
+      ;; a reference to s, private g, under a lambda: decided at its first
+      ;; call (an entry of a vector of the form: 0 until resolved, 1 the
+      ;; private name, 2 the global one, no cache while neither is defined,
+      ;; the reference then raising the error of s). The expected one is
+      ;; read directly, the other through tm-site-other. (A vector: Chez
+      ;; folds a reference to a mutable constant.)
+      (let ((i nsites))
+        (set! nsites (+ nsites 1))
+        `(if (#3%eq? (#3%vector-ref ,sv ,i) ,(if (eq? expected g) 1 2))
+             ,expected
+             (tm-site-other ,sv ,i ',g ',s))))
+    (define (ref s)
+      (if (not (free? s)) s
+          (call-with-values (lambda () (private s))
+            (lambda (g n)
+              (cond ((and g (top-level-bound? g)) g)
+                    ;; (an alias of a keyword: the private one only)
+                    ((and g (eq? (hashtable-ref (vector-ref ctx 2) n #f)
+                                 'keyword))
+                     g)
+                    (g (site g n g))
+                    ;; (outside a lambda, the reference is evaluated now,
+                    ;; once: the global one, which is defined)
+                    ((and (not inside) (top-level-bound? s)) s)
+                    (else (let ((g (global-of s))) (site g s s))))))))
     (define (named s v)
       ;; (a procedure keeps its name)
       (if (and (pair? v) (memq (car v) '(lambda case-lambda)))
           `(let ((,s ,v)) ,s)
           v))
+    (define (assign s v)
+      (if (not (free? s)) `(set! ,s ,v)
+          (call-with-values (lambda () (private s))
+            (lambda (g n)
+              (cond ((and g (or (eq? g s) (top-level-bound? g)))
+                     ;; (a definition of the private name, or an
+                     ;; assignment once it is defined)
+                     `(set! ,g ,(named n v)))
+                    (else
+                     ;; (the private name if it is defined then, else the
+                     ;; global one, at each assignment)
+                     (let ((g (or g (global-of s))) (n (or n s)) (t (gensym)))
+                       `(let ((,t ,(named n v)))
+                          (if (#%top-level-bound? ',g)
+                              (set! ,g ,t)
+                              (set! ,n ,t))))))))))
+    (define (under l)
+      ;; the forms of the body of a lambda
+      (let ((was inside))
+        (set! inside #t)
+        (let ((r (map walk l)))
+          (set! inside was)
+          r)))
     (define (walk x)
-      (cond ((chez:symbol? x)
-             (let ((g (global x)))
-               (cond (g (ref x g x))
-                     ((or (gensym? x) (top-level-bound? x)
-                          (memq x tm-core-keywords))
-                      x)
-                     (else
-                      ;; (a name bound nowhere yet: the private one if a
-                      ;; macro or an eval of the module defines it later,
-                      ;; as Guile looks it up at the first call)
-                      (let ((g (tm-private-global (vector-ref ctx 0) x)))
-                        `(if (#%top-level-bound? ',g) ,g ,x))))))
+      (cond ((chez:symbol? x) (ref x))
             ((not (pair? x)) x)
             (else
              (case (car x)
@@ -1345,41 +1399,32 @@
                ;; alias, tm-source-keywords: a ($primitive x) left is one
                ;; which a syntax of Chez wrote, as append for quasiquote)
                ((quote $primitive $foreign-procedure $foreign-callable) x)
-               ((lambda) `(lambda ,(cadr x) ,@(map walk (cddr x))))
+               ((lambda) `(lambda ,(cadr x) ,@(under (cddr x))))
                ((case-lambda)
                 (cons 'case-lambda
-                      (map (lambda (c) (cons (car c) (map walk (cdr c))))
+                      (map (lambda (c) (cons (car c) (under (cdr c))))
                            (cdr x))))
                ((let letrec letrec*)
                 `(,(car x)
                   ,(map (lambda (b) (list (car b) (walk (cadr b)))) (cadr x))
                   ,@(map walk (cddr x))))
-               ((set!)
-                (let* ((s (cadr x)) (g (global s)) (v (walk (caddr x))))
-                  (cond ((and (not g)
-                              (or (not (chez:symbol? s)) (gensym? s)
-                                  (top-level-bound? s)))
-                         `(set! ,s ,v))
-                        ((not g)
-                         ;; (a name bound nowhere yet, as for a reference)
-                         (let ((g (tm-private-global (vector-ref ctx 0) s))
-                               (t (gensym)))
-                           `(let ((,t ,v))
-                              (if (#%top-level-bound? ',g)
-                                  (set! ,g ,t)
-                                  (set! ,s ,t)))))
-                        ((or (top-level-bound? g) (not (top-level-bound? s)))
-                         `(set! ,g ,(named s v)))
-                        (else
-                         (let ((t (gensym)))
-                           `(let ((,t ,(named s v)))
-                              (if (#%top-level-bound? ',g)
-                                  (set! ,g ,t)
-                                  (set! ,s ,t))))))))
+               ((set!) (assign (cadr x) (walk (caddr x))))
                ((begin if pariah profile)
                 (cons (car x) (map walk (cdr x))))
                (else (map walk x))))))
-    (walk x)))
+    (let ((y (walk x)))
+      (if (= nsites 0) y
+          `(let ((,sv (#3%make-vector ,nsites 0))) ,y)))))
+
+(define (tm-site-other v i g s)
+  ;; the call site i of v, a reference to s, private g (tm-source-resolve),
+  ;; not resolved yet or resolved to the name which it does not read
+  ;; directly: it becomes 1 if g is defined, else 2 if s is (once and for
+  ;; all); the value
+  (when (eq? (vector-ref v i) 0)
+    (cond ((top-level-bound? g tm-user-env) (vector-set! v i 1))
+          ((top-level-bound? s tm-user-env) (vector-set! v i 2))))
+  (top-level-value (if (eq? (vector-ref v i) 1) g s) tm-user-env))
 
 ;; the keywords of the code which expand writes (tm-source-resolve)
 (define tm-core-keywords
@@ -1403,17 +1448,11 @@
           (if (null? used) x
               `(let-syntax
                    ,(map (lambda (s)
-                           (let* ((g (hashtable-ref (vector-ref ctx 1) s #f))
-                                  ;; (before its definition, the variable
-                                  ;; of Chez, as tm-source-resolve does)
-                                  (e (if (or (eq? (hashtable-ref kw s #f)
-                                                  'keyword)
-                                             (top-level-bound? g))
-                                         g
-                                         `(if (#%top-level-bound? ',g)
-                                              ,g ($primitive ,s)))))
+                           ;; (the global of the private name, which
+                           ;; tm-source-resolve then looks up as the name)
+                           (let ((g (hashtable-ref (vector-ref ctx 1) s #f)))
                              `(,s (identifier-syntax
-                                    (_ ,e) ((set! _ v) (set! ,g v))))))
+                                    (_ ,g) ((set! _ v) (set! ,g v))))))
                          used)
                  ,x))))))
 

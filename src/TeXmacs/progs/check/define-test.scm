@@ -674,7 +674,18 @@
                "(define (dtu-init!) (set! dtu-late 5))"
                "(eval '(define dtu-late 0))"
                "(dtu-init!)"
-               "(define dtu-late-val dtu-late)"))
+               "(define dtu-late-val dtu-late)"
+               ;; (functions compiled before an eval or a macro defines a
+               ;; name which is also global, called after: the module's own,
+               ;; as Guile looks it up at the first call)
+               "(define (dtu-sh-f) (dtu-sh-glob))"
+               "(define (dtu-sh-g) (dtu-sh-glob2))"
+               (string-append "(eval '(define (dtu-sh-glob) '" v "))")
+               "(define-macro (dtu-sh-def name val) `(define (,name) ,val))"
+               (string-append "(dtu-sh-def dtu-sh-glob2 '" v ")")
+               ;; (a private name never defined: the error names it)
+               "(define (dtu-err) (dtu-never))"
+               "(if #f (define (dtu-never) 1))"))
         ((== what "nopriv")
          ;; a module without plain definitions, whose helper an eval
          ;; defines after its use
@@ -687,6 +698,7 @@
         (else
          ;; a file loaded by the module, which defines dtu-extra
          (list (string-append "(define dtu-private '" v ")")
+               "(define (dtu-use-eg0) (dtu-extra-glob))"
                (string-append "(load " (object->string extra) ")")
                "(define dtu-loaded (dtu-extra))"
                "(define dtu-loaded-mac dtu-xm-val)"
@@ -713,7 +725,8 @@
                 "(define (dtu-extra-late) 'extra)\n"
                 "(define dtu-xs '(1 2))\n"
                 "(define-macro (dtu-xm) `(quote ,dtu-xs))\n"
-                "(define dtu-xm-val (dtu-xm))\n")
+                "(define dtu-xm-val (dtu-xm))\n"
+                "(define (dtu-extra-glob) (list 'mine dtu-private))\n")
                x)
               (string-save "(define dtu-ss (list 'ss dtu-private))\n"
                            (url-glue x ".ss"))
@@ -725,6 +738,10 @@
               (list (string->symbol name)))))
          (call (lambda (m name) ((module-ref m name)))))
     (system-mkdir dir)
+    ;; (globals which the modules also define, late)
+    (eval '(define (dtu-extra-glob) 'global))
+    (eval '(define (dtu-sh-glob) 'global))
+    (eval '(define (dtu-sh-glob2) 'global))
     (with ms (map (lambda (v) (load-module "mac" v)) '("a" "b"))
       (for-each (lambda (m v)
                   (check= (call m 'dtu-mac-of) v)
@@ -740,15 +757,25 @@
       (for-each (lambda (m v)
                   (check= (module-ref m 'dtu-loaded) (list v 'extra))
                   (check= (module-ref m 'dtu-loaded-mac) '(1 2))
-                  (check= (module-ref m 'dtu-ss-val) (list 'ss v)))
+                  (check= (module-ref m 'dtu-ss-val) (list 'ss v))
+                  (check= (call m 'dtu-use-eg0) (list 'mine v)))
                 ms '(a b)))
     (with ms (map (lambda (v) (load-module "late" v)) '("a" "b"))
       (for-each (lambda (m v)
                   (check= (module-ref m 'dtu-later) v)
                   (check= (module-ref m 'dtu-count) 2)
                   (check= (module-ref m 'dtu-hm-val) v)
-                  (check= (module-ref m 'dtu-late-val) 5))
+                  (check= (module-ref m 'dtu-late-val) 5)
+                  (check= (call m 'dtu-sh-f) v)
+                  (check= (call m 'dtu-sh-g) v)
+                  (check-false
+                   (string-contains?
+                    (catch #t (lambda () (call m 'dtu-err) "")
+                      (lambda args (object->string args)))
+                    "define-test-u")))
                 ms '(a b)))
+    (check= (eval '(dtu-sh-glob)) 'global)
+    (check= (eval '(dtu-sh-glob2)) 'global)
     (load-module "nopriv" "a")
     (check= (eval '(dtu-np-pub)) 'a)
     (check-false (defined? 'dtu-late))

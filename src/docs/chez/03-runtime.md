@@ -73,19 +73,25 @@ crossing.
     `define-macro` of the module is a procedure made in the module
     (`tm-source-macro-definition`): it sees the private names, as on
     Guile.
-  - Before its definition, a private name is the global one while the
-    private one is not defined (`(define original-f f) (define (f) ...)`),
-    as on Guile and s7, when there is a global variable of that name (else
-    it is the private one, without a test at each use). A name bound
-    nowhere when a form is expanded is the private one if a macro or an
-    `eval` of the module defines it later, else the global one (a test at
-    each use, as Guile looks it up at the first call). A private name
-    which is a keyword of the global environment (`time`, `assert`), or a
-    variable of Chez (`append`, which `expand` writes `($primitive
-    append)`), is the private one in the forms which write it
-    (`let-syntax`), so that the code which the syntax of Chez writes
-    (`append` for a quasiquote, `void` for a `define`) keeps the variables of
-    Chez.
+  - The free names of a form are looked up lazily, as Guile does: a
+    reference under a `lambda` is decided at its first call (a call site),
+    the private name if it is defined then, else the global one, and so
+    from then on; there is no cache while neither is defined, and the
+    reference then raises the error of the name. So a function compiled
+    before a `load`, an `eval` or a macro of the module defines a name,
+    also a name which is global, finds the module's own when it is called
+    after, and a module reads a name of the user module until it defines
+    its own (`(define original-f f) (define (f) ...)`). A private name
+    already defined when the form is compiled, and a global name outside a
+    `lambda` (evaluated once, now), are read directly. A call site is an
+    entry of a vector of the form, and the name which it is expected to be
+    is read directly after a test of that entry (`tm-site-other` reads the
+    other one). A private name which is a keyword of the global environment
+    (`time`, `assert`), or a variable of Chez (`append`, which `expand`
+    writes `($primitive append)`), is the private one in the forms which
+    write it (`let-syntax`), so that the code which the syntax of Chez
+    writes (`append` for a quasiquote, `void` for a `define`) keeps the
+    variables of Chez.
   - `module-ref`, `module-defined?`, `(eval form m)` and, while the module
     is loaded, `defined?`, `(eval form)` and `load` see its private names;
     the module is `tm-current-module-name` while it is loaded. A private
@@ -98,16 +104,14 @@ crossing.
     defines, or a macro which a form loads, cannot be used in it, and a file
     it loads or an `eval` cannot reach its names afterwards.
   - Limits: a `define` made by a `syntax-rules` macro of a name which the
-    module does not also define with a plain `define` is global; a variable of Chez
-    which the module redefines, put in a form by a `define-macro` and not
-    written in it, is the one of Chez; a function compiled before the
-    definition of a private name which is also a global variable, or before
-    a global function which is not defined yet, tests at each use which one
-    is defined; an error names a private name by its global, as
-    `(m)x`; a function compiled before a `load`, an `eval` or a macro of
-    the module defines a name which is also a global variable calls the
-    global one (the module's own names are resolved when a form is
-    compiled, Guile resolves them at the first call).
+    module does not also define with a plain `define` is global; a variable
+    of Chez which the module redefines, put in a form by a `define-macro`
+    and not written in it, is the one of Chez; a call site called before
+    the module defines its own name keeps the global one, as on Guile.
+  - Costs: a reference to a global name under a `lambda` is about 0.3 ns
+    slower per call (a test of the entry of the call site); the code of a
+    module is larger, so it is compiled more slowly (see the PR #1087 for
+    the timings).
 - `tm-load-init` loads `init-kernel` and `init-texmacs`, compiled or else
   from source.
 
