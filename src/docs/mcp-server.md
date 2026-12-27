@@ -874,14 +874,16 @@ agent writes, and checks the `.bib` file of a `bibliography` by its full name, a
   with it tells what came after. When the host refuses the edit or keeps it as a
   proposal, the edit is undone here, so its state never was: it is taken back
   (`session-cancelled!`: removed from the states, the changes around it compared with
-  each other), and the answer gives the hash from before the edit. An edit still
-  `pending` when its tool answers is kept (`mcp-pending-edits`) and looked at each
-  time the document is refreshed: when the host has taken it, it is forgotten; when
-  the host rolled it back (a disturbance since the edit: refused, a proposal, the
-  document replaced), its state is taken back the same way. (A known limit: a
-  disturbance of another kind after the host took it, seen at the same refresh,
-  takes it back too.) The note and the notifications then tell the host's document:
-  the note says that it may be the host's answer to the agent's edit. A block
+  each other), and the answer gives the hash from before the edit. A known limit: an edit
+  still `pending` when its tool answers (the host silent for 10 s) keeps its state by
+  `you` when the host refuses it later (or keeps it as a proposal), so a change of the
+  person that caused the refusal can be credited to the agent. The host tells which
+  patch it applied or rolled back, but the server does not follow them one by one
+  (that would need a hook in `shared-files.scm`); an earlier attempt that used the
+  counter of disturbances of the file took back edits the host had accepted. The
+  host's document after such a late refusal is told by the note and the
+  notifications, and the note says that it may be the host's answer to the agent's
+  edit. A block
   the agent rewrote is a removed block by `you` and an added one; when the person
   also typed in it during the wait, the merged block is an added block by `others`. Watching a subscribed document records no state: the 40 states are those of
   the calls, not of the seconds of the person's typing.
