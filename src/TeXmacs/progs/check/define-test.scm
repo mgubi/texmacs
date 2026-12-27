@@ -685,7 +685,19 @@
                (string-append "(dtu-sh-def dtu-sh-glob2 '" v ")")
                ;; (a private name never defined: the error names it)
                "(define (dtu-err) (dtu-never))"
-               "(if #f (define (dtu-never) 1))"))
+               "(if #f (define (dtu-never) 1))"
+               ;; (a set! and a reference of a name, both decided at their
+               ;; first call: the same variable)
+               "(define (dtu-sget) dtu-sv)"
+               "(define (dtu-sput! v) (set! dtu-sv v))"
+               "(dtu-sput! 1)"
+               "(define dtu-sfirst (dtu-sget))"
+               "(eval '(define dtu-sv 0))"
+               "(dtu-sput! 2)"
+               "(define dtu-ssecond (dtu-sget))"
+               ;; (a private name never defined: module-ref gives the
+               ;; global one)
+               "(if #f (define dtu-gx 1))"))
         ((== what "nopriv")
          ;; a module without plain definitions, whose helper an eval
          ;; defines after its use
@@ -742,6 +754,8 @@
     (eval '(define (dtu-extra-glob) 'global))
     (eval '(define (dtu-sh-glob) 'global))
     (eval '(define (dtu-sh-glob2) 'global))
+    (eval '(define dtu-sv 'global))
+    (eval '(define dtu-gx 'global))
     (with ms (map (lambda (v) (load-module "mac" v)) '("a" "b"))
       (for-each (lambda (m v)
                   (check= (call m 'dtu-mac-of) v)
@@ -768,6 +782,8 @@
                   (check= (module-ref m 'dtu-late-val) 5)
                   (check= (call m 'dtu-sh-f) v)
                   (check= (call m 'dtu-sh-g) v)
+                  (check= (module-ref m 'dtu-ssecond) 2)
+                  (check= (module-ref m 'dtu-gx) 'global)
                   (check-false
                    (string-contains?
                     (catch #t (lambda () (call m 'dtu-err) "")
@@ -775,6 +791,19 @@
                     "define-test-u")))
                 ms '(a b)))
     (check= (eval '(dtu-sh-glob)) 'global)
+    ;; a module loaded again, where a private name became a tm-define
+    (let ((f (url-append dir "define-test-ur.scm")))
+      (string-save (string-append "(texmacs-module (define-test-ur))\n"
+                                  "(define (dtu-rh) 'private)\n"
+                                  "(tm-define (dtu-rcall) (dtu-rh))\n") f)
+      ((eval 'tm-load-file) (url->system f) #t)
+      (check= (eval '(dtu-rcall)) 'private)
+      (string-save (string-append "(texmacs-module (define-test-ur))\n"
+                                  "(tm-define (dtu-rh) 'global)\n"
+                                  "(tm-define (dtu-rcall) (dtu-rh))\n") f)
+      ((eval 'tm-load-file) (url->system f) #t)
+      (check= (eval '(dtu-rcall)) 'global)
+      (system-remove f))
     (check= (eval '(dtu-sh-glob2)) 'global)
     (load-module "nopriv" "a")
     (check= (eval '(dtu-np-pub)) 'a)

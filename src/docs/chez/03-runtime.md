@@ -77,7 +77,9 @@ crossing.
     reference under a `lambda` is decided at its first call (a call site),
     the private name if it is defined then, else the global one, and so
     from then on; there is no cache while neither is defined, and the
-    reference then raises the error of the name. So a function compiled
+    reference then raises the error of the name. A `set!` under a `lambda`
+    is a call site too, so that it assigns the variable which the
+    references read. So a function compiled
     before a `load`, an `eval` or a macro of the module defines a name,
     also a name which is global, finds the module's own when it is called
     after, and a module reads a name of the user module until it defines
@@ -107,7 +109,15 @@ crossing.
     module does not also define with a plain `define` is global; a variable
     of Chez which the module redefines, put in a form by a `define-macro`
     and not written in it, is the one of Chez; a call site called before
-    the module defines its own name keeps the global one, as on Guile.
+    the module defines its own name keeps the global one, as on Guile; a
+    definition made by a macro of the module whose text writes the defined
+    name is global (the names which a macro mentions stay global); a form
+    outside a `lambda` which evaluates a definition (`eval`) and then reads
+    that name reads the global one when there is one; a private name which
+    is a keyword of Chez, used outside a `lambda` before the module defines
+    it, is not bound (on Guile, the keyword). A module loaded again: the
+    globals of its names which are no longer private no longer count
+    (`tm-source-dead`).
   - Costs: a reference to a global name under a `lambda` is about 0.3 ns
     slower per call (a test of the entry of the call site); the code of a
     module is larger, so it is compiled more slowly (see the PR #1087 for

@@ -747,7 +747,7 @@
   ;; a module (its name): what it exports, or a global definition
   (or (top-level-bound? sym)
       (let ((g (hashtable-ref tm-source-privates (cons m sym) #f)))
-        (and g (top-level-bound? g) #t))
+        (and g (tm-private-bound? g) #t))
       (and (pair? m) (not (equal? m '(texmacs-user)))
            (guard (e (#t #f))
              (eval `(let () (import ,(module-spec->symbol m)) ,sym)
@@ -781,7 +781,10 @@
      ((hashtable-contains? tm-module-privates (cons m sym))
       (hashtable-ref tm-module-privates (cons m sym) #f))
      ;; a private name of a module loaded from source (tm-eval-module)
-     ((hashtable-ref tm-source-privates (cons m sym) #f)
+     ;; (once it is defined: else the global name, as Guile which reads
+     ;; an imported name)
+     ((let ((g (hashtable-ref tm-source-privates (cons m sym) #f)))
+        (and g (tm-private-bound? g) g))
       => (lambda (g) (top-level-value g (interaction-environment))))
      ((top-level-bound? sym (interaction-environment))
       (top-level-value sym (interaction-environment)))
@@ -1192,6 +1195,7 @@
              (g (tm-private-global m x)))
         (hashtable-set! (vector-ref ctx 1) x g)
         (hashtable-set! (vector-ref ctx 5) g x)
+        (hashtable-delete! tm-source-dead g)
         ;; (a keyword, or a variable of Chez, which expand writes as
         ;; ($primitive x): the forms which write x get an alias)
         (cond ((tm-global-keyword? x)
@@ -1233,6 +1237,10 @@
   (let ((m (vector-ref ctx 0)))
     (vector-for-each (lambda (x) (hashtable-delete! tm-source-privates (cons m x)))
                      (hashtable-keys (vector-ref ctx 1)))
+    ;; (their globals stay bound: they no longer count, unless the name is
+    ;; private again)
+    (vector-for-each (lambda (g) (hashtable-set! tm-source-dead g #t))
+                     (hashtable-values (vector-ref ctx 1)))
     (vector-set! ctx 1 (make-eq-hashtable))
     (vector-set! ctx 2 (make-eq-hashtable))
     (vector-set! ctx 3 (make-eq-hashtable))
@@ -1352,7 +1360,7 @@
       (if (not (free? s)) s
           (call-with-values (lambda () (private s))
             (lambda (g n)
-              (cond ((and g (top-level-bound? g)) g)
+              (cond ((and g (tm-private-bound? g)) g)
                     ;; (an alias of a keyword: the private one only)
                     ((and g (eq? (hashtable-ref (vector-ref ctx 2) n #f)
                                  'keyword))
@@ -1371,18 +1379,24 @@
       (if (not (free? s)) `(set! ,s ,v)
           (call-with-values (lambda () (private s))
             (lambda (g n)
-              (cond ((and g (or (eq? g s) (top-level-bound? g)))
+              (cond ((and g (or (eq? g s) (tm-private-bound? g)))
                      ;; (a definition of the private name, or an
                      ;; assignment once it is defined)
                      `(set! ,g ,(named n v)))
+                    ((not inside)
+                     ;; (evaluated now, once: the global one)
+                     `(set! ,(or n s) ,(named (or n s) v)))
                     (else
-                     ;; (the private name if it is defined then, else the
-                     ;; global one, at each assignment)
-                     (let ((g (or g (global-of s))) (n (or n s)) (t (gensym)))
+                     ;; (a call site, as a reference: the private name if
+                     ;; it is defined at its first call, else the global
+                     ;; one, from then on)
+                     (let* ((g (or g (global-of s))) (n (or n s))
+                            (i nsites) (t (gensym)))
+                       (set! nsites (+ nsites 1))
                        `(let ((,t ,(named n v)))
-                          (if (#%top-level-bound? ',g)
-                              (set! ,g ,t)
-                              (set! ,n ,t))))))))))
+                          (if (#3%eq? (#3%vector-ref ,sv ,i) 2)
+                              (set! ,n ,t)
+                              (tm-site-set! ,sv ,i ',g ',n ,t))))))))))
     (define (under l)
       ;; the forms of the body of a lambda
       (let ((was inside))
@@ -1421,10 +1435,28 @@
   ;; not resolved yet or resolved to the name which it does not read
   ;; directly: it becomes 1 if g is defined, else 2 if s is (once and for
   ;; all); the value
-  (when (eq? (vector-ref v i) 0)
-    (cond ((top-level-bound? g tm-user-env) (vector-set! v i 1))
-          ((top-level-bound? s tm-user-env) (vector-set! v i 2))))
+  (tm-site-decide! v i g s)
   (top-level-value (if (eq? (vector-ref v i) 1) g s) tm-user-env))
+
+(define (tm-site-decide! v i g s)
+  (when (eq? (vector-ref v i) 0)
+    (cond ((tm-private-bound? g) (vector-set! v i 1))
+          ((top-level-bound? s tm-user-env) (vector-set! v i 2)))))
+
+(define (tm-site-set! v i g s x)
+  ;; the call site i of v, an assignment of s, private g: as tm-site-other
+  ;; (while neither is defined, the global one is assigned, not cached)
+  (tm-site-decide! v i g s)
+  (if (eq? (vector-ref v i) 1)
+      (set-top-level-value! g x tm-user-env)
+      (set-top-level-value! s x tm-user-env)))
+
+;; is g, the global of a private name, defined? (not if the name is no
+;; longer private: a module loaded again, tm-source-reset!)
+(define tm-source-dead (make-eq-hashtable))
+(define (tm-private-bound? g)
+  (and (top-level-bound? g tm-user-env)
+       (not (hashtable-ref tm-source-dead g #f))))
 
 ;; the keywords of the code which expand writes (tm-source-resolve)
 (define tm-core-keywords
@@ -1462,7 +1494,7 @@
   (let ((privates (vector-ref ctx 1)))
     (cond ((chez:symbol? x)
            (let ((g (hashtable-ref privates x #f)))
-             (if (and g (top-level-bound? g))
+             (if (and g (tm-private-bound? g))
                  (top-level-value g)
                  (eval x tm-user-env))))
           ((not (pair? x)) (eval x tm-user-env))
@@ -1503,7 +1535,13 @@
                  (tm-source-prescan! ctx (list y))
                  (tm-source-toplevel ctx y))
                (tm-source-eval ctx x)))))
-      (tm-source-eval ctx x)))
+      ;; (a macro without arguments: (def-helpers))
+      (let ((y (and (pair? x) (null? (cdr x)) (tm-source-step ctx x))))
+        (if y
+            (begin
+              (tm-source-prescan! ctx (list y))
+              (tm-source-toplevel ctx y))
+            (tm-source-eval ctx x)))))
 
 (define (tm-eval-module m forms)
   ;; the forms of the module m, loaded from source
@@ -1540,7 +1578,7 @@
   (and (pair? tm-module-stack)
        (let ((g (hashtable-ref tm-source-privates
                                (cons (car tm-module-stack) sym) #f)))
-         (and g (top-level-bound? g) #t))))
+         (and g (tm-private-bound? g) #t))))
 
 ;; The sources written for Guile: not the compiled modules, the compiler of
 ;; src/Scheme/Chez, nor the files of TeXmacs/progs written for Chez
