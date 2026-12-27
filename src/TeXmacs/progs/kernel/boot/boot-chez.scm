@@ -1309,7 +1309,15 @@
                    (string-append (symbol->string
                                     (tm-private-global (vector-ref ctx 0) n))
                                   "/macro"))))
-          (define-top-level-value g (tm-source-eval ctx proc) tm-user-env)
+          ;; (made at the first expansion, as Guile compiles a transformer
+          ;; when it is first used: the macros which its body uses may be
+          ;; defined after it)
+          (define-top-level-value g
+            (lambda args
+              (let ((p (tm-source-eval ctx proc)))
+                (set-top-level-value! g p tm-user-env)
+                (apply p args)))
+            tm-user-env)
           (list (car x) n g)))))
 
 (define (tm-source-step ctx x)
@@ -1359,7 +1367,9 @@
         (set! nsites (+ nsites 1))
         `(if (#3%eq? (#3%vector-ref ,sv ,i) ,(if (eq? expected g) 1 2))
              ,expected
-             (tm-site-other ,sv ,i ',g ',s))))
+             (,(if (hashtable-ref tm-source-dead g #f)
+                   'tm-site-other* 'tm-site-other)
+              ,sv ,i ',g ',s))))
     (define (ref s)
       (if (not (free? s)) s
           (call-with-values (lambda () (private s))
@@ -1403,7 +1413,9 @@
                        `(let ((,t ,(named n v)))
                           (if (#3%eq? (#3%vector-ref ,sv ,i) ,(if private? 1 2))
                               (set! ,(if private? g n) ,t)
-                              (tm-site-set! ,sv ,i ',g ',n ,t))))))))))
+                              (,(if (hashtable-ref tm-source-dead g #f)
+                                    'tm-site-set!* 'tm-site-set!)
+                               ,sv ,i ',g ',n ,t))))))))))
     (define (under l)
       ;; the forms of the body of a lambda
       (let ((was inside))
@@ -1442,18 +1454,31 @@
   ;; not resolved yet or resolved to the name which it does not read
   ;; directly: it becomes 1 if g is defined, else 2 if s is (once and for
   ;; all); the value
-  (tm-site-decide! v i g s)
+  (tm-site-decide! v i g s top-level-bound?)
   (top-level-value (if (eq? (vector-ref v i) 1) g s) tm-user-env))
 
-(define (tm-site-decide! v i g s)
+;; (the same for a site compiled when g was the global of a name which is no
+;; longer private, tm-source-reset!: g counts only if it is private again;
+;; a site compiled before keeps the private name of the old source, as Guile
+;; keeps the old bindings of a module)
+(define (tm-site-other* v i g s)
+  (tm-site-decide! v i g s tm-private-bound?)
+  (top-level-value (if (eq? (vector-ref v i) 1) g s) tm-user-env))
+
+(define (tm-site-decide! v i g s bound?)
   (when (eq? (vector-ref v i) 0)
-    (cond ((tm-private-bound? g) (vector-set! v i 1))
+    (cond ((bound? g) (vector-set! v i 1))
           ((top-level-bound? s tm-user-env) (vector-set! v i 2)))))
 
 (define (tm-site-set! v i g s x)
   ;; the call site i of v, an assignment of s, private g: as tm-site-other
   ;; (while neither is defined, the global one is assigned, not cached)
-  (tm-site-decide! v i g s)
+  (tm-site-decide! v i g s top-level-bound?)
+  (tm-site-assign! v i g s x))
+(define (tm-site-set!* v i g s x)
+  (tm-site-decide! v i g s tm-private-bound?)
+  (tm-site-assign! v i g s x))
+(define (tm-site-assign! v i g s x)
   (if (eq? (vector-ref v i) 1)
       (set-top-level-value! g x tm-user-env)
       (set-top-level-value! s x tm-user-env)))

@@ -697,7 +697,11 @@
                "(define dtu-ssecond (dtu-sget))"
                ;; (a private name never defined: module-ref gives the
                ;; global one)
-               "(if #f (define dtu-gx 1))"))
+               "(if #f (define dtu-gx 1))"
+               ;; (a macro whose body uses a macro defined after it)
+               "(define-macro (dtu-m1 x) `(quote ,(dtu-m2 x)))"
+               "(define-macro (dtu-m2 y) `(list 'wrapped ,y))"
+               "(define dtu-mm (dtu-m1 1))"))
         ((== what "nopriv")
          ;; a module without plain definitions, whose helper an eval
          ;; defines after its use
@@ -784,6 +788,7 @@
                   (check= (call m 'dtu-sh-g) v)
                   (check= (module-ref m 'dtu-ssecond) 2)
                   (check= (module-ref m 'dtu-gx) 'global)
+                  (check= (module-ref m 'dtu-mm) '(wrapped 1))
                   (check-false
                    (string-contains?
                     (catch #t (lambda () (call m 'dtu-err) "")
@@ -795,7 +800,10 @@
     (let ((f (url-append dir "define-test-ur.scm")))
       (string-save (string-append "(texmacs-module (define-test-ur))\n"
                                   "(define (dtu-rh) 'private)\n"
-                                  "(tm-define (dtu-rcall) (dtu-rh))\n") f)
+                                  "(tm-define (dtu-rcall) (dtu-rh))\n"
+                                  "(define (dtu-rf) (dtu-rg))\n"
+                                  "(define (dtu-rg) 'old)\n"
+                                  "(tm-define (dtu-rkeep) (dtu-rf))\n") f)
       ((eval 'tm-load-file) (url->system f) #t)
       (check= (eval '(dtu-rcall)) 'private)
       (string-save (string-append "(texmacs-module (define-test-ur))\n"
@@ -803,6 +811,8 @@
                                   "(tm-define (dtu-rcall) (dtu-rh))\n") f)
       ((eval 'tm-load-file) (url->system f) #t)
       (check= (eval '(dtu-rcall)) 'global)
+      ;; (a function of the old source, not called yet, keeps its helpers)
+      (check= (eval '(dtu-rkeep)) 'old)
       (system-remove f))
     (check= (eval '(dtu-sh-glob2)) 'global)
     (load-module "nopriv" "a")
