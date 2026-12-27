@@ -12,6 +12,12 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 27 December 2026
+
+- **Help > AI agents tells how to connect Codex** (`codex mcp add`, or
+  `~/.codex/config.toml` with longer timeouts for the first start and for
+  `check`, `render`, `export`), next to Claude Code and Claude Desktop.
+
 ## 24 December 2026
 
 - **AI agents can check, see and export documents, and are told what you change**

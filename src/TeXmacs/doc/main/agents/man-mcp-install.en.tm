@@ -101,6 +101,53 @@
   
   </verbatim-code>
 
+  <paragraph*|<name|Codex>>
+
+  The command line of <name|Codex> (<name|OpenAI>) adds the server with
+
+  <\verbatim-code>
+    codex mcp add texmacs -- texmacs --mcp
+  </verbatim-code>
+
+  On <name|macOS> give the whole path of the program, as for <name|Claude
+  Code>; environment variables are added with <verbatim|--env>, before the
+  <verbatim|-->:
+
+  <\verbatim-code>
+    codex mcp add texmacs --env TEXMACS_MCP_ROOTS=$HOME/papers -- "/Applications/TeXmacs Upsilon.app/Contents/MacOS/TeXmacs" --mcp
+  </verbatim-code>
+
+  The server is written in the configuration of <name|Codex>,
+  <verbatim|~/.codex/config.toml>, and is used in every project (the
+  command line, the <name|Codex> application and the extensions for editors
+  share this file). It can also be written there by hand:
+
+  <\verbatim-code>
+    [mcp_servers.texmacs]
+
+    command = "/Applications/TeXmacs Upsilon.app/Contents/MacOS/TeXmacs"
+
+    args = ["--mcp"]
+
+    startup_timeout_sec = 60
+
+    tool_timeout_sec = 120
+
+    \;
+
+    [mcp_servers.texmacs.env]
+
+    TEXMACS_MCP_ROOTS = "/Users/you/papers"
+  </verbatim-code>
+
+  <verbatim|startup_timeout_sec> leaves time for the first start of
+  <TeXmacs>, which looks for the fonts of the system (by default
+  <name|Codex> waits 10 seconds), and <verbatim|tool_timeout_sec> for
+  <verbatim|check>, <verbatim|render> and <verbatim|export>, which typeset
+  the whole document. Then start a new <name|Codex> session; <verbatim|/mcp>
+  in it lists the servers and their tools, <verbatim|codex mcp list> shows
+  the server and <verbatim|codex mcp remove texmacs> removes it.
+
   <paragraph*|Another client>
 
   Any client of <name|MCP> which can start a program over standard input and
@@ -154,7 +201,7 @@
 
   The answer is a line with <verbatim|"serverInfo"> and the name
   <verbatim|texmacs>. In the agent, ask for the list of its tools (in
-  <name|Claude Code>, <verbatim|/mcp>), and then to list the open documents
+  <name|Claude Code> and in <name|Codex>, <verbatim|/mcp>), and then to list the open documents
   or to give the outline of one of your files.
 
   <paragraph*|Working on a file which you have open>
