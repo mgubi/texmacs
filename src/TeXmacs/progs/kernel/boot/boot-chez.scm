@@ -156,11 +156,15 @@
           ;; a module loaded from source, or without an environment the
           ;; one being loaded (Guile evaluates in the current module): in
           ;; its environment (tm-source-toplevel, below)
-          (ctx (and (top-level-bound? 'tm-source-modules)
-                    (cond ((null? env) (tm-source-loading))
-                          ((pair? (car env))
-                           (hashtable-ref tm-source-modules (car env) #f))
-                          (else #f)))))
+          ;; (the cheap tests first: eval is called often)
+          (ctx (cond ((null? env)
+                      (and (pair? tm-module-stack)
+                           (top-level-bound? 'tm-source-modules)
+                           (tm-source-loading)))
+                     ((pair? (car env))
+                      (and (top-level-bound? 'tm-source-modules)
+                           (hashtable-ref tm-source-modules (car env) #f)))
+                     (else #f))))
       (cond
         (ctx (tm-source-prescan! ctx (list form))
              (tm-source-toplevel ctx form))
@@ -1390,12 +1394,15 @@
                      ;; (a call site, as a reference: the private name if
                      ;; it is defined at its first call, else the global
                      ;; one, from then on)
-                     (let* ((g (or g (global-of s))) (n (or n s))
+                     ;; (the expected one, the private name if it is
+                     ;; known, is assigned directly)
+                     (let* ((private? (and g #t))
+                            (g (or g (global-of s))) (n (or n s))
                             (i nsites) (t (gensym)))
                        (set! nsites (+ nsites 1))
                        `(let ((,t ,(named n v)))
-                          (if (#3%eq? (#3%vector-ref ,sv ,i) 2)
-                              (set! ,n ,t)
+                          (if (#3%eq? (#3%vector-ref ,sv ,i) ,(if private? 1 2))
+                              (set! ,(if private? g n) ,t)
                               (tm-site-set! ,sv ,i ',g ',n ,t))))))))))
     (define (under l)
       ;; the forms of the body of a lambda
