@@ -170,37 +170,40 @@ jobs:
         shell: msys2 {0}
         working-directory: src
     env:
-      # qmake6 is in /mingw64/bin, but moc, uic and rcc of Qt 6 only in here
-      QT6_BIN: /mingw64/share/qt6/bin
+      # qmake6 is in /ucrt64/bin, but moc, uic and rcc of Qt 6 only in here
+      QT6_BIN: /ucrt64/share/qt6/bin
     steps:
       - uses: actions/checkout@v4
 
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          # (UCRT64: MSYS2 no longer has Qt 6 for MINGW64, 2026-12)
+          msystem: UCRT64
           update: true
           # (git: for the git group of the version suite, #625; the native
           # git, as Git for Windows, not the git of MSYS2, which does not
           # take Windows paths like D:\a\b.tm as files of the repository)
           install: >-
             make perl rsync zip
-            mingw-w64-x86_64-git
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-qt6-base
-            mingw-w64-x86_64-qt6-svg
-            mingw-w64-x86_64-freetype
-            mingw-w64-x86_64-libpng
-            mingw-w64-x86_64-zlib
-            mingw-w64-x86_64-libjpeg-turbo
-            mingw-w64-x86_64-gnutls
-            mingw-w64-x86_64-sqlite3
-            mingw-w64-x86_64-gettext-runtime
-          # (no gnupg: MSYS2 no longer has it for MINGW64, only for UCRT64
-          # and CLANG64, 2026-12; without gpg the crypto checks are skipped)
+            mingw-w64-ucrt-x86_64-git
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-freetype
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-gnutls
+            mingw-w64-ucrt-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-gettext-runtime
+          # (no gnupg: without gpg the crypto checks are skipped, as in the
+          # Vue job, whose MINGW64 has no gnupg)
 
       # Ghostscript and Aspell, built from their sources (cached: the key
-      # follows their scripts), for the bundle and the installer (#662)
+      # follows their scripts), for the bundle and the installer (#662);
+      # their caches are not those of the Vue job, built for MINGW64 (the
+      # Aspell library is linked into texmacs.exe, against UCRT here)
       - name: Place of Ghostscript and Aspell
         run: |
           echo "GSD=$(cygpath -u '${{ runner.temp }}')/gs-deps" >> "$GITHUB_ENV"
@@ -211,7 +214,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\gs-deps
-          key: gs-windows-${{ hashFiles('src/packages/build-gs.sh') }}
+          key: gs-windows-ucrt64-${{ hashFiles('src/packages/build-gs.sh') }}
 
       - name: Ghostscript
         if: steps.gs-cache.outputs.cache-hit != 'true'
@@ -228,7 +231,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\aspell-deps
-          key: aspell-windows-${{ hashFiles('src/packages/windows/build-aspell.sh') }}
+          key: aspell-windows-ucrt64-${{ hashFiles('src/packages/windows/build-aspell.sh') }}
 
       - name: Aspell
         if: steps.asp-cache.outputs.cache-hit != 'true'
@@ -250,7 +253,7 @@ jobs:
           # (Aspell: its library is linked into TeXmacs, and TeXmacs finds
           # its dictionaries in the folder aspell-0.60 of the package)
           ./configure --with-scheme=s7 --with-qt-find-method=pkgconfig \
-            --with-gnutls QMAKE=/mingw64/bin/qmake6 LIBS="-lws2_32 -lstdc++" \
+            --with-gnutls QMAKE=/ucrt64/bin/qmake6 LIBS="-lws2_32 -lstdc++" \
             CPPFLAGS="-I$ASP/include" LDFLAGS="-L$ASP/lib"
           grep -i "aspell" config.log | grep -i "USE_ASPELL\|support enabled\|not found" | head -5
 
@@ -292,7 +295,7 @@ jobs:
           export PATH="$QT6_BIN:$PATH"
           # with Qt found by pkg-config, configure does not set the plugin
           # directory, and the bundle needs at least platforms/qwindows.dll
-          make WINDOWS_BUNDLE QT_PLUGINS_PATH=/mingw64/share/qt6/plugins \
+          make WINDOWS_BUNDLE QT_PLUGINS_PATH=/ucrt64/share/qt6/plugins \
             GS_BUNDLE="$GSD/bin/gs.exe" GS_LICENSES="$GSD/share/licenses/ghostscript" \
             ASPELL_DATA="$ASP/lib/aspell-0.60" ASPELL_LICENSES="$ASP/share/licenses/aspell"
           ls ../distr/TeXmacs-Windows/bin/platforms

@@ -12,6 +12,12 @@ branch [`upsilon_texmacs`](https://github.com/mgubi/texmacs/commits/upsilon_texm
 have the details, and the problems go to the
 [issues of the repository](https://github.com/mgubi/texmacs/issues).
 
+## 28 December 2026
+
+- **The Windows Qt package is built in the UCRT64 environment of MSYS2** (on
+  the Universal C Runtime of Windows): MSYS2 no longer has Qt 6 for MINGW64,
+  where it was built before, so the package could not be built any more.
+
 ## 27 December 2026
 
 - **Help > AI agents tells how to connect Codex** (`codex mcp add`, or
