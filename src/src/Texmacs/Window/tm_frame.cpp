@@ -224,14 +224,14 @@ tm_frame_rep::set_window_zoom_factor (double zoom) {
   double old_zoom= concrete_window () -> get_window_zoom_factor ();
   SI x1, y1, x2, y2;
   concrete_window () -> get_extents (x1, y1, x2, y2);
-  double far= 0.0;
+  double farthest= 0.0;
   SI ext[4]= { x1, y1, x2, y2 };
   for (int i=0; i<4; i++) {
     double d= ext[i] < 0? -((double) ext[i]): (double) ext[i];
-    if (d > far) far= d;
+    if (d > farthest) farthest= d;
   }
-  if (old_zoom > 0.0 && far > 0.0) {
-    double most= old_zoom * 1073741824.0 / far;
+  if (old_zoom > 0.0 && farthest > 0.0) {
+    double most= old_zoom * 1073741824.0 / farthest;
     if (zoom > most) zoom= most;
   }
   zoom= normal_zoom (zoom);

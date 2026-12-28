@@ -16,6 +16,7 @@ cmake_minimum_required (VERSION 3.16)
 
 set (CMAKE_CXX_STANDARD 17)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
+
 set (CMAKE_C_STANDARD 99)
 set (CMAKE_C_STANDARD_REQUIRED ON)
 set (CMAKE_INCLUDE_CURRENT_DIR ON)
@@ -38,6 +39,79 @@ endif (CCACHE_FOUND)
 ### --------------------------------------------------------------------
 
 project (TEXMACS CXX C)
+
+### --------------------------------------------------------------------
+### MSVC, and the headers which it does not have
+###
+### The sources of TeXmacs are written against a system of Unix: they include
+### <unistd.h>, <dirent.h>, <sys/time.h>, <sys/wait.h>, and they use ssize_t,
+### pid_t and the functions of POSIX.  Plugins/msvc_compat has the headers
+### which MSVC does not have, and Plugins/msvc_compat/force_include.h brings
+### the ones which the sources do not include by name.
+###
+### The directory of those headers is added to TeXmacs_Include_Dirs, beside the
+### one of Plugins/Windows64 (further down, in the block of WIN32), and not
+### with include_directories (): that command is for the whole directory, and
+### it would put the shim before the headers of the libraries which TeXmacs
+### links (tree-sitter, s7) as well.
+###
+### The pre-included headers are the other half.  Every unit of TeXmacs takes
+### config.h before its own text, and one written in C++ takes
+### Plugins/msvc_compat/force_include.h after it.  The flag of a pre-include is
+### -include for the compilers of Unix and /FI for MSVC, which is what the two
+### variables below carry.  A unit of C does not take force_include.h: it is
+### written for the units of C++ (it defines FAILED and other names of
+### TeXmacs, and the C library of tree-sitter has no use for them).
+### --------------------------------------------------------------------
+
+if (MSVC)
+  # C11: the Scheme interpreter (Scheme/s7.c) uses _Noreturn, which cl knows
+  # only in the modes of C11 and later
+  set (CMAKE_C_STANDARD 11)
+
+  # THE STACK OF THE MAIN THREAD IS 8 MB.
+  #
+  # The guards of TeXmacs stop a recursion when less than STACK_MARGIN (1.5 MB,
+  # System/Misc/stack_guard.hpp) of the stack is left, and take the depth of a
+  # tree from what is left.  The stack of the main thread of a program of MSVC
+  # is 1 MB unless the linker is asked otherwise -- less than the margin, so
+  # every macro of a document was reported as "macro nesting too deep" and a
+  # tree of more than TREE_DEPTH_FLOOR levels was cut.  The systems of Unix
+  # give 8 MB, which is what the margin is counted against, and the CMakeLists
+  # of src/src already asks for 16 in the words of GCC (-Wl,--stack,...),
+  # which link.exe does not read.
+  add_link_options (/STACK:8388608,8388608)
+
+  add_compile_options (
+    /utf-8
+    /wd4005   # macro redefinition (force_include.h and the headers of Windows)
+    /wd4996   # the deprecated POSIX functions, which the sources use on purpose
+    /wd4244   # conversion, possible loss of data
+    /wd4267   # size_t to int
+  )
+
+  add_compile_definitions (
+    _CRT_SECURE_NO_WARNINGS
+    _CRT_NONSTDC_NO_DEPRECATE
+    NOMINMAX
+    # the version tagging of Qt puts a variable in a section of its own, with a
+    # pragma which cl rejects ("error C2341: .qtversion: 使用段之前必须用
+    # #pragma data_seg ..."); QT_NO_VERSION_TAGGING is the switch of Qt for it
+    QT_NO_VERSION_TAGGING
+  )
+
+  set (TEXMACS_PREINCLUDE_CONFIG
+       $<$<COMPILE_LANGUAGE:C,CXX>:/FI${CMAKE_BINARY_DIR}/src/System/config.h>)
+  set (TEXMACS_PREINCLUDE_COMPAT
+       $<$<COMPILE_LANGUAGE:CXX>:/FI${CMAKE_CURRENT_SOURCE_DIR}/src/Plugins/msvc_compat/force_include.h>)
+else ()
+  set (TEXMACS_PREINCLUDE_CONFIG
+       $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-include>
+       $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${CMAKE_BINARY_DIR}/src/System/config.h>)
+  set (TEXMACS_PREINCLUDE_COMPAT "")
+endif ()
+
+
 
 if (WIN32)
   enable_language (RC)
@@ -787,6 +861,15 @@ set (TeXmacs_All_SRCS
   ${TeXmacs_OS_SRCS}
 )
 
+# the two functions of FreeType which the PDF writer calls and which the
+# library no longer has: the answer of Plugins/msvc_compat, given to every
+# unit which the link sees (see the COMPILE_DEFINITIONS of that file)
+if (MSVC)
+  # (these two are appended AFTER the set () above: a list (APPEND) which comes
+  # before it is thrown away when the variable is set)
+  # (nothing of msvc_compat is a unit of its own: the shim is headers)
+endif ()
+
 ### --------------------------------------------------------------------
 ### Include Directories
 ### --------------------------------------------------------------------
@@ -861,6 +944,10 @@ set (TeXmacs_Include_Dirs
 if (WIN32)
   if (CMAKE_SIZEOF_VOID_P EQUAL 8)
     list (APPEND TeXmacs_Include_Dirs ${CMAKE_CURRENT_SOURCE_DIR}/src/Plugins/Windows64)
+  if (MSVC)
+    # the headers of POSIX which MSVC does not have (the block at the top)
+    list (APPEND TeXmacs_Include_Dirs ${CMAKE_CURRENT_SOURCE_DIR}/src/Plugins/msvc_compat)
+  endif ()
   else ()
     list (APPEND TeXmacs_Include_Dirs ${CMAKE_CURRENT_SOURCE_DIR}/src/Plugins/Windows ${CMAKE_CURRENT_SOURCE_DIR}/src/Plugins/Windows/nowide)
   endif ()
@@ -974,8 +1061,11 @@ if (APPLE)
   list (APPEND TeXmacs_Libraries "-framework Cocoa" "-framework IOKit")
 endif ()
 if (WIN32)
+  # (pthread is not a library of Windows: Plugins/msvc_compat/pthread.h has the
+  # functions the sources use, over the threads of the system, and the link
+  # finds nothing to open under that name)
   list (APPEND TeXmacs_Libraries
-    dbghelp Secur32 shell32 ole32 advapi32 secur32 dwmapi ws2_32 userenv bcrypt ntdll pthread
+    dbghelp Secur32 shell32 ole32 advapi32 secur32 dwmapi ws2_32 userenv bcrypt ntdll
   )
 endif ()
 

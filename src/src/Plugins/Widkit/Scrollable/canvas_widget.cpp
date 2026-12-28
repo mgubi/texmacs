@@ -419,6 +419,9 @@ user_canvas_widget (wk_widget wid, int style) {
 
 wk_widget
 vsplit_widget (wk_widget t, wk_widget b) {
-  (void) t; (void) b;
+  (void) b;
   FAILED ("not yet implemented");
+  /* (MSVC makes C4716 an error: a function which returns a value must return
+     one on every path, even the one which does not come back) */
+  return t;
 }

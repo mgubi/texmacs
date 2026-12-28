@@ -23,7 +23,13 @@
 #endif
 
 #ifndef HAVE_SNPRINTF
+/* (#warning is an extension of the compilers of Unix: cl knows it only with
+   /std:c++23preview, and stops on it, so the message is the one of MSVC) */
+#ifdef _MSC_VER
+#pragma message ("security issue: snprintf not available, potential buffer overflows")
+#else
 #warning "security issue: snprintf not available, potential buffer overflows"
+#endif
 #endif
 
 /******************************************************************************
