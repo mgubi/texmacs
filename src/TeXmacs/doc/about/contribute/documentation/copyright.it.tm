@@ -1,17 +1,17 @@
-<TeXmacs|1.0.1.18>
+<TeXmacs|2.1.5>
 
-<style|tmdoc>
+<style|<tuple|tmdoc|italian|old-spacing|old-dots|old-lengths>>
 
 <\body>
-  <with|language|italian|><expand|tmdoc-title|Copyright e licenza GNU>
+  <tmdoc-title|Copyright e licenza GNU>
 
   Tutta la documentazione contenuta in <verbatim|texmacs-doc> viene
-  rilasciata con licenza <apply|hyper-link|GNU Free Documentation
-  License|../../../fdl.txt>. Nel momento in cui scrivete nuova documentazione
-  per <TeXmacs> in questo sito, dovete accettare che anche quest'ultima venga
-  distribuita con la medesima licenza. La seguente nota sul copyright
+  rilasciata con licenza <hlink|GNU Free Documentation License|fdl.txt>. Nel
+  momento in cui scrivete nuova documentazione per <TeXmacs> in questo sito,
+  dovete accettare che anche quest'ultima venga distribuita con la medesima
+  licenza. La seguente nota sul copyright
 
-  <\expand|quote>
+  <\quote-env>
     <verbatim|Si garantisce il permesso di copiare, distribuire e/o
     modificare questo documento nei termini previsti dalla licenza GNU Free
     Documentation License, Versione 1.1 o successiva pubblicata dalla Free
@@ -19,7 +19,7 @@
     includere testi sia nella copertina anteriore che posteriore. Copia della
     licenza viene inclusa nella sezione recante il titolo "GNU Free
     Documentation License".>
-  </expand>
+  </quote-env>
 
   deve quindi essere specificata al termine di <em|ogni> file. Questo si può
   fare, come potete vedere alla fine di questo documento, all'interno della
@@ -44,49 +44,15 @@
   soli autori principali, anche se una lista completa degli autori deve
   essere chiaramente riportata in un luogo segnalato chiaramente.
 
-  <apply|tmdoc-copyright|1998--2003|Joris van der Hoeven, Andrea Centomo>
+  <tmdoc-copyright|1998\U2003|Joris van der Hoeven, Andrea Centomo>
 
-  <expand|tmdoc-license|Permission is granted to copy, distribute and/or
-  modify this document under the terms of the GNU Free Documentation License,
-  Version 1.1 or any later version published by the Free Software Foundation;
-  with no Invariant Sections, with no Front-Cover Texts, and with no
-  Back-Cover Texts. A copy of the license is included in the section entitled
-  "GNU Free Documentation License".>
+  <tmdoc-license|Permission is granted to copy, distribute and/or modify this
+  document under the terms of the GNU Free Documentation License, Version 1.1
+  or any later version published by the Free Software Foundation; with no
+  Invariant Sections, with no Front-Cover Texts, and with no Back-Cover
+  Texts. A copy of the license is included in the section entitled "GNU Free
+  Documentation License".>
 </body>
 
-<\initial>
-  <\collection>
-    <associate|paragraph width|150mm>
-    <associate|odd page margin|30mm>
-    <associate|shrinking factor|4>
-    <associate|page right margin|30mm>
-    <associate|page top margin|30mm>
-    <associate|reduction page right margin|25mm>
-    <associate|page type|a4>
-    <associate|reduction page bottom margin|15mm>
-    <associate|even page margin|30mm>
-    <associate|reduction page left margin|25mm>
-    <associate|page bottom margin|30mm>
-    <associate|reduction page top margin|15mm>
-    <associate|language|italian>
-  </collection>
-</initial>
-
-<\references>
-  <\collection>
-    <associate|idx-1|<tuple|<uninit>|?>>
-    <associate|idx-2|<tuple|<uninit>|?>>
-  </collection>
-</references>
-
-<\auxiliary>
-  <\collection>
-    <\associate|idx>
-      <tuple|<tuple|<with|font family|<quote|tt>|color|<quote|dark
-      green>|tmdoc-license>>|<pageref|idx-1>>
-
-      <tuple|<tuple|<with|font family|<quote|tt>|color|<quote|dark
-      green>|tmdoc-copyright>>|<pageref|idx-2>>
-    </associate>
-  </collection>
-</auxiliary>
+<initial|<\collection>
+</collection>>
