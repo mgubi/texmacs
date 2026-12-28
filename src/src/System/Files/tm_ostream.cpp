@@ -111,8 +111,9 @@ std_ostream_rep::write (const char* s, size_t n) {
     return;
   }
   const char* c= s;
-  while (*c != 0 && *c != '\n') ++c;
-  if (*c == '\n') flush ();
+  const char* e= s + n;
+  while (c < e && *c != 0 && *c != '\n') ++c;
+  if (c < e && *c == '\n') flush ();
 }
 
 void
