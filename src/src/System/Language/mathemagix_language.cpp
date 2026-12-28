@@ -295,7 +295,7 @@ parse_string (string s, int& pos) {
     do pos++;
     while((pos<N(s)) &&
           ((s[pos-1]=='\\' && s[pos]=='\042') || s[pos]!='\042'));
-    if (s[pos]=='\042') pos++;
+    if (pos<N(s) && s[pos]=='\042') pos++;
     return;
   case '/':
     if (pos+1<N(s) && s[pos+1]=='\042') {
