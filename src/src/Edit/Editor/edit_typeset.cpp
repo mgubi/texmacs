@@ -44,7 +44,12 @@ edit_typeset_rep::edit_typeset_rep ():
     init_update ();
 }
 
-edit_typeset_rep::~edit_typeset_rep () { delete_typesetter (ttt); }
+edit_typeset_rep::~edit_typeset_rep () {
+  // The phrase boxes record their changes in the change log of the
+  // typesetter (see phrase_box_rep::position_at): destroy them first
+  eb= box ();
+  delete_typesetter (ttt);
+}
 
 void
 edit_typeset_rep::set_data (new_data data) {

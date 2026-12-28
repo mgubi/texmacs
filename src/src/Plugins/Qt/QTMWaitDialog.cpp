@@ -36,6 +36,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 
@@ -79,6 +80,13 @@ watchdog_loop () {
   }
 }
 
+void
+stop_at_exit () {
+  // exit () destroys g_wd_thread, which may no longer be joinable by then
+  // (otherwise std::terminate is called)
+  QTMFreezeWatchdog::stop ();
+}
+
 struct WaitPumpGuard {
   qt_gui_rep* gui;
   explicit WaitPumpGuard (qt_gui_rep* g) : gui (g) {
@@ -104,6 +112,11 @@ QTMFreezeWatchdog::start () {
   set_gui_freeze_detected (false);
   g_wd_running.store (true, std::memory_order_relaxed);
   g_wd_thread = std::thread (watchdog_loop);
+  static bool stop_at_exit_registered= false;
+  if (!stop_at_exit_registered) {
+    std::atexit (stop_at_exit);
+    stop_at_exit_registered= true;
+  }
   if (DEBUG_QT) debug_qt << "QTMFreezeWatchdog::start started\n";
 }
 

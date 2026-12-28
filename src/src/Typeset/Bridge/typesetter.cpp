@@ -24,6 +24,12 @@ typesetter_rep::typesetter_rep (edit_env& env2, tree et, path ip):
   x1= y1= x2= y2=0;
 }
 
+typesetter_rep::~typesetter_rep () {
+  // The phrase boxes of the bridges record their changes in change_log
+  // (see phrase_box_rep::position_at): destroy them before change_log
+  br= bridge ();
+}
+
 typesetter
 new_typesetter (edit_env& env, tree et, path ip) {
   return tm_new<typesetter_rep> (env, et, ip);
