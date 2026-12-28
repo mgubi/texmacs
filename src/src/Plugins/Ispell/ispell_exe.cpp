@@ -45,15 +45,14 @@ RESOURCE_CODE(ispeller);
 * Routines for ispellers
 ******************************************************************************/
 
-ispeller_rep::ispeller_rep (string lan2): rep<ispeller> (lan2), lan (lan2) {}
+ispeller_rep::ispeller_rep (string lan2):
+  rep<ispeller> (lan2), lan (lan2), unavailable (false) {}
 
 // connect to spell checker with the desired dictionnary
 string
 ispeller_rep::start () {
-  if (!is_nil (ln)) { 
-    if (ln->alive) return "ok";
-    if (unavailable) return "Error: not available";
-  }
+  if ((!is_nil (ln)) && ln->alive) return "ok";
+  if (unavailable) return "Error: not available";
   string cmd, err;
   string name = "";
   string locale = language_to_locale (lan);
@@ -239,13 +238,13 @@ parse_ispell (string s) {
 static void
 ispell_send (string lan, string s) {
   ispeller sc= ispeller (lan);
-  if ((!is_nil (sc)) && sc->ln->alive) sc->send (s);
+  if ((!is_nil (sc)) && (!is_nil (sc->ln)) && sc->ln->alive) sc->send (s);
 }
 
 static string
 ispell_eval (string lan, string s) {
   ispeller sc= ispeller (lan);
-  if ((!is_nil (sc)) && sc->ln->alive) {
+  if ((!is_nil (sc)) && (!is_nil (sc->ln)) && sc->ln->alive) {
     sc->send (s);
     return sc->retrieve ();
   }
@@ -268,9 +267,10 @@ tree
 ispell_check (string lan, string s) {
   if (DEBUG_IO) debug_spell << "Check " << s << "\n";
   ispeller sc= ispeller (lan);
-  if (is_nil (sc) || (!sc->ln->alive)) {
+  if (is_nil (sc) || is_nil (sc->ln) || (!sc->ln->alive)) {
     string message= ispell_start (lan);
     if (starts (message, "Error: ")) return message;
+    sc= ispeller (lan);
   }
   if (sc->unavailable) return "Error: unavailable";
   string ret_s= ispell_eval (lan, "^" * s);
