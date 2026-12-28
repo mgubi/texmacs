@@ -479,14 +479,19 @@
 (define (lazy-define-one-chez module opts name)
   ;; the stub is replaced when the module defines name; if it does not,
   ;; the stub would call itself
-  `(when (begin (lazy-define-add! ',module ',name) (not (defined? ',name)))
+  ;; (tm-lazy-declare!: the module keeps name global when it is loaded from
+  ;; source, see tm-eval-module in boot-chez.scm)
+  `(when (begin (lazy-define-add! ',module ',name)
+                ((top-level-value 'tm-lazy-declare!) ',module ',name)
+                (not (defined? ',name)))
      (letrec ((stub #f))
        (tm-define (,name . args)
          ,@opts
          (unless (module-loaded? ',module)
            (resolve-module ',module))
-         (let ((r (and (defined? ',name)
-                       (top-level-value ',name (interaction-environment)))))
+         ;; (module-ref: also a private name of a module loaded from
+         ;; source, when the lazy-define comes after it was loaded)
+         (let ((r (module-ref ',module ',name #f)))
            (if (or (not r) (eq? r stub))
                (texmacs-error "lazy-define"
                               ,(string-append "Could not retrieve "
