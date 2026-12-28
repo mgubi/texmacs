@@ -200,8 +200,7 @@ jobs:
             mingw-w64-ucrt-x86_64-sqlite3
             mingw-w64-ucrt-x86_64-gettext-runtime
             mingw-w64-ucrt-x86_64-gnupg
-          # (gnupg: for the crypto checks; MINGW64 no longer has it, so the
-          # Vue job skips them)
+          # (gnupg: for the crypto checks of the regression suites)
 
       # Ghostscript and Aspell, built from their sources (cached: the key
       # follows their scripts), for the bundle and the installer (#662);
@@ -305,7 +304,7 @@ jobs:
           # the licenses of the libraries of MSYS2 (collect-licenses.sh, which
           # never fails: an empty folder would go unnoticed), Qt among them
           ls ../distr/TeXmacs-Windows/misc/licenses/system
-          ls ../distr/TeXmacs-Windows/misc/licenses/system | grep -q qt6-base ||
+          ls -d ../distr/TeXmacs-Windows/misc/licenses/system/*qt6-base* > /dev/null ||
             { echo "error: no license of Qt 6 in misc/licenses/system"; exit 1; }
           # what Ghostscript and Aspell add to the bundle
           ls -l ../distr/TeXmacs-Windows/bin/gs.exe

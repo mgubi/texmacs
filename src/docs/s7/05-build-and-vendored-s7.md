@@ -289,15 +289,12 @@ Windows.
   The job therefore runs `make MACOS_BUNDLE MACOS_DEPLOY=none`, which skips
   that script, and deploys with Qt's `macdeployqt`.
 - **Windows.**
-  - The job runs in the UCRT64 environment of MSYS2 (packages
-    `mingw-w64-ucrt-x86_64-*`, prefix `/ucrt64`): MSYS2 dropped Qt 6 from
-    MINGW64 in December 2026. The Vue job is still on MINGW64.
   - Qt is found with `--with-qt-find-method=pkgconfig`. With qmake, Qt
     defines `QT_NEEDS_QMAIN`, which `windows64_entrypoint.cpp` refuses.
-  - `moc`, `uic` and `rcc` are in `/ucrt64/share/qt6/bin`, which goes on
+  - `moc`, `uic` and `rcc` are in `/mingw64/share/qt6/bin`, which goes on
     the `PATH`.
   - Winsock is linked with `LIBS=-lws2_32`.
-  - `WINDOWS_BUNDLE` gets `QT_PLUGINS_PATH=/ucrt64/share/qt6/plugins`,
+  - `WINDOWS_BUNDLE` gets `QT_PLUGINS_PATH=/mingw64/share/qt6/plugins`,
     so that the bundle contains `platforms/qwindows.dll`.
 
 **Worth fixing upstream:**
