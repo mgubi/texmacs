@@ -30,6 +30,8 @@
 # A state of upsilon_texmacs is built by moving upsilon_ci to it,
 #   git push -f origin upsilon_texmacs:upsilon_ci
 # NOTE: keep the jobs linux and windows as in ci.yml, which comes from wip_s7
+# (except that windows runs in UCRT64: MSYS2 dropped Qt 6 from MINGW64,
+# 2026-12; ci.yml and fixes.yml are still on MINGW64)
 
 name: Linux and Windows (upsilon_texmacs, Qt and Vue)
 
@@ -197,8 +199,9 @@ jobs:
             mingw-w64-ucrt-x86_64-gnutls
             mingw-w64-ucrt-x86_64-sqlite3
             mingw-w64-ucrt-x86_64-gettext-runtime
-          # (no gnupg: without gpg the crypto checks are skipped, as in the
-          # Vue job, whose MINGW64 has no gnupg)
+            mingw-w64-ucrt-x86_64-gnupg
+          # (gnupg: for the crypto checks; MINGW64 no longer has it, so the
+          # Vue job skips them)
 
       # Ghostscript and Aspell, built from their sources (cached: the key
       # follows their scripts), for the bundle and the installer (#662);
@@ -299,6 +302,11 @@ jobs:
             GS_BUNDLE="$GSD/bin/gs.exe" GS_LICENSES="$GSD/share/licenses/ghostscript" \
             ASPELL_DATA="$ASP/lib/aspell-0.60" ASPELL_LICENSES="$ASP/share/licenses/aspell"
           ls ../distr/TeXmacs-Windows/bin/platforms
+          # the licenses of the libraries of MSYS2 (collect-licenses.sh, which
+          # never fails: an empty folder would go unnoticed), Qt among them
+          ls ../distr/TeXmacs-Windows/misc/licenses/system
+          ls ../distr/TeXmacs-Windows/misc/licenses/system | grep -q qt6-base ||
+            { echo "error: no license of Qt 6 in misc/licenses/system"; exit 1; }
           # what Ghostscript and Aspell add to the bundle
           ls -l ../distr/TeXmacs-Windows/bin/gs.exe
           du -sk ../distr/TeXmacs-Windows/aspell-0.60 ../distr/TeXmacs-Windows
